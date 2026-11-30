@@ -279,6 +279,24 @@ describe('buildReporter', () => {
     });
   });
 
+  test("a failed run's step is cut to the platform's 500 characters", async () => {
+    const { api, recorded } = fakeApi('bld_new');
+
+    const session = await begin(api);
+    await session?.finish({
+      ok: false,
+      cancelled: false,
+      failingStep: `X.${'Y'.repeat(600)}`,
+      errorMessage: 'detail',
+      errorMessageWithin: () => 'detail',
+      entities: [],
+    });
+
+    const body = recorded.updates.at(-1)?.body;
+    expect(body?.failingStep).toHaveLength(500);
+    expect(body?.failingStep?.endsWith('…')).toBe(true);
+  });
+
   test("a failed run's detail is shortened to the platform's 5000 characters", async () => {
     const { api, recorded } = fakeApi('bld_new');
 

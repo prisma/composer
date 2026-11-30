@@ -50,8 +50,13 @@ import {
 import { BUILD_ID_ENV } from './resources.ts';
 import { resolveRunIdentity } from './run-identity.ts';
 
-/** The platform's cap on a build's `errorMessage`. */
+/** The platform's caps on a build's `failingStep` and `errorMessage`. */
+const FAILING_STEP_LIMIT = 500;
 const ERROR_MESSAGE_LIMIT = 5000;
+
+function truncate(value: string, limit: number): string {
+  return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
+}
 
 /** An empty string is how a shell spells "unset", so it must not be mistaken for a build id. */
 const nonEmpty = (value: string | undefined): string | undefined =>
@@ -318,7 +323,7 @@ function session(
         await api.update(buildId, {
           state: outcome.ok ? 'succeeded' : outcome.cancelled ? 'cancelled' : 'failed',
           ...(outcome.failingStep !== undefined && !outcome.cancelled
-            ? { failingStep: outcome.failingStep }
+            ? { failingStep: truncate(outcome.failingStep, FAILING_STEP_LIMIT) }
             : {}),
           ...(errorMessage !== undefined && !outcome.cancelled ? { errorMessage } : {}),
           ...deployedUrl(outcome.entities),

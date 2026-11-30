@@ -36,6 +36,7 @@ import {
   failureReasons,
   toConvergeEvent,
 } from '../converge-in-process.ts';
+import { failureReasonsText } from '../failure-reasons.ts';
 import { deployWithDeps } from '../operations/deploy.ts';
 import { SecretRedaction } from '../redaction.ts';
 
@@ -724,7 +725,7 @@ describe('failureReasons', () => {
     }
   }
 
-  test('a structured error from any product carries its why, fix, next actions and docs link, each next action as the line it prints', () => {
+  test('a structured error from any product carries its why, next actions and docs link, each next action as the line it prints', () => {
     const error = new ProductError('MIGRATION.POLICY_MISMATCH', 'The policies differ.', {
       why: 'The ref declares a policy the database lacks.',
       fix: 'Apply the policy by hand.',
@@ -746,7 +747,6 @@ describe('failureReasons', () => {
         code: 'MIGRATION.POLICY_MISMATCH',
         summary: 'The policies differ.',
         why: 'The ref declares a policy the database lacks.',
-        fix: 'Apply the policy by hand.',
         nextActions: [
           'Apply it: prisma db migrate --to prod',
           'Read about policies: https://docs.example/policies',
@@ -793,6 +793,53 @@ describe('failureReasons', () => {
         },
       },
     ]);
+  });
+
+  test("an error whose fix is the prose copy of its next actions keeps only the next actions, so its advice prints once, as the ORM's own CLI prints it", () => {
+    const recovery =
+      "Make the ref match the database, or have whoever owns the database apply the ref's policies.";
+    const error = new ProductError(
+      'MIGRATION.POLICY_MISMATCH',
+      "The ref's policies differ from the database's",
+      {
+        why: 'prod declares change: migrate; the database has change: migrate, reconcile.',
+        fix: recovery,
+        nextActions: [{ kind: 'user-choice', label: recovery }],
+      },
+    );
+
+    const [reason] = failureReasons(Cause.fail(error));
+
+    expect(reason?.fix).toBeUndefined();
+    expect(reason?.nextActions).toEqual([recovery]);
+    expect(
+      failureReasonsText(reason === undefined ? [] : [reason]).split(`→ ${recovery}`),
+    ).toHaveLength(2);
+  });
+
+  test('a fix with no next actions is kept', () => {
+    const [reason] = failureReasons(
+      Cause.fail(new ProductError('A.B', 'summary', { fix: 'Do this.' })),
+    );
+
+    expect(reason?.fix).toBe('Do this.');
+  });
+
+  test('a structured error below an unstructured wrapper is still the cause', () => {
+    class Wrapped extends Data.TaggedError('Wrapped')<{
+      readonly message: string;
+      readonly cause: unknown;
+    }> {}
+    const structured = new ProductError('MIGRATION.UNKNOWN_REF', 'Unknown ref "prod"');
+    const error = new Wrapped({
+      message: 'the provider failed',
+      cause: new Error('a plain wrapper', { cause: structured }),
+    });
+
+    const [reason] = failureReasons(Cause.fail(error));
+
+    expect(reason?.tag).toBe('Wrapped');
+    expect(reason?.cause?.code).toBe('MIGRATION.UNKNOWN_REF');
   });
 
   test('a cause chain that loops back on itself ends instead of recursing forever', () => {

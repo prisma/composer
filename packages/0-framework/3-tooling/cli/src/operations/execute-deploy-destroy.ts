@@ -253,11 +253,6 @@ function reporterEnv(
   return env;
 }
 
-/** `failingStep` is capped at 500 by the platform; truncating here keeps a long code from costing the whole report. */
-function truncate(value: string, limit: number): string {
-  return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
-}
-
 /** An interrupted converge — reported as `cancelled`, never as `failed`. */
 function wasInterrupted(failure: CliStructuredError): boolean {
   return failure.code === 'DEPLOY.INTERRUPTED';
@@ -289,7 +284,7 @@ async function finishReporters(
         await reporter.finish({
           ok: outcome.ok,
           cancelled: outcome.cancelled,
-          failingStep: failure === undefined ? undefined : truncate(failure.code, 500),
+          failingStep: failure?.code,
           errorMessage: failure?.message,
           errorMessageWithin: (limit) =>
             failure === undefined

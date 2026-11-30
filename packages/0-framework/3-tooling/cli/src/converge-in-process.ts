@@ -188,7 +188,7 @@ function nextActionLines(error: Record<PropertyKey, unknown>): readonly string[]
   });
 }
 
-/** The fields a structured error carries beyond its tag and message. */
+/** The fields a structured error carries beyond its tag and message. Its `fix` is kept only when it has no next actions, since a structured error's `fix` is then the prose copy of them, as the ORM's own CLI treats it. */
 function structuredFields(
   error: Record<PropertyKey, unknown> & { readonly code: string; readonly message: string },
 ): Omit<ConvergeFailureReason, 'tag' | 'message' | 'cause'> {
@@ -200,21 +200,23 @@ function structuredFields(
     code: error.code,
     summary: error.message,
     ...(why === undefined ? {} : { why }),
-    ...(fix === undefined || fix === why ? {} : { fix }),
+    ...(fix === undefined || fix === why || nextActions.length > 0 ? {} : { fix }),
     ...(nextActions.length === 0 ? {} : { nextActions }),
     ...(docsUrl === undefined ? {} : { docsUrl }),
   };
 }
 
-/** The reason for the error's cause, when that cause is structured: an unstructured cause's text is usually already in the error's own message. */
+/** The reason for the first structured error in the error's cause chain, past any unstructured wrappers: an unstructured cause's text is usually already in the message that wraps it. */
 function structuredCause(
   error: Record<PropertyKey, unknown>,
   seen: ReadonlySet<unknown>,
 ): Pick<ConvergeFailureReason, 'cause'> {
-  const cause = error['cause'];
-  return isStructuredError(cause) && !seen.has(cause)
-    ? { cause: reasonOf(cause, new Set([...seen, cause])) }
-    : {};
+  const visited = new Set(seen);
+  for (let cause = error['cause']; isRecord(cause) && !visited.has(cause); cause = cause['cause']) {
+    if (isStructuredError(cause)) return { cause: reasonOf(cause, new Set([...visited, cause])) };
+    visited.add(cause);
+  }
+  return {};
 }
 
 function reasonOf(error: unknown, seen: ReadonlySet<unknown>): ConvergeFailureReason {
