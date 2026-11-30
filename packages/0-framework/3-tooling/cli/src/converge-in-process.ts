@@ -56,11 +56,6 @@ export interface ConvergeRequest {
   readonly output?: ((text: string) => void) | undefined;
 }
 
-/**
- * A next action as data, in the shape of the CLI engine's `NextAction` (`@prisma/cli-engine/protocol`).
- * Declared here so the published types name no engine package; `converge-contract.test-d.ts`
- * keeps it identical to the engine's.
- */
 /** The kinds of next action the CLI engine's protocol knows. */
 export const NEXT_ACTION_KINDS = [
   'run-command',
@@ -70,6 +65,11 @@ export const NEXT_ACTION_KINDS = [
   'done',
 ] as const;
 
+/**
+ * A next action as data, in the shape of the CLI engine's `NextAction` (`@prisma/cli-engine/protocol`).
+ * Declared here so the published types name no engine package; `converge-contract.test-d.ts`
+ * keeps it identical to the engine's.
+ */
 export interface ConvergeNextAction {
   readonly kind: (typeof NEXT_ACTION_KINDS)[number];
   readonly label: string;
