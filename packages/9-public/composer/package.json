@@ -45,7 +45,7 @@
   },
   "peerDependencies": {
     "arktype": "^2.2.3",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "peerDependenciesMeta": {
     "arktype": {
@@ -66,11 +66,11 @@
     "@internal/node": "workspace:0.40.0",
     "@internal/service-rpc": "workspace:0.40.0",
     "@internal/tsdown-config": "workspace:0.40.0",
-    "@types/node": "^26.0.1",
+    "@types/node": "^26.6.6",
     "tsdown": "^0.22.7",
     "typescript": "^6.0.3",
     "arktype": "^2.2.3",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "license": "Apache-2.0",
   "repository": {

@@ -83,8 +83,8 @@
     "@internal/streams": "workspace:0.40.0",
     "@internal/tsdown-config": "workspace:0.40.0",
     "@prisma/orm-postgres": "8.0.0-rc.25",
-    "@types/bun": "^1.3.13",
-    "@types/node": "^26.0.1",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.6",
     "@types/pg": "^8.20.0",
     "pg": "8.22.0",
     "typescript": "^6.0.3"
