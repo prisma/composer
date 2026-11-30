@@ -3,11 +3,8 @@
  * an indented `why:`, one `→` line per fix and next action, and a `docs:` link. A reason's cause
  * is printed under it, indented.
  */
-import {
-  type ConvergeFailureReason,
-  type ConvergeNextAction,
-  nextActionOf,
-} from './converge-in-process.ts';
+import type { ConvergeFailureReason } from './converge-in-process.ts';
+import { type ConvergeNextAction, nextActionOf } from './next-action.ts';
 
 const INDENT = '  ';
 const WHY_CONTINUATION = '       ';

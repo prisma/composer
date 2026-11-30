@@ -19,6 +19,9 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Logger from 'effect/Logger';
 import { convergeRunning, holdingConvergeProcess } from './converge-process.ts';
+import { type ConvergeNextAction, nextActionOf } from './next-action.ts';
+
+export type { ConvergeNextAction } from './next-action.ts';
 
 /** What `lower()` returns: the stack value `Alchemist.plan` takes. */
 export type LoweredStack = ReturnType<typeof lower>;
@@ -54,30 +57,6 @@ export interface ConvergeRequest {
   readonly onEvent?: ((event: ConvergeEvent) => void) | undefined;
   /** Receives what Alchemy writes to the terminal itself. A throw from it is ignored. Absent means stderr. */
   readonly output?: ((text: string) => void) | undefined;
-}
-
-/** The kinds of next action the CLI engine's protocol knows. */
-export const NEXT_ACTION_KINDS = [
-  'run-command',
-  'open-url',
-  'user-choice',
-  'edit-file',
-  'done',
-] as const;
-
-/**
- * A next action as data, in the shape of the CLI engine's `NextAction` (`@prisma/cli-engine/protocol`).
- * Declared here so the published types name no engine package; `converge-contract.test-d.ts`
- * keeps it identical to the engine's.
- */
-export interface ConvergeNextAction {
-  readonly kind: (typeof NEXT_ACTION_KINDS)[number];
-  readonly label: string;
-  readonly command?: string;
-  readonly commands?: readonly string[];
-  /** The address an `open-url` action sends the user to. */
-  readonly url?: string;
-  readonly reason?: string;
 }
 
 /**
@@ -190,35 +169,6 @@ function isRecord(value: unknown): value is Record<PropertyKey, unknown> {
 function stringField(error: Record<PropertyKey, unknown>, key: string): string | undefined {
   const value = error[key];
   return typeof value === 'string' ? value : undefined;
-}
-
-const KNOWN_KINDS: ReadonlySet<string> = new Set(NEXT_ACTION_KINDS);
-
-function isNextActionKind(kind: unknown): kind is ConvergeNextAction['kind'] {
-  return typeof kind === 'string' && KNOWN_KINDS.has(kind);
-}
-
-/** A next action copied as plain data. A bare string is prose advice, and so is an action of a kind this version does not know; an entry with no label is dropped. */
-export function nextActionOf(action: unknown): ConvergeNextAction | undefined {
-  if (typeof action === 'string') return { kind: 'user-choice', label: action };
-  if (!isRecord(action)) return undefined;
-  const label = stringField(action, 'label');
-  if (label === undefined) return undefined;
-  const kind = action['kind'];
-  const command = stringField(action, 'command');
-  const url = stringField(action, 'url');
-  const reason = stringField(action, 'reason');
-  const commands = action['commands'];
-  return {
-    kind: isNextActionKind(kind) ? kind : 'user-choice',
-    label,
-    ...(command === undefined ? {} : { command }),
-    ...(Array.isArray(commands) && commands.every((entry) => typeof entry === 'string')
-      ? { commands: [...commands] }
-      : {}),
-    ...(url === undefined ? {} : { url }),
-    ...(reason === undefined ? {} : { reason }),
-  };
 }
 
 function nextActionsOf(error: Record<PropertyKey, unknown>): readonly ConvergeNextAction[] {
