@@ -89,23 +89,35 @@ function nextActionWithBin(action: unknown): unknown {
   );
 }
 
-/** `error` with the ORM's `{bin}` placeholder written as `prisma`, which is the CLI Composer's commands run in. */
-function structuredWithBin(error: Error & { readonly code: string }): Error {
+/**
+ * `error` and its cause chain, with the ORM's `{bin}` placeholder written as
+ * `prisma`, the CLI Composer's commands run in, in every structured error of
+ * the chain. Errors that are not structured are copied unchanged, so the
+ * chain stays whole.
+ */
+function withBinInChain(error: unknown, seen: Set<unknown> = new Set()): unknown {
+  if (!(error instanceof Error) || seen.has(error)) return error;
+  seen.add(error);
+  const structured = isStructuredError(error);
+  const cause = error.cause === undefined ? undefined : withBinInChain(error.cause, seen);
   const copy = new Error(
-    String(withBin(error.message)),
-    error.cause === undefined ? undefined : { cause: error.cause },
+    structured ? String(withBin(error.message)) : error.message,
+    cause === undefined ? undefined : { cause },
   );
-  copy.name = error.name;
-  const fields = Object.fromEntries(
-    ['code', 'severity', 'why', 'fix', 'where', 'meta', 'docsUrl'].flatMap((key) => {
-      const value: unknown = Reflect.get(error, key);
-      return value === undefined ? [] : [[key, withBin(value)]];
-    }),
-  );
-  const nextActions: unknown = Reflect.get(error, 'nextActions');
-  return Object.assign(copy, fields, {
-    ...(Array.isArray(nextActions) ? { nextActions: nextActions.map(nextActionWithBin) } : {}),
+  const own = Object.entries(error).flatMap(([key, value]): [string, unknown][] => {
+    if (key === 'cause') return [];
+    if (!structured) return [[key, value]];
+    return [
+      [
+        key,
+        key === 'nextActions' && Array.isArray(value)
+          ? value.map(nextActionWithBin)
+          : withBin(value),
+      ],
+    ];
   });
+  copy.name = error.name;
+  return Object.assign(copy, Object.fromEntries(own));
 }
 
 /**
@@ -114,9 +126,9 @@ function structuredWithBin(error: Error & { readonly code: string }): Error {
  * did not structure, such as a connection that never came up, is kept on the
  * line, since only a structured cause is shown under it.
  */
-function migrationFailure(address: string, targetRef: string, cause: unknown): Error {
+export function migrationFailure(address: string, targetRef: string, cause: unknown): Error {
   const line = `${address}: Composer ran prisma db migrate --to ${targetRef} on this database.`;
-  if (isStructuredError(cause)) return new Error(line, { cause: structuredWithBin(cause) });
+  if (isStructuredError(cause)) return new Error(line, { cause: withBinInChain(cause) });
   const detail = cause instanceof Error ? cause.message : String(cause);
   return new Error(`${line}\n${detail}`, { cause });
 }

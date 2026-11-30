@@ -797,6 +797,59 @@ describe("prismaCloud().nodes['postgres'] — the resource descriptor", () => {
   });
 });
 
+describe("prismaCloud().nodes['postgres'] — a targetRef resolved at deploy", () => {
+  const widgetConfig = path.join(
+    import.meta.dir,
+    'fixtures',
+    'widget-contract',
+    'source',
+    'prisma.config.ts',
+  );
+  const lowerFor = (targetRefOf: (environment: string) => string) => {
+    const root = module('shop', ({ environment, provision }) => {
+      provision(
+        postgres({
+          name: 'pndata',
+          contract: dataContract(widgetContractJson),
+          config: widgetConfig,
+          targetRef: resolve([environment.name], ([name]) => targetRefOf(String(name))),
+        }),
+      );
+      return {};
+    });
+    const graph = Load(root, { id: 'shop', environment: { name: 'production' } });
+    const ctx = {
+      id: 'shop.pndata',
+      address: 'shop.pndata',
+      node: graph.nodes.find((n) => n.id === 'shop.pndata')?.node,
+      graph,
+      application: {
+        projectId: 'shop-project#cloud-id',
+        branchId: undefined,
+        defaultBranchId: 'br_default',
+        branchless: false,
+      },
+      opts: {},
+    } as unknown as LowerContext;
+    return runAsync<LoweredResult>(
+      resourceDescriptorOf(prismaCloud({ workspaceId: 'ws_1' }), 'postgres')(ctx),
+    );
+  };
+
+  test('a targetRef computed from the environment name reaches the migration as the resolved name', async () => {
+    const before = recorded.pnMigrate.length;
+
+    await lowerFor((name) => (name === 'dev' ? '@contract' : name));
+
+    const props = recorded.pnMigrate[before]?.[1] as Record<string, unknown> | undefined;
+    expect(props?.['targetRef']).toBe('production');
+  });
+
+  test('a targetRef that resolves to @empty fails the deploy, naming the database', async () => {
+    await expect(lowerFor(() => '@empty')).rejects.toThrow('shop.pndata: targetRef "@empty"');
+  });
+});
+
 describe("prismaCloud().nodes['credentials'] — the resource descriptor", () => {
   test('reports NO entities — a minted keypair is secret material, and an entity is built to be printed', () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });

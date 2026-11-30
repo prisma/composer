@@ -244,6 +244,41 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
     expect(advice).not.toContain('{bin}');
   });
 
+  test("a database whose marker is outside the migration graph fails with the ORM's MIGRATION.MARKER_MISMATCH, its why and next actions, and no advice of Composer's", async () => {
+    const url = await freshDatabase();
+    await migrate(url, '@contract');
+    const otherGraph = fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-pn-other-'));
+    try {
+      const refused = await failureOf(() =>
+        applyOrmMigration({
+          address: 'shop.db',
+          url,
+          contractJson: gadgetContractJson,
+          migrationsDir: otherGraph,
+          configPath,
+          targetRef: '@contract',
+          retry: { attempts: 1 },
+        }),
+      );
+
+      expect(refused.message).toBe(
+        'shop.db: Composer ran prisma db migrate --to @contract on this database.',
+      );
+      const cause = structuredCause(refused) as ReturnType<typeof structuredCause> & {
+        readonly why?: string;
+      };
+      expect(cause.code).toBe('MIGRATION.MARKER_MISMATCH');
+      expect(cause.why).toContain(widgetHash);
+      expect(cause.nextActions?.map(({ command }) => command)).toContain(
+        `prisma db update --config ${path.relative(process.cwd(), configPath)} --db <url>`,
+      );
+      expect(JSON.stringify(refused.cause)).not.toMatch(/\{bin\}|Iterating locally|only replays/);
+      expect((await readMarker(url))?.storageHash).toBe(widgetHash);
+    } finally {
+      fs.rmSync(otherGraph, { recursive: true, force: true });
+    }
+  });
+
   test("a ref that cannot be read fails with the ORM's error, with prisma in its advice", async () => {
     const url = await freshDatabase();
 
