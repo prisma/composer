@@ -206,6 +206,20 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
     await migrate(url, 'locked');
   });
 
+  test('a new database whose ref declares policies other than the defaults fails its first deploy, until the owner applies them', async () => {
+    await writeRef(refsDir, 'locked-from-start', {
+      hash: widgetHash,
+      invariants: [],
+      policies: { change: ['migrate'] },
+    });
+    const url = await freshDatabase();
+
+    const refused = await failureOf(() => migrate(url, 'locked-from-start'));
+
+    expect(structuredCause(refused).code).toBe('MIGRATION.POLICY_MISMATCH');
+    expect(await readMarker(url)).toBeNull();
+  });
+
   test("a failure's advised re-run carries --to <targetRef>, and the ORM's {bin} reads prisma", async () => {
     const invariant = 'never-holds';
     const ops = [

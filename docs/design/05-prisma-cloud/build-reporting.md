@@ -41,10 +41,7 @@ The CLI calls the hook three times:
    `projectId` and, for an environment other than `production`, `branchId`,
    and submits the declared application topology to the environment's Branch
    (the default Branch for `production`). The topology's content hash rides the same update.
-3. **`finish`** — on every exit path: success, structured failure, a thrown
-   defect (`DEPLOY.UNEXPECTED`), and an interrupt. It sets the terminal
-   `state` (`succeeded`, `failed` or `cancelled`), `failingStep` (Composer's
-   error code, capped at 500 characters) and `errorMessage` (capped at 5000).
+3. **`finish`** — on every exit path: success, structured failure, a thrown defect (`DEPLOY.UNEXPECTED`), and an interrupt. It sets the terminal `state` (`succeeded`, `failed` or `cancelled`), `failingStep` (Composer's error code, cut to 500 characters) and `errorMessage`. The platform holds at most 5000 characters of `errorMessage`, so a longer failure is shortened by cutting the middle of its longest `why`, keeping the next actions at the end; the reporter asks the run's outcome for a copy of that length.
 
 The session also hands the apply its environment through `childEnv()`: `PRISMA_BUILD_ID`, so reporting inside the apply finds the run. `deploy` runs the apply in its own process and sets these variables in `process.env` for the length of the apply ([ADR-0066](../90-decisions/ADR-0066-deploy-runs-alchemy-in-process.md)).
 

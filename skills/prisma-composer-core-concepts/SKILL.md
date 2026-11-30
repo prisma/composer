@@ -331,7 +331,8 @@ Two kinds of Postgres dependency:
    `prisma contract emit`) is referenced by both the dependency end
    (`deps: { db: postgres(catalogData) }`) and the resource end, which also
    names the `prisma.config.ts` path so the deploy's migration step can
-   reload the emitted `contract.json` and find `migrations/`.
+   reload the emitted `contract.json` and find `migrations/`, and the required
+   `targetRef`, the ref every deploy migrates the database to (below).
    Client options never go on the dependency declaration. A contract that
    uses an extension type (for example `pgvector.Vector(length: 1024)`)
    needs the pack's runtime extension when the client is built:
@@ -345,32 +346,36 @@ Two kinds of Postgres dependency:
    with `binding.client` instead, the first access throws
    "Contract requires extension pack(s) 'pgvector'".
 
-**Deploys are replay-only**: they apply the migrations committed under
-`migrations/` and never create schema themselves. Every schema change,
-including the first schema of a new database, follows one loop:
+**Every deploy and every `prisma dev` converge runs the ORM's migrate** for each ORM database: the equivalent of `prisma db migrate --to <targetRef>` against the database Composer provisioned, whether or not anything changed. The ORM decides what is pending; with nothing pending it applies nothing and no service is redeployed. A deploy only migrates: it never runs `db update`, `db init` or `db sign`, and never creates schema from the contract.
+
+`targetRef` is required on the resource end. It takes a ref name (a committed `migrations/app/refs/<name>.json`) or `@contract`, the contract this commit emits. An app that deploys to environments computes it from the environment name:
+
+```ts
+postgres({
+  name: 'database',
+  contract: catalogData,
+  config: './prisma.config.ts',
+  targetRef: resolve([environment.name], ([name]) => (name === 'dev' ? '@contract' : name)),
+});
+```
+
+`@empty`, `@db`, a contract hash or a migration directory name is refused. A Module that provisions its own ORM database targets `'@contract'`: its migrations ship inside its package, so the app cannot commit refs for it, and a Module that copies the app's `resolve([environment.name], …)` pattern makes the app's first `production` deploy fail with the ORM's `MIGRATION.UNKNOWN_REF`. The `prisma.config.ts` names no database (no `db.connection`); the deploy passes the ORM the one it provisioned. Per-PR environments need one ref rule for all of them (such as a shared `preview` ref, or `'@contract'`); an environment with no ref file fails with the ORM's `MIGRATION.UNKNOWN_REF`.
+
+The loop for every schema change, including a new database's first schema:
 
 1. Edit `contract.prisma`.
 2. `prisma contract emit` regenerates `contract.json` + `contract.d.ts`.
-3. `prisma migration plan --name <slug>` authors the migration (on an empty
-   graph this authors the baseline).
-4. Commit `migrations/` with the change, then deploy. A fresh database
-   replays the whole path from empty.
+3. `prisma migration plan --name <slug>` authors the migration (on an empty graph this authors the baseline).
+4. `prisma migration ref set <environment> <newest migration directory>` for each environment the change should reach.
+5. Commit `migrations/`, then deploy. A fresh database replays the whole path from empty.
 
-Every service that uses the database deploys only after its migration
-completes: a failed migration means the new code does not ship. The old
-code serves against the new schema until the new deployment is live, so
-keep each migration compatible with the code it replaces.
+A deploy moves the database to its ref, not to the code: a ref may trail the contract on purpose, and moving it is the user's job in the pull request that changes the contract. Every service that uses the database deploys only after its migration completes: a failed migration means the new code does not ship. The old code serves against the new schema until the new deployment is live, so keep each migration compatible with the code it replaces.
 
-If no authored path reaches the target contract, deploy (and `dev` against a
-stale local database) refuses with `MIGRATION_PATH_NOT_FOUND`; its message
-lists the two ways out: author the missing migration, or, when iterating
-against a local
-database only, `prisma db update`. The tracked migration resource persists only
-compact contract identity in deploy state; if the emitted contract artifact
-named by `prisma.config.ts` is missing, unreadable, or no longer matches the
-declared `dataContract(...)` value, deploy fails before touching the database.
-Never skip step 3 before a deploy. See `examples/store/modules/catalog` for the
-complete pattern.
+A failed migration fails the deploy with one Composer line, `<address>: Composer ran prisma db migrate --to <targetRef> on this database.`, and the ORM's own structured error under it: code, summary, `why`, next actions and docs link. Follow the ORM's advice; Composer adds none. Its advised commands repeat `--to <targetRef>`. Composer raises its own errors only before the ORM runs: the emitted contract `prisma.config.ts` names is missing or unreadable, has no storage hash, or differs from the declared `dataContract(...)` value.
+
+When a ref declares policies that differ from the database's (a new database has the ORM's defaults), every deploy fails with the ORM's `MIGRATION.POLICY_MISMATCH` and changes nothing. A deploy never changes policies. Applying them is the database owner's decision, made by hand: `prisma db migrate --to <ref> --permit-policy-change --db <url>`, with the URL from the Prisma Console (or `prisma dev url <address>` locally, while `prisma dev` runs). Do not run that command, or edit a ref's policies, to get a deploy past the refusal: say what the ORM reported and leave the decision to the owner.
+
+Upgrading an app from before `targetRef` was required: add `targetRef` to each `postgres({ ... })`, commit a ref per deployed environment with `prisma migration ref set <environment> <newest migration directory>`, and remove placeholder `db.connection` entries from `prisma.config.ts`. See `examples/orm-demo` for an app and `examples/store/modules/catalog` for a Module.
 
 ## Deploy model: converge, don't script
 
@@ -465,9 +470,9 @@ environment as production, so deploy and destroy refuse it with
 
 **The engine underneath is alchemy.** Convergence is executed by [alchemy](https://alchemy.run), a third-party infrastructure-as-code engine that arrives as an ordinary, exactly-pinned npm dependency of `@prisma/composer` (2.0.0-beta.87 at this library version). Your code never imports or configures it; consult alchemy's own docs for the engine itself. What matters operationally:
 
-`prisma deploy` runs alchemy inside the `prisma` process through alchemy's programmatic API: no generated file and no child process. Its progress prints as one step per resource, and a failure is `DEPLOY.ENGINE_FAILED` carrying the engine's own errors (credentials redacted, capped at 1000 characters), or `DEPLOY.INTERRUPTED` after Ctrl-C, which releases the environment's lease. `prisma dev` runs alchemy in the `prisma` process too, each converge in a new worker thread, so an edit to your app definition applies on the next rebuild. Three kinds of edit need `prisma dev` restarted, and it says so: adding or removing a node, making the root pass on an input field it did not pass on at start, and changing which platform variables the app reads. The `destroy` operation runs alchemy inside the process that calls it, the same way as deploy. The alchemy that runs is the one installed beside the app's `@prisma/composer`, so the app needs no direct `alchemy` dependency, and no global Alchemy installation is needed.
+`prisma deploy` runs alchemy inside the `prisma` process through alchemy's programmatic API: no generated file and no child process. Its progress prints as one step per resource, and a failure is `DEPLOY.ENGINE_FAILED` carrying the engine's own errors whole, with credentials redacted, or `DEPLOY.INTERRUPTED` after Ctrl-C, which releases the environment's lease. `prisma dev` runs alchemy in the `prisma` process too, each converge in a new worker thread, so an edit to your app definition applies on the next rebuild. Three kinds of edit need `prisma dev` restarted, and it says so: adding or removing a node, making the root pass on an input field it did not pass on at start, and changing which platform variables the app reads. The `destroy` operation runs alchemy inside the process that calls it, the same way as deploy. The alchemy that runs is the one installed beside the app's `@prisma/composer`, so the app needs no direct `alchemy` dependency, and no global Alchemy installation is needed.
 
-1. No command writes a stack file or starts the alchemy CLI. An engine failure surfaces as `DEPLOY.ENGINE_FAILED` carrying the engine's own errors (credentials redacted, capped at 1000 characters), for deploy and destroy alike.
+1. No command writes a stack file or starts the alchemy CLI. An engine failure surfaces as `DEPLOY.ENGINE_FAILED` carrying the engine's own errors whole, credentials redacted, for deploy and destroy alike. A structured error, such as the ORM's, keeps its code, `why`, next actions, docs link and the structured error it was caused by: they print in the shared error layout, and are data in `failure.meta.reasons`, in the `--report` file's `failure.reasons` and on `prisma dev`'s `converge-failed` events. Only the copy sent to the Prisma Cloud build is shortened, to 5000 characters, by cutting the middle of the longest `why`.
 2. Destroy runs the same preparation as deploy, assembly included, so **an app must be built before it can be torn down**.
 3. alchemy is why the `effect` pin exists: it resolves the `effect`
    constellation, and a hoisted newer `effect` halts every command (failure
@@ -720,8 +725,7 @@ today the blocks above plus your own Modules are the whole set, so verify a
    address below the root, such as `a.b`, has 3 characters. A service
    whose name equals its enclosing Module's reads as `shop.auth.auth` unless
    given an explicit `id`.
-8. **`MIGRATION_PATH_NOT_FOUND`**: see Databases above; author the missing
-   migration, don't skip the plan step.
+8. **A migration failure is the ORM's error**: see Databases above. Follow the ORM's advice, author the missing migration rather than skipping the plan step, and move the environment's ref with the change.
 9. **Date/time columns hand back `Temporal.*` values on read.** Bun and
    stock Node ship no global `Temporal`, so a service with `DateTime`
    contract columns compiles and deploys, then fails on the first timestamp

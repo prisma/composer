@@ -392,17 +392,7 @@ migrated, as the record's rewrite to full addresses did before it.
   the lowest free port instead, and `prisma dev` prints
   `[dev] service "<address>" now uses port <new>: its previous port <old> is in use`
   (`database "<address>"` for a database).
-- **Redeploying a re-created instance.** A re-created instance starts empty,
-  and a warm start's converge changes nothing, so Alchemy would never call the
-  providers. The `Deployment` provider's diff asks for an update when its
-  instance does not run the recorded artifact, the `App` provider's when its
-  instance's URL changed, and the `Database` and `Bucket` providers' when the
-  recorded instance is not the one they created, so dependents and access
-  keys follow. A database created again keeps its URL when it gets its old
-  port, so the local `OrmMigration` provider's diff reads the database's
-  migration marker and asks for an update whenever it is not at the target;
-  the committed migrations then replay as on a fresh start. That read is one
-  connection per database per converge.
+- **Redeploying a re-created instance.** A re-created instance starts empty, and a warm start's converge changes nothing, so Alchemy would never call the providers. The `Deployment` provider's diff asks for an update when its instance does not run the recorded artifact, the `App` provider's when its instance's URL changed, and the `Database` and `Bucket` providers' when the recorded instance is not the one they created, so dependents and access keys follow. Otherwise the `Deployment` provider's diff compares only what the deployment runs (artifact, triggers, port mapping) and leaves out its `app` prop, which carries the ordering edges to the services and migrations it waits for and is unresolved while planning, so an unchanged converge leaves the deployment alone. The `OrmMigration` step runs on every converge, as on every deploy: it runs the ORM's migrate to the database's `targetRef`, which under `prisma dev` is usually `@contract`, and the ORM applies whatever is pending, so a database created again empty is migrated from empty.
 - **A removed service.** Deleting its `App` resource deletes its instance and
   its entry.
 - **When `prisma dev` ends** (Ctrl-C, SIGTERM, a failure), the attachment's
@@ -485,7 +475,7 @@ semantics):
 | `ServiceKey` | **unchanged** — mints locally, persists in state |
 | `S3Credentials` | **unchanged** — mints locally, persists in state |
 | `PgWarm` | **unchanged** — real `select 1` against the local URL |
-| `OrmMigration` | real migrations against the local URL, as deployed; locally its diff also asks for an update whenever the database is not at the target by its marker, so a database created again empty is migrated |
+| `OrmMigration` | **unchanged** — the ORM's migrate to the node's `targetRef` against the local URL, on every converge, as deployed; a failure is the ORM's error under one Composer line, and the rebuild's `converge-failed` event carries it in `reasons` |
 
 Because module-backed kinds (storage, streams, email) lower to compute services
 plus databases, they run their **real service code** locally against local
@@ -633,6 +623,7 @@ The design's founding claim was proven against open-chat — a real, pre-existin
   startup and needs its rebuilds triggered manually.
 - **A topology edit reconverges, but the session's own view of the app is
   the one it started with.** The main thread imports the entry module once, so after an edit to `module.ts` or a `service.ts` the converge's worker thread (which imports the app again) converges the new wiring while the session keeps the graph, the bundles and the dev servers it loaded. Edits that keep the set of nodes and the platform variables the app reads — wiring, inputs, bindings — apply fully; adding or removing a node, or passing on a root input field the first Load did not read, fails the rebuild and needs `prisma dev` restarted, and a changed read of a platform variable pauses rebuilds until then.
+- **An ORM database migrates to its `targetRef` on every converge.** `prisma dev` runs as the environment `dev`, so an app that computes `targetRef` from the environment name, `resolve([environment.name], ([name]) => (name === 'dev' ? '@contract' : name))`, migrates its local database to the contract it just emitted; an app that names a ref under `dev` needs that ref committed. A migration the ORM refuses fails the rebuild with the ORM's error under one Composer line, and the running app is left as it was. A ref whose policies differ from the local database's is refused the same way as in a deploy; the database's owner (locally, the developer) applies them with `prisma db migrate --to <ref> --permit-policy-change --db <url>`, taking the URL from `prisma dev url <address>` while `prisma dev` runs.
 - **App-owned migrations are not run by `dev`** (by design — ADR-0022, spec
   § 4's `OrmMigration` line is for framework-run migrations only). An app that
   runs its own migrations (e.g. via `prisma db init`, like the
