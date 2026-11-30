@@ -61,8 +61,17 @@ export interface ConvergeRequest {
  * Declared here so the published types name no engine package; `converge-contract.test-d.ts`
  * keeps it identical to the engine's.
  */
+/** The kinds of next action the CLI engine's protocol knows. */
+export const NEXT_ACTION_KINDS = [
+  'run-command',
+  'open-url',
+  'user-choice',
+  'edit-file',
+  'done',
+] as const;
+
 export interface ConvergeNextAction {
-  readonly kind: 'run-command' | 'open-url' | 'user-choice' | 'edit-file' | 'done';
+  readonly kind: (typeof NEXT_ACTION_KINDS)[number];
   readonly label: string;
   readonly command?: string;
   readonly commands?: readonly string[];
@@ -183,20 +192,14 @@ function stringField(error: Record<PropertyKey, unknown>, key: string): string |
   return typeof value === 'string' ? value : undefined;
 }
 
-const NEXT_ACTION_KINDS: ReadonlySet<string> = new Set([
-  'run-command',
-  'open-url',
-  'user-choice',
-  'edit-file',
-  'done',
-]);
+const KNOWN_KINDS: ReadonlySet<string> = new Set(NEXT_ACTION_KINDS);
 
 function isNextActionKind(kind: unknown): kind is ConvergeNextAction['kind'] {
-  return typeof kind === 'string' && NEXT_ACTION_KINDS.has(kind);
+  return typeof kind === 'string' && KNOWN_KINDS.has(kind);
 }
 
-/** A provider's next action copied as plain data. A bare string is prose advice; an entry with no label is dropped. */
-function nextActionOf(action: unknown): ConvergeNextAction | undefined {
+/** A next action copied as plain data. A bare string is prose advice, and so is an action of a kind this version does not know; an entry with no label is dropped. */
+export function nextActionOf(action: unknown): ConvergeNextAction | undefined {
   if (typeof action === 'string') return { kind: 'user-choice', label: action };
   if (!isRecord(action)) return undefined;
   const label = stringField(action, 'label');

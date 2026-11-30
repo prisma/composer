@@ -5,8 +5,8 @@ import {
   failureReasonsIn,
   failureReasonsText,
   failureReasonsTextWithin,
-  isConvergeFailureReason,
   mapFailureReasonText,
+  readFailureReason,
 } from '../failure-reasons.ts';
 
 const ormError: ConvergeFailureReason = {
@@ -115,29 +115,44 @@ describe('mapFailureReasonText', () => {
   });
 });
 
-describe('isConvergeFailureReason', () => {
-  test('accepts a reason with structured fields and a cause', () => {
-    expect(isConvergeFailureReason(composerLine)).toBe(true);
+describe('readFailureReason', () => {
+  test('reads a reason with structured fields and a cause back unchanged', () => {
+    expect(readFailureReason(composerLine)).toEqual(composerLine);
   });
 
-  test('rejects a reason whose fields have the wrong types, at any depth', () => {
-    expect(isConvergeFailureReason({ tag: 'X' })).toBe(false);
-    expect(isConvergeFailureReason({ tag: 'X', message: 'm', why: 1 })).toBe(false);
-    expect(isConvergeFailureReason({ tag: 'X', message: 'm', nextActions: [{}] })).toBe(false);
-    expect(isConvergeFailureReason({ tag: 'X', message: 'm', nextActions: ['prose'] })).toBe(false);
+  test('a reason with no string tag and message is not a reason', () => {
+    expect(readFailureReason({ tag: 'X' })).toBeUndefined();
+    expect(readFailureReason('X')).toBeUndefined();
+  });
+
+  test('reads what a newer writer may add leniently: an unknown kind is advice, malformed fields and causes are left out', () => {
     expect(
-      isConvergeFailureReason({
-        tag: 'X',
+      readFailureReason({
+        tag: 'X.Y',
         message: 'm',
-        nextActions: [{ kind: 'run-command', label: 'l', commands: [1] }],
+        why: 1,
+        nextActions: [
+          { kind: 'a-kind-from-a-newer-engine', label: 'Do the new thing', command: 'prisma new' },
+          {},
+          'prose',
+          { kind: 'run-command', label: 'l', commands: [1] },
+        ],
+        cause: { tag: 'X' },
       }),
-    ).toBe(false);
-    expect(isConvergeFailureReason({ ...composerLine, cause: { tag: 'X' } })).toBe(false);
+    ).toEqual({
+      tag: 'X.Y',
+      message: 'm',
+      nextActions: [
+        { kind: 'user-choice', label: 'Do the new thing', command: 'prisma new' },
+        { kind: 'user-choice', label: 'prose' },
+        { kind: 'run-command', label: 'l' },
+      ],
+    });
   });
 
   test('failureReasonsIn reads the reasons a failure carries, and nothing from a meta without them', () => {
     expect(failureReasonsIn({ reasons: [composerLine] })).toEqual([composerLine]);
-    expect(failureReasonsIn({ reasons: [{ tag: 1 }] })).toEqual([]);
+    expect(failureReasonsIn({ reasons: [{ tag: 1 }, composerLine] })).toEqual([composerLine]);
     expect(failureReasonsIn(undefined)).toEqual([]);
   });
 });

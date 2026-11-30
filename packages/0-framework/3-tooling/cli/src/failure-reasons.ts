@@ -3,7 +3,11 @@
  * an indented `why:`, one `→` line per fix and next action, and a `docs:` link. A reason's cause
  * is printed under it, indented.
  */
-import type { ConvergeFailureReason, ConvergeNextAction } from './converge-in-process.ts';
+import {
+  type ConvergeFailureReason,
+  type ConvergeNextAction,
+  nextActionOf,
+} from './converge-in-process.ts';
 
 const INDENT = '  ';
 const WHY_CONTINUATION = '       ';
@@ -80,42 +84,39 @@ function isRecord(value: unknown): value is Record<PropertyKey, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function isOptionalString(value: unknown): boolean {
-  return value === undefined || typeof value === 'string';
+function optionalString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
 }
 
-const NEXT_ACTION_KINDS: ReadonlySet<unknown> = new Set([
-  'run-command',
-  'open-url',
-  'user-choice',
-  'edit-file',
-  'done',
-]);
-
-function isConvergeNextAction(value: unknown): value is ConvergeNextAction {
-  if (!isRecord(value)) return false;
-  const commands = value['commands'];
-  return (
-    NEXT_ACTION_KINDS.has(value['kind']) &&
-    typeof value['label'] === 'string' &&
-    ['command', 'url', 'reason'].every((key) => isOptionalString(value[key])) &&
-    (commands === undefined ||
-      (Array.isArray(commands) && commands.every((entry) => typeof entry === 'string')))
+/**
+ * `value` read back as a reason, or `undefined` when it has no string tag and message. It reads
+ * leniently, as the side that wrote it may be a newer version: a next action of an unknown kind
+ * is prose advice, a malformed field or next action is left out, and so is a malformed cause.
+ */
+export function readFailureReason(value: unknown): ConvergeFailureReason | undefined {
+  if (!isRecord(value)) return undefined;
+  const { tag, message } = value;
+  if (typeof tag !== 'string' || typeof message !== 'string') return undefined;
+  const fields = Object.fromEntries(
+    ['code', 'summary', 'why', 'fix', 'docsUrl'].flatMap((key) => {
+      const field = optionalString(value[key]);
+      return field === undefined ? [] : [[key, field]];
+    }),
   );
-}
-
-export function isConvergeFailureReason(value: unknown): value is ConvergeFailureReason {
-  if (!isRecord(value)) return false;
-  const nextActions = value['nextActions'];
-  const cause = value['cause'];
-  return (
-    typeof value['tag'] === 'string' &&
-    typeof value['message'] === 'string' &&
-    ['code', 'summary', 'why', 'fix', 'docsUrl'].every((key) => isOptionalString(value[key])) &&
-    (nextActions === undefined ||
-      (Array.isArray(nextActions) && nextActions.every(isConvergeNextAction))) &&
-    (cause === undefined || isConvergeFailureReason(cause))
-  );
+  const actions = Array.isArray(value['nextActions'])
+    ? value['nextActions'].flatMap((action) => {
+        const read = nextActionOf(action);
+        return read === undefined ? [] : [read];
+      })
+    : [];
+  const cause = readFailureReason(value['cause']);
+  return {
+    tag,
+    message,
+    ...fields,
+    ...(actions.length === 0 ? {} : { nextActions: actions }),
+    ...(cause === undefined ? {} : { cause }),
+  };
 }
 
 /** The reasons a failure's `meta` carries; empty when it carries none. */
@@ -123,7 +124,11 @@ export function failureReasonsIn(
   meta: Readonly<Record<string, unknown>> | undefined,
 ): readonly ConvergeFailureReason[] {
   const reasons = meta?.['reasons'];
-  return Array.isArray(reasons) && reasons.every(isConvergeFailureReason) ? reasons : [];
+  if (!Array.isArray(reasons)) return [];
+  return reasons.flatMap((reason) => {
+    const read = readFailureReason(reason);
+    return read === undefined ? [] : [read];
+  });
 }
 
 function truncate(text: string, limit: number): string {
