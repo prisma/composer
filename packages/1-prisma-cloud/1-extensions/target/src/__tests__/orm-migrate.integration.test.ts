@@ -303,9 +303,11 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
       };
       expect(cause.code).toBe('MIGRATION.MARKER_MISMATCH');
       expect(cause.why).toContain(widgetHash);
-      expect(cause.nextActions?.map(({ command }) => command)).toContain(
-        `prisma db update --config ${path.relative(process.cwd(), configPath)} --db <url>`,
-      );
+      const dbUpdate = cause.nextActions
+        ?.map(({ command }) => command ?? '')
+        .find((command) => command.startsWith('prisma db update --config '));
+      expect(dbUpdate).toContain(configPath);
+      expect(dbUpdate?.endsWith(' --db <url>')).toBe(true);
       expect(JSON.stringify(refused.cause)).not.toMatch(/\{bin\}|Iterating locally|only replays/);
       expect((await readMarker(url))?.storageHash).toBe(widgetHash);
     } finally {

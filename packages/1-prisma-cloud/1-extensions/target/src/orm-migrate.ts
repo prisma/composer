@@ -9,7 +9,6 @@
  * deploy descriptors and this package's tests, never by the authoring entry.
  */
 
-import * as path from 'node:path';
 import { isStructuredError } from '@internal/foundation/errors';
 import { createPostgresControlClient } from '@prisma/orm-postgres/control';
 import { readRef } from '@prisma/orm-toolchain/migration-tools/refs';
@@ -193,7 +192,6 @@ async function runMigration(opts: {
         opts.targetRef,
       )
     : undefined;
-  const cwd = process.cwd();
   const client = createPostgresControlClient({
     connection: normalizeSslMode(opts.url),
     extensions: opts.extensionPacks ?? [],
@@ -204,8 +202,8 @@ async function runMigration(opts: {
       contract: opts.contractJson,
       migrationsDir: opts.migrationsDir,
       invocation: {
-        cwd,
-        configPath: path.relative(cwd, opts.configPath) || opts.configPath,
+        cwd: process.cwd(),
+        configPath: opts.configPath,
         dbGiven: true,
         rerunArgs: ['--to', opts.targetRef],
         ...(named ? { targetRef: opts.targetRef } : {}),
