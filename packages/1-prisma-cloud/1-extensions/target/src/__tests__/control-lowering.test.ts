@@ -709,6 +709,7 @@ describe("prismaCloud().nodes['postgres'] — the resource descriptor", () => {
   test('production: the Database attaches the default Branch; the migration persists compact contract attestation on its warmed url', async () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const node = postgres({
+      targetRef: '@contract',
       name: 'pndata',
       contract: dataContract(widgetContractJson),
       config: widgetConfig,
@@ -746,12 +747,12 @@ describe("prismaCloud().nodes['postgres'] — the resource descriptor", () => {
     expect(migrateId).toBe('shop.pndata.migration');
     expect(persisted['url']).toBe('postgres://shop.pndata.connection');
     expect(persisted['currentContractHash']).toBe(widgetContractJson.storage.storageHash);
-    expect(persisted['targetHash']).toBe(widgetContractJson.storage.storageHash);
+    expect(persisted['address']).toBe('shop.pndata');
+    expect(persisted['targetRef']).toBe('@contract');
     expect(path.normalize(persisted['migrationsDir'] as string)).toBe(
       path.join(path.dirname(widgetConfig), 'migrations'),
     );
     expect(persisted['configPath']).toBe(widgetConfig);
-    expect(persisted['packHeadRefHashes']).toEqual([]);
     expect('contractJson' in persisted).toBe(false);
     expect(result.entities).toEqual([{ kind: 'postgres-database', id: 'shop.pndata#cloud-id' }]);
   });
@@ -762,6 +763,7 @@ describe("prismaCloud().nodes['postgres'] — the resource descriptor", () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const lower = async (contractJson: unknown) => {
       const node = postgres({
+        targetRef: '@contract',
         name: 'oversized',
         contract: dataContract(contractJson),
         config: widgetConfig,
@@ -3422,6 +3424,7 @@ describe('resource IDs are built from the full address, and each declares the ID
   test('ORM postgres: the Database, Connection, warm-up and migration', async () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const node = postgres({
+      targetRef: '@contract',
       name: 'catalog',
       contract: dataContract(widgetContractJson),
       config: path.join(

@@ -46,7 +46,12 @@ test('dataContract wraps an emitted contract into the orm-postgres kind', () => 
 });
 
 test('{ name, contract, config } yields the resource node carrying the config path', () => {
-  const identity = postgres({ name: 'db', contract: widget, config: './prisma.config.ts' });
+  const identity = postgres({
+    targetRef: '@contract',
+    name: 'db',
+    contract: widget,
+    config: './prisma.config.ts',
+  });
   expectTypeOf(identity).toEqualTypeOf<PostgresResourceNode<typeof widget>>();
   // The config path rides on the node as a string field, sibling to provides.
   expectTypeOf(identity.config).toEqualTypeOf<string>();
@@ -81,8 +86,14 @@ test('clientWith takes the runtime options, less poolOptions', () => {
 test('postgres() takes no options at either end', () => {
   // @ts-expect-error client options go to binding.clientWith, not the declaration
   postgres(widget, { extensions: [pgvectorRuntime] });
+  const identity = {
+    name: 'db',
+    contract: widget,
+    config: './prisma.config.ts',
+    targetRef: '@contract',
+  };
   // @ts-expect-error the resource end takes one argument
-  postgres({ name: 'db', contract: widget, config: './prisma.config.ts' }, { extensions: [] });
+  postgres(identity, { extensions: [] });
 });
 
 const build: BuildAdapter = {
@@ -104,15 +115,20 @@ const consumer = service({
 declare const h: ModuleBuilder;
 
 const widgetRef = h.provision(
-  postgres({ name: 'db', contract: widget, config: './prisma.config.ts' }),
+  postgres({ targetRef: '@contract', name: 'db', contract: widget, config: './prisma.config.ts' }),
   { id: 'db1' },
 );
 const widgetAgainRef = h.provision(
-  postgres({ name: 'db', contract: widgetAgain, config: './prisma.config.ts' }),
+  postgres({
+    targetRef: '@contract',
+    name: 'db',
+    contract: widgetAgain,
+    config: './prisma.config.ts',
+  }),
   { id: 'db2' },
 );
 const gadgetRef = h.provision(
-  postgres({ name: 'db', contract: gadget, config: './prisma.config.ts' }),
+  postgres({ targetRef: '@contract', name: 'db', contract: gadget, config: './prisma.config.ts' }),
   { id: 'db3' },
 );
 

@@ -123,15 +123,3 @@ export async function loadContractJson(contractArtifactPath: string): Promise<un
   );
   return loaded.default;
 }
-
-/**
- * The pack-head identity entries the `OrmMigration` resource folds into its
- * diff key: `"<packId>:<headRefHash>"` — each pack's contract-space head ref,
- * identified by its storage hash — sorted by pack id, so a pack upgrade (or a
- * pack added/removed) produces a distinct deploy step. A pack without a
- * `contractSpace` contributes `"-"` for its head — it declares no migratable
- * space, but its presence still belongs in the key.
- */
-export function packHeadRefHashes(packs: readonly PnExtensionPack[]): readonly string[] {
-  return packs.map((pack) => `${pack.id}:${pack.contractSpace?.headRef.hash ?? '-'}`).sort();
-}

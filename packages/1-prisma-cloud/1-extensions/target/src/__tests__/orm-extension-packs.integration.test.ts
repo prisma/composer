@@ -4,13 +4,9 @@
  * one synthetic pack space (`gadget`, the gadget contract) migrate in ONE
  * `applyOrmMigration` call —
  *
- *   - fresh DB → `migrate`: PN's aggregate pipeline replays the authored
- *     graph of BOTH spaces from empty and signs a marker row per space;
- *   - re-run → the app-space marker says "at target", but with packs declared
- *     the `noop` short-circuit is suppressed: the call reports `migrate` and
- *     PN's per-space path resolution no-ops each up-to-date space;
- *   - without packs the `noop` short-circuit is untouched (the existing
- *     single-space behavior, re-asserted here on the same DB).
+ *   - fresh DB: the ORM's aggregate pipeline replays the authored graph of
+ *     BOTH spaces from empty and signs a marker row per space;
+ *   - re-run: every space is at its head, so nothing is applied.
  *
  * The pack space is materialised the way `migration plan` would: on-disk
  * artefacts (`contract.json`, `refs/head.json`) plus an authored migration
@@ -179,17 +175,22 @@ describe.skipIf(pgServer === undefined)('applyOrmMigration with a declared exten
     if (migrationsDir !== undefined) fs.rmSync(migrationsDir, { recursive: true, force: true });
   });
 
-  test('fresh DB → migrate replays BOTH spaces and signs a marker row per space', async () => {
-    const outcome = await applyOrmMigration({
+  const migrate = () =>
+    applyOrmMigration({
+      address: 'shop.db',
       url,
       contractJson: widgetContractJson,
       migrationsDir,
-      ref: { hash: widgetHash, invariants: [] },
+      configPath: path.join(migrationsDir, '..', 'prisma.config.ts'),
+      targetRef: '@contract',
       extensionPacks: [gadgetPack],
     });
 
-    expect(outcome.action).toBe('migrate');
-    expect(outcome.markerHashBefore).toBeNull();
+  test('fresh DB: the migrate replays BOTH spaces and signs a marker row per space', async () => {
+    const outcome = await migrate();
+
+    expect(outcome.markerHash).toBe(widgetHash);
+    expect(outcome.summary).toEqual(expect.any(String));
     expect(await readMarkerRows(url)).toEqual([
       { space: 'app', hash: widgetHash },
       { space: PACK_SPACE_ID, hash: gadgetHash },
@@ -198,33 +199,13 @@ describe.skipIf(pgServer === undefined)('applyOrmMigration with a declared exten
     expect(await tableExists(url, 'Gadget')).toBe(true);
   });
 
-  test('re-run with packs → the app-space noop is suppressed; migrate no-ops per space', async () => {
-    const outcome = await applyOrmMigration({
-      url,
-      contractJson: widgetContractJson,
-      migrationsDir,
-      ref: { hash: widgetHash, invariants: [] },
-      extensionPacks: [gadgetPack],
-    });
+  test('re-run: every space is at its head, so nothing is applied', async () => {
+    const outcome = await migrate();
 
-    // The app marker alone cannot vouch for the pack spaces, so the decision
-    // is `migrate` — and PN's per-space path resolution finds every space at
-    // its head, changing nothing.
-    expect(outcome.action).toBe('migrate');
-    expect(outcome.markerHashBefore).toBe(widgetHash);
+    expect(outcome.summary).toBeUndefined();
     expect(await readMarkerRows(url)).toEqual([
       { space: 'app', hash: widgetHash },
       { space: PACK_SPACE_ID, hash: gadgetHash },
     ]);
-  });
-
-  test('without packs the noop short-circuit is untouched', async () => {
-    const outcome = await applyOrmMigration({
-      url,
-      contractJson: widgetContractJson,
-      migrationsDir,
-      ref: { hash: widgetHash, invariants: [] },
-    });
-    expect(outcome.action).toBe('noop');
   });
 });

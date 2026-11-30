@@ -35,6 +35,7 @@ const ctx = {
   id: 'shop.pndata',
   address: 'shop.pndata',
   node: postgres({
+    targetRef: '@contract',
     name: 'pndata',
     contract: dataContract(widgetContractJson),
     config: path.join(import.meta.dir, 'fixtures', 'widget-contract', 'source', 'prisma.config.ts'),

@@ -3,24 +3,17 @@
  * lowering does when assembling `OrmMigration` props. Loads real
  * `prisma.config.ts` fixtures via PN's config loader: the widget
  * fixture (no packs) and the packed fixture (one synthetic pack). No
- * database / Prisma Cloud involved. Plus `packHeadRefHashes`, the pack
- * identity fold the migration resource keys its diff on.
+ * database / Prisma Cloud involved.
  */
 import { describe, expect, test } from 'bun:test';
 import * as path from 'node:path';
 import {
   fileUrlHrefFromAbsolutePath,
   loadContractJson,
-  type PnExtensionPack,
-  packHeadRefHashes,
   resolveMigrationsDir,
   resolveOrmConfig,
 } from '../orm-config.ts';
-import {
-  GADGET_PACK_HEAD_HASH,
-  GADGET_PACK_ID,
-  gadgetPack,
-} from './fixtures/packed-contract/pack.ts';
+import { GADGET_PACK_HEAD_HASH, GADGET_PACK_ID } from './fixtures/packed-contract/pack.ts';
 import widgetContractJson from './fixtures/widget-contract/emitted/contract.json' with {
   type: 'json',
 };
@@ -112,51 +105,5 @@ describe('resolveOrmConfig', () => {
     expect(await resolveMigrationsDir(widgetConfig)).toBe(
       (await resolveOrmConfig(widgetConfig)).migrationsDir,
     );
-  });
-});
-
-describe('packHeadRefHashes (the migration-resource diff-key fold)', () => {
-  const pack = (id: string, hash: string | undefined): PnExtensionPack =>
-    ({
-      kind: 'extension',
-      id,
-      familyId: 'sql',
-      targetId: 'postgres',
-      version: '0.0.1',
-      ...(hash !== undefined
-        ? {
-            contractSpace: {
-              contractJson: {},
-              migrations: [],
-              headRef: { hash, invariants: [] },
-            },
-          }
-        : {}),
-      create: () => ({ familyId: 'sql', targetId: 'postgres' }),
-    }) as unknown as PnExtensionPack;
-
-  test('one entry per pack, "<id>:<headHash>", sorted by pack id', () => {
-    expect(packHeadRefHashes([pack('zeta', 'z'), pack('alpha', 'a')])).toEqual([
-      'alpha:a',
-      'zeta:z',
-    ]);
-  });
-
-  test('a pack upgrade (new head hash) changes its entry', () => {
-    expect(packHeadRefHashes([pack('auth', 'v1')])).not.toEqual(
-      packHeadRefHashes([pack('auth', 'v2')]),
-    );
-  });
-
-  test('a pack without a contractSpace still contributes its id (head "-")', () => {
-    expect(packHeadRefHashes([pack('bare', undefined)])).toEqual(['bare:-']);
-  });
-
-  test('no packs → empty key contribution', () => {
-    expect(packHeadRefHashes([])).toEqual([]);
-  });
-
-  test('the real packed fixture folds to its declared head', () => {
-    expect(packHeadRefHashes([gadgetPack])).toEqual([`${GADGET_PACK_ID}:${GADGET_PACK_HEAD_HASH}`]);
   });
 });

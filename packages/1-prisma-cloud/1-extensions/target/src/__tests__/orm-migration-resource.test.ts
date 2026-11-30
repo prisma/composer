@@ -15,10 +15,9 @@
  *     lookup against a directly-constructed Context (`Layer.succeed` on the
  *     `Provider(type)` tag with the exported SERVICE values, which no sibling
  *     mock touches) — no cross-module Layer constructors involved;
- *   - the provider's `reconcile` routes to `applyOrmMigration` — driven directly
- *     against the exported provider service, proven live against a real local
- *     Postgres (empty DB + authored baseline → replay, re-run → no-op,
- *     no-path → rejects).
+ *   - the provider asks for an update on every deploy, and its `reconcile`
+ *     runs the ORM's migrate: driven directly against the exported provider
+ *     service, live against a real local Postgres.
  *
  * Self-isolating: the reconcile suite owns a uniquely-named database, so it
  * never touches tables another suite shares in the CI Postgres.
@@ -27,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { wrappedProviderError } from '@internal/core/deploy';
 import { Resource } from 'alchemy';
 import * as Provider from 'alchemy/Provider';
 import type * as Context from 'effect/Context';
@@ -112,7 +112,7 @@ describe("the real providers' tags resolve by type (direct context, no cross-mod
   const OrmMigrationTag = Resource<OrmMigration>('PrismaOrm.Migration');
   const PgWarmTag = Resource<PgWarm>('PrismaCloud.PgWarm');
   const realTags = Layer.mergeAll(
-    Provider.effect(OrmMigrationTag, Effect.succeed(ormMigrationProviderService)),
+    Provider.effect(OrmMigrationTag, Effect.succeed(ormMigrationProviderService())),
     Provider.effect(PgWarmTag, Effect.succeed(pgWarmProviderService)),
   );
 
@@ -150,34 +150,30 @@ const gadgetConfig = path.join(
 const widgetHash = targetStorageHash(widgetContractJson);
 const gadgetHash = targetStorageHash(gadgetContractJson);
 
+const notes: string[] = [];
+
 const reconcile = (input: {
   readonly url: string;
   readonly migrationsDir: string;
   readonly configPath: string;
   readonly currentContractHash: string;
-  readonly targetHash: string;
-  readonly invariants?: readonly string[];
-  readonly packHeadRefHashes?: readonly string[];
-  readonly refName?: string;
+  readonly targetRef?: string;
 }) =>
-  ormMigrationProviderService.reconcile({
+  ormMigrationProviderService({ attempts: 1 }).reconcile({
     id: 'db',
     fqn: 'db',
     instanceId: 'db',
     news: {
+      address: 'shop.db',
       url: input.url,
       migrationsDir: input.migrationsDir,
       configPath: input.configPath,
       currentContractHash: input.currentContractHash,
-      targetHash: input.targetHash,
-      invariants: input.invariants ?? [],
-      packHeadRefHashes: input.packHeadRefHashes ?? [],
-      ...(input.refName !== undefined ? { refName: input.refName } : {}),
+      targetRef: input.targetRef ?? '@contract',
     },
     olds: undefined,
     output: undefined,
-    // The plan session / bindings are unused by this provider's reconcile.
-    session: undefined as never,
+    session: { note: (note: string) => Effect.sync(() => void notes.push(note)) },
     bindings: undefined as never,
   });
 
@@ -186,10 +182,40 @@ const matchFailure = <A>(effect: Effect.Effect<A, unknown, never>) =>
     effect.pipe(
       Effect.match({
         onSuccess: () => ({ failed: false as const, error: undefined }),
-        onFailure: (error: unknown) => ({ failed: true as const, error }),
+        onFailure: (error: unknown) => ({
+          failed: true as const,
+          error: wrappedProviderError(error) ?? error,
+        }),
       }),
     ),
   );
+
+describe('OrmMigration diff', () => {
+  test('asks for an update on every deploy, even when nothing in the props changed', async () => {
+    const props = {
+      address: 'shop.db',
+      url: 'postgres://db',
+      migrationsDir: '/m',
+      currentContractHash: widgetHash,
+      targetRef: 'production',
+      configPath: widgetConfig,
+    };
+    const diff = await Effect.runPromise(
+      ormMigrationProviderService().diff?.({
+        id: 'db',
+        fqn: 'db',
+        instanceId: 'db',
+        olds: props,
+        news: props,
+        oldBindings: [],
+        newBindings: [],
+        output: { storageHash: widgetHash },
+      }) ?? Effect.succeed(undefined),
+    );
+
+    expect(diff).toEqual({ action: 'update' });
+  });
+});
 
 describe('OrmMigration contract loading and attestation', () => {
   const impossibleUrl = 'postgres://127.0.0.1:1/never-opened';
@@ -201,7 +227,6 @@ describe('OrmMigration contract loading and attestation', () => {
         migrationsDir: path.join(path.dirname(widgetConfig), 'migrations'),
         configPath: widgetConfig,
         currentContractHash: gadgetHash,
-        targetHash: widgetHash,
       }),
     );
 
@@ -237,7 +262,6 @@ describe('OrmMigration contract loading and attestation', () => {
           migrationsDir: path.join(dir, 'migrations'),
           configPath,
           currentContractHash: widgetHash,
-          targetHash: widgetHash,
         }),
       );
 
@@ -259,7 +283,7 @@ if (pg === undefined) {
   );
 }
 
-describe.skipIf(pg === undefined)('OrmMigration reconcile routes through applyOrmMigration', () => {
+describe.skipIf(pg === undefined)('OrmMigration reconcile runs the ORM migrate', () => {
   if (pg === undefined) return;
   let migrationsDir: string;
   let testDb: TestDatabase;
@@ -267,8 +291,6 @@ describe.skipIf(pg === undefined)('OrmMigration reconcile routes through applyOr
 
   beforeAll(async () => {
     migrationsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-pn-res-'));
-    // Replay-only: the deploy pipeline applies only authored migrations, so
-    // the widget baseline must be on disk for the first reconcile to succeed.
     await authorWidgetInit(migrationsDir);
     testDb = await createTestDatabase(pg.url);
     url = testDb.url;
@@ -279,56 +301,31 @@ describe.skipIf(pg === undefined)('OrmMigration reconcile routes through applyOr
     if (migrationsDir !== undefined) fs.rmSync(migrationsDir, { recursive: true, force: true });
   });
 
-  test('reconcile loads the config-declared contract, applies it, then no-ops on the resolved props', async () => {
+  test("reconcile applies the migrations and notes the ORM's summary; a run with nothing pending notes nothing", async () => {
+    notes.length = 0;
     const first = await Effect.runPromise(
-      reconcile({
-        url,
-        migrationsDir,
-        configPath: widgetConfig,
-        currentContractHash: widgetHash,
-        targetHash: widgetHash,
-      }),
+      reconcile({ url, migrationsDir, configPath: widgetConfig, currentContractHash: widgetHash }),
     );
     expect(first.storageHash).toBe(widgetHash);
+    expect(notes).toHaveLength(1);
+
     const second = await Effect.runPromise(
-      reconcile({
-        url,
-        migrationsDir,
-        configPath: widgetConfig,
-        currentContractHash: widgetHash,
-        targetHash: widgetHash,
-      }),
+      reconcile({ url, migrationsDir, configPath: widgetConfig, currentContractHash: widgetHash }),
     );
     expect(second.storageHash).toBe(widgetHash);
+    expect(notes).toHaveLength(1);
   });
 
-  test('reconcile re-throws a no-path failure: the Effect REJECTS with OrmMigrationError', async () => {
-    // Ensure the DB is signed at widgetHash (idempotent if already there).
-    await Effect.runPromise(
-      reconcile({
-        url,
-        migrationsDir,
-        configPath: widgetConfig,
-        currentContractHash: widgetHash,
-        targetHash: widgetHash,
-      }),
-    );
-
-    // Target a DIFFERENT contract (gadget) with no authored migration path. The
-    // provider's `catch: toProviderError` must route the thrown OrmMigrationError into
-    // the Effect's error channel — so the reconcile FAILS, not succeeds.
+  test("reconcile fails with Composer's line, caused by the ORM's structured error", async () => {
     const outcome = await matchFailure(
-      reconcile({
-        url,
-        migrationsDir,
-        configPath: gadgetConfig,
-        currentContractHash: gadgetHash,
-        targetHash: gadgetHash,
-      }),
+      reconcile({ url, migrationsDir, configPath: gadgetConfig, currentContractHash: gadgetHash }),
     );
 
     expect(outcome.failed).toBe(true);
-    expect(outcome.error).toBeInstanceOf(OrmMigrationError);
-    expect((outcome.error as OrmMigrationError).code).toBe('MIGRATION_PATH_NOT_FOUND');
+    const error = outcome.error as Error;
+    expect(error.message).toBe(
+      'shop.db: Composer ran prisma db migrate --to @contract on this database.',
+    );
+    expect(error.cause).toMatchObject({ code: expect.stringMatching(/^MIGRATION\./) });
   });
 });

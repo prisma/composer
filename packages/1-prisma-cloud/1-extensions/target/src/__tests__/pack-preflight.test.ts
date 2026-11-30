@@ -72,6 +72,7 @@ const spacelessConfig = path.join(
 
 const pnDb = (config: string = packedConfig) =>
   postgres({
+    targetRef: '@contract',
     name: 'db',
     contract: dataContract(widgetContractJson),
     config,

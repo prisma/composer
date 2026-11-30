@@ -5,8 +5,8 @@
  * lazily (ADR-0022, ADR-0040, ADR-0055). No runtime schema check.
  */
 
-import type { Contract, DependencyEnd, ResourceNode, ServiceNode } from '@internal/core';
-import { dependency, freezeNode, ResourceNodeBase, string } from '@internal/core';
+import type { Contract, DependencyEnd, ResourceNode, ServiceNode, Value } from '@internal/core';
+import { dependency, freezeNode, isValue, ResourceNodeBase, string } from '@internal/core';
 import type { SqlStorage } from '@prisma/orm-postgres/family-contract/types';
 import ormPostgresRuntime, {
   type PostgresClient,
@@ -15,6 +15,7 @@ import ormPostgresRuntime, {
 } from '@prisma/orm-postgres/runtime';
 import { contractFromJson } from '@prisma/orm-postgres/static';
 import pg from 'pg';
+import { targetRefProblem } from './orm-target-ref.ts';
 import { normalizeSslMode, retryingConnect } from './pg-connection.ts';
 import { type RequiredPackHead, requiredPackHeadOf } from './required-pack-head.ts';
 
@@ -76,6 +77,16 @@ export interface PostgresBinding<Ct> {
   clientWith(options: PostgresClientOptions): Client<Ct>;
 }
 
+/** A target ref: a ref name or `@contract`, or a value that resolves to one at deploy. */
+export type TargetRef = string | Value<string>;
+
+/** A `postgres` resource node's props, which Load resolves. */
+export interface PostgresProps {
+  readonly [key: string]: TargetRef;
+  /** The ref name (`migrations/app/refs/<name>.json`) or `@contract` every deploy migrates the database to — see `postgres`. */
+  readonly targetRef: TargetRef;
+}
+
 /**
  * The `postgres` resource node: a core Resource node plus `config`, the
  * `prisma.config.ts` path the deploy-only migration lowering loads to
@@ -83,15 +94,22 @@ export interface PostgresBinding<Ct> {
  */
 export class PostgresResourceNode<
   C extends PostgresContract = PostgresContract,
-> extends ResourceNodeBase<C> {
+> extends ResourceNodeBase<C, Record<never, never>, PostgresProps> {
   readonly config: string;
-  /** Optional target ref NAME (`migrations/app/refs/<name>.json`) — see `postgres`. */
-  declare readonly targetRef?: string;
 
-  constructor(def: { name: string; contract: C; config: string; targetRef?: string }) {
-    super({ name: def.name, extension: '@prisma/composer-prisma-cloud', provides: def.contract });
+  constructor(def: { name: string; contract: C; config: string; targetRef: TargetRef }) {
+    if (!isValue(def.targetRef)) {
+      const problem = targetRefProblem(def.targetRef);
+      if (problem !== undefined)
+        throw new Error(`postgres(${JSON.stringify(def.name)}): ${problem}`);
+    }
+    super({
+      name: def.name,
+      extension: '@prisma/composer-prisma-cloud',
+      provides: def.contract,
+      props: { targetRef: def.targetRef },
+    });
     this.config = def.config;
-    if (def.targetRef !== undefined) this.targetRef = def.targetRef;
     freezeNode(this);
   }
 }
@@ -133,15 +151,18 @@ export function dataContract(contract: unknown): unknown {
 }
 
 /**
- * `{ name, contract, config, targetRef? }` — the resource identity a module
- * provisions. `config` is the deploy-only `prisma.config.ts` path;
- * `targetRef` optionally names a ref as the migration target.
+ * `{ name, contract, config, targetRef }` — the resource identity a module
+ * provisions. `config` is the deploy-only `prisma.config.ts` path.
+ * `targetRef` is what every deploy migrates the database to: the name of a
+ * ref in `migrations/app/refs/`, or `@contract` for the contract this commit
+ * emits. It may be a value resolved at deploy, such as one computed from the
+ * environment's name.
  */
 export function postgres<C extends PostgresContract>(opts: {
   name: string;
   contract: C;
   config: string;
-  targetRef?: string;
+  targetRef: TargetRef;
 }): PostgresResourceNode<C>;
 /**
  * `postgres(contract)` — a service's dependency on a Prisma-ORM-typed
@@ -154,7 +175,7 @@ export function postgres<C extends PostgresContract>(
 ): DependencyEnd<PostgresBinding<C>, C>;
 export function postgres(
   arg:
-    | { name: string; contract: PostgresContract; config: string; targetRef?: string }
+    | { name: string; contract: PostgresContract; config: string; targetRef: TargetRef }
     | PostgresContract,
 ): unknown {
   if (!isPostgresContract(arg)) return new PostgresResourceNode(arg);
