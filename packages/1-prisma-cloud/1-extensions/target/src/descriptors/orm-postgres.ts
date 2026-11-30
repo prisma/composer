@@ -63,13 +63,16 @@ export function postgresDescriptor(o: () => ResolvedCloudOptions): NodeDescripto
         configPath: node.config,
       }).pipe(fromLegacyId(legacyNodeResourceId(app, address, 'migrate')));
 
-      // No `url` entity field — same reason as postgres: a connection string is
-      // not a public endpoint, and only the descriptor can know that.
+      // No `url` entity field: a connection string is not a public endpoint.
       return {
-        // Consumers deploy after the url's upstreams, so it also references
-        // the whole migration: a service must not boot before its schema.
         outputs: {
-          url: Output.map(Output.all(warm.url, Output.of(migration)), ([value]) => value),
+          // From the database alone, so it is known while planning: the
+          // migration runs on every deploy, and a url that waited for it
+          // would replace every consumer's deployment each time.
+          url,
+          // A consumer's deployment waits on every output of its producers
+          // through its `app` prop, so a service starts only after its schema.
+          migration: Output.of(migration),
         },
         entities: [{ kind: 'postgres-database', id: db.databaseId }],
       };
