@@ -460,11 +460,11 @@ A deploy never changes a database's policies, and Composer has no setting that l
 prisma db migrate --to <ref> --permit-policy-change --db <url>
 ```
 
-The next deploy then proceeds. If the ref is wrong instead, change the ref to match the database and commit it.
+The next deploy then proceeds. If the ref is wrong instead, change the ref to match the database and commit it. A ref's policies are the `policies` field of its file, `migrations/app/refs/<ref>.json`; at the Prisma ORM version Composer uses there is no command that sets them, so you edit that field by hand.
 
 That command does more than record the policies: it also applies every migration the ref's contract still needs. They run from the checkout the command runs in, and outside a deploy's ordering, in which a service starts only after its database's migration, so the code already deployed runs against the new schema until the next deploy. Run it from the merged commit. A team that wants its deploys to do all the schema work ships a change to a ref's policies in its own pull request, apart from a change to the contract.
 
-The database's URL is not printed by a deploy. Copy the connection string from the Prisma Console: the app's Project for `production`, and the Branch named after the environment for any other environment. For a local database, run `prisma dev url <address>` while `prisma dev` runs, with `<address>` the database's address, such as `shop.database`; it prints the connection string.
+The database's URL is not printed by a deploy. Copy the connection string from the Prisma Console: the app's Project for `production`, and the Branch named after the environment for any other environment. Or create a connection of its own from the app's directory: `prisma postgres connection create @<environment>:<address> --name <name> --json`, with `<address>` the database's address, such as `@preview:shop.database`, or `@shop.database` for `production`. Its output holds the new connection string, a secret shown exactly once, so keep it out of logs and shared terminals. For a local database, run `prisma dev url <address>` while `prisma dev` runs, with `<address>` the database's address, such as `shop.database`; it prints the connection string.
 
 ## When a deploy stops on a missing connection value
 
