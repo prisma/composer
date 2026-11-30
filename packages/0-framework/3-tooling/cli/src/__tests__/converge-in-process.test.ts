@@ -725,7 +725,7 @@ describe('failureReasons', () => {
     }
   }
 
-  test('a structured error from any product carries its why, next actions and docs link, each next action as the line it prints', () => {
+  test('a structured error from any product carries its why, its next actions as data, and its docs link', () => {
     const error = new ProductError('MIGRATION.POLICY_MISMATCH', 'The policies differ.', {
       why: 'The ref declares a policy the database lacks.',
       fix: 'Apply the policy by hand.',
@@ -734,8 +734,16 @@ describe('failureReasons', () => {
         { kind: 'open-url', label: 'Read about policies', url: 'https://docs.example/policies' },
         { kind: 'user-choice', label: 'Ask the owner' },
         { kind: 'run-command', label: 'prisma db sign', command: 'prisma db sign' },
+        {
+          kind: 'run-command',
+          label: 'Run both',
+          commands: ['prisma a', 'prisma b'],
+          reason: 'Both are needed.',
+        },
+        { kind: 'not-a-kind', label: 'An unknown kind is advice' },
         'a plain line',
         42,
+        { kind: 'done' },
       ],
       docsUrl: 'https://docs.example/errors#MIGRATION.POLICY_MISMATCH',
     });
@@ -748,11 +756,18 @@ describe('failureReasons', () => {
         summary: 'The policies differ.',
         why: 'The ref declares a policy the database lacks.',
         nextActions: [
-          'Apply it: prisma db migrate --to prod',
-          'Read about policies: https://docs.example/policies',
-          'Ask the owner',
-          'prisma db sign',
-          'a plain line',
+          { kind: 'run-command', label: 'Apply it', command: 'prisma db migrate --to prod' },
+          { kind: 'open-url', label: 'Read about policies', url: 'https://docs.example/policies' },
+          { kind: 'user-choice', label: 'Ask the owner' },
+          { kind: 'run-command', label: 'prisma db sign', command: 'prisma db sign' },
+          {
+            kind: 'run-command',
+            label: 'Run both',
+            commands: ['prisma a', 'prisma b'],
+            reason: 'Both are needed.',
+          },
+          { kind: 'user-choice', label: 'An unknown kind is advice' },
+          { kind: 'user-choice', label: 'a plain line' },
         ],
         docsUrl: 'https://docs.example/errors#MIGRATION.POLICY_MISMATCH',
       },
@@ -811,7 +826,7 @@ describe('failureReasons', () => {
     const [reason] = failureReasons(Cause.fail(error));
 
     expect(reason?.fix).toBeUndefined();
-    expect(reason?.nextActions).toEqual([recovery]);
+    expect(reason?.nextActions).toEqual([{ kind: 'user-choice', label: recovery }]);
     expect(
       failureReasonsText(reason === undefined ? [] : [reason]).split(`→ ${recovery}`),
     ).toHaveLength(2);

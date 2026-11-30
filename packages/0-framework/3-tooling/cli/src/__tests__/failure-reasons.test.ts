@@ -15,7 +15,13 @@ const ormError: ConvergeFailureReason = {
   code: 'MIGRATION.POLICY_MISMATCH',
   summary: 'The database policies differ from the ref.',
   why: 'The ref prod declares change: migrate.\nThe database has change: none.',
-  nextActions: ['Apply the policies: prisma db migrate --to prod --permit-policy-change'],
+  nextActions: [
+    {
+      kind: 'run-command',
+      label: 'Apply the policies',
+      command: 'prisma db migrate --to prod --permit-policy-change',
+    },
+  ],
   docsUrl: 'https://docs.example/errors#MIGRATION.POLICY_MISMATCH',
 };
 
@@ -47,7 +53,12 @@ describe('failureReasonsText', () => {
           summary: 'Summary.',
           why: 'Because.',
           fix: 'Do this.',
-          nextActions: ['Then this: prisma a', 'And this'],
+          nextActions: [
+            { kind: 'run-command', label: 'Then this', command: 'prisma a' },
+            { kind: 'user-choice', label: 'And this' },
+            { kind: 'open-url', label: 'Read this', url: 'https://docs.example/read' },
+            { kind: 'run-command', label: 'prisma b', command: 'prisma b' },
+          ],
           docsUrl: 'https://docs.example/x',
         },
       ]),
@@ -58,6 +69,8 @@ describe('failureReasonsText', () => {
         '→ Do this.',
         '→ Then this: prisma a',
         '→ And this',
+        '→ Read this: https://docs.example/read',
+        '→ prisma b',
         '  docs: https://docs.example/x',
       ].join('\n'),
     );
@@ -93,7 +106,11 @@ describe('mapFailureReasonText', () => {
       'The ref [redacted] declares change: migrate.\nThe database has change: none.',
     );
     expect(edited.cause?.nextActions).toEqual([
-      'Apply the policies: prisma db migrate --to [redacted] --permit-policy-change',
+      {
+        kind: 'run-command',
+        label: 'Apply the policies',
+        command: 'prisma db migrate --to [redacted] --permit-policy-change',
+      },
     ]);
   });
 });
@@ -107,6 +124,14 @@ describe('isConvergeFailureReason', () => {
     expect(isConvergeFailureReason({ tag: 'X' })).toBe(false);
     expect(isConvergeFailureReason({ tag: 'X', message: 'm', why: 1 })).toBe(false);
     expect(isConvergeFailureReason({ tag: 'X', message: 'm', nextActions: [{}] })).toBe(false);
+    expect(isConvergeFailureReason({ tag: 'X', message: 'm', nextActions: ['prose'] })).toBe(false);
+    expect(
+      isConvergeFailureReason({
+        tag: 'X',
+        message: 'm',
+        nextActions: [{ kind: 'run-command', label: 'l', commands: [1] }],
+      }),
+    ).toBe(false);
     expect(isConvergeFailureReason({ ...composerLine, cause: { tag: 'X' } })).toBe(false);
   });
 
@@ -149,14 +174,14 @@ describe('failureReasonsTextWithin', () => {
         message: 'one',
         code: 'A.ONE',
         why: 'a'.repeat(300),
-        nextActions: ['keep 1'],
+        nextActions: [{ kind: 'user-choice', label: 'keep 1' }],
       },
       {
         tag: 'A.TWO',
         message: 'two',
         code: 'A.TWO',
         why: 'b'.repeat(280),
-        nextActions: ['keep 2'],
+        nextActions: [{ kind: 'user-choice', label: 'keep 2' }],
       },
     ];
 

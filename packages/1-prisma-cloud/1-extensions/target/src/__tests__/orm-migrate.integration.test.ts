@@ -170,7 +170,7 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
     expect((await readMarker(url))?.invariants).toContain(BACKFILL_INVARIANT);
   });
 
-  test("a ref whose policies differ fails with the ORM's MIGRATION.POLICY_MISMATCH and changes nothing, until the owner applies them", async () => {
+  test("a ref whose policies differ fails with the ORM's MIGRATION.POLICY_MISMATCH and changes nothing, until whoever administers the database applies them", async () => {
     await writeRef(refsDir, 'locked', {
       hash: widgetHash,
       invariants: [BACKFILL_INVARIANT],
@@ -186,6 +186,9 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
       'shop.db: Composer ran prisma db migrate --to locked on this database.',
     );
     expect(structuredCause(refused).code).toBe('MIGRATION.POLICY_MISMATCH');
+    expect((structuredCause(refused) as { readonly why?: string }).why).toContain(
+      'locked declares change: migrate',
+    );
     expect(await readMarker(url)).toEqual(before);
 
     const client = createPostgresControlClient({ connection: url });
@@ -204,9 +207,26 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
     }
 
     await migrate(url, 'locked');
+
+    // The policies now in force are enforced: `change: migrate` refuses a reconcile such as `db update`.
+    const enforcing = createPostgresControlClient({ connection: url });
+    await enforcing.connect();
+    try {
+      const reconcile = await enforcing.dbUpdate({
+        contract: widgetContractJson,
+        mode: 'plan',
+        migrationsDir,
+        invocation: { cwd: process.cwd(), configPath: undefined, dbGiven: true },
+        answerQuestions: (async () => []) as never,
+      });
+      expect(reconcile.ok).toBe(false);
+      if (!reconcile.ok) expect(reconcile.failure.code).toBe('MIGRATION.CHANGE_POLICY_FORBIDS');
+    } finally {
+      await enforcing.close();
+    }
   });
 
-  test('a new database whose ref declares policies other than the defaults fails its first deploy, until the owner applies them', async () => {
+  test('a new database whose ref declares policies other than the defaults fails its first deploy, until whoever administers the database applies them', async () => {
     await writeRef(refsDir, 'locked-from-start', {
       hash: widgetHash,
       invariants: [],

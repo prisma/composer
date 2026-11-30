@@ -34,7 +34,7 @@ export function postgresDescriptor(o: () => ResolvedCloudOptions): NodeDescripto
         // is unreachable — but narrow explicitly rather than cast to read config.
         throw new Error(`postgres lowering received a non-postgres node (${id}).`);
       }
-      const targetRef = node.props['targetRef'];
+      const targetRef: unknown = node.props.targetRef;
       const problem = targetRefProblem(targetRef);
       if (problem !== undefined || typeof targetRef !== 'string') {
         throw new Error(`${address}: ${problem}`);

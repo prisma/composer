@@ -338,7 +338,16 @@ describe('redacting what a command returns', () => {
             summary: 'summary hunter2',
             why: 'why hunter2',
             fix: 'fix hunter2',
-            nextActions: ['action hunter2'],
+            nextActions: [
+              {
+                kind: 'run-command',
+                label: 'action hunter2',
+                command: 'run hunter2',
+                commands: ['one hunter2'],
+                url: 'https://hunter2.example',
+                reason: 'reason hunter2',
+              },
+            ],
             docsUrl: 'https://docs.example/hunter2',
           },
         },
@@ -349,7 +358,14 @@ describe('redacting what a command returns', () => {
 
     expect(JSON.stringify(redacted)).not.toContain('hunter2');
     expect(redacted.kind === 'converge-failed' && redacted.reasons[0]?.cause?.nextActions).toEqual([
-      'action [redacted]',
+      {
+        kind: 'run-command',
+        label: 'action [redacted]',
+        command: 'run [redacted]',
+        commands: ['one [redacted]'],
+        url: 'https://[redacted].example',
+        reason: 'reason [redacted]',
+      },
     ]);
   });
 

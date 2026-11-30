@@ -81,11 +81,10 @@ export interface PostgresBinding<Ct> {
 export type TargetRef = string | Value<string>;
 
 /** A `postgres` resource node's props, which Load resolves. */
-export interface PostgresProps {
-  readonly [key: string]: TargetRef;
+export type PostgresProps = {
   /** The ref name (`migrations/app/refs/<name>.json`) or `@contract` every deploy migrates the database to — see `postgres`. */
   readonly targetRef: TargetRef;
-}
+};
 
 /**
  * The `postgres` resource node: a core Resource node plus `config`, the

@@ -1,9 +1,9 @@
 /**
- * A converge failure's reasons as text, in the layout the CLI prints structured errors in:
- * `[CODE] summary`, an indented `why:`, one `→` line per fix and next action, and a `docs:`
- * link. A reason's cause is printed under it, indented.
+ * A converge failure's reasons as text, in the CLI engine's diagnostic layout: `[CODE] summary`,
+ * an indented `why:`, one `→` line per fix and next action, and a `docs:` link. A reason's cause
+ * is printed under it, indented.
  */
-import type { ConvergeFailureReason } from './converge-in-process.ts';
+import type { ConvergeFailureReason, ConvergeNextAction } from './converge-in-process.ts';
 
 const INDENT = '  ';
 const WHY_CONTINUATION = '       ';
@@ -16,6 +16,12 @@ function headline({ tag, message, code, summary }: ConvergeFailureReason): strin
     : `${tag}: ${message}`;
 }
 
+/** A next action as the engine's layout prints it after its arrow: the label, then the command or URL when that says more. */
+function nextActionText({ label, command, url }: ConvergeNextAction): string {
+  const target = command ?? url;
+  return target === undefined || target === label ? label : `${label}: ${target}`;
+}
+
 function reasonLines(reason: ConvergeFailureReason): readonly string[] {
   const lines = [headline(reason)];
   if (reason.why !== undefined) {
@@ -23,7 +29,7 @@ function reasonLines(reason: ConvergeFailureReason): readonly string[] {
     lines.push(`${INDENT}why: ${first}`, ...rest.map((line) => `${WHY_CONTINUATION}${line}`));
   }
   if (reason.fix !== undefined) lines.push(`→ ${reason.fix}`);
-  for (const action of reason.nextActions ?? []) lines.push(`→ ${action}`);
+  for (const action of reason.nextActions ?? []) lines.push(`→ ${nextActionText(action)}`);
   if (reason.docsUrl !== undefined) lines.push(`${INDENT}docs: ${reason.docsUrl}`);
   if (reason.cause !== undefined) {
     lines.push(...reasonLines(reason.cause).map((line) => `${INDENT}${line}`));
@@ -34,6 +40,20 @@ function reasonLines(reason: ConvergeFailureReason): readonly string[] {
 /** The reasons as text, one after another. */
 export function failureReasonsText(reasons: readonly ConvergeFailureReason[]): string {
   return reasons.flatMap(reasonLines).join('\n');
+}
+
+function mapNextActionText(
+  action: ConvergeNextAction,
+  edit: (text: string) => string,
+): ConvergeNextAction {
+  return {
+    kind: action.kind,
+    label: edit(action.label),
+    ...(action.command === undefined ? {} : { command: edit(action.command) }),
+    ...(action.commands === undefined ? {} : { commands: action.commands.map(edit) }),
+    ...(action.url === undefined ? {} : { url: edit(action.url) }),
+    ...(action.reason === undefined ? {} : { reason: edit(action.reason) }),
+  };
 }
 
 /** `reason` with `edit` applied to every string it carries, its cause's included. */
@@ -48,7 +68,9 @@ export function mapFailureReasonText(
     ...(reason.summary === undefined ? {} : { summary: edit(reason.summary) }),
     ...(reason.why === undefined ? {} : { why: edit(reason.why) }),
     ...(reason.fix === undefined ? {} : { fix: edit(reason.fix) }),
-    ...(reason.nextActions === undefined ? {} : { nextActions: reason.nextActions.map(edit) }),
+    ...(reason.nextActions === undefined
+      ? {}
+      : { nextActions: reason.nextActions.map((action) => mapNextActionText(action, edit)) }),
     ...(reason.docsUrl === undefined ? {} : { docsUrl: edit(reason.docsUrl) }),
     ...(reason.cause === undefined ? {} : { cause: mapFailureReasonText(reason.cause, edit) }),
   };
@@ -62,6 +84,26 @@ function isOptionalString(value: unknown): boolean {
   return value === undefined || typeof value === 'string';
 }
 
+const NEXT_ACTION_KINDS: ReadonlySet<unknown> = new Set([
+  'run-command',
+  'open-url',
+  'user-choice',
+  'edit-file',
+  'done',
+]);
+
+function isConvergeNextAction(value: unknown): value is ConvergeNextAction {
+  if (!isRecord(value)) return false;
+  const commands = value['commands'];
+  return (
+    NEXT_ACTION_KINDS.has(value['kind']) &&
+    typeof value['label'] === 'string' &&
+    ['command', 'url', 'reason'].every((key) => isOptionalString(value[key])) &&
+    (commands === undefined ||
+      (Array.isArray(commands) && commands.every((entry) => typeof entry === 'string')))
+  );
+}
+
 export function isConvergeFailureReason(value: unknown): value is ConvergeFailureReason {
   if (!isRecord(value)) return false;
   const nextActions = value['nextActions'];
@@ -71,7 +113,7 @@ export function isConvergeFailureReason(value: unknown): value is ConvergeFailur
     typeof value['message'] === 'string' &&
     ['code', 'summary', 'why', 'fix', 'docsUrl'].every((key) => isOptionalString(value[key])) &&
     (nextActions === undefined ||
-      (Array.isArray(nextActions) && nextActions.every((action) => typeof action === 'string'))) &&
+      (Array.isArray(nextActions) && nextActions.every(isConvergeNextAction))) &&
     (cause === undefined || isConvergeFailureReason(cause))
   );
 }

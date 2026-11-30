@@ -731,7 +731,13 @@ describe('deploy()', () => {
         code: 'MIGRATION.POLICY_MISMATCH',
         summary: 'The policies differ.',
         why: `${why} ${secret}`,
-        nextActions: [`Apply them: prisma db migrate --to prod --db ${secret}`],
+        nextActions: [
+          {
+            kind: 'run-command' as const,
+            label: 'Apply them',
+            command: `prisma db migrate --to prod --db ${secret}`,
+          },
+        ],
         docsUrl: 'https://docs.example/MIGRATION.POLICY_MISMATCH',
       },
     };
@@ -786,7 +792,13 @@ describe('deploy()', () => {
         cause: {
           ...reason.cause,
           why: `${why} [redacted]`,
-          nextActions: ['Apply them: prisma db migrate --to prod --db [redacted]'],
+          nextActions: [
+            {
+              kind: 'run-command',
+              label: 'Apply them',
+              command: 'prisma db migrate --to prod --db [redacted]',
+            },
+          ],
         },
       },
     ]);
@@ -3010,7 +3022,7 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
     expect(stopsBeforeStop).toBe(0);
   }, 15_000);
 
-  test("a failed rebuild's message shows a structured reason whole, its cause under it, in the shared error layout", async () => {
+  test("a failed rebuild's message shows a structured reason whole, its cause under it, in the engine's diagnostic layout", async () => {
     const app = makeAppDir('hello-dev');
     const events: DevEvent[] = [];
     const why = `The ref declares a policy. ${'w'.repeat(1500)}`;
@@ -3023,7 +3035,13 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
         code: 'MIGRATION.POLICY_MISMATCH',
         summary: 'The policies differ.',
         why,
-        nextActions: ['Apply them: prisma db migrate --to dev --permit-policy-change'],
+        nextActions: [
+          {
+            kind: 'run-command' as const,
+            label: 'Apply them',
+            command: 'prisma db migrate --to dev --permit-policy-change',
+          },
+        ],
         docsUrl: 'https://docs.example/MIGRATION.POLICY_MISMATCH',
       },
     };

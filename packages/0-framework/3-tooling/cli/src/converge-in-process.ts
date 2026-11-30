@@ -57,6 +57,21 @@ export interface ConvergeRequest {
 }
 
 /**
+ * A next action as data, in the shape of the CLI engine's `NextAction` (`@prisma/cli-engine/protocol`).
+ * Declared here so the published types name no engine package; `converge-contract.test-d.ts`
+ * keeps it identical to the engine's.
+ */
+export interface ConvergeNextAction {
+  readonly kind: 'run-command' | 'open-url' | 'user-choice' | 'edit-file' | 'done';
+  readonly label: string;
+  readonly command?: string;
+  readonly commands?: readonly string[];
+  /** The address an `open-url` action sends the user to. */
+  readonly url?: string;
+  readonly reason?: string;
+}
+
+/**
  * One error a failed converge ended with: the error's tag or class name, and its message.
  * When the error was structured, it also carries the structured fields, whatever product
  * its code belongs to. Plain data, so it survives a worker thread and a JSON file.
@@ -68,8 +83,7 @@ export interface ConvergeFailureReason {
   readonly summary?: string;
   readonly why?: string;
   readonly fix?: string;
-  /** Each next action as the line the shared error layout prints after its arrow. */
-  readonly nextActions?: readonly string[];
+  readonly nextActions?: readonly ConvergeNextAction[];
   readonly docsUrl?: string;
   /** The structured error this one was caused by. */
   readonly cause?: ConvergeFailureReason;
@@ -169,33 +183,58 @@ function stringField(error: Record<PropertyKey, unknown>, key: string): string |
   return typeof value === 'string' ? value : undefined;
 }
 
-/** A next action as the shared error layout prints it: its label, then its command or URL when that says more. */
-function nextActionLine(action: unknown): string | undefined {
-  if (typeof action === 'string') return action;
+const NEXT_ACTION_KINDS: ReadonlySet<string> = new Set([
+  'run-command',
+  'open-url',
+  'user-choice',
+  'edit-file',
+  'done',
+]);
+
+function isNextActionKind(kind: unknown): kind is ConvergeNextAction['kind'] {
+  return typeof kind === 'string' && NEXT_ACTION_KINDS.has(kind);
+}
+
+/** A provider's next action copied as plain data. A bare string is prose advice; an entry with no label is dropped. */
+function nextActionOf(action: unknown): ConvergeNextAction | undefined {
+  if (typeof action === 'string') return { kind: 'user-choice', label: action };
   if (!isRecord(action)) return undefined;
   const label = stringField(action, 'label');
   if (label === undefined) return undefined;
-  const target = stringField(action, 'command') ?? stringField(action, 'url');
-  return target === undefined || target === label ? label : `${label}: ${target}`;
+  const kind = action['kind'];
+  const command = stringField(action, 'command');
+  const url = stringField(action, 'url');
+  const reason = stringField(action, 'reason');
+  const commands = action['commands'];
+  return {
+    kind: isNextActionKind(kind) ? kind : 'user-choice',
+    label,
+    ...(command === undefined ? {} : { command }),
+    ...(Array.isArray(commands) && commands.every((entry) => typeof entry === 'string')
+      ? { commands: [...commands] }
+      : {}),
+    ...(url === undefined ? {} : { url }),
+    ...(reason === undefined ? {} : { reason }),
+  };
 }
 
-function nextActionLines(error: Record<PropertyKey, unknown>): readonly string[] {
+function nextActionsOf(error: Record<PropertyKey, unknown>): readonly ConvergeNextAction[] {
   const actions = error['nextActions'];
   if (!Array.isArray(actions)) return [];
   return actions.flatMap((action) => {
-    const line = nextActionLine(action);
-    return line === undefined ? [] : [line];
+    const copied = nextActionOf(action);
+    return copied === undefined ? [] : [copied];
   });
 }
 
-/** The fields a structured error carries beyond its tag and message. Its `fix` is kept only when it has no next actions, since a structured error's `fix` is then the prose copy of them, as the ORM's own CLI treats it. */
+/** The fields a structured error carries beyond its tag and message. In the error protocol, `fix` is the prose fallback for next actions, so it is kept only when the error has none. */
 function structuredFields(
   error: Record<PropertyKey, unknown> & { readonly code: string; readonly message: string },
 ): Omit<ConvergeFailureReason, 'tag' | 'message' | 'cause'> {
   const why = stringField(error, 'why');
   const fix = stringField(error, 'fix');
   const docsUrl = stringField(error, 'docsUrl');
-  const nextActions = nextActionLines(error);
+  const nextActions = nextActionsOf(error);
   return {
     code: error.code,
     summary: error.message,
