@@ -38,6 +38,8 @@ interface FakePlatform {
   readonly variables: Map<string, Record<string, unknown>>;
   readonly values: Map<string, unknown>;
   readonly events: string[];
+  /** How many deployments had been created when each migration finished. */
+  readonly createdWhenMigrated: number[];
   /** While set, the migration waits until a service's deployment is created, so a deployment that does not wait for the migration is created first. */
   migrationWaitsForCreate: Deferred.Deferred<void> | undefined;
 }
@@ -192,6 +194,7 @@ function fakePlatform() {
     variables: new Map(),
     values: new Map(),
     events: [],
+    createdWhenMigrated: [],
     migrationWaitsForCreate: undefined,
   };
   const api = fakeManagementApi(({ method, path, body }) =>
@@ -244,8 +247,9 @@ function fakePlatform() {
         Effect.gen(function* () {
           const waiting = platform.migrationWaitsForCreate;
           if (waiting !== undefined) {
-            yield* Deferred.await(waiting).pipe(Effect.timeoutOption(Duration.millis(500)));
+            yield* Deferred.await(waiting).pipe(Effect.timeoutOption(Duration.seconds(3)));
           }
+          platform.createdWhenMigrated.push(platform.created.length);
           platform.events.push('migrate:shop.db');
           return { storageHash: 'hash' };
         }),
@@ -371,6 +375,7 @@ test("on a first deploy, each service's deployment is created only after the mig
 
   await runScratch(stack.deploy(program()));
 
+  expect(platform.createdWhenMigrated).toEqual([0]);
   expect(platform.events[0]).toBe('migrate:shop.db');
   expect(platform.events.filter((event) => event.startsWith('create:')).sort()).toEqual([
     'create:shop.admin',
@@ -388,5 +393,6 @@ test("a new artifact for one service replaces only that service's deployment, af
 
   expect(createdFor('shop.web')).toHaveLength(2);
   expect(createdFor('shop.admin')).toHaveLength(1);
+  expect(platform.createdWhenMigrated).toEqual([0, 2]);
   expect(platform.events).toEqual(['migrate:shop.db', 'create:shop.web']);
 });
