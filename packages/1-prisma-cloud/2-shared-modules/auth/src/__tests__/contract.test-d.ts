@@ -87,6 +87,7 @@ test('the module ports wire into their consumer slots; a wrong-kind port is reje
         name: 'database',
         contract: dataContract(packContractJson),
         config: './prisma.config.ts',
+        targetRef: '@contract',
       }),
       { id: 'database' },
     );
@@ -148,6 +149,7 @@ test('auth() takes baseUrl as serviceOrigin(), a root input field or a literal, 
         name: 'database',
         contract: dataContract(packContractJson),
         config: './prisma.config.ts',
+        targetRef: '@contract',
       }),
       { id: 'database' },
     );

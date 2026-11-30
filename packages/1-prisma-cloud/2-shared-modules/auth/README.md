@@ -52,16 +52,21 @@ belongs on the rpc ports instead.
 
 ```ts
 // module.ts (the root)
-import { appRoot } from '@prisma/composer';
+import { appRoot, resolve } from '@prisma/composer';
 import { serviceOrigin } from '@prisma/composer-prisma-cloud';
 import { auth } from '@prisma/composer-prisma-cloud/auth';
 import { postgres } from '@prisma/composer-prisma-cloud/orm';
 import { appContract } from './src/contract.ts';
 import apiService from './src/api/service.ts';
 
-export default appRoot('app', ({ provision }) => {
+export default appRoot('app', ({ environment, provision }) => {
   const db = provision(
-    postgres({ name: 'database', contract: appContract, config: './prisma.config.ts' }),
+    postgres({
+      name: 'database',
+      contract: appContract,
+      config: './prisma.config.ts',
+      targetRef: resolve([environment.name], ([name]) => (name === 'dev' ? '@contract' : name)),
+    }),
     { id: 'database' },
   );
   const identity = provision(auth(), {
@@ -75,6 +80,8 @@ export default appRoot('app', ({ provision }) => {
   });
 });
 ```
+
+Every deploy migrates the database to its `targetRef`. Here `prisma dev` migrates to the contract the commit emits, and a deploy to the environment `production` migrates to the ref `migrations/app/refs/production.json`, which you commit after planning a migration: `prisma migration ref set production <newest migration directory>`.
 
 ```ts
 // src/api/service.ts: the app service declares its three dependencies

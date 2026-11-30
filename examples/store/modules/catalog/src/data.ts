@@ -1,7 +1,7 @@
 /**
  * catalog's Prisma ORM data contract wrapped into the framework's
  * `postgres` kind — the ONE value both ends reference: the resource end
- * (`postgres({ name, contract, config })` in module.ts) and the dependency
+ * (`postgres({ name, contract, config, targetRef })` in module.ts) and the dependency
  * end (`postgres(catalogData)` in service.ts). Emitted from contract.prisma
  * by `prisma contract emit`.
  */

@@ -1,4 +1,4 @@
-import { appRoot } from '@prisma/composer';
+import { appRoot, resolve } from '@prisma/composer';
 import { serviceOrigin, variable } from '@prisma/composer-prisma-cloud';
 import { auth } from '@prisma/composer-prisma-cloud/auth';
 import { email, emailDeliveryModes } from '@prisma/composer-prisma-cloud/email';
@@ -24,11 +24,17 @@ import opsService from './src/ops/service.ts';
 export default appRoot(
   'auth-example',
   { input: type({ EMAIL_DELIVERY_MODE: type.enumerated(...emailDeliveryModes) }) },
-  ({ input, provision }) => {
+  ({ environment, input, provision }) => {
     const from = provision(variable({ name: 'EMAIL_FROM' }));
     const deliveryCredential = provision(variable.secret({ name: 'EMAIL_DELIVERY_CREDENTIAL' }));
     const db = provision(
-      postgres({ name: 'database', contract: appContract, config: './prisma.config.ts' }),
+      postgres({
+        name: 'database',
+        contract: appContract,
+        config: './prisma.config.ts',
+        // `prisma dev` migrates to this commit's contract; a deploy, to the ref named after its environment.
+        targetRef: resolve([environment.name], ([name]) => (name === 'dev' ? '@contract' : name)),
+      }),
       { id: 'database' },
     );
     const mail = provision(email(), {

@@ -45,6 +45,7 @@ const database = () =>
     name: 'database',
     contract: dataContract(packContractJson),
     config: './prisma.config.ts',
+    targetRef: '@contract',
   });
 
 /** A minimal provider of the `email` boundary dep — exposes only `send`, satisfying `emailSender(authTemplates)`'s required contract. */

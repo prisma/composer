@@ -251,7 +251,6 @@ describe('OrmMigration contract loading and attestation', () => {
           '  orm: defineConfig({\n' +
           `    contract: ${JSON.stringify(contractPath)},\n` +
           "    output: './missing',\n" +
-          "    db: { connection: 'postgres://localhost:5432/placeholder' },\n" +
           '  }),\n' +
           '});\n',
       );

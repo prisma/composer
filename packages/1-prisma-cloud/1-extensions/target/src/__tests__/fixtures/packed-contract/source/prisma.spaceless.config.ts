@@ -8,7 +8,6 @@ import { spacelessPack } from '../pack.ts';
 export default definePrismaConfig({
   orm: defineConfig({
     contract: './contract.ts',
-    db: { connection: 'postgres://localhost:5432/placeholder' },
     extensions: [spacelessPack],
   }),
 });

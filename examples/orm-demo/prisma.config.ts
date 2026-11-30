@@ -7,8 +7,8 @@ import { definePrismaConfig } from 'prisma/config';
 // The ORM config anchors the contract source and the migrations
 // directory on the filesystem. The deploy lowering loads it (by path, from the
 // postgres resource's `config`) to resolve `migrations/` — the app build
-// never imports it. `db.connection` is dead weight here: the framework injects
-// the URL at hydrate (no-globals), so nothing reads it.
+// never imports it. It names no database: the deploy passes the ORM the one
+// it provisioned, and the framework injects the URL at hydrate.
 // Regenerate contract.{json,d.ts}: prisma contract emit --config prisma.config.ts
 export default definePrismaConfig({
   // Composer's control-plane config (ADR-0017), read only by the deploy
@@ -22,6 +22,5 @@ export default definePrismaConfig({
   }),
   orm: orm({
     contract: './contract.prisma',
-    db: { connection: 'postgres://localhost:5432/placeholder' },
   }),
 });

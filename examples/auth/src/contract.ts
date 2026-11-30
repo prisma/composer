@@ -1,7 +1,7 @@
 /**
  * The (empty) app-space contract wrapped into the framework's `postgres`
  * kind — the resource end references it (`postgres({ name, contract,
- * config })`); no service consumes the app space, so there is no dependency
+ * config, targetRef })`); no service consumes the app space, so there is no dependency
  * end: the auth module claims the database through its own `authDb()` pack
  * requirement.
  */
