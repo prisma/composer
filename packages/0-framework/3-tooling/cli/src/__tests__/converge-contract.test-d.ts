@@ -95,6 +95,18 @@ type ConvergeOutcomeAt2 =
   | { readonly kind: 'failed'; readonly reasons: readonly ConvergeFailureReason[] }
   | { readonly kind: 'refused'; readonly reason: 'already-running' | 'worker-thread' };
 
+interface ConvergeFailureReasonAt2 {
+  readonly tag: string;
+  readonly message: string;
+  readonly code?: string;
+  readonly summary?: string;
+  readonly why?: string;
+  readonly fix?: string;
+  readonly nextActions?: readonly string[];
+  readonly docsUrl?: string;
+  readonly cause?: ConvergeFailureReasonAt2;
+}
+
 type ConvergeEventAt2 =
   | {
       readonly kind: 'resource';
@@ -117,10 +129,7 @@ test('converge contract 2 covers these shapes, unchanged', () => {
   expectTypeOf<ConvergeOutcome>().toEqualTypeOf<ConvergeOutcomeAt2>();
   expectTypeOf<ConvergeEvent>().toEqualTypeOf<ConvergeEventAt2>();
   expectTypeOf<DeploymentResult>().toEqualTypeOf<DeploymentResultAt2>();
-  expectTypeOf<ConvergeFailureReason>().toEqualTypeOf<{
-    readonly tag: string;
-    readonly message: string;
-  }>();
+  expectTypeOf<ConvergeFailureReason>().toEqualTypeOf<ConvergeFailureReasonAt2>();
   expectTypeOf<ResourcePhase>().toEqualTypeOf<'pending' | 'running' | 'done' | 'failed'>();
   expectTypeOf<typeof localTargetProviders>().toEqualTypeOf<
     (

@@ -7,6 +7,7 @@ import type {
 } from '@internal/core/config';
 import { CliStructuredError } from '@internal/foundation/errors';
 import type { DeploymentSummary } from './deployment-summary.ts';
+import { mapFailureReasonText } from './failure-reasons.ts';
 import type { DevEvent } from './operations/dev.ts';
 
 export const REDACTED = '[redacted]';
@@ -377,10 +378,9 @@ export function redactDevEvent(event: DevEvent, redaction: SecretRedaction): Dev
       return {
         ...event,
         message: redaction.redact(event.message),
-        reasons: event.reasons.map(({ tag, message }) => ({
-          tag,
-          message: redaction.redact(message),
-        })),
+        reasons: event.reasons.map((reason) =>
+          mapFailureReasonText(reason, (text) => redaction.redact(text)),
+        ),
       };
     case 'dev-server-output':
       return { ...event, line: redaction.redact(event.line) };

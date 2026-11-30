@@ -1,5 +1,7 @@
 # ADR-0044: Errors are structural envelopes with dotted namespace codes
 
+Amended: a converge failure reason carries the structured error a provider failed with, and every place a converge failure is reported renders it in the shared layout. Its code may belong to another product, such as Prisma ORM's `MIGRATION.POLICY_MISMATCH`; such a code is not a Composer namespace and is not in the registry below.
+
 Amended by [ADR-0068](ADR-0068-destroy-runs-alchemy-in-process.md): `destroy` has no Alchemy child either, so no command passes a child's exit status through, and `DEPLOY.ALCHEMY_BIN_MISSING`, `DEPLOY.NODE_MISSING` and `DEPLOY.STACK_WRITE_FAILED` are retired.
 
 Amended by [ADR-0067](ADR-0067-prisma-dev-converges-in-a-worker-thread.md): `prisma dev` has no Alchemy child. A dev converge that failed or could not start is `DEV.CONVERGE_FAILED`, which carries the tag and message of each error the engine failed with when the engine failed, and the child exit-status passthrough applies to `destroy` only.
@@ -93,9 +95,9 @@ The `code` is the machine-branching surface: hosts driving `@prisma/composer/con
 ## Consequences
 
 - The registry above is the failure taxonomy. A coarse "which stage failed" view is derivable from the namespace prefix; no separate stage discriminant is stored on failures.
-- An engine failure carries `meta.reasons`, the tag and message of each error the engine failed with.
+- An engine failure carries `meta.reasons`, one per error the engine failed with. A reason holds the tag and message, and, when the error was structured (a dotted code and a message, whichever product raised it), its code, summary, `why`, `fix`, next actions as printed lines, docs link, and, as `cause`, the structured error it was caused by. The deploy output, the `prisma dev` rebuild message, the `--report` file and the platform build's error message show them in the shared layout: `[CODE] summary`, `why:`, one `→` line per fix and next action, `docs:`, with a cause indented under its parent. A reason's fields are plain data and pass through the same redaction as its message. A failure's text is not capped, except the copy a deployment target's reporter sends to a destination with a limit, such as the Prisma Cloud build's 5000-character error message: that copy is shortened by cutting the middle of the longest `why`, so the next actions survive.
 - Exit codes distinguish a bug (1) from an expected failure (2); "any nonzero means failure" consumers are unaffected either way.
-- A failure's `cause` does not reach a consumer of an operation, because it would carry unredacted text.
+- A failure's `cause` does not reach a consumer of an operation, because it would carry unredacted text. A converge failure reason's `cause` is not that object: it is plain data copied from it and redacted like the rest of the reason.
 
 ## Alternatives considered
 

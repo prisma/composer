@@ -322,6 +322,37 @@ describe('redacting what a command returns', () => {
     expect(redactDevEvent(untouched, known)).toBe(untouched);
   });
 
+  test("redactDevEvent redacts every string of a converge failure's reasons, their causes included", () => {
+    const event: DevEvent = {
+      kind: 'converge-failed',
+      code: 'DEV.CONVERGE_FAILED',
+      message: 'failed hunter2',
+      reasons: [
+        {
+          tag: 'Error',
+          message: 'ran hunter2',
+          cause: {
+            tag: 'X.Y',
+            message: 'summary hunter2',
+            code: 'X.Y',
+            summary: 'summary hunter2',
+            why: 'why hunter2',
+            fix: 'fix hunter2',
+            nextActions: ['action hunter2'],
+            docsUrl: 'https://docs.example/hunter2',
+          },
+        },
+      ],
+    };
+
+    const redacted = redactDevEvent(event, knowing('hunter2'));
+
+    expect(JSON.stringify(redacted)).not.toContain('hunter2');
+    expect(redacted.kind === 'converge-failed' && redacted.reasons[0]?.cause?.nextActions).toEqual([
+      'action [redacted]',
+    ]);
+  });
+
   test('redactSummary redacts entity ids, urls, details and findings', () => {
     const summary: DeploymentSummary = {
       app: 'shop',

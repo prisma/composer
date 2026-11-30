@@ -48,13 +48,18 @@ describe('toRunReport', () => {
     const report = toRunReport({
       summary: undefined,
       environment: 'production',
-      failure: { code: 'DEPLOY.PREFLIGHT_FAILED', message: 'STRIPE_KEY is not set for preview.' },
+      failure: {
+        code: 'DEPLOY.PREFLIGHT_FAILED',
+        message: 'STRIPE_KEY is not set for preview.',
+        reasons: [],
+      },
     });
 
     expect(report.outcome).toBe('failed');
     expect(report.failure).toEqual({
       code: 'DEPLOY.PREFLIGHT_FAILED',
       message: 'STRIPE_KEY is not set for preview.',
+      reasons: [],
     });
   });
 

@@ -111,6 +111,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
 
@@ -133,6 +134,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
 
@@ -151,6 +153,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
 
@@ -173,6 +176,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
 
@@ -188,6 +192,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
 
@@ -205,6 +210,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
   });
@@ -219,6 +225,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
 
@@ -242,6 +249,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
 
@@ -257,6 +265,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: 'DEPLOY.PREFLIGHT_FAILED',
       errorMessage: 'STRIPE_KEY is not set for preview.',
+      errorMessageWithin: () => 'STRIPE_KEY is not set for preview.',
       entities: [],
     });
 
@@ -270,6 +279,22 @@ describe('buildReporter', () => {
     });
   });
 
+  test("a failed run's detail is shortened to the platform's 5000 characters", async () => {
+    const { api, recorded } = fakeApi('bld_new');
+
+    const session = await begin(api);
+    await session?.finish({
+      ok: false,
+      cancelled: false,
+      failingStep: 'DEPLOY.ENGINE_FAILED',
+      errorMessage: 'x'.repeat(6000),
+      errorMessageWithin: (limit) => `shortened to ${limit}`,
+      entities: [],
+    });
+
+    expect(recorded.updates.at(-1)?.body).toMatchObject({ errorMessage: 'shortened to 5000' });
+  });
+
   test('a run that deployed one service records where it can be reached', async () => {
     const { api, recorded } = fakeApi('bld_new');
 
@@ -279,6 +304,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [
         { kind: 'postgres-database', id: 'db_1' },
         { kind: 'compute-service', id: 'app_1', url: 'https://storefront.example' },
@@ -300,6 +326,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [
         { kind: 'compute-service', id: 'app_1', url: 'https://web.example' },
         { kind: 'compute-service', id: 'app_2', url: 'https://api.example' },
@@ -318,6 +345,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [{ kind: 'compute-service', id: 'app_1' }],
     });
 
@@ -333,6 +361,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
     await session?.finish({
@@ -340,6 +369,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: 'X.Y',
       errorMessage: 'second',
+      errorMessageWithin: () => 'second',
       entities: [],
     });
 
@@ -387,6 +417,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
 
@@ -433,6 +464,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
 
@@ -542,6 +574,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
 
@@ -588,6 +621,7 @@ describe('buildReporter', () => {
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
     expect(warnings.length).toBeGreaterThan(0);
@@ -617,6 +651,7 @@ describe('the reporter identifies Composer on every Management API request', () 
       cancelled: false,
       failingStep: undefined,
       errorMessage: undefined,
+      errorMessageWithin: () => undefined,
       entities: [],
     });
   };

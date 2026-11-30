@@ -10,6 +10,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { ConvergeFailureReason } from './converge-in-process.ts';
 import type { DeployedNodeSummary, DeploymentSummary } from './deployment-summary.ts';
 
 /** Bump when a change would break a consumer that reads the current shape. */
@@ -22,6 +23,8 @@ export interface RunReportFailure {
   /** The deploy's own error code, e.g. `DEPLOY.PREFLIGHT_FAILED`. */
   readonly code: string;
   readonly message: string;
+  /** The errors a failed converge ended with, structured fields and causes included; empty for any other failure. */
+  readonly reasons: readonly ConvergeFailureReason[];
 }
 
 /**

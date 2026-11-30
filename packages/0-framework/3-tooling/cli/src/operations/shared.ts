@@ -12,7 +12,6 @@ import type {
 } from '@internal/core/config';
 import { CliStructuredError } from '@internal/foundation/errors';
 import type { AppConvergeEntry } from '../app-converge.ts';
-import type { ConvergeFailureReason } from '../converge-in-process.ts';
 import type { startWatch } from '../dev/watch.ts';
 import type { SecretRedaction } from '../redaction.ts';
 import type { RunDevConverge } from './dev-converge.ts';
@@ -134,15 +133,4 @@ export function requireContainerForEnvironment(
       fix: `Install the same Composer version of ${extensionId} as the Composer that runs ${runs}.`,
     },
   );
-}
-
-/** A failed converge's reasons as text, one per line, without a tag the message already starts with. */
-export function convergeReasonsText(reasons: readonly ConvergeFailureReason[]): string {
-  return reasons
-    .map(({ tag, message }) =>
-      tag === 'Error' || tag === 'Unknown' || message.startsWith(tag)
-        ? message
-        : `${tag}: ${message}`,
-    )
-    .join('\n');
 }

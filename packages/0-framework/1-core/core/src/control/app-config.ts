@@ -208,8 +208,14 @@ export interface RunOutcome {
   readonly cancelled: boolean;
   /** The failing step's name — the deploy's own error code. `undefined` when the run succeeded. */
   readonly failingStep: string | undefined;
-  /** Human-readable detail. `undefined` when the run succeeded. */
+  /** Human-readable detail, whole. `undefined` when the run succeeded. */
   readonly errorMessage: string | undefined;
+  /**
+   * The detail shortened to at most `limit` characters, for a destination that caps it. A
+   * failure's structured explanations are cut from their middle first, so the next actions
+   * after them survive. `undefined` when the run succeeded.
+   */
+  errorMessageWithin(limit: number): string | undefined;
   /**
    * Everything the run's nodes became on the deployment target, flattened.
    * Core does not interpret a `kind` and neither should the CLI — a reporter

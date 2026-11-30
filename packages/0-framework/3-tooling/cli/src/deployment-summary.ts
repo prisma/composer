@@ -4,6 +4,8 @@
  */
 import type { PreflightFindings } from '@internal/core/config';
 import type { DeployedEntity, DeploymentResult } from '@internal/core/deploy';
+import type { ConvergeFailureReason } from './converge-in-process.ts';
+import { mapFailureReasonText } from './failure-reasons.ts';
 
 /** The serializable projection of DeploymentResult. */
 export interface DeployedNodeSummary {
@@ -26,9 +28,6 @@ export function toDeploymentSummary(result: DeploymentResult): DeploymentSummary
     findings: result.findings,
   };
 }
-
-/** Fits the platform's 5000-character build `errorMessage`. */
-const ENGINE_FAILURE_CAUSE_LIMIT = 1000;
 
 /** Alchemy's advice to rerun its own CLI with `--adopt` or to import a resource with adoption, which a Composer user has no way to do. */
 const ALCHEMY_ADOPT_ADVICE: readonly (readonly [RegExp, string])[] = [
@@ -59,9 +58,12 @@ export function withComposerAdvice(text: string): string {
   );
 }
 
-/** A failure cause capped to fit the platform build's error message. */
-export function capFailureCause(cause: string): string {
-  return cause.length <= ENGINE_FAILURE_CAUSE_LIMIT
-    ? cause
-    : `${cause.slice(0, ENGINE_FAILURE_CAUSE_LIMIT - 1)}…`;
+/** A converge failure's reasons as they are reported: Composer's advice in place of the Alchemy CLI's, and redacted. */
+export function reportedReasons(
+  reasons: readonly ConvergeFailureReason[],
+  redact: (text: string) => string,
+): readonly ConvergeFailureReason[] {
+  return reasons.map((reason) =>
+    mapFailureReasonText(reason, (text) => redact(withComposerAdvice(text))),
+  );
 }

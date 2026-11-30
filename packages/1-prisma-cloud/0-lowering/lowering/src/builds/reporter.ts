@@ -50,6 +50,9 @@ import {
 import { BUILD_ID_ENV } from './resources.ts';
 import { resolveRunIdentity } from './run-identity.ts';
 
+/** The platform's cap on a build's `errorMessage`. */
+const ERROR_MESSAGE_LIMIT = 5000;
+
 /** An empty string is how a shell spells "unset", so it must not be mistaken for a build id. */
 const nonEmpty = (value: string | undefined): string | undefined =>
   value !== undefined && value.length > 0 ? value : undefined;
@@ -311,14 +314,13 @@ function session(
       // and a SIGKILLed run reports nothing at all, leaving the build
       // permanently `running` (nothing sweeps builds, by platform design).
       try {
+        const errorMessage = outcome.errorMessageWithin(ERROR_MESSAGE_LIMIT);
         await api.update(buildId, {
           state: outcome.ok ? 'succeeded' : outcome.cancelled ? 'cancelled' : 'failed',
           ...(outcome.failingStep !== undefined && !outcome.cancelled
             ? { failingStep: outcome.failingStep }
             : {}),
-          ...(outcome.errorMessage !== undefined && !outcome.cancelled
-            ? { errorMessage: outcome.errorMessage }
-            : {}),
+          ...(errorMessage !== undefined && !outcome.cancelled ? { errorMessage } : {}),
           ...deployedUrl(outcome.entities),
         });
       } catch (error) {

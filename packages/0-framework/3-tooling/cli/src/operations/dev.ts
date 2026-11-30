@@ -10,6 +10,7 @@
 import type { CliStructuredError } from '@internal/foundation/errors';
 import { notOk, type Result } from '@internal/foundation/result';
 import type { ComposerConfigSource } from '../composer-config.ts';
+import type { ConvergeFailureReason } from '../converge-in-process.ts';
 import { executorLoadFailure, type OperationDeps, type ServiceEndpoint } from './shared.ts';
 import type { StepEvent } from './steps.ts';
 
@@ -54,7 +55,7 @@ export type DevEvent =
       readonly kind: 'converge-failed';
       readonly code: 'DEV.CONVERGE_FAILED' | 'DEV.CONVERGE_RUNNING' | 'DEV.WORKER_THREAD';
       readonly message: string;
-      readonly reasons: readonly { readonly tag: string; readonly message: string }[];
+      readonly reasons: readonly ConvergeFailureReason[];
     }
   /** Once per service that runs its build adapter's dev server, before the first converge (ADR-0056). `cwd` is absolute. */
   | {

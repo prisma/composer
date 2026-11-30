@@ -716,6 +716,104 @@ describe('deploy()', () => {
     expect(result.failure.meta?.['engineCause']).toBe(cause);
   });
 
+  test("a structured converge failure reaches the deploy error, the report file and the build report whole and redacted, and only the build's copy is shortened, from the middle of its why", async () => {
+    const app = makeAppDir();
+    const secret = 'secret-named-SENTINEL-1b2c';
+    const reportPath = path.join(app.dir, 'run.json');
+    const outcomes: RunOutcome[] = [];
+    const why = `The ref prod declares change: migrate. ${'w'.repeat(6000)} END-OF-WHY`;
+    const reason = {
+      tag: 'Error',
+      message: `shop.db: Composer ran prisma db migrate --to prod on ${secret}.`,
+      cause: {
+        tag: 'MIGRATION.POLICY_MISMATCH',
+        message: 'The policies differ.',
+        code: 'MIGRATION.POLICY_MISMATCH',
+        summary: 'The policies differ.',
+        why: `${why} ${secret}`,
+        nextActions: [`Apply them: prisma db migrate --to prod --db ${secret}`],
+        docsUrl: 'https://docs.example/MIGRATION.POLICY_MISMATCH',
+      },
+    };
+
+    const result = await silently(() =>
+      deployWithDeps(
+        {
+          entry: app.entryPath,
+          environment: 'ci-7',
+          cwd: app.dir,
+          reportPath,
+          config: {
+            value: {
+              ...fakeConfig({
+                reporter: {
+                  begin: async () => ({
+                    childEnv: () => ({}),
+                    attach: async () => {},
+                    finish: async (outcome) => {
+                      outcomes.push(outcome);
+                    },
+                  }),
+                },
+              }),
+              config: [() => ({ STRIPE_KEY: secret })],
+              secrets: [dotenv()],
+            },
+            file: path.join(app.dir, 'prisma.config.ts'),
+          },
+        },
+        {
+          runAssembler: fakeAssembler,
+          appConvergeEntry: appConvergeEntry(async () => ({ kind: 'failed', reasons: [reason] })),
+        },
+      ),
+    );
+
+    if (result.ok) throw new Error('expected a failure');
+    const expectedText = [
+      'shop.db: Composer ran prisma db migrate --to prod on [redacted].',
+      '  [MIGRATION.POLICY_MISMATCH] The policies differ.',
+      `    why: ${why} [redacted]`,
+      '  → Apply them: prisma db migrate --to prod --db [redacted]',
+      '    docs: https://docs.example/MIGRATION.POLICY_MISMATCH',
+    ].join('\n');
+    expect(result.failure.message).toBe(`Alchemy could not deploy the app.\n${expectedText}`);
+    expect(result.failure.meta?.['engineCause']).toBe(expectedText);
+    expect(result.failure.meta?.['reasons']).toEqual([
+      {
+        tag: 'Error',
+        message: 'shop.db: Composer ran prisma db migrate --to prod on [redacted].',
+        cause: {
+          ...reason.cause,
+          why: `${why} [redacted]`,
+          nextActions: ['Apply them: prisma db migrate --to prod --db [redacted]'],
+        },
+      },
+    ]);
+    expect(JSON.stringify(result.failure)).not.toContain(secret);
+
+    const report = fs.readFileSync(reportPath, 'utf8');
+    expect(report).not.toContain(secret);
+    expect(JSON.parse(report).failure).toEqual({
+      code: 'DEPLOY.ENGINE_FAILED',
+      message: result.failure.message,
+      reasons: result.failure.meta?.['reasons'],
+    });
+
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]?.errorMessage).toBe(result.failure.message);
+    const shortened = outcomes[0]?.errorMessageWithin(5000) ?? '';
+    expect(shortened.length).toBe(5000);
+    expect(shortened).toContain('    why: The ref prod declares change: migrate.');
+    expect(shortened).toContain('…');
+    expect(shortened).toContain('END-OF-WHY [redacted]');
+    expect(
+      shortened.endsWith(
+        '  → Apply them: prisma db migrate --to prod --db [redacted]\n    docs: https://docs.example/MIGRATION.POLICY_MISMATCH',
+      ),
+    ).toBe(true);
+  });
+
   test('an engine failure cause never carries a known secret read from a dotenv file, and keeps a dotenv value no secret source names', async () => {
     const app = makeAppDir('fixture-app', 'WEBHOOK_SIG');
     const onlyInDotenvFile = 'dotenv-only-SENTINEL-4f1c';
@@ -2910,6 +3008,56 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
     ]);
     expect(converges).toBe(3);
     expect(stopsBeforeStop).toBe(0);
+  }, 15_000);
+
+  test("a failed rebuild's message shows a structured reason whole, its cause under it, in the shared error layout", async () => {
+    const app = makeAppDir('hello-dev');
+    const events: DevEvent[] = [];
+    const why = `The ref declares a policy. ${'w'.repeat(1500)}`;
+    const reason = {
+      tag: 'Error',
+      message: 'hello-dev.db: Composer ran prisma db migrate --to dev on this database.',
+      cause: {
+        tag: 'MIGRATION.POLICY_MISMATCH',
+        message: 'The policies differ.',
+        code: 'MIGRATION.POLICY_MISMATCH',
+        summary: 'The policies differ.',
+        why,
+        nextActions: ['Apply them: prisma db migrate --to dev --permit-policy-change'],
+        docsUrl: 'https://docs.example/MIGRATION.POLICY_MISMATCH',
+      },
+    };
+    let converges = 0;
+
+    await silently(async () => {
+      const { start, change } = await devWithBuildWatch(
+        app,
+        async () => {
+          converges += 1;
+          return converges === 2 ? { kind: 'failed', reasons: [reason] } : APPLIED;
+        },
+        events,
+      );
+      if (!start.ok) throw start.failure;
+      change();
+      await waitUntil(() => events.some((event) => event.kind === 'converge-failed'));
+      await start.value.stop();
+    });
+
+    expect(events.filter((event) => event.kind === 'converge-failed')).toEqual([
+      {
+        kind: 'converge-failed',
+        code: 'DEV.CONVERGE_FAILED',
+        message: [
+          'hello-dev.db: Composer ran prisma db migrate --to dev on this database.',
+          '  [MIGRATION.POLICY_MISMATCH] The policies differ.',
+          `    why: ${why}`,
+          '  → Apply them: prisma db migrate --to dev --permit-policy-change',
+          '    docs: https://docs.example/MIGRATION.POLICY_MISMATCH',
+        ].join('\n'),
+        reasons: [reason],
+      },
+    ]);
   }, 15_000);
 
   test('stopping the session interrupts the running converge and waits for it before stopping the services', async () => {
