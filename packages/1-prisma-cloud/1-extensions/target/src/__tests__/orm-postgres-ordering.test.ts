@@ -1,9 +1,9 @@
 /**
- * What a consumer of a `postgres()` database waits for, against the REAL
- * Output machinery and the real resource constructors (no cloud, nothing
- * applies). Every consumer reads the database through the lowering's `url`
- * output — its environment row writes it and its deployment's triggers carry
- * it — so whatever `url` references is what Alchemy schedules them after.
+ * What the `postgres()` lowering's outputs reference, against the real Output
+ * machinery and the real resource constructors (no cloud, nothing applies).
+ * A consumer's environment row and triggers carry `url`, so `url` must not
+ * wait for the migration, which runs on every deploy. A consumer's deployment
+ * waits on every output through its `app` prop, so `migration` orders it.
  */
 import { describe, expect, test } from 'bun:test';
 import * as path from 'node:path';
@@ -35,6 +35,7 @@ const ctx = {
   id: 'shop.pndata',
   address: 'shop.pndata',
   node: postgres({
+    targetRef: '@contract',
     name: 'pndata',
     contract: dataContract(widgetContractJson),
     config: path.join(import.meta.dir, 'fixtures', 'widget-contract', 'source', 'prisma.config.ts'),
@@ -52,26 +53,13 @@ const { outputs } = await Effect.runPromise(
   registered(lowering(ctx) as Effect.Effect<LoweredResult>),
 );
 
-describe("the postgres lowering's url — what every consumer is scheduled after", () => {
-  test('the url references the migration as well as the warm-up', () => {
-    expect(Object.keys(Output.upstreamAny(outputs['url'])).sort()).toEqual(
-      ['shop.pndata.migration', 'shop.pndata.warmup'].sort(),
-    );
+describe("the postgres lowering's outputs", () => {
+  test('the url comes from the database alone, not the warm-up or the migration', () => {
+    expect(Object.keys(Output.upstreamAny(outputs['url']))).toEqual(['shop.pndata.connection']);
   });
 
-  test('the url still resolves to the connection string, not the migration attributes', () => {
-    const resolved = Effect.runSync(
-      Output.evaluate(outputs['url'] as Output.Output<string>, {
-        'shop.pndata.warmup': { url: 'postgres://pndata' },
-        'shop.pndata.migration': { storageHash: 'sha256:target', invariants: [] },
-      }) as Effect.Effect<string>,
-    );
-    expect(resolved).toBe('postgres://pndata');
-  });
-
-  test("a consumer's environment row built from the url waits for the migration", () => {
+  test("a consumer's environment row built from the url does not wait for the migration", () => {
     const url = outputs['url'] as Output.Output<string>;
-    // Built the way the compute descriptor builds a dependency-input row.
     const row = Effect.runSync(
       registered(
         Prisma.EnvironmentVariable('shop.widgets.env.COMPOSER_SHOP_WIDGETS_DB_URL', {
@@ -82,6 +70,12 @@ describe("the postgres lowering's url — what every consumer is scheduled after
         }),
       ),
     );
-    expect(Object.keys(Output.upstreamAny(row.Props))).toContain('shop.pndata.migration');
+    expect(Object.keys(Output.upstreamAny(row.Props))).not.toContain('shop.pndata.migration');
+  });
+
+  test('the migration output references the migration, for the deployment to wait on', () => {
+    expect(Object.keys(Output.upstreamAny(outputs['migration']))).toContain(
+      'shop.pndata.migration',
+    );
   });
 });

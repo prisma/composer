@@ -1,44 +1,23 @@
 /**
- * The safety-critical migration decision + apply logic (ref-based
- * target per review R4), proven against a real local Postgres — isolated from
- * the Alchemy stack / Prisma Cloud provisioning. Exercises `applyOrmMigration`
- * end to end in three shapes (replay-only: the pipeline never synthesizes):
- *
- * No authored graph (empty migrations dir):
- *   - empty DB → the structured refusal: OrmMigrationError
- *     (MIGRATION_PATH_NOT_FOUND) naming both exits (`prisma db update` /
- *     `prisma migration plan`), DB left untouched
- *
- * Authored baseline (EMPTY → widgetHash, built via PN's own migration-tools
- * writers so hashes and manifests are the real thing):
- *   - empty DB           → `migrate` replays the baseline and signs the marker
- *   - same target re-run → `noop`
- *   - no authored path   → throws OrmMigrationError(MIGRATION_PATH_NOT_FOUND),
- *                          DB left unchanged
- *
- * Authored graph with a DATA invariant:
- *   - a fresh DB whose target ref REQUIRES an invariant goes through
- *     `migrate` and the marker records the invariant
- *   - re-run at the ref → `noop`
- *   - hash-match-but-invariant-missing (the A→A data-only self-edge, after a
- *     default-head replay) triggers `migrate`, which applies the data step
- *     and stamps the invariant
- *
- * Schema/marker setup uses PN's control client directly (the same machinery
- * the lowering drives). The shared harness checks the environment: the suite
- * skips cleanly without a local Postgres, runs on CI against the wired service.
+ * The migration step against a real local Postgres: Composer runs the ORM's
+ * migrate to the node's `targetRef` and reports the ORM's result. Skips
+ * without a local Postgres; CI runs it against the wired service.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
+import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createPostgresControlClient } from '@prisma/orm-postgres/control';
+import { computeMigrationHash } from '@prisma/orm-toolchain/migration-tools/hash';
+import { writeMigrationPackage } from '@prisma/orm-toolchain/migration-tools/io';
+import { readRef, writeRef } from '@prisma/orm-toolchain/migration-tools/refs';
 import {
-  applyOrmMigration,
-  OrmMigrationError,
-  resolveTargetRef,
-  targetStorageHash,
-} from '../orm-migrate.ts';
+  APP_SPACE_ID,
+  spaceMigrationDirectory,
+  spaceRefsDirectory,
+} from '@prisma/orm-toolchain/migration-tools/spaces';
+import { applyOrmMigration, targetStorageHash } from '../orm-migrate.ts';
 import gadgetContractJson from './fixtures/gadget-contract/emitted/contract.json' with {
   type: 'json',
 };
@@ -67,7 +46,21 @@ if (pg === undefined) {
   );
 }
 
-const gadgetHash = targetStorageHash(gadgetContractJson);
+const configPath = path.join(
+  import.meta.dir,
+  'fixtures',
+  'widget-contract',
+  'source',
+  'prisma.config.ts',
+);
+
+const DEFAULT_POLICIES = {
+  change: ['migrate', 'reconcile'],
+  dataProtection: {
+    dataLoss: 'data-loss-with-consent',
+    accessWidening: 'access-widening-with-consent',
+  },
+} as const;
 
 async function readMarker(
   url: string,
@@ -76,228 +69,294 @@ async function readMarker(
   await client.connect();
   try {
     const marker = await client.readMarker();
-    if (marker === null) return null;
-    return { storageHash: marker.storageHash, invariants: marker.invariants };
+    return marker === null
+      ? null
+      : { storageHash: marker.storageHash, invariants: marker.invariants };
   } finally {
     await client.close();
   }
 }
 
-describe.skipIf(pg === undefined)(
-  'applyOrmMigration — no authored graph (structured refusal)',
-  () => {
-    if (pg === undefined) return;
-    let migrationsDir: string;
-    // A database this suite owns — never the shared `postgres`/`public` the
-    // state-store suite uses — so the empty-DB assertion holds in any order.
-    let db: TestDatabase;
+/** Fails the test unless `run` rejects; the rejection, for assertions. */
+async function failureOf(run: () => Promise<unknown>): Promise<Error> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof Error) return error;
+    throw new Error(`rejected with a non-error: ${String(error)}`);
+  }
+  throw new Error('expected the migration to fail');
+}
 
-    beforeAll(async () => {
-      migrationsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-pn-refuse-'));
-      db = await createTestDatabase(pg.url);
-    });
-    afterAll(async () => {
-      await db?.drop().catch(() => {});
-      if (migrationsDir !== undefined) fs.rmSync(migrationsDir, { recursive: true, force: true });
-    });
+function structuredCause(error: Error): {
+  readonly code: string;
+  readonly message: string;
+  readonly fix?: string;
+  readonly nextActions?: readonly { readonly label: string; readonly command?: string }[];
+} {
+  const cause = error.cause;
+  if (typeof cause !== 'object' || cause === null || !('code' in cause)) {
+    throw new Error(`no structured cause: ${error.message}`);
+  }
+  return cause as never;
+}
 
-    test('empty DB, empty migrations dir → refuses with both exits named; DB untouched', async () => {
-      expect(await readMarker(db.url)).toBeNull();
-
-      const ref = await resolveTargetRef(migrationsDir, widgetContractJson);
-      expect(ref).toEqual({ hash: widgetHash, invariants: [] });
-
-      let thrown: unknown;
-      try {
-        await applyOrmMigration({
-          url: db.url,
-          contractJson: widgetContractJson,
-          migrationsDir,
-          ref,
-        });
-      } catch (e) {
-        thrown = e;
-      }
-
-      expect(thrown).toBeInstanceOf(OrmMigrationError);
-      const error = thrown as OrmMigrationError;
-      expect(error.code).toBe('MIGRATION_PATH_NOT_FOUND');
-      // The refusal names both exits: local iteration and authoring the path.
-      expect(error.message).toContain('prisma db update');
-      expect(error.message).toContain('prisma contract emit && prisma migration plan');
-      // Nothing was applied — the pipeline never synthesizes.
-      expect(await readMarker(db.url)).toBeNull();
-    });
-  },
-);
-
-describe.skipIf(pg === undefined)('applyOrmMigration — authored baseline (replay path)', () => {
+describe.skipIf(pg === undefined)('applyOrmMigration', () => {
   if (pg === undefined) return;
   let migrationsDir: string;
-  let db: TestDatabase;
-  let url: string;
+  let refsDir: string;
+  const databases: TestDatabase[] = [];
+  const freshDatabase = async (): Promise<string> => {
+    const db = await createTestDatabase(pg.url);
+    databases.push(db);
+    return db.url;
+  };
+  const migrate = (url: string, targetRef: string, sleeps: number[] = []) =>
+    applyOrmMigration({
+      address: 'shop.db',
+      url,
+      contractJson: widgetContractJson,
+      migrationsDir,
+      configPath,
+      targetRef,
+      retry: { attempts: 3, delayMs: 1, sleep: async (ms) => void sleeps.push(ms) },
+    });
 
   beforeAll(async () => {
     migrationsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-pn-mig-'));
     await authorWidgetInit(migrationsDir);
-    db = await createTestDatabase(pg.url);
-    url = db.url;
+    await authorWidgetBackfill(migrationsDir);
+    refsDir = spaceRefsDirectory(spaceMigrationDirectory(migrationsDir, APP_SPACE_ID));
   });
   afterAll(async () => {
-    await db?.drop().catch(() => {});
+    for (const db of databases) await db.drop().catch(() => {});
+    pg.stop();
     if (migrationsDir !== undefined) fs.rmSync(migrationsDir, { recursive: true, force: true });
   });
 
-  test('empty DB + committed baseline → migrate replays it and signs the marker', async () => {
-    expect(await readMarker(url)).toBeNull();
+  test("@contract migrates a fresh database and reports the ORM's summary; a second run has nothing pending and applies nothing", async () => {
+    const url = await freshDatabase();
 
-    // No head.json on disk and no targetRef — the resolved default is the
-    // emitted contract's hash with zero invariants (PN's own app-head synth).
-    const ref = await resolveTargetRef(migrationsDir, widgetContractJson);
-    expect(ref).toEqual({ hash: widgetHash, invariants: [] });
+    const first = await migrate(url, '@contract');
+    expect(first.markerHash).toBe(widgetHash);
+    expect(first.summary).toEqual(expect.any(String));
 
-    const outcome = await applyOrmMigration({
-      url,
-      contractJson: widgetContractJson,
-      migrationsDir,
-      ref,
-    });
-
-    expect(outcome.action).toBe('migrate');
-    expect(outcome.markerHashBefore).toBeNull();
-    expect(outcome.targetHash).toBe(widgetHash);
-    // The DB is now signed at the target hash.
+    const second = await migrate(url, '@contract');
+    expect(second).toEqual({ markerHash: widgetHash, summary: undefined });
     expect((await readMarker(url))?.storageHash).toBe(widgetHash);
   });
 
-  test('re-run at the same ref → noop (idempotent redeploy)', async () => {
-    const ref = await resolveTargetRef(migrationsDir, widgetContractJson);
-    const outcome = await applyOrmMigration({
-      url,
-      contractJson: widgetContractJson,
-      migrationsDir,
-      ref,
-    });
+  test('a named ref is handed to the ORM with its invariants, so the ORM applies the data step it requires', async () => {
+    const url = await freshDatabase();
+    await migrate(url, '@contract');
 
-    expect(outcome.action).toBe('noop');
-    expect(outcome.markerHashBefore).toBe(widgetHash);
-    expect(outcome.targetHash).toBe(widgetHash);
-    expect((await readMarker(url))?.storageHash).toBe(widgetHash);
+    const outcome = await migrate(url, 'with-backfill');
+
+    expect(outcome.summary).toEqual(expect.any(String));
+    expect((await readMarker(url))?.invariants).toContain(BACKFILL_INVARIANT);
   });
 
-  test('marker at a different hash with no authored path → fails, DB unchanged', async () => {
-    // The DB is currently signed at widgetHash. Target a DIFFERENT contract
-    // (gadget) with no authored migration between the two — migrate must fail
-    // with MIGRATION_PATH_NOT_FOUND and leave the marker at widgetHash.
-    expect((await readMarker(url))?.storageHash).toBe(widgetHash);
-    expect(gadgetHash).not.toBe(widgetHash);
+  test('a ref whose policies match the database runs', async () => {
+    await writeRef(refsDir, 'matching', {
+      hash: widgetHash,
+      invariants: [BACKFILL_INVARIANT],
+      policies: DEFAULT_POLICIES,
+    });
+    const url = await freshDatabase();
+    await migrate(url, '@contract');
 
-    const ref = await resolveTargetRef(migrationsDir, gadgetContractJson);
-    let thrown: unknown;
+    await migrate(url, 'matching');
+
+    expect((await readMarker(url))?.invariants).toContain(BACKFILL_INVARIANT);
+  });
+
+  test("a ref whose policies differ fails with the ORM's MIGRATION.POLICY_MISMATCH and changes nothing, until whoever administers the database applies them", async () => {
+    await writeRef(refsDir, 'locked', {
+      hash: widgetHash,
+      invariants: [BACKFILL_INVARIANT],
+      policies: { change: ['migrate'] },
+    });
+    const url = await freshDatabase();
+    await migrate(url, '@contract');
+    const before = await readMarker(url);
+
+    const refused = await failureOf(() => migrate(url, 'locked'));
+
+    expect(refused.message).toBe(
+      'shop.db: Composer ran prisma db migrate --to locked on this database.',
+    );
+    expect(structuredCause(refused).code).toBe('MIGRATION.POLICY_MISMATCH');
+    expect((structuredCause(refused) as { readonly why?: string }).why).toContain(
+      'locked declares change: migrate',
+    );
+    expect(await readMarker(url)).toEqual(before);
+
+    const client = createPostgresControlClient({ connection: url });
+    await client.connect();
     try {
-      await applyOrmMigration({ url, contractJson: gadgetContractJson, migrationsDir, ref });
-    } catch (e) {
-      thrown = e;
+      const applied = await client.migrate({
+        contract: widgetContractJson,
+        migrationsDir,
+        invocation: { cwd: process.cwd(), configPath: undefined, dbGiven: true },
+        target: { kind: 'ref', ref: { name: 'locked', ...(await readRef(refsDir, 'locked')) } },
+        permitPolicyChange: true,
+      });
+      expect(applied.ok).toBe(true);
+    } finally {
+      await client.close();
     }
 
-    expect(thrown).toBeInstanceOf(OrmMigrationError);
-    expect((thrown as OrmMigrationError).code).toBe('MIGRATION_PATH_NOT_FOUND');
-    // Failed apply left the marker (and schema) unchanged.
-    expect((await readMarker(url))?.storageHash).toBe(widgetHash);
+    await migrate(url, 'locked');
+
+    // The policies now in force are enforced: `change: migrate` refuses a reconcile such as `db update`.
+    const enforcing = createPostgresControlClient({ connection: url });
+    await enforcing.connect();
+    try {
+      const reconcile = await enforcing.dbUpdate({
+        contract: widgetContractJson,
+        mode: 'plan',
+        migrationsDir,
+        invocation: { cwd: process.cwd(), configPath: undefined, dbGiven: true },
+        answerQuestions: (async () => []) as never,
+      });
+      expect(reconcile.ok).toBe(false);
+      if (!reconcile.ok) expect(reconcile.failure.code).toBe('MIGRATION.CHANGE_POLICY_FORBIDS');
+    } finally {
+      await enforcing.close();
+    }
+  });
+
+  test('a new database whose ref declares policies other than the defaults fails its first deploy, until whoever administers the database applies them', async () => {
+    await writeRef(refsDir, 'locked-from-start', {
+      hash: widgetHash,
+      invariants: [],
+      policies: { change: ['migrate'] },
+    });
+    const url = await freshDatabase();
+
+    const refused = await failureOf(() => migrate(url, 'locked-from-start'));
+
+    expect(structuredCause(refused).code).toBe('MIGRATION.POLICY_MISMATCH');
+    expect(await readMarker(url)).toBeNull();
+  });
+
+  test("a failure's advised re-run carries --to <targetRef>, and the ORM's {bin} reads prisma", async () => {
+    const invariant = 'never-holds';
+    const ops = [
+      {
+        id: `data_migration.${invariant}`,
+        label: `Data transform: ${invariant}`,
+        operationClass: 'data' as const,
+        invariantId: invariant,
+        target: { id: 'postgres' },
+        precheck: [
+          { description: 'a check that fails', sql: 'SELECT false AS "result"', params: [] },
+        ],
+        execute: [{ description: 'nothing', sql: 'SELECT 1', params: [] }],
+        postcheck: [],
+      },
+    ];
+    const meta = {
+      from: widgetHash,
+      to: widgetHash,
+      providedInvariants: [invariant],
+      createdAt: '2026-07-12T00:00:09.000Z',
+    };
+    await writeMigrationPackage(
+      path.join(spaceMigrationDirectory(migrationsDir, APP_SPACE_ID), '20260712T0009_never'),
+      { ...meta, migrationHash: computeMigrationHash(meta, ops) },
+      ops,
+    );
+    await writeRef(refsDir, 'drifted', { hash: widgetHash, invariants: [invariant] });
+    const url = await freshDatabase();
+    await migrate(url, '@contract');
+
+    const failure = structuredCause(await failureOf(() => migrate(url, 'drifted')));
+
+    const advice = JSON.stringify(failure);
+    expect(advice).toContain('prisma db migrate --to drifted');
+    expect(advice).not.toContain('{bin}');
+  });
+
+  test("a database whose marker is outside the migration graph fails with the ORM's MIGRATION.MARKER_MISMATCH, its why and next actions, and no advice of Composer's", async () => {
+    const url = await freshDatabase();
+    await migrate(url, '@contract');
+    const otherGraph = fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-pn-other-'));
+    try {
+      const refused = await failureOf(() =>
+        applyOrmMigration({
+          address: 'shop.db',
+          url,
+          contractJson: gadgetContractJson,
+          migrationsDir: otherGraph,
+          configPath,
+          targetRef: '@contract',
+          retry: { attempts: 1 },
+        }),
+      );
+
+      expect(refused.message).toBe(
+        'shop.db: Composer ran prisma db migrate --to @contract on this database.',
+      );
+      const cause = structuredCause(refused) as ReturnType<typeof structuredCause> & {
+        readonly why?: string;
+      };
+      expect(cause.code).toBe('MIGRATION.MARKER_MISMATCH');
+      expect(cause.why).toContain(widgetHash);
+      const dbUpdate = cause.nextActions
+        ?.map(({ command }) => command ?? '')
+        .find((command) => command.startsWith('prisma db update --config '));
+      expect(dbUpdate).toContain(configPath);
+      expect(dbUpdate?.endsWith(' --db <url>')).toBe(true);
+      expect(JSON.stringify(refused.cause)).not.toMatch(/\{bin\}|Iterating locally|only replays/);
+      expect((await readMarker(url))?.storageHash).toBe(widgetHash);
+    } finally {
+      fs.rmSync(otherGraph, { recursive: true, force: true });
+    }
+  });
+
+  test("a ref that cannot be read fails with the ORM's error, with prisma in its advice", async () => {
+    const url = await freshDatabase();
+
+    const failure = structuredCause(await failureOf(() => migrate(url, 'nope')));
+
+    expect(failure.code).toBe('MIGRATION.UNKNOWN_REF');
+    expect(failure.fix).toContain('prisma migration ref set nope');
+  });
+
+  test('an error the ORM returns is not retried', async () => {
+    await writeRef(refsDir, 'elsewhere', {
+      hash: targetStorageHash(gadgetContractJson),
+      invariants: [],
+    });
+    const url = await freshDatabase();
+    const sleeps: number[] = [];
+
+    await failureOf(() => migrate(url, 'elsewhere', sleeps));
+
+    expect(sleeps).toEqual([]);
+  });
+
+  test("a database that refuses connections is retried, then fails with the ORM's connection error", async () => {
+    const port = await new Promise<number>((resolve) => {
+      const server = net.createServer();
+      server.listen(0, '127.0.0.1', () => {
+        const address = server.address();
+        server.close(() =>
+          resolve(typeof address === 'object' && address !== null ? address.port : 0),
+        );
+      });
+    });
+    const sleeps: number[] = [];
+
+    const failure = await failureOf(() =>
+      migrate(`postgres://postgres@127.0.0.1:${port}/none`, '@contract', sleeps),
+    );
+
+    expect(sleeps).toHaveLength(2);
+    expect(failure.message).toBe(
+      'shop.db: Composer ran prisma db migrate --to @contract on this database.',
+    );
+    expect(structuredCause(failure).code).toBe('DRIVER.CONNECTION_FAILED');
   });
 });
-
-describe.skipIf(pg === undefined)(
-  'applyOrmMigration — authored graph with a data invariant',
-  () => {
-    if (pg === undefined) return;
-    let migrationsDir: string;
-
-    beforeAll(async () => {
-      migrationsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-pn-inv-'));
-      await authorWidgetInit(migrationsDir);
-      await authorWidgetBackfill(migrationsDir);
-    });
-    afterAll(async () => {
-      pg.stop();
-      if (migrationsDir !== undefined) fs.rmSync(migrationsDir, { recursive: true, force: true });
-    });
-
-    test('fresh DB + ref with invariants → migrate; marker records the invariant; re-run no-ops', async () => {
-      const db = await createTestDatabase(pg.url);
-      try {
-        const ref = await resolveTargetRef(migrationsDir, widgetContractJson, 'with-backfill');
-        expect(ref).toEqual({ hash: widgetHash, invariants: [BACKFILL_INVARIANT] });
-
-        // (a) The fresh DB replays the authored graph from empty, including the
-        // invariant-bearing data step.
-        const first = await applyOrmMigration({
-          url: db.url,
-          contractJson: widgetContractJson,
-          migrationsDir,
-          ref,
-          refName: 'with-backfill',
-        });
-        expect(first.action).toBe('migrate');
-        expect(first.markerHashBefore).toBeNull();
-        expect(first.targetHash).toBe(widgetHash);
-
-        // (b) The marker records both the hash and the invariant.
-        const marker = await readMarker(db.url);
-        expect(marker?.storageHash).toBe(widgetHash);
-        expect(marker?.invariants).toContain(BACKFILL_INVARIANT);
-
-        // (c) Re-run at the same ref — at hash AND invariants ⊆ marker → noop.
-        const second = await applyOrmMigration({
-          url: db.url,
-          contractJson: widgetContractJson,
-          migrationsDir,
-          ref,
-          refName: 'with-backfill',
-        });
-        expect(second.action).toBe('noop');
-      } finally {
-        await db.drop().catch(() => {});
-      }
-    });
-
-    test('hash-match-but-invariant-missing (A→A data-only) → migrate stamps the invariant', async () => {
-      const db = await createTestDatabase(pg.url);
-      try {
-        // First bring the DB to widgetHash WITHOUT the invariant: the default
-        // ref (head = emitted contract, zero invariants) replays the baseline
-        // only — the data self-edge provides an invariant nothing requires yet.
-        const headRef = await resolveTargetRef(migrationsDir, widgetContractJson);
-        const baseline = await applyOrmMigration({
-          url: db.url,
-          contractJson: widgetContractJson,
-          migrationsDir,
-          ref: headRef,
-        });
-        expect(baseline.action).toBe('migrate');
-        const before = await readMarker(db.url);
-        expect(before?.storageHash).toBe(widgetHash);
-        expect(before?.invariants ?? []).not.toContain(BACKFILL_INVARIANT);
-
-        // (d) Same hash, missing invariant — keying on storageHash alone would
-        // wrongly no-op here. The ref decision walks the A→A self-edge instead.
-        const ref = await resolveTargetRef(migrationsDir, widgetContractJson, 'with-backfill');
-        const outcome = await applyOrmMigration({
-          url: db.url,
-          contractJson: widgetContractJson,
-          migrationsDir,
-          ref,
-          refName: 'with-backfill',
-        });
-        expect(outcome.action).toBe('migrate');
-        expect(outcome.markerHashBefore).toBe(widgetHash);
-
-        const after = await readMarker(db.url);
-        expect(after?.storageHash).toBe(widgetHash);
-        expect(after?.invariants).toContain(BACKFILL_INVARIANT);
-      } finally {
-        await db.drop().catch(() => {});
-      }
-    });
-  },
-);

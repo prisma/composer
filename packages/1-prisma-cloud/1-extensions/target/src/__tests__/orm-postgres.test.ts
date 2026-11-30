@@ -128,6 +128,7 @@ describe('postgres() factory shapes', () => {
   test('{ name, contract, config } yields a branded resource node carrying config', () => {
     const widget = dataContract<WidgetContract>(widgetContractJson);
     const node = postgres({
+      targetRef: '@contract',
       name: 'database',
       contract: widget,
       config: './prisma.config.ts',
@@ -166,6 +167,7 @@ describe("isPostgresResourceNode (the deploy lowering's read predicate)", () => 
     // The lowering's ctx.node is the base union; the predicate is a downcast
     // of a known node, not an untrusted-value guard.
     const node: ResourceNode = postgres({
+      targetRef: '@contract',
       name: 'database',
       contract: widget,
       config: './prisma.config.ts',
@@ -207,6 +209,7 @@ describe('the config path rides through provisioning (brand intact)', () => {
   test('a provisioned postgres resource Loads as a resource and keeps config', () => {
     const widget = dataContract<WidgetContract>(widgetContractJson);
     const node = postgres({
+      targetRef: '@contract',
       name: 'database',
       contract: widget,
       config: './prisma.config.ts',

@@ -5,6 +5,7 @@ export type {
   Converge,
   ConvergeEvent,
   ConvergeFailureReason,
+  ConvergeNextAction,
   ConvergeOutcome,
   ConvergeRequest,
   LoweredStack,

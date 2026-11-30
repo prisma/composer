@@ -1,5 +1,7 @@
 # ADR-0044: Errors are structural envelopes with dotted namespace codes
 
+Amended: a converge failure reason carries the structured error a provider failed with, and every place a converge failure is reported renders it in the engine's diagnostic layout. Its code may belong to another product, such as Prisma ORM's `MIGRATION.POLICY_MISMATCH`; such a code is not a Composer namespace and is not in the registry below.
+
 Amended by [ADR-0068](ADR-0068-destroy-runs-alchemy-in-process.md): `destroy` has no Alchemy child either, so no command passes a child's exit status through, and `DEPLOY.ALCHEMY_BIN_MISSING`, `DEPLOY.NODE_MISSING` and `DEPLOY.STACK_WRITE_FAILED` are retired.
 
 Amended by [ADR-0067](ADR-0067-prisma-dev-converges-in-a-worker-thread.md): `prisma dev` has no Alchemy child. A dev converge that failed or could not start is `DEV.CONVERGE_FAILED`, which carries the tag and message of each error the engine failed with when the engine failed, and the child exit-status passthrough applies to `destroy` only.
@@ -40,7 +42,7 @@ Composer uses the shared CLI error foundation (prisma/prisma's ADR 239 / ADR 245
 
 - Every user-surfaced failure is a **`CliStructuredError`**: `code` is a dotted `NAMESPACE.SUBCODE` string, `message` is the summary, and the optional `why`/`fix`/`where`/`meta`/`docsUrl` fields complete the envelope (`toEnvelope()` serializes it). The namespace prefix is the error's category; there is no separate `domain` field.
 - **Errors are structured at their origin; there are no catch-all codes.** A library type meant to surface (core's `LoadError`, assemble's `AssembleError`, a config-evaluation failure, an I/O failure the tool can name) is a structured error where it is raised. Site-specific wraps of foreign causes (an extension hook, an adapter, the environment) are legal and attach the original as `cause`; boundary fallbacks like "pipeline failed" are banned.
-- **Between origin and consumer, a structured error changes in one way only**: the operation redacts every known secret from its summary, `why`, `fix` and `meta`, and drops its cause, which holds the same text unredacted ([ADR-0029](ADR-0029-a-secret-is-an-environment-sourced-value-the-framework-never-stores.md)). The code, severity, `where` and docs link stay as raised at the origin.
+- **Between origin and consumer, a structured error changes in one way only**: the operation redacts every known secret from its summary, `why`, `fix` and `meta`, and drops its cause, which holds the same text unredacted ([ADR-0029](ADR-0029-a-secret-is-an-environment-sourced-value-the-framework-never-stores.md)). The code, severity, `where` and docs link stay as raised at the origin. A converge failure reason (see Consequences) is not the error itself but a plain-data copy of what the engine failed with, so this rule does not bind it: the copy also drops a `fix` that has next actions, follows the cause chain to its first structured error, and has the deploy engine's own CLI advice replaced by steps that work from Composer, and it is redacted like everything else.
 - **Bugs carry no code.** A non-structured error reaching a process boundary is by definition a bug: the CLI prints `Error: <message>` plus a report hint and exits 1. `InternalError` marks known invariants; nothing maps bugs onto the user-facing taxonomy. Its message is redacted like any other output.
 - **Recognition is structural, never nominal.** `CliStructuredError.is()` duck-types on `name`/`code`/`toEnvelope`, so copies of the class in different packages and processes interoperate. Subclasses (`LoadError`, `AssembleError`) must not override `name`. A redacted error is a plain `CliStructuredError` with the original's code, so a consumer branches on `code`, never on the subclass.
 - **Operation results ride one discriminator: `ok`.** The `./control` operations return the shared `Result` shape, `{ ok: true, value } | { ok: false, failure }`, with `CliStructuredError` as the failure. Bespoke per-operation outcome enums are banned; the success payload's type carries the operation-specific shape. A `Result` is in-process only (frozen, getter-backed; not JSON-serializable).
@@ -77,7 +79,7 @@ The exit-code convention is the shared one (prisma/prisma's CLI Style Guide), an
 
 No command starts the deploy engine as a child since [ADR-0068](ADR-0068-destroy-runs-alchemy-in-process.md), so no child exit status is passed through. Earlier versions passed the Alchemy child's status through unchanged for `destroy` and `prisma dev`.
 
-The human rendering of an envelope (`render-error.ts`) is the shared layout:
+Composer's own envelope layout, `render-error.ts`, renders an envelope where Composer prints it itself:
 
 ```text
 ✖ <summary> (<CODE>)
@@ -86,6 +88,8 @@ The human rendering of an envelope (`render-error.ts`) is the shared layout:
   Where: <path>[:<line>]
 ```
 
+The CLI engine renders the errors of the commands it runs, `prisma deploy` and `prisma dev` among them, in its diagnostic layout: `✘ [<CODE>] <summary>`, an indented `why:`, one `→` line per next action and an indented `docs:` link. A converge failure reason is printed in that same diagnostic layout, inside the failure's summary, so a provider's error reads the way the engine prints any error.
+
 ## Reasoning
 
 The `code` is the machine-branching surface: hosts driving `@prisma/composer/control`, agents, and CI branch on `failure.code` instead of parsing message strings. Structuring at origin keeps every raise site honest (the site that knows the context supplies the why and fix), and banning fallback codes makes an unnamed failure loud (a bug, exit 1) instead of hiding it behind a vague catch-all. Structural recognition is what lets Composer's copy of the foundation interoperate with any other copy of it. Redaction is the one change between origin and consumer, because the origin, often an adapter or the deploy engine, does not know which values are secrets, and the operation does.
@@ -93,9 +97,9 @@ The `code` is the machine-branching surface: hosts driving `@prisma/composer/con
 ## Consequences
 
 - The registry above is the failure taxonomy. A coarse "which stage failed" view is derivable from the namespace prefix; no separate stage discriminant is stored on failures.
-- An engine failure carries `meta.reasons`, the tag and message of each error the engine failed with.
+- An engine failure carries `meta.reasons`, one per error the engine failed with. A reason holds the tag and message, and, when the error was structured (a dotted code and a message, whichever product raised it), its code, summary, `why`, next actions, docs link, and, as `cause`, the first structured error in its cause chain. The next actions stay data in the shape of the CLI engine's protocol `NextAction` (`kind`, `label`, and `command`, `commands`, `url` or `reason`), so an agent reading `--json` or the `--report` file can tell a command to run from advice; the `→` lines exist only in the rendered text. In the error protocol, `fix` is the prose fallback for next actions, so a reason keeps an error's `fix` only when the error has no next actions. The deploy output, the `prisma dev` rebuild message, the `--report` file and the platform build's error message show the reasons in the engine's diagnostic layout: `[CODE] summary`, `why:`, one `→` line per fix and next action, `docs:`, with a cause indented under its parent. The reasons are not handed to the engine as its `diagnostics`: a diagnostic has no cause, and a reason that is not structured, such as the extension's one line naming the command it ran, has no code, so the reasons' tree would not survive the translation. A reason's fields are plain data and pass through the same redaction as its message. A failure's text is not capped, except the copy a deployment target's reporter sends to a destination with a limit, such as the Prisma Cloud build's 5000-character error message: that copy is shortened by cutting the middle of the longest `why`, so the next actions survive.
 - Exit codes distinguish a bug (1) from an expected failure (2); "any nonzero means failure" consumers are unaffected either way.
-- A failure's `cause` does not reach a consumer of an operation, because it would carry unredacted text.
+- A failure's `cause` does not reach a consumer of an operation, because it would carry unredacted text. A converge failure reason's `cause` is not that object: it is plain data copied from it and redacted like the rest of the reason.
 
 ## Alternatives considered
 

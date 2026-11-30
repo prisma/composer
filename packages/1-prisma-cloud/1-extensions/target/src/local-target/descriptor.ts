@@ -16,7 +16,7 @@ import { currentApp, localTargetProviders } from '@internal/local-target';
 import * as Prisma from '@internal/lowering';
 import * as Layer from 'effect/Layer';
 import { GeneratedParamProvider } from '../generated-param-resource.ts';
-import { LocalOrmMigrationProvider } from '../orm-migration-resource.ts';
+import { OrmMigrationProvider } from '../orm-migration-resource.ts';
 import { PgWarmProvider } from '../pg-warm-resource.ts';
 import { S3CredentialsProvider } from '../s3-credentials-resource.ts';
 import { devAttach } from './attach.ts';
@@ -46,7 +46,7 @@ export function localTargetDescriptor(): LocalTargetDescriptor {
         Layer.mergeAll(
           localTargetProviders(input),
           PgWarmProvider(),
-          LocalOrmMigrationProvider(),
+          OrmMigrationProvider(),
           S3CredentialsProvider(),
           GeneratedParamProvider(),
           Prisma.ServiceKeyProvider(),

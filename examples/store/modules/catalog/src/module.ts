@@ -20,7 +20,10 @@ import catalogService from './service.ts';
 const config = fileURLToPath(new URL('../prisma.config.ts', import.meta.url));
 
 export default module('catalog', { expose: { rpc: catalogContract } }, ({ provision }) => {
-  const db = provision(postgres({ name: 'database', contract: catalogData, config }));
+  const db = provision(
+    // A module's migrations ship inside its package, where an app cannot add a ref, so it targets this commit's contract.
+    postgres({ name: 'database', contract: catalogData, config, targetRef: '@contract' }),
+  );
   const service = provision(catalogService, { id: 'service', deps: { db } });
   return { rpc: service.rpc };
 });

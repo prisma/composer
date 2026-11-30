@@ -52,16 +52,21 @@ belongs on the rpc ports instead.
 
 ```ts
 // module.ts (the root)
-import { appRoot } from '@prisma/composer';
+import { appRoot, resolve } from '@prisma/composer';
 import { serviceOrigin } from '@prisma/composer-prisma-cloud';
 import { auth } from '@prisma/composer-prisma-cloud/auth';
 import { postgres } from '@prisma/composer-prisma-cloud/orm';
 import { appContract } from './src/contract.ts';
 import apiService from './src/api/service.ts';
 
-export default appRoot('app', ({ provision }) => {
+export default appRoot('app', ({ environment, provision }) => {
   const db = provision(
-    postgres({ name: 'database', contract: appContract, config: './prisma.config.ts' }),
+    postgres({
+      name: 'database',
+      contract: appContract,
+      config: './prisma.config.ts',
+      targetRef: resolve([environment.name], ([name]) => (name === 'dev' ? '@contract' : name)),
+    }),
     { id: 'database' },
   );
   const identity = provision(auth(), {
@@ -75,6 +80,8 @@ export default appRoot('app', ({ provision }) => {
   });
 });
 ```
+
+Every deploy migrates the database to its `targetRef`. Here `prisma dev` migrates to the contract the commit emits, and a deploy to the environment `production` migrates to the ref `migrations/app/refs/production.json`, which you commit after planning a migration: `prisma migration ref set production <newest migration directory>`.
 
 ```ts
 // src/api/service.ts: the app service declares its three dependencies
@@ -223,9 +230,13 @@ shipped migrations materialise) → deploy. The deploy preflight fails loudly
 when a wired database's config is missing the pack or is at a stale head.
 A version whose section below says otherwise needs those steps instead.
 
+### Upgrading to a required `targetRef`
+
+The app's database now needs `targetRef`, and every deploy runs the ORM's migrate to it, for the auth pack's contract space as for the app's. Add `targetRef` to the app's `postgres({ ... })` as shown above, commit a ref per environment you deploy with `prisma migration ref set <environment> <newest migration directory>` (run where the app's `prisma.config.ts` is), and remove any placeholder `db: { connection: … }` from that `prisma.config.ts`. The auth pack's own space always migrates to its shipped head.
+
 ### Upgrading to Composer 0.34.0
 
-Composer 0.34.0 moves to Prisma ORM 8.0.0-rc.20. The auth pack's contract no longer stores its `Tstz` type alias: each column stores its own type. The tables do not change, but the auth pack's storage hash does, from `0df0ef0989ec3dd95124dde6303fbe0572bbab08bebf00abff6a7955cadd786e` to `24a0762cac2c89426d118c9a9a81876ebcf32eba11789722d7c907ba710dc60d`. Your app keeps its own copy of the auth pack's migrations (`migrations/auth/` and the snapshot in `migrations/snapshots/0df0ef…/`), and Prisma ORM rc.20 refuses to load that snapshot as it is. Every database's marker also still holds the old hash. Until you follow these steps, `prisma deploy` and `prisma dev` fail at the migration step: first with `Contract-space contract validation failed for "auth"`, and after the script in step 3 with `MIGRATION_PATH_NOT_FOUND` for contract space `"auth"`.
+Composer 0.34.0 moves to Prisma ORM 8.0.0-rc.20. The auth pack's contract no longer stores its `Tstz` type alias: each column stores its own type. The tables do not change, but the auth pack's storage hash does, from `0df0ef0989ec3dd95124dde6303fbe0572bbab08bebf00abff6a7955cadd786e` to `24a0762cac2c89426d118c9a9a81876ebcf32eba11789722d7c907ba710dc60d`. Your app keeps its own copy of the auth pack's migrations (`migrations/auth/` and the snapshot in `migrations/snapshots/0df0ef…/`), and Prisma ORM rc.20 refuses to load that snapshot as it is. Every database's marker also still holds the old hash. Until you follow these steps, `prisma deploy` and `prisma dev` fail at the migration step: first with `Contract-space contract validation failed for "auth"`, and after the script in step 3 with an error that the database is at a contract no migration of contract space `"auth"` reaches.
 
 1. Commit your work, so the changes below can be reviewed and undone with git.
 2. Upgrade `@prisma/composer`, `@prisma/composer-cli` and `@prisma/composer-prisma-cloud` to 0.34.0, `@prisma/orm-postgres` to 8.0.0-rc.20, and `prisma` to 8.0.0-rc.26 or later. An earlier `prisma` cannot read an rc.20 contract, so `contract emit` and `db sign` fail with `Cannot use 'in' operator to search for 'kind' in typeAlias`.

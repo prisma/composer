@@ -10,7 +10,7 @@
  */
 import { isMainThread } from 'node:worker_threads';
 import { type lower, wrappedProviderError } from '@internal/core/deploy';
-import { CliStructuredError } from '@internal/foundation/errors';
+import { isStructuredError } from '@internal/foundation/errors';
 import * as Alchemist from 'alchemy/Alchemist';
 import * as Interaction from 'alchemy/Interaction';
 import { recordOf } from 'alchemy/Util/LogRecord';
@@ -19,6 +19,9 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Logger from 'effect/Logger';
 import { convergeRunning, holdingConvergeProcess } from './converge-process.ts';
+import { type ConvergeNextAction, nextActionOf } from './next-action.ts';
+
+export type { ConvergeNextAction } from './next-action.ts';
 
 /** What `lower()` returns: the stack value `Alchemist.plan` takes. */
 export type LoweredStack = ReturnType<typeof lower>;
@@ -56,10 +59,22 @@ export interface ConvergeRequest {
   readonly output?: ((text: string) => void) | undefined;
 }
 
-/** One error a failed converge ended with: the error's tag or class name, and its message. */
+/**
+ * One error a failed converge ended with: the error's tag or class name, and its message.
+ * When the error was structured, it also carries the structured fields, whatever product
+ * its code belongs to. Plain data, so it survives a worker thread and a JSON file.
+ */
 export interface ConvergeFailureReason {
   readonly tag: string;
   readonly message: string;
+  readonly code?: string;
+  readonly summary?: string;
+  readonly why?: string;
+  readonly fix?: string;
+  readonly nextActions?: readonly ConvergeNextAction[];
+  readonly docsUrl?: string;
+  /** The structured error this one was caused by. */
+  readonly cause?: ConvergeFailureReason;
 }
 
 export type ConvergeOutcome =
@@ -151,20 +166,80 @@ function isRecord(value: unknown): value is Record<PropertyKey, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-/** One error as a reason. A wrapped provider failure reports the error it wraps, and a structured error reports its code as its tag. */
-export function failureReasonOf(error: unknown): ConvergeFailureReason {
+function stringField(error: Record<PropertyKey, unknown>, key: string): string | undefined {
+  const value = error[key];
+  return typeof value === 'string' ? value : undefined;
+}
+
+function nextActionsOf(error: Record<PropertyKey, unknown>): readonly ConvergeNextAction[] {
+  const actions = error['nextActions'];
+  if (!Array.isArray(actions)) return [];
+  return actions.flatMap((action) => {
+    const copied = nextActionOf(action);
+    return copied === undefined ? [] : [copied];
+  });
+}
+
+/** The fields a structured error carries beyond its tag and message. In the error protocol, `fix` is the prose fallback for next actions, so it is kept only when the error has none. */
+function structuredFields(
+  error: Record<PropertyKey, unknown> & { readonly code: string; readonly message: string },
+): Omit<ConvergeFailureReason, 'tag' | 'message' | 'cause'> {
+  const why = stringField(error, 'why');
+  const fix = stringField(error, 'fix');
+  const docsUrl = stringField(error, 'docsUrl');
+  const nextActions = nextActionsOf(error);
+  return {
+    code: error.code,
+    summary: error.message,
+    ...(why === undefined ? {} : { why }),
+    ...(fix === undefined || fix === why || nextActions.length > 0 ? {} : { fix }),
+    ...(nextActions.length === 0 ? {} : { nextActions }),
+    ...(docsUrl === undefined ? {} : { docsUrl }),
+  };
+}
+
+/** The reason for the first structured error in the error's cause chain, past any unstructured wrappers: an unstructured cause's text is usually already in the message that wraps it. */
+function structuredCause(
+  error: Record<PropertyKey, unknown>,
+  seen: ReadonlySet<unknown>,
+): Pick<ConvergeFailureReason, 'cause'> {
+  const visited = new Set(seen);
+  for (let cause = error['cause']; isRecord(cause) && !visited.has(cause); cause = cause['cause']) {
+    if (isStructuredError(cause)) return { cause: reasonOf(cause, new Set([...visited, cause])) };
+    visited.add(cause);
+  }
+  return {};
+}
+
+function reasonOf(error: unknown, seen: ReadonlySet<unknown>): ConvergeFailureReason {
   if (!isRecord(error)) return { tag: 'Unknown', message: textOf(error) };
   const wrapped = wrappedProviderError(error);
-  if (wrapped !== undefined) return failureReasonOf(wrapped);
+  if (wrapped !== undefined) return reasonOf(wrapped, seen);
+  if (isStructuredError(error)) {
+    return {
+      tag: error.code,
+      message: error.message,
+      ...structuredFields(error),
+      ...structuredCause(error, seen),
+    };
+  }
   const message = typeof error['message'] === 'string' ? error['message'] : undefined;
-  const tag = CliStructuredError.is(error)
-    ? error.code
-    : typeof error['_tag'] === 'string'
+  const tag =
+    typeof error['_tag'] === 'string'
       ? error['_tag']
       : error instanceof Error
         ? error.name
         : 'Unknown';
-  return { tag, message: message ?? textOf(error) };
+  return { tag, message: message ?? textOf(error), ...structuredCause(error, seen) };
+}
+
+/**
+ * One error as a reason. A wrapped provider failure reports the error it wraps. A structured
+ * error (a dotted code and a message) reports its code as its tag, and its `why`, `fix`, next
+ * actions and docs link. Any error caused by a structured error reports that error as its cause.
+ */
+export function failureReasonOf(error: unknown): ConvergeFailureReason {
+  return reasonOf(error, new Set([error]));
 }
 
 /** The errors a converge failed with, one per distinct error, interruptions left out. */

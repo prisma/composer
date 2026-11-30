@@ -36,6 +36,7 @@ import {
   failureReasons,
   toConvergeEvent,
 } from '../converge-in-process.ts';
+import { failureReasonsText } from '../failure-reasons.ts';
 import { deployWithDeps } from '../operations/deploy.ts';
 import { SecretRedaction } from '../redaction.ts';
 
@@ -686,11 +687,196 @@ describe('failureReasons', () => {
   test('a structured error thrown inside a provider keeps its code as the tag', () => {
     const structured = new CliStructuredError('DEPLOY.MANAGEMENT_API_URL_CONFLICT', 'two hosts');
 
-    expect(failureReasons(Cause.fail(toProviderError(structured)))).toEqual([
-      { tag: 'DEPLOY.MANAGEMENT_API_URL_CONFLICT', message: 'two hosts' },
+    const reason = {
+      tag: 'DEPLOY.MANAGEMENT_API_URL_CONFLICT',
+      message: 'two hosts',
+      code: 'DEPLOY.MANAGEMENT_API_URL_CONFLICT',
+      summary: 'two hosts',
+    };
+    expect(failureReasons(Cause.fail(toProviderError(structured)))).toEqual([reason]);
+    expect(failureReasons(Cause.die(structured))).toEqual([reason]);
+  });
+
+  /** Another product's structured error, as its own package would build it: typed next actions, a docs link, a cause. */
+  class ProductError extends Error {
+    readonly code: string;
+    readonly why: string | undefined;
+    readonly fix: string | undefined;
+    readonly nextActions: readonly unknown[];
+    readonly docsUrl: string | undefined;
+    constructor(
+      code: string,
+      summary: string,
+      options: {
+        readonly why?: string;
+        readonly fix?: string;
+        readonly nextActions?: readonly unknown[];
+        readonly docsUrl?: string;
+        readonly cause?: unknown;
+      } = {},
+    ) {
+      super(summary, options.cause === undefined ? undefined : { cause: options.cause });
+      this.name = 'CliStructuredError';
+      this.code = code;
+      this.why = options.why;
+      this.fix = options.fix;
+      this.nextActions = options.nextActions ?? [];
+      this.docsUrl = options.docsUrl;
+    }
+  }
+
+  test('a structured error from any product carries its why, its next actions as data, and its docs link', () => {
+    const error = new ProductError('MIGRATION.POLICY_MISMATCH', 'The policies differ.', {
+      why: 'The ref declares a policy the database lacks.',
+      fix: 'Apply the policy by hand.',
+      nextActions: [
+        { kind: 'run-command', label: 'Apply it', command: 'prisma db migrate --to prod' },
+        { kind: 'open-url', label: 'Read about policies', url: 'https://docs.example/policies' },
+        { kind: 'user-choice', label: 'Ask the owner' },
+        { kind: 'run-command', label: 'prisma db sign', command: 'prisma db sign' },
+        {
+          kind: 'run-command',
+          label: 'Run both',
+          commands: ['prisma a', 'prisma b'],
+          reason: 'Both are needed.',
+        },
+        { kind: 'not-a-kind', label: 'An unknown kind is advice' },
+        'a plain line',
+        42,
+        { kind: 'done' },
+      ],
+      docsUrl: 'https://docs.example/errors#MIGRATION.POLICY_MISMATCH',
+    });
+
+    expect(failureReasons(Cause.fail(toProviderError(error)))).toEqual([
+      {
+        tag: 'MIGRATION.POLICY_MISMATCH',
+        message: 'The policies differ.',
+        code: 'MIGRATION.POLICY_MISMATCH',
+        summary: 'The policies differ.',
+        why: 'The ref declares a policy the database lacks.',
+        nextActions: [
+          { kind: 'run-command', label: 'Apply it', command: 'prisma db migrate --to prod' },
+          { kind: 'open-url', label: 'Read about policies', url: 'https://docs.example/policies' },
+          { kind: 'user-choice', label: 'Ask the owner' },
+          { kind: 'run-command', label: 'prisma db sign', command: 'prisma db sign' },
+          {
+            kind: 'run-command',
+            label: 'Run both',
+            commands: ['prisma a', 'prisma b'],
+            reason: 'Both are needed.',
+          },
+          { kind: 'user-choice', label: 'An unknown kind is advice' },
+          { kind: 'user-choice', label: 'a plain line' },
+        ],
+        docsUrl: 'https://docs.example/errors#MIGRATION.POLICY_MISMATCH',
+      },
     ]);
-    expect(failureReasons(Cause.die(structured))).toEqual([
-      { tag: 'DEPLOY.MANAGEMENT_API_URL_CONFLICT', message: 'two hosts' },
+  });
+
+  test("a structured cause becomes the reason's cause, at any depth; an unstructured cause is left out", () => {
+    const innermost = new ProductError('MIGRATION.PATH_NOT_FOUND', 'No path.', {
+      cause: new Error('socket closed'),
+    });
+    const orm = new ProductError('MIGRATION.POLICY_MISMATCH', 'The policies differ.', {
+      why: 'Because.',
+      cause: innermost,
+    });
+    const composerLine = new Error(
+      'db: Composer ran prisma db migrate --to prod on this database.',
+      {
+        cause: orm,
+      },
+    );
+
+    expect(failureReasons(Cause.fail(toProviderError(composerLine)))).toEqual([
+      {
+        tag: 'Error',
+        message: 'db: Composer ran prisma db migrate --to prod on this database.',
+        cause: {
+          tag: 'MIGRATION.POLICY_MISMATCH',
+          message: 'The policies differ.',
+          code: 'MIGRATION.POLICY_MISMATCH',
+          summary: 'The policies differ.',
+          why: 'Because.',
+          cause: {
+            tag: 'MIGRATION.PATH_NOT_FOUND',
+            message: 'No path.',
+            code: 'MIGRATION.PATH_NOT_FOUND',
+            summary: 'No path.',
+          },
+        },
+      },
     ]);
+  });
+
+  test("an error whose fix is the prose copy of its next actions keeps only the next actions, so its advice prints once, as the ORM's own CLI prints it", () => {
+    const recovery =
+      "Make the ref match the database, or have whoever owns the database apply the ref's policies.";
+    const error = new ProductError(
+      'MIGRATION.POLICY_MISMATCH',
+      "The ref's policies differ from the database's",
+      {
+        why: 'prod declares change: migrate; the database has change: migrate, reconcile.',
+        fix: recovery,
+        nextActions: [{ kind: 'user-choice', label: recovery }],
+      },
+    );
+
+    const [reason] = failureReasons(Cause.fail(error));
+
+    expect(reason?.fix).toBeUndefined();
+    expect(reason?.nextActions).toEqual([{ kind: 'user-choice', label: recovery }]);
+    expect(
+      failureReasonsText(reason === undefined ? [] : [reason]).split(`→ ${recovery}`),
+    ).toHaveLength(2);
+  });
+
+  test('a fix with no next actions is kept', () => {
+    const [reason] = failureReasons(
+      Cause.fail(new ProductError('A.B', 'summary', { fix: 'Do this.' })),
+    );
+
+    expect(reason?.fix).toBe('Do this.');
+  });
+
+  test('a structured error below an unstructured wrapper is still the cause', () => {
+    class Wrapped extends Data.TaggedError('Wrapped')<{
+      readonly message: string;
+      readonly cause: unknown;
+    }> {}
+    const structured = new ProductError('MIGRATION.UNKNOWN_REF', 'Unknown ref "prod"');
+    const error = new Wrapped({
+      message: 'the provider failed',
+      cause: new Error('a plain wrapper', { cause: structured }),
+    });
+
+    const [reason] = failureReasons(Cause.fail(error));
+
+    expect(reason?.tag).toBe('Wrapped');
+    expect(reason?.cause?.code).toBe('MIGRATION.UNKNOWN_REF');
+  });
+
+  test('a cause chain that loops back on itself ends instead of recursing forever', () => {
+    const first = new ProductError('A.FIRST', 'first');
+    const second = new ProductError('A.SECOND', 'second', { cause: first });
+    Object.defineProperty(first, 'cause', { value: second });
+
+    const [reason] = failureReasons(Cause.fail(first));
+
+    expect(reason?.cause?.code).toBe('A.SECOND');
+    expect(reason?.cause?.cause).toBeUndefined();
+  });
+
+  test('a structured reason survives JSON and a structured clone unchanged', () => {
+    const error = new ProductError('MIGRATION.POLICY_MISMATCH', 'The policies differ.', {
+      why: 'Because.',
+      nextActions: [{ kind: 'user-choice', label: 'Decide' }],
+      cause: new ProductError('MIGRATION.INNER', 'Inner.'),
+    });
+    const [reason] = failureReasons(Cause.fail(error));
+
+    expect(JSON.parse(JSON.stringify(reason))).toEqual(reason);
+    expect(structuredClone(reason)).toEqual(reason);
   });
 });

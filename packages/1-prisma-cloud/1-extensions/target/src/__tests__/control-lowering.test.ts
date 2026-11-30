@@ -709,6 +709,7 @@ describe("prismaCloud().nodes['postgres'] — the resource descriptor", () => {
   test('production: the Database attaches the default Branch; the migration persists compact contract attestation on its warmed url', async () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const node = postgres({
+      targetRef: '@contract',
       name: 'pndata',
       contract: dataContract(widgetContractJson),
       config: widgetConfig,
@@ -746,12 +747,12 @@ describe("prismaCloud().nodes['postgres'] — the resource descriptor", () => {
     expect(migrateId).toBe('shop.pndata.migration');
     expect(persisted['url']).toBe('postgres://shop.pndata.connection');
     expect(persisted['currentContractHash']).toBe(widgetContractJson.storage.storageHash);
-    expect(persisted['targetHash']).toBe(widgetContractJson.storage.storageHash);
+    expect(persisted['address']).toBe('shop.pndata');
+    expect(persisted['targetRef']).toBe('@contract');
     expect(path.normalize(persisted['migrationsDir'] as string)).toBe(
       path.join(path.dirname(widgetConfig), 'migrations'),
     );
     expect(persisted['configPath']).toBe(widgetConfig);
-    expect(persisted['packHeadRefHashes']).toEqual([]);
     expect('contractJson' in persisted).toBe(false);
     expect(result.entities).toEqual([{ kind: 'postgres-database', id: 'shop.pndata#cloud-id' }]);
   });
@@ -762,6 +763,7 @@ describe("prismaCloud().nodes['postgres'] — the resource descriptor", () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const lower = async (contractJson: unknown) => {
       const node = postgres({
+        targetRef: '@contract',
         name: 'oversized',
         contract: dataContract(contractJson),
         config: widgetConfig,
@@ -792,6 +794,59 @@ describe("prismaCloud().nodes['postgres'] — the resource descriptor", () => {
     expect(oversizedJson).toBe(compactJson);
     expect(oversizedJson).not.toContain(oversizedProof);
     expect('contractJson' in ((oversized ?? {}) as Record<string, unknown>)).toBe(false);
+  });
+});
+
+describe("prismaCloud().nodes['postgres'] — a targetRef resolved at deploy", () => {
+  const widgetConfig = path.join(
+    import.meta.dir,
+    'fixtures',
+    'widget-contract',
+    'source',
+    'prisma.config.ts',
+  );
+  const lowerFor = (targetRefOf: (environment: string) => string) => {
+    const root = module('shop', ({ environment, provision }) => {
+      provision(
+        postgres({
+          name: 'pndata',
+          contract: dataContract(widgetContractJson),
+          config: widgetConfig,
+          targetRef: resolve([environment.name], ([name]) => targetRefOf(String(name))),
+        }),
+      );
+      return {};
+    });
+    const graph = Load(root, { id: 'shop', environment: { name: 'production' } });
+    const ctx = {
+      id: 'shop.pndata',
+      address: 'shop.pndata',
+      node: graph.nodes.find((n) => n.id === 'shop.pndata')?.node,
+      graph,
+      application: {
+        projectId: 'shop-project#cloud-id',
+        branchId: undefined,
+        defaultBranchId: 'br_default',
+        branchless: false,
+      },
+      opts: {},
+    } as unknown as LowerContext;
+    return runAsync<LoweredResult>(
+      resourceDescriptorOf(prismaCloud({ workspaceId: 'ws_1' }), 'postgres')(ctx),
+    );
+  };
+
+  test('a targetRef computed from the environment name reaches the migration as the resolved name', async () => {
+    const before = recorded.pnMigrate.length;
+
+    await lowerFor((name) => (name === 'dev' ? '@contract' : name));
+
+    const props = recorded.pnMigrate[before]?.[1] as Record<string, unknown> | undefined;
+    expect(props?.['targetRef']).toBe('production');
+  });
+
+  test('a targetRef that resolves to @empty fails the deploy, naming the database', async () => {
+    await expect(lowerFor(() => '@empty')).rejects.toThrow('shop.pndata: targetRef "@empty"');
   });
 });
 
@@ -3422,6 +3477,7 @@ describe('resource IDs are built from the full address, and each declares the ID
   test('ORM postgres: the Database, Connection, warm-up and migration', async () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const node = postgres({
+      targetRef: '@contract',
       name: 'catalog',
       contract: dataContract(widgetContractJson),
       config: path.join(

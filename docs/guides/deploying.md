@@ -446,7 +446,25 @@ that passes that name, `environment: 'pr-42'` for PR 42.
 
 One extra: if your app declares platform variables (see [Building an app § Platform variables](building-an-app.md#platform-variables)), they live on the platform, and CI does not supply them. Set each one once with `--role preview`, and every new `pr-42` environment reads it ([Platform variables](#platform-variables)). A variable a service needs that has no value fails the deploy, naming it. A root input field is different: the deploy reads it from the app configuration on every deploy, so CI exports it, or commits it in `.env.<environment>` and lists `dotenv()`, every time.
 
+An ORM database migrates to its `targetRef` on every deploy ([Building an app § `postgres()`](building-an-app.md#postgres--a-prisma-orm-typed-database)). A `targetRef` computed as the environment's name needs a ref file for every environment it deploys, so per-PR environments need one rule for all of them, such as `name.startsWith('pr-') ? 'preview' : name` with a committed `migrations/app/refs/preview.json`, or `'@contract'` to migrate each preview to the contract the pull request emits. A deploy to an environment with no ref file fails with the ORM's `MIGRATION.UNKNOWN_REF`.
+
 A root's input can come from a committed `.env.<environment>` file per environment ([Values from outside the code](building-an-app.md#values-from-outside-the-code)). Keep secrets out of committed files: put them in CI's secret store and keep `environmentVariables()` in `secrets`.
+
+## When a deploy refuses a ref's policies
+
+A ref can declare policies for the database it targets: which ways of changing it are allowed, and what data loss or access widening a migration may cause. When the ref's policies differ from the ones the database has, every deploy of that environment fails with the ORM's `MIGRATION.POLICY_MISMATCH` and changes nothing, schema migrations included. A new database has the ORM's default policies, so a ref that declares others fails the database's first deploy the same way.
+
+A deploy never changes a database's policies, and Composer has no setting that lets it. Whether the database takes the ref's policies is a decision for whoever administers the database. If they decide it should, they apply them by hand, once, from the app's directory:
+
+```bash
+prisma db migrate --to <ref> --permit-policy-change --db <url>
+```
+
+The next deploy then proceeds. If the ref is wrong instead, change the ref to match the database and commit it. A ref's policies are the `policies` field of its file, `migrations/app/refs/<ref>.json`; at the Prisma ORM version Composer uses there is no command that sets them, so you edit that field by hand.
+
+That command does more than record the policies: it also applies every migration the ref's contract still needs. They run from the checkout the command runs in, and outside a deploy's ordering, in which a service starts only after its database's migration, so the code already deployed runs against the new schema until the next deploy. Run it from the merged commit. A team that wants its deploys to do all the schema work ships a change to a ref's policies in its own pull request, apart from a change to the contract.
+
+The database's URL is not printed by a deploy. Copy the connection string from the Prisma Console: the app's Project for `production`, and the Branch named after the environment for any other environment. Or create a connection of its own from the app's directory: `prisma postgres connection create @<environment>:<address> --name <name> --json`, with `<address>` the database's address, such as `@preview:shop.database`, or `@shop.database` for `production`. Its output holds the new connection string, a secret shown exactly once, so keep it out of logs and shared terminals. For a local database, run `prisma dev url <address>` while `prisma dev` runs, with `<address>` the database's address, such as `shop.database`; it prints the connection string.
 
 ## When a deploy stops on a missing connection value
 
@@ -709,18 +727,17 @@ That same reconcile can also **rotate the database's default connection credenti
 
 Local dev state written with retired resource types is not converted: if `prisma dev` fails at plan time with `No provider is registered for resource type 'PrismaComposer.…'`, run it once with `--fresh` to clear the stale local state.
 
-## Updating a database whose schema an older version synthesized
+## Upgrading to a required `targetRef`
 
-Older framework versions created a fresh `postgres` database's schema at first deploy by synthesizing it from the contract, with no migration authored. Deploys are now replay-only — they apply only committed migrations — so the first contract change against such a database refuses with `MIGRATION_PATH_NOT_FOUND`: the migration graph has no edge reaching the database's current schema, because none was ever authored.
+`postgres({ name, contract, config })` now needs `targetRef`, and every deploy runs the ORM's migrate to it. Before, a deploy migrated to the contract your commit emitted unless `targetRef` was set, skipped the migrate when it judged the database already there, and refused any ref that declared policies. To upgrade an app:
 
-The marker those deploys signed is an accurate signature of the schema, so the fix is to make the authored graph reach it. The refusal names the database's current hash. Set a ref to that hash — write `migrations/app/refs/db.json` (the ref `migration plan` reads its origin from) with `{ "hash": "<the marker's hash>", "invariants": [] }` — then emit and plan as usual:
+1. Add `targetRef` to every `postgres({ ... })` resource. For an app that deploys to environments, `targetRef: resolve([environment.name], ([name]) => (name === 'dev' ? '@contract' : name))` migrates each environment to the ref named after it and `prisma dev` to the contract you emit. A Module whose migrations ship in its own package uses `'@contract'`.
+2. For each environment you deploy, commit a ref that points at the newest migration: `prisma migration ref set <environment> <newest migration directory>`, for example `prisma migration ref set production 20260711T1921_init`. Run it from the directory of the `prisma.config.ts` that names the migrations, or pass `--config`.
+3. Remove any placeholder `db: { connection: … }` from those `prisma.config.ts` files. The deploy passes the ORM the database it provisioned, so the config names none.
 
-```bash
-prisma contract emit
-prisma migration plan --name <slug>
-```
+A ref that already declares policies now takes effect: if they differ from the database's, the first deploy after the upgrade fails until whoever administers the database applies them ([When a deploy refuses a ref's policies](#when-a-deploy-refuses-a-refs-policies)).
 
-With the graph empty, planning auto-baselines from the ref: it authors empty → the deployed hash, plus the migration from there to your new contract. Applying against the deployed database starts at the marker, so only the delta runs; a genuinely fresh database replays the whole path from empty. Commit `migrations/` and deploy — no special command or pipeline mode is involved.
+A database whose schema an older framework version synthesized at first deploy, with no migration authored, is at a contract no migration in your graph reaches. Its deploy fails with the ORM's `MIGRATION.MARKER_MISMATCH`, whose why names the database's contract and whose next actions are the ways back onto the graph. Follow them; none of them resets the database.
 
 ## Driving deploys from code
 
@@ -786,9 +803,7 @@ What to know before embedding it:
   `DEPS.EXECUTOR_UNLOADABLE` when the deploy engine cannot be imported — and
   the same fix-naming `message` the CLI prints; branch on `code`. When the
   deploy engine ran and failed (`DEPLOY.ENGINE_FAILED`), the message ends with
-  the engine's own error lines — the failed resource and the error it
-  printed, with every secret Composer knows redacted, and capped at 1000 characters — which a
-  deploy reporting to Prisma Cloud also records on the build. A `deploy` stopped by its `signal` fails with `DEPLOY.INTERRUPTED`, after it has released the environment's lease. A `destroy` stopped by its `signal` fails the same way. Importing the module executes nothing until you call an operation.
+  the engine's own errors, whole, with every secret Composer knows redacted. An error that was structured, such as the ORM's, is shown in the layout the CLI prints errors in: its code and summary, its `why`, one `→` line per next action and its docs link, with the structured error it was caused by indented under it. `failure.meta.reasons` holds each of those errors as data, with the same fields, its next actions as `{ kind, label, command?, commands?, url?, reason? }` objects, and its `cause`; the `--report` file carries them as `failure.reasons`, and `prisma dev`'s `converge-failed` events as `reasons`. A deploy reporting to Prisma Cloud also records the message on the build, which holds at most 5000 characters: when it is longer, the middle of the longest `why` is cut out, so the next actions at the end survive. A `deploy` stopped by its `signal` fails with `DEPLOY.INTERRUPTED`, after it has released the environment's lease. A `destroy` stopped by its `signal` fails the same way. Importing the module executes nothing until you call an operation.
 - Composer replaces every secret it knows with `[redacted]` in the deploy engine's output: the value under the name of each platform secret your app declares, in your `config` and `secrets` lists, however short. Other values in those lists, such as the shell's, are printed as they are, apart from values that look like credentials, such as a long value under a name containing `TOKEN` or `KEY`. `deploy` and `destroy` redact each engine event and log line before `onEvent` receives it.
 - **`onEvent` reports each step.** Pass `onEvent` to `deploy` to receive a `step-started` and a `step-finished` event per step (`prepare`, `assemble`, one `assemble-service` per service, `connect`, `preflight`, `apply`, one `apply-resource` per resource the engine touches, with its `resourceId` and the engine's `status` word, which is for people to read, `record`), as they happen, and a `message` event for each line the engine logs. A finished step has `outcome`, `durationMs` and the `data` described in [What a deploy prints](#what-a-deploy-prints). Right after `preflight`, a `preflight-findings` event lists the platform variables with no value that no service needs, when there are any. When a step fails, it and the steps around it finish as `failed`; `record` still runs. An `onEvent` that throws does not fail the deploy. A successful result's `durationMs` is the whole deploy's total. `destroy` takes `onEvent` too and reports the same steps without `preflight`, and one `no-local-deploy-state` event as `prepare` starts when the working directory has no `.alchemy` directory.
 - **`deploy` and `destroy` run the engine in your process.** `deploy` returns `summary` as a value and reports the engine's progress through `onEvent`; it prints nothing. While it plans and applies it sets each deploy reporter's variables in `process.env` and changes to `cwd` when your process is elsewhere, then restores both, so a process runs one deploy or destroy at a time (`DEPLOY.CONVERGE_RUNNING`), and from a worker thread `cwd` must be the process's working directory (`DEPLOY.WORKER_THREAD`). Both use the lowering and the converge from the app's own install of `@prisma/composer`, found beside its `prisma.config.ts`, which must speak the same converge contract as the Composer running the operation (`DEPS.CONVERGE_CONTRACT_MISMATCH` otherwise); the package versions may differ. Pass `signal` to interrupt either.

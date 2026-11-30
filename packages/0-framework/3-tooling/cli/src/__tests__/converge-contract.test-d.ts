@@ -12,11 +12,13 @@ import type {
   LowerOptions,
 } from '@internal/core/deploy';
 import type { devState, localTargetProviders } from '@internal/core/local-target';
+import type { NextAction as EngineNextAction } from '@prisma/cli-engine/protocol';
 import type * as Layer from 'effect/Layer';
 import type { CONVERGE_CONTRACT } from '../converge-contract.ts';
 import type {
   ConvergeEvent,
   ConvergeFailureReason,
+  ConvergeNextAction,
   ConvergeOutcome,
   ConvergeRequest,
   LoweredStack,
@@ -95,6 +97,27 @@ type ConvergeOutcomeAt2 =
   | { readonly kind: 'failed'; readonly reasons: readonly ConvergeFailureReason[] }
   | { readonly kind: 'refused'; readonly reason: 'already-running' | 'worker-thread' };
 
+interface NextActionAt2 {
+  readonly kind: 'run-command' | 'open-url' | 'user-choice' | 'edit-file' | 'done';
+  readonly label: string;
+  readonly command?: string;
+  readonly commands?: readonly string[];
+  readonly url?: string;
+  readonly reason?: string;
+}
+
+interface ConvergeFailureReasonAt2 {
+  readonly tag: string;
+  readonly message: string;
+  readonly code?: string;
+  readonly summary?: string;
+  readonly why?: string;
+  readonly fix?: string;
+  readonly nextActions?: readonly NextActionAt2[];
+  readonly docsUrl?: string;
+  readonly cause?: ConvergeFailureReasonAt2;
+}
+
 type ConvergeEventAt2 =
   | {
       readonly kind: 'resource';
@@ -117,10 +140,8 @@ test('converge contract 2 covers these shapes, unchanged', () => {
   expectTypeOf<ConvergeOutcome>().toEqualTypeOf<ConvergeOutcomeAt2>();
   expectTypeOf<ConvergeEvent>().toEqualTypeOf<ConvergeEventAt2>();
   expectTypeOf<DeploymentResult>().toEqualTypeOf<DeploymentResultAt2>();
-  expectTypeOf<ConvergeFailureReason>().toEqualTypeOf<{
-    readonly tag: string;
-    readonly message: string;
-  }>();
+  expectTypeOf<ConvergeFailureReason>().toEqualTypeOf<ConvergeFailureReasonAt2>();
+  expectTypeOf<ConvergeNextAction>().toEqualTypeOf<EngineNextAction>();
   expectTypeOf<ResourcePhase>().toEqualTypeOf<'pending' | 'running' | 'done' | 'failed'>();
   expectTypeOf<typeof localTargetProviders>().toEqualTypeOf<
     (

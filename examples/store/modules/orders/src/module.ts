@@ -19,7 +19,10 @@ export default module(
   'orders',
   { deps: { catalog: rpc(catalogContract) }, expose: { rpc: ordersContract } },
   ({ deps, provision }) => {
-    const db = provision(postgres({ name: 'database', contract: ordersData, config }));
+    const db = provision(
+      // A module's migrations ship inside its package, where an app cannot add a ref, so it targets this commit's contract.
+      postgres({ name: 'database', contract: ordersData, config, targetRef: '@contract' }),
+    );
     const service = provision(ordersService, {
       id: 'service',
       deps: { db, catalog: deps.catalog },

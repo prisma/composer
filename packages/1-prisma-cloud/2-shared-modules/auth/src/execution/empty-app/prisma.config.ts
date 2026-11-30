@@ -5,6 +5,5 @@ export default definePrismaConfig({
   orm: defineConfig({
     contract: './contract.prisma',
     output: '.',
-    db: { connection: 'postgres://localhost:5432/placeholder' },
   }),
 });

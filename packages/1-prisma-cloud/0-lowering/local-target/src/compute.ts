@@ -22,6 +22,8 @@ import {
   ownKeyPrefix,
 } from '@internal/input-document';
 import { readComputeInputDocument } from '@internal/lowering/compute';
+import { deepEqual, isResolved } from 'alchemy/Diff';
+import * as Output from 'alchemy/Output';
 import * as Provider from 'alchemy/Provider';
 import * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
@@ -378,8 +380,11 @@ export function LocalDeploymentProvider(
     // An instance that no longer runs this deployment — re-created after the
     // emulator lost it, or never deployed — needs the deployment again, even
     // when nothing in the app changed, and so does an artifact no longer
-    // unpacked in the environment's folder.
-    diff: ({ output }) =>
+    // unpacked in the environment's folder. Otherwise the deployment changes
+    // only when what it runs changes. `app` is left out, as the hosted
+    // provider leaves it out: it carries the deployment's ordering edges,
+    // which are unresolved while planning, and a local App's id never moves.
+    diff: ({ olds, news, output }) =>
       Effect.tryPromise({
         try: async () => {
           if (output === undefined) return undefined;
@@ -388,7 +393,23 @@ export function LocalDeploymentProvider(
           if (live?.artifactHash !== artifactHash) return { action: 'update' as const };
           const unpacked =
             artifactHash === undefined || fs.existsSync(artifactDirOf(input.devDir, artifactHash));
-          return unpacked ? undefined : { action: 'update' as const };
+          if (!unpacked) return { action: 'update' as const };
+          if (Output.isOutput(news) || Effect.isEffect(news)) return { action: 'update' as const };
+          const next = {
+            artifactPath: news.artifactPath,
+            artifactContentType: news.artifactContentType,
+            triggers: news.triggers,
+            portMapping: news.portMapping,
+          };
+          const previous = {
+            artifactPath: olds.artifactPath,
+            artifactContentType: olds.artifactContentType,
+            triggers: olds.triggers,
+            portMapping: olds.portMapping,
+          };
+          return isResolved(next) && deepEqual(next, previous)
+            ? { action: 'noop' as const }
+            : { action: 'update' as const };
         },
         catch: toProviderError,
       }),

@@ -1054,17 +1054,19 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
       // the node's full address (e.g. "shop.db"), so a resource shared by several
       // consumers is created exactly once. Resource IDs are the address, or the
       // address plus `.` and a role; each also declares its previous ID with
-      // `renamedFrom` (ADR-0057). The `url` output references the whole migration,
-      // so every consumer deploys only after the schema is at the target (ADR-0022).
+      // `renamedFrom` (ADR-0057). The `url` output is the connection string alone,
+      // known while planning; the `migration` output references the migration, which
+      // runs on every deploy, and a consumer's deployment waits for it through its
+      // `app` prop, so every consumer deploys only after the schema is at its ref (ADR-0022).
       postgres: Object.assign(
         ({ address, application }) =>
           Effect.gen(function* () {
             const db = yield* Prisma.Database(address, { project: projectIdOf(application), region, logicalId: address })
             const conn = yield* Prisma.Connection(`${address}.connection`, { database: db, name: address })
-            const warm = yield* PgWarm(`${address}.warmup`, { url: conn.directConnectionString })  // FT-5226 cold-start
-            const migration = yield* OrmMigration(`${address}.migration`, { url: warm.url, /* target ref, config path */ })
-            const url = Output.map(Output.all(warm.url, Output.of(migration)), ([value]) => value)
-            return { outputs: { url }, entities: [{ kind: "postgres-database", id: db.databaseId }] }
+            const url = conn.directConnectionString
+            const warm = yield* PgWarm(`${address}.warmup`, { url })  // FT-5226 cold-start
+            const migration = yield* OrmMigration(`${address}.migration`, { url: warm.url, /* targetRef, config path */ })
+            return { outputs: { url, migration: Output.of(migration) }, entities: [{ kind: "postgres-database", id: db.databaseId }] }
           }),
         { kind: "resource" as const },
       ),

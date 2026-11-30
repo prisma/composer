@@ -199,24 +199,32 @@ connections get closed; see
 
 ### `postgres()` — a Prisma-ORM-typed database
 
-If you want typed queries and managed migrations, make the database a
-[Prisma ORM](https://github.com/prisma/orm) one. `load()` then
-returns `{ url, client }` and two more members covered
-[below](#client-options-such-as-extension-types): the raw connection string,
-plus a client generated from your schema — queries like
-`db.client.orm.public.Product.where({ id }).first()` are compile-time
-checked, no SQL strings, no row mapping. The client is constructed on first
-access, so a service that brings its own Postgres client reads `db.url` and
-still gets contract-checked wiring and deploy-time migrations (ADR-0040).
+If you want typed queries and managed migrations, make the database a [Prisma ORM](https://github.com/prisma/orm) one. `load()` then returns `{ url, client }` and two more members covered [below](#client-options-such-as-extension-types): the raw connection string, plus a client generated from your schema — queries like `db.client.orm.public.Product.where({ id }).first()` are compile-time checked, no SQL strings, no row mapping. The client is constructed on first access, so a service that brings its own Postgres client reads `db.url` and still gets contract-checked wiring and deploy-time migrations.
 
 The workflow, once per schema change (Prisma ORM commands, via the `prisma` CLI — see the Prisma ORM docs for the details):
 
 1. Edit `contract.prisma` — your schema.
 2. `prisma contract emit` — regenerates `contract.json` + `contract.d.ts` from it.
-3. `prisma migration plan --name <slug>` — authors the migration into `migrations/`. On a brand-new project this authors the baseline (empty → your schema); commit `migrations/` with the change.
-4. Deploy. The deploy applies `migrations/` before the service starts — there's no `CREATE TABLE IF NOT EXISTS` anywhere in app code. Every service that uses the database waits for its migration: if the migration fails, the new service code does not ship. Old code keeps running against the new schema until the new deployment is live, so a migration must not break the code it replaces.
+3. `prisma migration plan --name <slug>` — authors the migration into `migrations/`. On a brand-new project this authors the baseline (empty → your schema).
+4. `prisma migration ref set <environment> <newest migration directory>` for each environment the change should reach, for example `prisma migration ref set production 20260711T1921_init`. This writes `migrations/app/refs/<environment>.json`, the ref that environment's deploy migrates to. Commit `migrations/` with the change.
+5. Deploy. The deploy migrates the database before the service starts — there's no `CREATE TABLE IF NOT EXISTS` anywhere in app code. Every service that uses the database waits for its migration: if the migration fails, the new service code does not ship. Old code keeps running against the new schema until the new deployment is live, so a migration must not break the code it replaces.
 
-The deploy is replay-only: it applies the migrations you authored and committed, and it never creates schema itself — a fresh database is brought up by replaying the committed baseline. If no authored path reaches the target contract, the deploy refuses and names the fix: author the missing migration as above, or — when you're just iterating against a local database — bring it along directly with `prisma db update`. Databases whose schema an older framework version synthesized at first deploy need a one-time retrofit; see [Deploying and operating](deploying.md#updating-a-database-whose-schema-an-older-version-synthesized).
+**Every deploy, and every `prisma dev` converge, runs the ORM's migrate** for each ORM database: the equivalent of `prisma db migrate --to <targetRef>` against the database Composer provisioned, whether or not anything in your repository changed. The ORM works out what is pending; when nothing is, it applies nothing, and the deploy redeploys no service because of it. When it applies something, the deploy prints the ORM's own summary as a line naming the migration step, such as `shop.database.migration: Applied 1 migration(s) (2 operation(s)) across 1 contract space(s)`. The deploy only migrates: it never runs `db update`, `db init` or `db sign`, and it never creates schema from the contract. A fresh database is brought up by replaying the committed migrations from empty.
+
+**Under `prisma dev`, plan a migration for each contract change.** A current limitation: a local database moved with `prisma db update` to a contract no migration ends at is refused on every rebuild with the ORM's `MIGRATION.MARKER_MISMATCH`, although it is already at the target, until you plan a migration that ends at that contract. This is a Prisma ORM bug.
+
+**A deploy moves the database to its ref, not to the code.** A ref may trail the contract your code was built against, which the ORM allows on purpose; the deploy migrates to the ref as asked and does not compare the two. Moving the ref is yours, in the pull request that changes the contract (step 4).
+
+**A failed migration fails the deploy with the ORM's own error.** Composer prints one line naming the database and the command it ran, and the ORM's error under it: its code and summary, its `why`, one `→` line per next action, and its docs link. For example:
+
+```text
+shop.database: Composer ran prisma db migrate --to production on this database.
+  [MIGRATION.POLICY_MISMATCH] The ref's policies differ from the database's
+    why: production declares change: migrate; the database has change: migrate, reconcile.
+  → Make the ref match the database, or have whoever owns the database apply the ref's policies.
+```
+
+Follow the ORM's advice; Composer writes no advice of its own for a migration failure. The commands it advises repeat `--to <targetRef>`, so running one as printed acts on the same ref. A database whose ref declares policies the database does not have is refused this way, and so is a new database whose ref declares policies other than the ORM's defaults, on its first deploy. Applying a ref's policies is a decision for whoever administers the database, made by hand; see [Deploying and operating](deploying.md#when-a-deploy-refuses-a-refs-policies). Composer checks three things itself before the ORM runs: that the emitted `contract.json` your `prisma.config.ts` names can be read, that it has a storage hash, and that the hash matches the contract the database was declared with.
 
 In your app, the emitted contract is wrapped once, and that one value is
 referenced by both the resource and every service that queries it:
@@ -237,16 +245,20 @@ contract is the dependency end — the service declaring what it queries:
 deps: { db: postgres(catalogData) }
 ```
 
-A `{ name, contract, config }` object is the resource end — the module that owns the database
-provisions it, naming the `prisma.config.ts` path (relative to the
-module file) so the deploy can reload the emitted `contract.json` and find
-`migrations/`:
+A `{ name, contract, config, targetRef }` object is the resource end — the module that owns the database provisions it, naming the `prisma.config.ts` path (relative to the module file) so the deploy can reload the emitted `contract.json` and find `migrations/`, and the ref every deploy migrates the database to:
 
 ```ts
 const db = provision(
-  postgres({ name: 'database', contract: catalogData, config: './prisma.config.ts' }),
+  postgres({
+    name: 'database',
+    contract: catalogData,
+    config: './prisma.config.ts',
+    targetRef: resolve([environment.name], ([name]) => (name === 'dev' ? '@contract' : name)),
+  }),
 );
 ```
+
+`targetRef` is required. It takes the name of a ref in `migrations/app/refs/`, or `@contract`, the ORM's name for the contract this commit emits. The example above, with `environment` from the module body and `resolve` from `@prisma/composer`, migrates each deployed environment to the ref named after it and `prisma dev`, whose environment is `dev`, to the contract you just emitted. Nothing else is accepted: `@empty`, `@db`, a contract hash or a migration directory name is refused when the node is declared, or, for a value computed at deploy, when the deploy runs. A Module that provisions its own ORM database targets `'@contract'`. Its migrations ship inside its package, so the app that uses it cannot commit ref files for it; a Module that copies the app's `resolve([environment.name], …)` pattern makes the app's first deploy to `production` fail with the ORM's `MIGRATION.UNKNOWN_REF`, because the Module's package has no `production` ref. Your `prisma.config.ts` names no database: the deploy passes the ORM the database it provisioned.
 
 Because both ends share the contract value, the deploy refuses to wire a
 service against a database whose schema doesn't match. The migration resource

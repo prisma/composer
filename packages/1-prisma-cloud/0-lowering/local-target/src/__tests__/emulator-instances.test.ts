@@ -17,6 +17,7 @@ import {
 } from '@internal/dev-emulators';
 import { CliStructuredError } from '@internal/foundation/errors';
 import { packageComputeArtifact } from '@internal/lowering/compute';
+import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import { ensureAppInstances } from '../app-instances.ts';
 import { LocalAppProvider, LocalDeploymentProvider } from '../compute.ts';
@@ -144,7 +145,11 @@ async function deploy(
   );
 }
 
-async function deploymentDiff(devDir: string, output: Deployment['Attributes']): Promise<unknown> {
+async function deploymentDiff(
+  devDir: string,
+  output: Deployment['Attributes'],
+  props: { readonly olds?: unknown; readonly news?: unknown } = {},
+): Promise<unknown> {
   const provider = await Effect.runPromise(
     Deployment.Provider.pipe(
       Effect.provide(
@@ -159,7 +164,10 @@ async function deploymentDiff(devDir: string, output: Deployment['Attributes']):
   );
   const diff = provider.diff;
   if (!diff) throw new Error('the local Deployment provider has no diff');
-  return Effect.runPromise(diff({ output } as never));
+  const unchanged = { app: output.appId, triggers: { DB_URL: 'postgres://db' } };
+  return Effect.runPromise(
+    diff({ output, olds: props.olds ?? unchanged, news: props.news ?? unchanged } as never),
+  );
 }
 
 async function appProvider(devDir: string) {
@@ -462,12 +470,37 @@ describe.skipIf(process.platform === 'win32')('against a real Compute emulator',
       const { directory, devDir } = projectDir('redeploy');
       await ensureServiceInstances(container, devDir, [QUOTES]);
       const deployed = await deploy(devDir, QUOTES, 'v1');
-      expect(await deploymentDiff(devDir, deployed)).toBeUndefined();
+      expect(await deploymentDiff(devDir, deployed)).toEqual({ action: 'noop' });
 
       await computeClient().deleteInstance((await nodeOf(directory, QUOTES)).id);
       await ensureServiceInstances(container, devDir, [QUOTES]);
 
       expect(await deploymentDiff(devDir, deployed)).toEqual({ action: 'update' });
+    }, 30_000);
+
+    test('an unchanged deployment is left alone although its app prop is unresolved while planning, and a changed trigger or artifact deploys again', async () => {
+      const { devDir } = projectDir('unchanged');
+      await ensureServiceInstances(container, devDir, [QUOTES]);
+      const artifactPath = artifactFor(QUOTES, 'v1');
+      const deployed = await deploy(devDir, QUOTES, 'v1', artifactPath);
+      const olds = { app: deployed.appId, artifactPath, triggers: { DB_URL: 'postgres://db' } };
+      const migrationDone = Output.map(Output.literal(deployed.appId), (appId) => appId);
+
+      expect(
+        await deploymentDiff(devDir, deployed, { olds, news: { ...olds, app: migrationDone } }),
+      ).toEqual({ action: 'noop' });
+      expect(
+        await deploymentDiff(devDir, deployed, {
+          olds,
+          news: { ...olds, triggers: { DB_URL: 'postgres://other' } },
+        }),
+      ).toEqual({ action: 'update' });
+      expect(
+        await deploymentDiff(devDir, deployed, {
+          olds,
+          news: { ...olds, artifactPath: artifactFor(QUOTES, 'v2') },
+        }),
+      ).toEqual({ action: 'update' });
     }, 30_000);
 
     test("a deployment whose artifact is no longer unpacked in the environment's folder is deployed again", async () => {

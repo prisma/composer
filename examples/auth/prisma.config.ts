@@ -24,7 +24,6 @@ export default definePrismaConfig({
   }),
   orm: orm({
     contract: './contract.prisma',
-    db: { connection: 'postgres://localhost:5432/placeholder' },
     extensions: [authPack],
   }),
 });

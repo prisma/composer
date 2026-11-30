@@ -35,7 +35,7 @@ import {
 import { notOk, ok, type Result } from '@internal/foundation/result';
 import { loadAppConvergeEntry } from '../app-converge.ts';
 import type { ConvergeFailureReason, ConvergeOutcome } from '../converge-in-process.ts';
-import { withComposerAdvice } from '../deployment-summary.ts';
+import { reportedReasons } from '../deployment-summary.ts';
 import { valueReadsSnapshot } from '../dev/value-reads-change.ts';
 import { valueReadsChangeText } from '../dev/value-reads-change-text.ts';
 import {
@@ -44,6 +44,7 @@ import {
   type WatchHandle,
   watchTargetsFrom,
 } from '../dev/watch.ts';
+import { failureReasonsText } from '../failure-reasons.ts';
 import { type PipelineDeps, type PipelineResult, runPipeline } from '../pipeline.ts';
 import { redactDevEvent, redactError, redactThrown, SecretRedaction } from '../redaction.ts';
 import {
@@ -57,7 +58,6 @@ import { runDevConvergeInWorker } from './dev-converge-in-worker.ts';
 import { claimDevEnvironmentName, requireDevEnvironmentName } from './dev-environment-name.ts';
 import { withEmulatorRetry } from './emulator-retry.ts';
 import {
-  convergeReasonsText,
   DEV_ENVIRONMENT,
   type ExtensionId,
   type OperationDeps,
@@ -224,7 +224,7 @@ function fromEnvelope(error: CliErrorEnvelope): CliStructuredError | undefined {
 type ConvergeFailure = {
   readonly code: 'DEV.CONVERGE_FAILED' | 'DEV.CONVERGE_RUNNING' | 'DEV.WORKER_THREAD';
   readonly message: string;
-  readonly reasons: readonly { readonly tag: string; readonly message: string }[];
+  readonly reasons: readonly ConvergeFailureReason[];
 };
 
 /** How a rebuild reports a structured error its worker raised before the converge began. */
@@ -247,7 +247,7 @@ function convergeFailure(
 ): {
   readonly code: 'DEV.CONVERGE_FAILED' | 'DEV.CONVERGE_RUNNING' | 'DEV.WORKER_THREAD';
   readonly message: string;
-  readonly reasons: readonly { readonly tag: string; readonly message: string }[];
+  readonly reasons: readonly ConvergeFailureReason[];
 } {
   if (outcome.kind === 'refused') {
     return outcome.reason === 'already-running'
@@ -264,14 +264,15 @@ function convergeFailure(
         };
   }
   const rootInputUnread = rootInputUnreadReason(outcome);
+  const reasons = reportedReasons(outcome.reasons, redact);
   return {
     code: 'DEV.CONVERGE_FAILED',
     message: outcome.reasons.some(({ tag }) => tag === GRAPH_CHANGED_ERROR)
       ? NODES_CHANGED
       : rootInputUnread !== undefined
         ? `${ROOT_INPUT_CHANGED}\n${redact(rootInputUnread.message)}`
-        : redact(withComposerAdvice(convergeReasonsText(outcome.reasons))),
-    reasons: outcome.reasons.map(({ tag, message }) => ({ tag, message: redact(message) })),
+        : failureReasonsText(reasons),
+    reasons,
   };
 }
 

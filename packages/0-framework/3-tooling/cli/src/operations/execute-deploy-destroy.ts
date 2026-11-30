@@ -24,11 +24,11 @@ import { type AppConvergeEntry, loadAppConvergeEntry } from '../app-converge.ts'
 import type { ComposerConfigSource } from '../composer-config.ts';
 import type { ConvergeOutcome, LoweredStack } from '../converge-in-process.ts';
 import {
-  capFailureCause,
   type DeploymentSummary,
+  reportedReasons,
   toDeploymentSummary,
-  withComposerAdvice,
 } from '../deployment-summary.ts';
+import { failureMessageWithin, failureReasonsIn, failureReasonsText } from '../failure-reasons.ts';
 import { type PipelineDeps, type PipelineResult, runPipeline } from '../pipeline.ts';
 import {
   credentialLookingValues,
@@ -55,7 +55,6 @@ import {
 } from './deploy.ts';
 import type { DestroyInput, DestroyStep, NoLocalDeployStateEvent } from './destroy.ts';
 import {
-  convergeReasonsText,
   type ExtensionId,
   type OperationDeps,
   requireContainerForEnvironment,
@@ -254,11 +253,6 @@ function reporterEnv(
   return env;
 }
 
-/** `failingStep` is capped at 500 by the platform and `errorMessage` at 5000; truncating here keeps a long message from costing the whole report. */
-function truncate(value: string, limit: number): string {
-  return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
-}
-
 /** An interrupted converge — reported as `cancelled`, never as `failed`. */
 function wasInterrupted(failure: CliStructuredError): boolean {
   return failure.code === 'DEPLOY.INTERRUPTED';
@@ -275,8 +269,7 @@ async function finishReporters(
   outcome: {
     readonly ok: boolean;
     readonly cancelled: boolean;
-    readonly code?: string;
-    readonly message?: string;
+    readonly failure?: CliStructuredError;
     readonly summary?: DeploymentSummary | undefined;
   },
   redaction: SecretRedaction,
@@ -284,14 +277,19 @@ async function finishReporters(
   // Flattened, not per node: a reporter reads the kinds its own extension
   // emits, and which node produced one is the CLI's presentation concern.
   const entities = outcome.summary?.nodes.flatMap((node) => node.entities) ?? [];
+  const failure = outcome.failure;
   await Promise.all(
     reporters.map(async ({ reporter }) => {
       try {
         await reporter.finish({
           ok: outcome.ok,
           cancelled: outcome.cancelled,
-          failingStep: outcome.code === undefined ? undefined : truncate(outcome.code, 500),
-          errorMessage: outcome.message === undefined ? undefined : truncate(outcome.message, 5000),
+          failingStep: failure?.code,
+          errorMessage: failure?.message,
+          errorMessageWithin: (limit) =>
+            failure === undefined
+              ? undefined
+              : failureMessageWithin(failure.message, failureReasonsIn(failure.meta), limit),
           entities,
         });
       } catch (error) {
@@ -329,8 +327,7 @@ async function runStackPipeline(
       {
         ok: false,
         cancelled: false,
-        code: 'DEPLOY.UNEXPECTED',
-        message: thrown.message,
+        failure: new CliStructuredError('DEPLOY.UNEXPECTED', thrown.message),
       },
       opts.redaction,
     );
@@ -347,8 +344,7 @@ async function runStackPipeline(
       : {
           ok: false,
           cancelled: wasInterrupted(outcome.failure),
-          code: outcome.failure.code,
-          message: outcome.failure.message,
+          failure: outcome.failure,
         },
     opts.redaction,
   );
@@ -362,7 +358,11 @@ async function runStackPipeline(
         environment: opts.environment,
         failure: outcome.ok
           ? undefined
-          : { code: outcome.failure.code, message: outcome.failure.message },
+          : {
+              code: outcome.failure.code,
+              message: outcome.failure.message,
+              reasons: failureReasonsIn(outcome.failure.meta),
+            },
       }),
     );
   if (reportWritten) steps.finish({ name: 'record' });
@@ -678,18 +678,12 @@ function convergeFailure(
             },
           );
     case 'failed': {
-      const cause = capFailureCause(
-        redact(withComposerAdvice(convergeReasonsText(outcome.reasons))),
-      );
+      const reasons = reportedReasons(outcome.reasons, redact);
+      const cause = failureReasonsText(reasons);
       return new CliStructuredError(
         'DEPLOY.ENGINE_FAILED',
         `Alchemy could not ${words.action} the app.\n${cause}`,
-        {
-          meta: {
-            engineCause: cause,
-            reasons: outcome.reasons.map(({ tag, message }) => ({ tag, message: redact(message) })),
-          },
-        },
+        { meta: { engineCause: cause, reasons } },
       );
     }
   }

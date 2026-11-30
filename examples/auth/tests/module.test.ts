@@ -22,6 +22,7 @@ describe('auth example root graph', () => {
   test("the root binds the email module's delivery mode from the app configuration, its sender and credential to platform variables, and auth's baseUrl to the api's origin", () => {
     const graph = Load(root, {
       configuration: { EMAIL_DELIVERY_MODE: 'none' },
+      environment: { name: 'production' },
     });
 
     const mail = bindingOf(graph, 'auth-example.mail.service');
@@ -33,5 +34,19 @@ describe('auth example root graph', () => {
     expect(isOriginParamSource(bindingOf(graph, 'auth-example.auth.service')['baseUrl'])).toBe(
       true,
     );
+  });
+
+  test("the database targets the ref named after the environment, and this commit's contract under prisma dev", () => {
+    const targetRefIn = (environment: string) => {
+      const graph = Load(root, {
+        configuration: { EMAIL_DELIVERY_MODE: 'none' },
+        environment: { name: environment },
+      });
+      const node = graph.nodes.find((entry) => entry.id === 'auth-example.database')?.node;
+      return node?.kind === 'resource' ? node.props['targetRef'] : undefined;
+    };
+
+    expect(targetRefIn('production')).toBe('production');
+    expect(targetRefIn('dev')).toBe('@contract');
   });
 });
