@@ -2,10 +2,14 @@
   "schemaVersion": "1",
   "targetFamily": "sql",
   "target": "postgres",
-  "profileHash": "3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2",
+  "profileHash": "275f3d977a08ec4af99e1511c6bd8f5952dd7067415aec786bf57ac960917f43",
   "roots": {
-    "order": {
-      "model": "Order",
+    "product": {
+      "model": "Product",
+      "namespace": "public"
+    },
+    "special": {
+      "model": "Special",
       "namespace": "public"
     }
   },
@@ -13,8 +17,15 @@
     "namespaces": {
       "public": {
         "models": {
-          "Order": {
+          "Product": {
             "fields": {
+              "description": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "id": {
                 "nullable": false,
                 "type": {
@@ -22,35 +33,14 @@
                   "kind": "scalar"
                 }
               },
-              "placedAt": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/timestamptz-string@1",
-                  "kind": "scalar"
-                }
-              },
-              "productId": {
+              "name": {
                 "nullable": false,
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
               },
-              "productName": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                }
-              },
-              "quantity": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/int4@1",
-                  "kind": "scalar"
-                }
-              },
-              "totalCents": {
+              "priceCents": {
                 "nullable": false,
                 "type": {
                   "codecId": "pg/int4@1",
@@ -61,27 +51,52 @@
             "relations": {},
             "storage": {
               "fields": {
+                "description": {
+                  "column": "description"
+                },
                 "id": {
                   "column": "id"
                 },
-                "placedAt": {
-                  "column": "placedAt"
+                "name": {
+                  "column": "name"
                 },
-                "productId": {
-                  "column": "productId"
-                },
-                "productName": {
-                  "column": "productName"
-                },
-                "quantity": {
-                  "column": "quantity"
-                },
-                "totalCents": {
-                  "column": "totalCents"
+                "priceCents": {
+                  "column": "priceCents"
                 }
               },
               "namespaceId": "public",
-              "table": "order"
+              "table": "product"
+            }
+          },
+          "Special": {
+            "fields": {
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "productId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {},
+            "storage": {
+              "fields": {
+                "id": {
+                  "column": "id"
+                },
+                "productId": {
+                  "column": "productId"
+                }
+              },
+              "namespaceId": "public",
+              "table": "special"
             }
           }
         }
@@ -93,40 +108,46 @@
       "public": {
         "entries": {
           "table": {
-            "order": {
+            "product": {
               "columns": {
+                "description": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
                 "id": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
                   "nullable": false
                 },
-                "placedAt": {
-                  "codecId": "pg/timestamptz-string@1",
-                  "dataType": "pg/timestamptz",
-                  "default": {
-                    "expression": "now()",
-                    "kind": "function"
-                  },
+                "name": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "priceCents": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [],
+              "indexes": [],
+              "primaryKey": {
+                "columns": ["id"]
+              },
+              "uniques": []
+            },
+            "special": {
+              "columns": {
+                "id": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
                   "nullable": false
                 },
                 "productId": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": false
-                },
-                "productName": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": false
-                },
-                "quantity": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
-                  "nullable": false
-                },
-                "totalCents": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
                   "nullable": false
                 }
               },
@@ -143,57 +164,29 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "37a51f5613ada855a5cfabe9b5b25d154acf46e13ffd472c047817d8e42e3633"
+    "storageHash": "610d326db7ee4a6081af470baa9cae583fff23d2bf533b6ba0d9bd8b3285505f"
   },
-  "execution": {
-    "executionHash": "b3b95342eb9df0c6db2d019cc34937725096db72725d4c43f60a59ce851095c6",
-    "mutations": {
-      "defaults": [
-        {
-          "onCreate": {
-            "id": "uuidv4",
-            "kind": "generator"
-          },
-          "ref": {
-            "entry": "order",
-            "field": "id",
-            "namespace": "public"
-          }
-        }
-      ]
-    }
-  },
-  "capabilities": {
-    "postgres": {
-      "distinctOn": true,
-      "forKeyShare": true,
-      "forNoKeyUpdate": true,
-      "jsonAgg": true,
-      "lateral": true,
-      "limit": true,
-      "orderBy": true,
-      "returning": true
-    },
-    "sql": {
-      "checkConstraint": true,
-      "defaultInInsert": true,
-      "enums": true,
-      "forShare": true,
-      "forUpdate": true,
-      "insertOnConflictSkip": true,
-      "insertOnConflictTarget": true,
-      "insertOnConflictWithoutTarget": true,
-      "jsonAgg": true,
-      "jsonAggWithoutTruncation": true,
-      "lateral": true,
-      "lockNowait": true,
-      "lockOf": true,
-      "lockSkipLocked": true,
-      "outerReferencesInDerivedTables": true,
-      "returning": true,
-      "scalarList": true
-    }
-  },
+  "requiredCapabilities": [
+    "db.checkConstraint",
+    "db.defaultInInsert",
+    "db.distinctOn",
+    "db.forKeyShare",
+    "db.forNoKeyUpdate",
+    "db.forShare",
+    "db.forUpdate",
+    "db.insertOnConflictSkip",
+    "db.insertOnConflictTarget",
+    "db.insertOnConflictWithoutTarget",
+    "db.jsonAgg",
+    "db.jsonAggWithoutTruncation",
+    "db.lateral",
+    "db.lockNowait",
+    "db.lockOf",
+    "db.lockSkipLocked",
+    "db.outerReferencesInDerivedTables",
+    "db.returning",
+    "db.scalarList"
+  ],
   "extensions": {},
   "meta": {},
   "_generated": {

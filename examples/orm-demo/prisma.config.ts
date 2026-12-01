@@ -1,7 +1,7 @@
 import { defineConfig as composer } from '@prisma/composer/config';
 import { nodeBuild } from '@prisma/composer/node/control';
 import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
-import { defineConfig as orm } from '@prisma/orm-postgres/config';
+import { defineConfig as orm, postgres17, postgresDriver } from '@prisma/orm-postgres/config';
 import { definePrismaConfig } from 'prisma/config';
 
 // The ORM config anchors the contract source and the migrations
@@ -21,6 +21,9 @@ export default definePrismaConfig({
     state: prismaState(),
   }),
   orm: orm({
-    contract: './contract.prisma',
+    contract: {
+      path: './contract.prisma',
+      requiredCapabilities: [...postgres17, ...postgresDriver],
+    },
   }),
 });
