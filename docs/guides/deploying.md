@@ -737,7 +737,23 @@ Local dev state written with retired resource types is not converted: if `prisma
 
 A ref that already declares policies now takes effect: if they differ from the database's, the first deploy after the upgrade fails until whoever administers the database applies them ([When a deploy refuses a ref's policies](#when-a-deploy-refuses-a-refs-policies)).
 
-A database whose schema an older framework version synthesized at first deploy, with no migration authored, is at a contract no migration in your graph reaches. Its deploy fails with the ORM's `MIGRATION.MARKER_MISMATCH`, whose why names the database's contract and whose next actions are the ways back onto the graph. Follow them; none of them resets the database.
+A database whose schema an older framework version synthesized at first deploy, with no migration authored, is at a contract no migration in your graph reaches. Its deploy fails with the ORM's `MIGRATION.SIGNATURE_NOT_IN_GRAPH`, whose why names the database's contract and whose next actions are the ways back onto the graph. Follow them; none of them resets the database.
+
+## Upgrading to Prisma ORM 8.0.0-rc.26
+
+This version of Composer moves to Prisma ORM 8.0.0-rc.26, which computes every contract hash in a new way. Your contract, its migrations, their snapshots, your refs and each database's contract signature all move to the new hashes together, once. Until a database is signed with the new hashes, its deploy fails at the migration step with the ORM's `MIGRATION.SIGNATURE_NOT_IN_GRAPH`. The ORM's advice in that error, `prisma db update`, does not apply here: sign the database as step 6 says. The service already deployed keeps running meanwhile.
+
+1. Before you upgrade, deploy with the versions you are on, so every database (each environment, and your `prisma dev` database) has every migration you have committed. The upgrade signs each database at your newest contract, which is safe only for a database that is already there.
+2. Commit your work, so the changes below can be reviewed and undone with git.
+3. Upgrade `@prisma/composer`, `@prisma/composer-cli` and `@prisma/composer-prisma-cloud` to this version, `@prisma/orm-postgres` to 8.0.0-rc.26, and `prisma` to a release built on Prisma ORM 8.0.0-rc.26. Add `@prisma/orm-framework`, `@prisma/orm-family-sql`, `@prisma/orm-target-postgres` and `@prisma/orm-toolchain` to your app's dependencies at 8.0.0-rc.26: the ORM's packages now name each other as peer dependencies, so the app lists each one ([Building an app](building-an-app.md#postgres--a-prisma-orm-typed-database)).
+4. Follow the ORM's upgrade instructions from 8.0.0-rc.25 to 8.0.0-rc.26. Run `prisma skills sync`, then read `.agents/skills/prisma-8/upgrading/app/upgrades/8.0.0-rc.25-to-8.0.0-rc.26/instructions.md`, or ask your coding agent to upgrade Prisma from 8.0.0-rc.25. Its `contract-hash-inputs` script rewrites the hashes in your committed files, including the copy of the auth module's migrations in `migrations/auth/`. Its capabilities step adds `requiredCapabilities` to your contract entry in `prisma.config.ts`; Prisma Postgres runs PostgreSQL 17, so use `[...postgres17, ...postgresDriver]`.
+5. Run `prisma contract emit` and commit the result with the script's changes.
+6. Sign every database the app already has. The database does not change; only its signature moves to the new hashes. Run `prisma db sign --no-advance-ref --db <url>` from the directory of each `prisma.config.ts`, once per environment, and once for the local dev database. It prints a line such as `app: signed 0d5d438… (was 175be57…)`.
+   - **Deployed environments.** A deploy never prints a connection string. Copy each database's connection string from the Prisma Console: the app's Project for production, and the Branch named after the environment for any other environment.
+   - **The local dev database.** It must be running: `prisma db sign --no-advance-ref --db "$(prisma dev url <database address>)"`. Sign before you run `prisma dev` on the new version, because a `prisma dev` that fails stops the app and `prisma dev url` reports only a running database. A `prisma dev --detach` started before the upgrade keeps the database running. If the database is already stopped, start over with `prisma dev --fresh`, which deletes the local data.
+7. Deploy and run `prisma dev` as usual. A database created from now on needs no signing.
+
+After the upgrade, `prisma migration status` no longer shows the migrations applied before it as applied, because the database's history keeps their old hashes. It still reports the database as up to date, and `prisma db migrate` does not run them again.
 
 ## Driving deploys from code
 
