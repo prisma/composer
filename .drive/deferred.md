@@ -364,3 +364,7 @@ Each needs a change to the Prisma Cloud Management API.
 
 - **Deploying a named ref that declares `policies`.** A ref file can carry `policies` since 8.0.0-rc.25. A deploy to such a ref now fails with `TARGET_REF_POLICIES_UNSUPPORTED` before it touches the database. What remains is to pass the ref with its policies to the ORM's `migrate`, so the ORM checks them and refuses a mismatch with `MIGRATION.POLICY_MISMATCH`, and to let the person deploying consent to a policy change through `permitPolicyChange`. Reason to wait: the policies must ride in the `OrmMigration` resource's stored props so a change to them triggers a migration, and consent needs a design.
 - **`examples/orm-demo`'s migration snapshot no longer loads.** Planning from it fails with `CONTRACT.VALIDATION_FAILED`, because the snapshot has an older shape of a default's reference. Reason to wait: it matters only when the next migration for that example is planned, and the upgrade guide says to leave snapshots alone.
+
+# ORM 8.0.0-rc.26 upgrade — deferred (2026-12-02)
+
+- **Delete the root `pnpm.overrides` entries `prisma>@prisma/orm-toolchain` and `prisma>@prisma/orm-framework`.** The published `prisma` host depends on `@prisma/orm-toolchain` and `@prisma/orm-framework` 8.0.0-rc.25, and the workspace is on the ORM release after it; the overrides give `prisma` the workspace's version, so one ORM is installed and `prisma contract emit` works. Delete them in the change that moves the catalog's `prisma` to a release built on the workspace's ORM version.
