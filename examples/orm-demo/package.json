@@ -18,7 +18,8 @@
     "@prisma/orm-target-postgres": "8.0.1-dev.37",
     "@prisma/orm-toolchain": "8.0.1-dev.37",
     "effect": "catalog:",
-    "pg": "8.22.0"
+    "pg": "8.22.0",
+    "temporal-polyfill": "1.0.8"
   },
   "devDependencies": {
     "@prisma/composer": "workspace:0.40.0",

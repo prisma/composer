@@ -21,7 +21,8 @@
     "@prisma/orm-toolchain": "8.0.1-dev.37",
     "@store/catalog": "workspace:0.40.0",
     "arktype": "^2.2.3",
-    "pg": "8.22.0"
+    "pg": "8.22.0",
+    "temporal-polyfill": "1.0.8"
   },
   "peerDependencies": {
     "@prisma/composer": "workspace:0.40.0",

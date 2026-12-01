@@ -330,7 +330,7 @@ Two kinds of Postgres dependency:
    `package.json` lists `@prisma/orm-postgres` and the four ORM packages it
    is built from (`@prisma/orm-framework`, `@prisma/orm-family-sql`,
    `@prisma/orm-target-postgres`, `@prisma/orm-toolchain`), all at the exact
-   version Composer names, plus `pg` and `@types/pg`; the ORM's packages are
+   version Composer names, plus `pg`, `@types/pg` and `temporal-polyfill`; the ORM's packages are
    peers of each other, so the app's list decides the one copy installed. One
    `dataContract`-wrapped value (emitted from `contract.prisma` by
    `prisma contract emit`) is referenced by both the dependency end
@@ -375,7 +375,7 @@ The loop for every schema change, including a new database's first schema:
 4. `prisma migration ref set <environment> <newest migration directory>` for each environment the change should reach.
 5. Commit `migrations/`, then deploy. A fresh database replays the whole path from empty.
 
-Under `prisma dev`, plan a migration for each contract change: a local database moved with `prisma db update` to a contract no migration ends at is refused on every rebuild with the ORM's `MIGRATION.SIGNATURE_NOT_IN_GRAPH`, although it is at the target, until a migration ending at that contract exists. This is a current Prisma ORM bug. Plan a migration that ends at the contract; do not reset the database or edit its marker to get past it.
+Under `prisma dev`, plan a migration for each contract change: a local database moved with `prisma db update` to a contract no migration ends at is refused on every rebuild with the ORM's `MIGRATION.SIGNATURE_NOT_IN_GRAPH`, although it is at the target, until a migration ending at that contract exists. This is a current Prisma ORM bug. Plan a migration that ends at the contract; do not reset the database or edit its contract signature to get past it.
 
 A deploy moves the database to its ref, not to the code: a ref may trail the contract on purpose, and moving it is the user's job in the pull request that changes the contract. Every service that uses the database deploys only after its migration completes: a failed migration means the new code does not ship. The old code serves against the new schema until the new deployment is live, so keep each migration compatible with the code it replaces.
 
