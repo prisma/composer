@@ -8,7 +8,7 @@
  * The pack space is materialised into a temp directory from the descriptor's
  * own shipped data (exactly what `migration plan` writes into a consumer
  * project), and the app space is an EMPTY emitted contract: the local auth
- * server owns no app tables. Repeat boots no-op off the signed marker; a
+ * server owns no app tables. Repeat boots no-op off the space's signature; a
  * database in any other state fails loudly rather than being half-migrated.
  */
 import * as fs from 'node:fs';
@@ -20,63 +20,46 @@ import {
   emitContractSpaceArtifacts,
   spaceMigrationDirectory,
 } from '@prisma/orm-toolchain/migration-tools/spaces';
-import pg from 'pg';
 import { AUTH_PACK_HEAD_HASH, AUTH_PACK_ID, authPack } from '../pack/index.ts';
 import emptyAppContractJson from './empty-app/contract.json' with { type: 'json' };
 
-interface MarkerRow {
-  readonly space: string;
-  readonly core_hash: string;
-}
-
-const UNDEFINED_TABLE = '42P01';
-
-function pgErrorCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
-  return typeof error.code === 'string' ? error.code : undefined;
-}
-
-/** The database's signed marker rows, or `undefined` when no marker table exists (a fresh database). */
-async function readMarkerRows(databaseUrl: string): Promise<readonly MarkerRow[] | undefined> {
-  const client = new pg.Client({ connectionString: databaseUrl });
+/** The contract space signatures the database carries, by space; empty for a fresh database. */
+async function readSignatures(
+  databaseUrl: string,
+): Promise<ReadonlyMap<string, { storageHash: string }>> {
+  const client = createPostgresControlClient({ connection: databaseUrl, extensions: [authPack] });
   await client.connect();
   try {
-    const res = await client.query<MarkerRow>(
-      'SELECT space, core_hash FROM prisma_contract.marker',
-    );
-    return res.rows;
-  } catch (error) {
-    if (pgErrorCode(error) === UNDEFINED_TABLE) return undefined;
-    throw error;
+    return await client.readAllSignatures();
   } finally {
-    await client.end();
+    await client.close();
   }
 }
 
 /**
  * Ensures the auth schema exists at the pack's head in the database at
  * `databaseUrl`. Fresh database → PN `dbInit` (pack space + empty app
- * space, marker signed per space). Already at head → no-op. Anything else —
+ * space, each space signed). Already at head → no-op. Anything else —
  * an older pack head, or a database that carries other contract spaces but
  * not the auth pack — is the caller's project to migrate, so it fails with
  * instructions instead of touching their schema.
  */
 export async function ensureLocalAuthSchema(databaseUrl: string): Promise<void> {
-  const rows = await readMarkerRows(databaseUrl);
-  const authRow = rows?.find((row) => row.space === AUTH_PACK_ID);
-  if (authRow !== undefined) {
-    if (authRow.core_hash === AUTH_PACK_HEAD_HASH) return;
+  const signatures = await readSignatures(databaseUrl);
+  const authSignature = signatures.get(AUTH_PACK_ID);
+  if (authSignature !== undefined) {
+    if (authSignature.storageHash === AUTH_PACK_HEAD_HASH) return;
     throw new Error(
       `local auth bootstrap: the database's "${AUTH_PACK_ID}" contract space is signed at ` +
-        `${authRow.core_hash}, but this package ships ${AUTH_PACK_HEAD_HASH}. Re-run your ` +
+        `${authSignature.storageHash}, but this package ships ${AUTH_PACK_HEAD_HASH}. Re-run your ` +
         "project's migration plan against the installed package (or point the local server at " +
         'a fresh database).',
     );
   }
-  if (rows !== undefined && rows.length > 0) {
+  if (signatures.size > 0) {
     throw new Error(
       'local auth bootstrap: the database already carries contract space(s) ' +
-        `${rows.map((row) => `"${row.space}"`).join(', ')} but not "${AUTH_PACK_ID}" — list ` +
+        `${[...signatures.keys()].map((space) => `"${space}"`).join(', ')} but not "${AUTH_PACK_ID}" — list ` +
         "authPack in that project's prisma.config.ts extensions and run its migration " +
         'plan; the local server only initialises databases it owns entirely.',
     );

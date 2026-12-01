@@ -28,7 +28,7 @@ describe('isInternalError', () => {
   });
 
   it('false for a structuredError', () => {
-    expect(isInternalError(structuredError('CONTRACT.MARKER_MISSING', 'm'))).toBe(false);
+    expect(isInternalError(structuredError('CONTRACT.SIGNATURE_MISSING', 'm'))).toBe(false);
   });
 
   it('false for null', () => {

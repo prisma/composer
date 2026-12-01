@@ -58,7 +58,7 @@ describe.skipIf(pg === undefined)('postgres hydrate — live round trip', () => 
 
   beforeAll(async () => {
     // Bring the DB's schema to the contract via PN's control client — creates
-    // the Widget table and writes the contract marker. `migrationsDir` is a
+    // the Widget table and writes the contract signature. `migrationsDir` is a
     // fresh empty dir: with no authored migrations and no extension spaces,
     // dbInit synthesizes the additive create-table plan for the single app
     // contract and signs it.

@@ -5,7 +5,7 @@
  * `applyOrmMigration` call —
  *
  *   - fresh DB: the ORM's aggregate pipeline replays the authored graph of
- *     BOTH spaces from empty and signs a marker row per space;
+ *     BOTH spaces from empty and signs each space;
  *   - re-run: every space is at its head, so nothing is applied.
  *
  * The pack space is materialised the way `migration plan` would: on-disk
@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { createPostgresControlClient } from '@prisma/orm-postgres/control';
 import { computeMigrationHash } from '@prisma/orm-toolchain/migration-tools/hash';
 import { writeMigrationPackage } from '@prisma/orm-toolchain/migration-tools/io';
 import {
@@ -129,19 +130,16 @@ async function materialisePackSpace(migrationsDir: string): Promise<void> {
   );
 }
 
-async function readMarkerRows(url: string): Promise<readonly { space: string; hash: string }[]> {
-  const client = new pg.Client({ connectionString: url });
+async function readSignatures(url: string): Promise<readonly { space: string; hash: string }[]> {
+  const client = createPostgresControlClient({ connection: url, extensions: [gadgetPack] });
   await client.connect();
   try {
-    const res = await client.query(
-      'SELECT space, core_hash FROM prisma_contract.marker ORDER BY space',
-    );
-    return res.rows.map((row: { space: string; core_hash: string }) => ({
-      space: row.space,
-      hash: row.core_hash,
-    }));
+    const signatures = await client.readAllSignatures();
+    return [...signatures]
+      .map(([space, { storageHash }]) => ({ space, hash: storageHash }))
+      .sort((x, y) => x.space.localeCompare(y.space));
   } finally {
-    await client.end();
+    await client.close();
   }
 }
 
@@ -186,12 +184,12 @@ describe.skipIf(pgServer === undefined)('applyOrmMigration with a declared exten
       extensionPacks: [gadgetPack],
     });
 
-  test('fresh DB: the migrate replays BOTH spaces and signs a marker row per space', async () => {
+  test('fresh DB: the migrate replays BOTH spaces and signs each space', async () => {
     const outcome = await migrate();
 
-    expect(outcome.markerHash).toBe(widgetHash);
+    expect(outcome.signatureHash).toBe(widgetHash);
     expect(outcome.summary).toEqual(expect.any(String));
-    expect(await readMarkerRows(url)).toEqual([
+    expect(await readSignatures(url)).toEqual([
       { space: 'app', hash: widgetHash },
       { space: PACK_SPACE_ID, hash: gadgetHash },
     ]);
@@ -203,7 +201,7 @@ describe.skipIf(pgServer === undefined)('applyOrmMigration with a declared exten
     const outcome = await migrate();
 
     expect(outcome.summary).toBeUndefined();
-    expect(await readMarkerRows(url)).toEqual([
+    expect(await readSignatures(url)).toEqual([
       { space: 'app', hash: widgetHash },
       { space: PACK_SPACE_ID, hash: gadgetHash },
     ]);

@@ -68,10 +68,10 @@ async function readMarker(
   const client = createPostgresControlClient({ connection: url });
   await client.connect();
   try {
-    const marker = await client.readMarker();
-    return marker === null
+    const signature = await client.readSignature();
+    return signature === null
       ? null
-      : { storageHash: marker.storageHash, invariants: marker.invariants };
+      : { storageHash: signature.storageHash, invariants: signature.invariants };
   } finally {
     await client.close();
   }
@@ -138,11 +138,11 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
     const url = await freshDatabase();
 
     const first = await migrate(url, '@contract');
-    expect(first.markerHash).toBe(widgetHash);
+    expect(first.signatureHash).toBe(widgetHash);
     expect(first.summary).toEqual(expect.any(String));
 
     const second = await migrate(url, '@contract');
-    expect(second).toEqual({ markerHash: widgetHash, summary: undefined });
+    expect(second).toEqual({ signatureHash: widgetHash, summary: undefined });
     expect((await readMarker(url))?.storageHash).toBe(widgetHash);
   });
 
@@ -278,7 +278,7 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
     expect(advice).not.toContain('{bin}');
   });
 
-  test("a database whose marker is outside the migration graph fails with the ORM's MIGRATION.MARKER_MISMATCH, its why and next actions, and no advice of Composer's", async () => {
+  test("a database whose signature is outside the migration graph fails with the ORM's MIGRATION.SIGNATURE_NOT_IN_GRAPH, its why and next actions, and no advice of Composer's", async () => {
     const url = await freshDatabase();
     await migrate(url, '@contract');
     const otherGraph = fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-pn-other-'));
@@ -301,7 +301,7 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
       const cause = structuredCause(refused) as ReturnType<typeof structuredCause> & {
         readonly why?: string;
       };
-      expect(cause.code).toBe('MIGRATION.MARKER_MISMATCH');
+      expect(cause.code).toBe('MIGRATION.SIGNATURE_NOT_IN_GRAPH');
       expect(cause.why).toContain(widgetHash);
       const dbUpdate = cause.nextActions
         ?.map(({ command }) => command ?? '')

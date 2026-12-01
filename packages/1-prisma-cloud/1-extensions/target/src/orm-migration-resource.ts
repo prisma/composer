@@ -40,7 +40,7 @@ export interface OrmMigrationProps {
 }
 
 export interface OrmMigrationAttributes {
-  /** The application space's marker hash after the migrate. */
+  /** The application space's signature hash after the migrate. */
   readonly storageHash: string;
 }
 
@@ -98,7 +98,7 @@ export function ormMigrationProviderService(
         catch: toProviderError,
       }).pipe(
         Effect.tap(({ summary }) => (summary === undefined ? Effect.void : session.note(summary))),
-        Effect.map(({ markerHash }) => ({ storageHash: markerHash })),
+        Effect.map(({ signatureHash }) => ({ storageHash: signatureHash })),
       ),
     delete: () => Effect.void,
   };

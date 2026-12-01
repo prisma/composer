@@ -4,7 +4,7 @@
 // validated input document (baseUrl plus the instance secret as a redacting
 // SecretString box, ADR-0041/ADR-0042), port() the reserved listen port — no
 // env reads outside the framework accessors, and NO schema work at boot: the
-// deploy migrated and marker-signed the auth space before this process exists.
+// deploy migrated and signed the auth space before this process exists.
 
 import { serve } from '@internal/service-rpc';
 import { composeServiceFetch } from '@internal/service-rpc/compose-fetch';

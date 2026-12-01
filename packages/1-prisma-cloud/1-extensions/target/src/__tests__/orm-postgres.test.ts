@@ -390,8 +390,8 @@ describe('hydrate — the { url, connection, client, clientWith } binding (ADR-0
   });
 
   test('hydrate does no schema verification — it just builds the binding', () => {
-    // There is no runtime marker check (ADR-0022): schema correctness is a
-    // deploy-time job. Hydrate sets no `verifyMarker` and reads no database.
+    // There is no runtime signature check (ADR-0022): schema correctness is a
+    // deploy-time job. Hydrate sets no `verifyContractSignature` and reads no database.
     const widget = dataContract<WidgetContract>(widgetContractJson);
     const dep = postgres(widget);
 

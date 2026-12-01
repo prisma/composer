@@ -27,8 +27,8 @@ import {
 
 /** What a migration that succeeded reports. */
 export interface OrmMigrationOutcome {
-  /** The application space's marker hash after the run. */
-  readonly markerHash: string;
+  /** The application space's signature hash after the run. */
+  readonly signatureHash: string;
   /** The ORM's summary of what it changed; `undefined` when nothing was pending. */
   readonly summary: string | undefined;
 }
@@ -213,9 +213,9 @@ async function runMigration(opts: {
         : { target: { kind: 'ref', ref: { name: opts.targetRef, ...ref } } }),
     });
     if (!result.ok) throw result.failure;
-    const { migrationsApplied, databasePoliciesUpdated, markerHash, summary } = result.value;
+    const { migrationsApplied, databasePoliciesUpdated, signatureHash, summary } = result.value;
     const changed = migrationsApplied > 0 || (databasePoliciesUpdated?.length ?? 0) > 0;
-    return { markerHash, summary: changed ? summary : undefined };
+    return { signatureHash, summary: changed ? summary : undefined };
   } finally {
     await client.close();
   }

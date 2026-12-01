@@ -3,7 +3,7 @@
  * Better Auth + the real DB-direct handlers against a caller-supplied local
  * Postgres, composed through the SAME fetch topology as the deployed
  * entrypoint. No cloud credentials: the schema arrives through the real PN
- * dbInit path at boot (`ensureLocalAuthSchema` — marker-signed, no-op when
+ * dbInit path at boot (`ensureLocalAuthSchema` — signed, no-op when
  * already at head), the secret is a fixed dev value, and serve() runs in
  * its no-keys pass-through (nothing provisioned the accepted-keys env).
  *
@@ -89,7 +89,7 @@ export async function startLocalAuthServer(opts: {
   signUp?: SignUpMode;
 }): Promise<LocalAuthServer> {
   // The real deploy path in miniature: PN dbInit with the auth pack against
-  // the caller's database (no-op off the signed marker on repeat boots).
+  // the caller's database (no-op off the space's signature on repeat boots).
   await ensureLocalAuthSchema(opts.databaseUrl);
 
   const capturedEmails: CapturedAuthEmail[] = [];

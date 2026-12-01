@@ -61,10 +61,10 @@ describe('CliStructuredError', () => {
   });
 
   it('converts to envelope for a different namespace', () => {
-    const error = new CliStructuredError('CONTRACT.MARKER_MISSING', 'Test error');
+    const error = new CliStructuredError('CONTRACT.SIGNATURE_MISSING', 'Test error');
     const envelope = error.toEnvelope();
 
-    expect(envelope.code).toBe('CONTRACT.MARKER_MISSING');
+    expect(envelope.code).toBe('CONTRACT.SIGNATURE_MISSING');
     expect(envelope.summary).toBe('Test error');
   });
 
