@@ -332,11 +332,11 @@ Whoever **owns** a database owns the migration that makes it satisfy the contrac
 
 ### Aggregate Contract
 
-A database has exactly **one owning Module** — the Module it lives inside, or, when it is shared, the enclosing **[app root](#app-root)** that wires it to its consumers. The owner owns the schema and the migration; each consumer connects via a data dependency declaring the contract slice it needs. The owner's schema must satisfy the **aggregate** — the union of every consumer's contract — and consumer slices must not overlap (a Prisma ORM concept). The cloud can verify the live DB satisfies the aggregate via the marker/ledger.
+A database has exactly **one owning Module** — the Module it lives inside, or, when it is shared, the enclosing **[app root](#app-root)** that wires it to its consumers. The owner owns the schema and the migration; each consumer connects via a data dependency declaring the contract slice it needs. The owner's schema must satisfy the **aggregate** — the union of every consumer's contract — and consumer slices must not overlap (a Prisma ORM concept). The cloud can verify the live DB satisfies the aggregate via the contract signature and ledger.
 
 ### Ref
 
-A **ref** is Prisma ORM's committed file, `migrations/app/refs/<name>.json`, naming the contract an environment's database must reach, with any invariants the database must hold and any policies it must have. The team writes and moves it, for example with `prisma migration ref set <name> <migration>`; a deploy never writes one. It is the ORM's concept, not Composer's: the ORM's migration model, which `prisma skills sync` installs as `prisma-8/references/migration-model.md`, defines it. An **invariant** is a named postcondition a `data`-class migration step establishes, such as a backfill, which the database's marker records once the step runs.
+A **ref** is Prisma ORM's committed file, `migrations/app/refs/<name>.json`, naming the contract an environment's database must reach, with any invariants the database must hold and any policies it must have. The team writes and moves it, for example with `prisma migration ref set <name> <migration>`; a deploy never writes one. It is the ORM's concept, not Composer's: the ORM's migration model, which `prisma skills sync` installs as `prisma-8/references/migration-model.md`, defines it. An **invariant** is a named postcondition a `data`-class migration step establishes, such as a backfill, which the database's contract signature records once the step runs.
 
 ### `targetRef`
 

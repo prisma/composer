@@ -173,6 +173,23 @@ describe.skipIf(pgServer === undefined)(
       SCHEMA_BOOTSTRAP_TIMEOUT_MS,
     );
 
+    test("boots a database that holds only the ORM's own tables", async () => {
+      const db = await createTestDatabase(pgServer.url);
+      try {
+        const client = createPostgresControlClient({ connection: db.url });
+        await client.connect();
+        try {
+          await client.bringPrismaSpaceUpToDate();
+        } finally {
+          await client.close();
+        }
+        await ensureLocalAuthSchema(db.url);
+        await expectZeroPendingChanges(db.url);
+      } finally {
+        await db.drop().catch(() => {});
+      }
+    });
+
     test('refuses a database that carries other contract spaces without the auth pack', async () => {
       const db = await createTestDatabase(pgServer.url);
       try {

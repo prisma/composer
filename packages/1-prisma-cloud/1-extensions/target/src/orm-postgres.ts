@@ -241,6 +241,7 @@ function buildClient<C extends PostgresContract>(
   options: PostgresClientOptions,
 ): Client<C> {
   return ormPostgresRuntime({
+    verifyContractSignature: false,
     ...options,
     contract: contractFromJson<OrmContractOf<C>>(contract.__cmp.contractJson),
     binding: connection,

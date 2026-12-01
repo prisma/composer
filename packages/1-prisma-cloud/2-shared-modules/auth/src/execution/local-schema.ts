@@ -38,7 +38,7 @@ async function readSignatures(
 
 /**
  * Ensures the auth schema exists at the pack's head in the database at
- * `databaseUrl`. Fresh database → PN `dbInit` (pack space + empty app
+ * `databaseUrl`. Fresh database → the ORM's `dbInit` (pack space + empty app
  * space, each space signed). Already at head → no-op. Anything else —
  * an older pack head, or a database that carries other contract spaces but
  * not the auth pack — is the caller's project to migrate, so it fails with

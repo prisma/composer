@@ -54,8 +54,7 @@
     "overrides": {
       "@prisma/composer-cli": "workspace:*",
       "@prisma/cli-engine": "0.10.4",
-      "prisma>@prisma/orm-toolchain": "8.0.1-dev.37",
-      "prisma>@prisma/orm-framework": "8.0.1-dev.37"
+      "prisma>@prisma/orm-toolchain": "8.0.1-dev.37"
     },
     "onlyBuiltDependencies": [
       "prisma",

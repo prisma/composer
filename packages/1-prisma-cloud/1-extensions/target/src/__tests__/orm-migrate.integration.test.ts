@@ -62,7 +62,7 @@ const DEFAULT_POLICIES = {
   },
 } as const;
 
-async function readMarker(
+async function readSignatureOf(
   url: string,
 ): Promise<{ storageHash: string; invariants: readonly string[] } | null> {
   const client = createPostgresControlClient({ connection: url });
@@ -143,7 +143,7 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
 
     const second = await migrate(url, '@contract');
     expect(second).toEqual({ signatureHash: widgetHash, summary: undefined });
-    expect((await readMarker(url))?.storageHash).toBe(widgetHash);
+    expect((await readSignatureOf(url))?.storageHash).toBe(widgetHash);
   });
 
   test('a named ref is handed to the ORM with its invariants, so the ORM applies the data step it requires', async () => {
@@ -153,7 +153,7 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
     const outcome = await migrate(url, 'with-backfill');
 
     expect(outcome.summary).toEqual(expect.any(String));
-    expect((await readMarker(url))?.invariants).toContain(BACKFILL_INVARIANT);
+    expect((await readSignatureOf(url))?.invariants).toContain(BACKFILL_INVARIANT);
   });
 
   test('a ref whose policies match the database runs', async () => {
@@ -167,7 +167,7 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
 
     await migrate(url, 'matching');
 
-    expect((await readMarker(url))?.invariants).toContain(BACKFILL_INVARIANT);
+    expect((await readSignatureOf(url))?.invariants).toContain(BACKFILL_INVARIANT);
   });
 
   test("a ref whose policies differ fails with the ORM's MIGRATION.POLICY_MISMATCH and changes nothing, until whoever administers the database applies them", async () => {
@@ -178,7 +178,7 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
     });
     const url = await freshDatabase();
     await migrate(url, '@contract');
-    const before = await readMarker(url);
+    const before = await readSignatureOf(url);
 
     const refused = await failureOf(() => migrate(url, 'locked'));
 
@@ -189,7 +189,7 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
     expect((structuredCause(refused) as { readonly why?: string }).why).toContain(
       'locked declares change: migrate',
     );
-    expect(await readMarker(url)).toEqual(before);
+    expect(await readSignatureOf(url)).toEqual(before);
 
     const client = createPostgresControlClient({ connection: url });
     await client.connect();
@@ -237,7 +237,7 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
     const refused = await failureOf(() => migrate(url, 'locked-from-start'));
 
     expect(structuredCause(refused).code).toBe('MIGRATION.POLICY_MISMATCH');
-    expect(await readMarker(url)).toBeNull();
+    expect(await readSignatureOf(url)).toBeNull();
   });
 
   test("a failure's advised re-run carries --to <targetRef>, and the ORM's {bin} reads prisma", async () => {
@@ -309,7 +309,7 @@ describe.skipIf(pg === undefined)('applyOrmMigration', () => {
       expect(dbUpdate).toContain(configPath);
       expect(dbUpdate?.endsWith(' --db <url>')).toBe(true);
       expect(JSON.stringify(refused.cause)).not.toMatch(/\{bin\}|Iterating locally|only replays/);
-      expect((await readMarker(url))?.storageHash).toBe(widgetHash);
+      expect((await readSignatureOf(url))?.storageHash).toBe(widgetHash);
     } finally {
       fs.rmSync(otherGraph, { recursive: true, force: true });
     }

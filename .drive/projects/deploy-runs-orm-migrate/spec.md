@@ -110,7 +110,7 @@ Composer checks a few things before the ORM runs, and keeps its own errors for t
 
 ## What must be true of the ORM first
 
-The ORM version Composer pins, 8.0.0-rc.25, still prints advice that suggests changing a policy. The corrected text (prisma/orm#31214) is only in later development builds. This work needs an ORM release that carries it, and the version update in Composer, which also brings the change that makes the ORM's packages peers of each other (prisma/orm#31204). This work starts no release.
+The ORM version Composer pins, 8.0.0-rc.25, still prints advice that suggests changing a policy. The corrected text (prisma/orm#31214) is only in later development builds. This work needs an ORM release that carries it, and the version update in Composer, which also brings the change that makes the ORM's packages peers of each other (prisma/orm#31204). This work starts no release. (2026-12-02: the move to ORM 8.0.0-rc.26, branch `compat/orm-main`, does that update.)
 
 ## Database URLs in advised commands
 
