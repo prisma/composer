@@ -45,6 +45,7 @@ const PACKAGE_NAME = process.argv[2] ?? '@prisma/composer';
 interface VersionResult {
   version: string;
   tag: string;
+  release: boolean;
   devVersion?: string;
 }
 
@@ -108,6 +109,7 @@ function writeGitHubOutput(result: VersionResult): void {
   if (outputFile) {
     appendFileSync(outputFile, `version<<EOF\n${result.version}\nEOF\n`);
     appendFileSync(outputFile, `tag<<EOF\n${result.tag}\nEOF\n`);
+    appendFileSync(outputFile, `release<<EOF\n${result.release}\nEOF\n`);
     appendFileSync(outputFile, `devVersion<<EOF\n${result.devVersion ?? ''}\nEOF\n`);
   }
 }
@@ -129,14 +131,22 @@ switch (eventName) {
     // the dist-tag and cause `pnpm publish --tag ""` to fail downstream.
     // The workflow declares `dist-tag` with a `latest` default, so this
     // fallback is a defensive belt-and-braces.
-    result = { version: baseVersion, tag: inputDistTag || 'latest' };
+    {
+      const tag = inputDistTag || 'latest';
+      result = { version: baseVersion, tag, release: tag === 'latest' };
+    }
     break;
 
   case 'push': {
     const releaseTag = resolveReleaseDistTag(process.env.RELEASE_DIST_TAG);
+    if (releaseTag !== 'latest') {
+      console.log(
+        `::warning title=Releases publish under "${releaseTag}"::The repository variable RELEASE_DIST_TAG is "${releaseTag}", so a release bump publishes under "${releaseTag}" and leaves "latest" where it is. Delete the variable to release under "latest" again (docs/oss/versioning.md).`,
+      );
+    }
     const previous = readPreviousRootVersion();
     result = planPushPublish(baseVersion, previous, getLatestDevVersion(), releaseTag);
-    if (result.devVersion) {
+    if (result.release) {
       console.log(
         `Previous root version: ${previous.available ? (previous.version ?? '(unset)') : '(unreadable)'} → release bump detected.`,
       );
@@ -150,6 +160,7 @@ switch (eventName) {
 
 console.log(`Resolved version:      ${result.version}`);
 console.log(`Resolved dist-tag:     ${result.tag}`);
+console.log(`Release:               ${result.release}`);
 if (result.devVersion) {
   console.log(`Dev follow-up version: ${result.devVersion}`);
 }

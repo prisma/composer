@@ -27,9 +27,9 @@ Every workspace package — publishable, private, and the workspace root — car
 same `version`. One read of root `package.json` answers "what version is this code?"
 for the entire repository.
 
-- The two published packages (`@prisma/composer` and `@prisma/composer-prisma-cloud`
-  — the only publishable packages, both under `packages/9-public/`, ADR-0027)
-  publish at the same version, and each pins its workspace siblings to that
+- The published packages (`@prisma/composer`, `@prisma/composer-cli` and
+  `@prisma/composer-prisma-cloud` — the only publishable packages, all under
+  `packages/9-public/`, ADR-0027) publish at the same version, and each pins its workspace siblings to that
   **exact** version.
 - Private packages (the `@internal/*` workspace packages, build config, examples,
   tests) are never published but still version in lockstep, so a contributor
@@ -44,11 +44,11 @@ building on a false assumption.
 
 - **`latest`** — the most recent stable release; the default for `npm install
   @prisma/composer`. New `latest` releases happen automatically when a release PR merges
-  (see procedure below).
+  (see procedure below), unless the repository variable `RELEASE_DIST_TAG` is set.
 - **`dev`** — every push to `main` that doesn't change the root `version` produces a
   `<base>-dev.N` tarball under this tag. **No stability promise** — may be yanked freely.
 - **`beta`** — reserved for hand-cut release candidates via `workflow_dispatch`.
-- **`next`** (or another name) — a release published without moving `latest`, when the
+- **`rc`** (or another name) — a release published without moving `latest`, when the
   repository variable `RELEASE_DIST_TAG` is set. See
   [Release without moving `latest`](#release-without-moving-latest).
 
@@ -80,8 +80,7 @@ override the version and no separate release-manifest file.
 - [`scripts/determine-version.ts`](../../scripts/determine-version.ts) composes the
   version + dist-tag for a run: a push to `main` whose root `version` differs from the
   previous tip is a **release bump** → publish `<base>` under `latest` (or the tag
-  named by the `RELEASE_DIST_TAG` repository variable) + a GitHub Release when the tag
-  is `latest`; otherwise → `<base>-dev.N` under `dev`.
+  named by the `RELEASE_DIST_TAG` repository variable) + a GitHub Release; otherwise → `<base>-dev.N` under `dev`.
 - [`scripts/check-publish-deps.mjs`](../../scripts/check-publish-deps.mjs) is a
   pre-publish gate: it packs every publishable tarball and fails the publish if any
   resolved `package.json` would carry a `workspace:` / `catalog:` specifier or a
@@ -97,12 +96,16 @@ publish trigger** — there is no separate dispatch step for a normal release.
 
 ## Procedure: cut the next minor
 
-1. From a clean `main`, run **`pnpm bump-minor`** in a fresh branch. It reads the root
+1. Check that the repository variable `RELEASE_DIST_TAG` is not set
+   (`gh variable list -R prisma/composer`), unless you mean to
+   [release without moving `latest`](#release-without-moving-latest). Every publish
+   run also shows a warning while it is set.
+2. From a clean `main`, run **`pnpm bump-minor`** in a fresh branch. It reads the root
    version at `HEAD`, computes the next minor (`0.1.0` → `0.2.0`), stamps every
    workspace `package.json`, and regenerates `pnpm-lock.yaml` (CI installs with
    `--frozen-lockfile`, so a bump committed without the lockfile fails every job).
-2. Open a PR titled `chore(release): v<version>`. CI runs normally.
-3. **Merge it.** The push to `main` changes the root version, so the `Publish to npm`
+3. Open a PR titled `chore(release): v<version>`. CI runs normally.
+4. **Merge it.** The push to `main` changes the root version, so the `Publish to npm`
    workflow recognises a release bump, publishes every package at `<version>` under
    `latest`, and cuts a GitHub Release with auto-generated notes.
 
@@ -115,19 +118,29 @@ Use this when a release must be on npm before users get it by default, for examp
 when Composer, Prisma ORM and the `prisma` CLI are released together and `latest`
 moves for all of them at once after a final check.
 
-1. Set the repository variable `RELEASE_DIST_TAG` to the tag, usually `next`
+1. Set the repository variable `RELEASE_DIST_TAG` to the tag, usually `rc`
    (**Settings → Secrets and variables → Actions → Variables**, or
-   `gh variable set RELEASE_DIST_TAG --body next -R prisma/composer`). The publish
-   workflow reads it on every push to `main`, and fails before publishing anything if
-   the value is not a usable tag (lowercase letters, digits and hyphens; not `dev`).
+   `gh variable set RELEASE_DIST_TAG --body rc -R prisma/composer`). The publish
+   workflow reads it when each run starts. While it is set, every run shows a warning,
+   and a value that is not a usable tag fails the run before anything is built or
+   published. A usable tag is lowercase letters, digits and hyphens, starts with a
+   letter, is not `dev`, and is not something npm reads as a version range (such as
+   `v1` or `x`).
 2. Cut the release as usual (`pnpm bump-minor`, PR, merge). The workflow publishes
-   `<version>` under that tag, pushes the git tag `v<version>` and publishes the usual
-   `-dev.N` follow-up under `dev`. It does **not** create the GitHub Release and does
-   **not** notify prisma-cli, because both announce a release users get by default.
-3. Delete the variable (`gh variable delete RELEASE_DIST_TAG -R prisma/composer`), so
+   `<version>` under that tag instead of `latest`. Everything else is the same as for a
+   normal release: the GitHub Release, the prisma-cli notification and the `-dev.N`
+   follow-up under `dev`. prisma-cli reads Composer's `latest`, so the notification
+   changes nothing there until `latest` moves.
+3. Wait until the publish run has succeeded and npm shows the version under the tag
+   (`npm view @prisma/composer dist-tags`). If the run fails, re-run it with the
+   variable still set. The workflow reads the variable when the run starts, not when
+   the release merged, so a run that starts after the variable is gone publishes to
+   `latest`.
+4. Delete the variable (`gh variable delete RELEASE_DIST_TAG -R prisma/composer`), so
    the next release goes to `latest` again.
-4. When it is time for users to get the release, a maintainer with npm publish rights
-   moves `latest` on every published package:
+5. When it is time for users to get the release, a maintainer with npm publish rights
+   moves `latest` on every package the workflow publishes (every workspace package that
+   is not private; today these three):
 
    ```bash
    npm dist-tag add @prisma/composer@<version> latest
@@ -135,8 +148,7 @@ moves for all of them at once after a final check.
    npm dist-tag add @prisma/composer-prisma-cloud@<version> latest
    ```
 
-5. Create the GitHub Release on the existing git tag:
-   `gh release create v<version> --verify-tag --title v<version> --generate-notes -R prisma/composer`.
+   The `rc` tag can stay where it is; the next release under it moves it.
 6. prisma-cli's `update-product-versions` workflow follows `latest`, so it picks the
    release up at its next daily run. To have it open its pull request at once, run it
    by hand: `gh workflow run update-product-versions.yml -R prisma/prisma-cli`. If the
@@ -156,13 +168,13 @@ cannot publish the initial version of a package via OIDC** — the package must 
 exist before you can enable a trusted publisher (unlike PyPI). So the first release is a
 one-time manual bootstrap; every release after that goes through the workflow:
 
-_Completed 2026-07-12 for both packages; kept as the procedure for any future
+_Completed 2026-07-12 for the packages published then; kept as the procedure for any future
 package (e.g. a new `@prisma/composer-<target>`)._
 
 1. **Create the package once, with a token.** On a machine logged in to npm as a
    user with publish rights to the `@prisma` scope: `pnpm install && pnpm build`,
    then `node scripts/publish-packages.mjs --tag latest`. This publishes the
-   publishable packages (the two in `packages/9-public/`) at the current root
+   publishable packages (those in `packages/9-public/`) at the current root
    version with correct exact-pinned deps.
 2. **Configure a trusted publisher on each published package** at
    `npmjs.com/package/<name>/access` → *Trusted Publisher* → GitHub Actions:

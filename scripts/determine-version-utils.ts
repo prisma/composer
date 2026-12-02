@@ -68,11 +68,13 @@ export type PreviousVersionLookup =
 export interface PushPublishPlan {
   version: string;
   tag: string;
+  release: boolean;
   devVersion?: string;
 }
 
 const RELEASE_DIST_TAG_PATTERN = /^[a-z][a-z0-9-]*$/;
-const VERSION_LIKE_PATTERN = /^v\d/;
+// npm refuses a dist-tag that parses as a semver range: `v1`, `x`, `vx`.
+const SEMVER_RANGE_LIKE_PATTERN = /^v?(\d|x$)/;
 
 /**
  * The dist-tag a release bump publishes under: `latest` unless the
@@ -81,11 +83,12 @@ const VERSION_LIKE_PATTERN = /^v\d/;
  */
 export function resolveReleaseDistTag(configured: string | undefined): string {
   const tag = configured?.trim() || 'latest';
-  if (!RELEASE_DIST_TAG_PATTERN.test(tag) || VERSION_LIKE_PATTERN.test(tag) || tag === 'dev') {
+  if (!RELEASE_DIST_TAG_PATTERN.test(tag) || SEMVER_RANGE_LIKE_PATTERN.test(tag) || tag === 'dev') {
     throw new Error(
       `RELEASE_DIST_TAG "${tag}" is not a usable release dist-tag. ` +
-        'Use lowercase letters, digits and hyphens, starting with a letter other than a "v" and digit (e.g. "next"), and not "dev"; ' +
-        'or delete the repository variable to release under "latest".',
+        'A usable tag is lowercase letters, digits and hyphens, starts with a letter, ' +
+        'is not "dev", and is not something npm reads as a version range (such as "v1" or "x"). ' +
+        'Set it to a tag such as "rc", or delete the repository variable to release under "latest".',
     );
   }
   return tag;
@@ -107,7 +110,12 @@ export function planPushPublish(
 ): PushPublishPlan {
   const isReleaseBump = previous.available && previous.version !== base;
   if (isReleaseBump) {
-    return { version: base, tag: releaseTag, devVersion: nextDevVersion(base, latestDevTag) };
+    return {
+      version: base,
+      tag: releaseTag,
+      release: true,
+      devVersion: nextDevVersion(base, latestDevTag),
+    };
   }
-  return { version: nextDevVersion(base, latestDevTag), tag: 'dev' };
+  return { version: nextDevVersion(base, latestDevTag), tag: 'dev', release: false };
 }
