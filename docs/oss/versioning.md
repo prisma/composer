@@ -138,7 +138,7 @@ package (e.g. a new `@prisma/composer-<target>`)._
 2. **Configure a trusted publisher on each published package** at
    `npmjs.com/package/<name>/access` → *Trusted Publisher* → GitHub Actions:
    - Organization or user: `prisma`
-   - Repository: `compose`
+   - Repository: `composer`
    - Workflow filename: `publish.yml`
    - Environment: leave blank
    - Allowed action: **npm publish**
