@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import { type ManagementApiClient, ManagementClient } from '../client.ts';
 import { call, PrismaApiError } from '../http.ts';
-import { collectPages } from '../pagination.ts';
+import { type LiveResource, listLiveResources } from '../live-resources.ts';
 import type { DeployLease, LeaseScope } from './lease.ts';
 
 /**
@@ -32,52 +32,8 @@ export const scopeOccupied = (
     ),
   ).pipe(Effect.map((fqns) => fqns.length > 0));
 
-interface ListedResource {
-  readonly id: string;
-  readonly name: string;
-  readonly logicalId: string | null;
-}
-
-interface BranchResource {
-  readonly kind: 'app' | 'database' | 'bucket';
-  readonly name: string;
-  readonly logicalId: string | null;
-}
-
 /** The name older Composer versions gave the state database they kept on each environment's Branch. */
 const LEGACY_STATE_DATABASE_NAME = 'prisma-composer-state';
-
-// Bounded (collectPages): these checks run under the deploy lease, so broken
-// pagination must fail loudly, never hang or pass on a partial listing.
-// Connections are deliberately not listed — they are children of databases,
-// so the database listing already covers every Branch that has one.
-const listBranchResources = (
-  client: ManagementApiClient,
-  projectId: string,
-  branchId: string,
-): Effect.Effect<readonly BranchResource[], PrismaApiError> =>
-  Effect.gen(function* () {
-    const query = (cursor: string | undefined) =>
-      cursor === undefined ? { projectId, branchId } : { projectId, branchId, cursor };
-    const apps: readonly ListedResource[] = yield* collectPages(
-      `apps on branch ${branchId}`,
-      (cursor) => call(() => client.GET('/v1/apps', { params: { query: query(cursor) } })),
-    );
-    const databases: readonly ListedResource[] = yield* collectPages(
-      `databases on branch ${branchId}`,
-      (cursor) => call(() => client.GET('/v1/databases', { params: { query: query(cursor) } })),
-    );
-    const buckets: readonly ListedResource[] = yield* collectPages(
-      `buckets on branch ${branchId}`,
-      (cursor) => call(() => client.GET('/v1/buckets', { params: { query: query(cursor) } })),
-    );
-    const as = (kind: BranchResource['kind']) => (r: ListedResource) => ({
-      kind,
-      name: r.name,
-      logicalId: r.logicalId ?? null,
-    });
-    return [...apps.map(as('app')), ...databases.map(as('database')), ...buckets.map(as('bucket'))];
-  });
 
 /**
  * Whether a resource on a Branch with no deploy state belongs to a deploy
@@ -94,7 +50,7 @@ const listBranchResources = (
  * for example. A deploy finds its own rows by `logicalId`, so it never reads,
  * changes or deletes such a row.
  */
-const belongsToADeploy = (resource: BranchResource): boolean =>
+const belongsToADeploy = (resource: LiveResource): boolean =>
   resource.kind === 'app' ||
   resource.logicalId !== null ||
   (resource.kind === 'database' && resource.name === LEGACY_STATE_DATABASE_NAME);
@@ -120,7 +76,7 @@ export const failOnEmptyScopeWithLiveResources = (
 ): Effect.Effect<void, PrismaApiError, ManagementClient> =>
   Effect.gen(function* () {
     const client = yield* ManagementClient;
-    const resources = (yield* listBranchResources(client, projectId, branchId)).filter(
+    const resources = (yield* listLiveResources(client, projectId, branchId)).filter(
       belongsToADeploy,
     );
     if (resources.length === 0) return;

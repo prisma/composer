@@ -34,6 +34,20 @@ interface FakeState {
   deleteProjectCalls: string[];
   /** Overrides the DELETE response status — defaults to a 204 success. */
   deleteProjectResponseStatus?: number;
+  /** What the Project still holds when its removal is considered — defaults to nothing. */
+  liveResources?: {
+    apps?: FakeLiveResource[];
+    databases?: FakeLiveResource[];
+    buckets?: FakeLiveResource[];
+  };
+  /** Overrides the status of the three resource listings — defaults to a 200 success. */
+  listResourcesResponseStatus?: number;
+}
+
+interface FakeLiveResource {
+  id: string;
+  name: string;
+  logicalId: string | null;
 }
 
 const newFakeState = (overrides: Partial<FakeState> = {}): FakeState => ({
@@ -59,7 +73,7 @@ const errorResponse = (status: number) => ({
   response: new Response(null, { status }),
 });
 
-/** A stubbed `ManagementApiClient` covering only `/v1/projects` and `/v1/projects/{projectId}/branches` — everything `resolveContainer` calls. */
+/** A stubbed `ManagementApiClient` covering `/v1/projects`, `/v1/projects/{projectId}/branches` and the three resource listings — everything `resolveContainer` and the Project removal call. */
 const fakeClient = (state: FakeState): ManagementApiClient => {
   const GET = (
     path: string,
@@ -77,6 +91,18 @@ const fakeClient = (state: FakeState): ManagementApiClient => {
       const data = gitName === undefined ? all : all.filter((b) => b.gitName === gitName);
       return Promise.resolve(
         okResponse({ data, pagination: { nextCursor: null, hasMore: false } }),
+      );
+    }
+    if (path === '/v1/apps' || path === '/v1/databases' || path === '/v1/buckets') {
+      const status = state.listResourcesResponseStatus ?? 200;
+      if (status >= 400) return Promise.resolve(errorResponse(status));
+      const kind =
+        path === '/v1/apps' ? 'apps' : path === '/v1/databases' ? 'databases' : 'buckets';
+      return Promise.resolve(
+        okResponse({
+          data: state.liveResources?.[kind] ?? [],
+          pagination: { nextCursor: null, hasMore: false },
+        }),
       );
     }
     throw new Error(`fakeClient: unexpected GET ${path}`);
@@ -634,7 +660,85 @@ describe('containerDescriptor().remove()', () => {
     }
   });
 
-  test('a 400 (still has another environment’s resources) keeps the Project and does not throw', async () => {
+  test('a Project that still holds a database keeps it — the Project is not deleted', async () => {
+    const state = newFakeState({
+      liveResources: { databases: [{ id: 'db-1', name: 'Development', logicalId: null }] },
+    });
+    const instance = new PrismaCloudContainer(
+      { appName: 'app', environment: 'production' },
+      'proj-1',
+      undefined,
+    );
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+
+    try {
+      await withEnv(baseEnv, async () => {
+        const descriptor = containerDescriptor({ client: fakeClient(state) });
+        await descriptor.remove(instance);
+
+        expect(state.deleteProjectCalls).toEqual([]);
+        const logged = logSpy.mock.calls.join(' ');
+        expect(logged).toContain('Kept the Project (proj-1)');
+        expect(logged).toContain('1 resource(s)');
+        expect(logged).toContain('database "Development"');
+      });
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  test("a Project that still holds another environment's app or bucket is kept too", async () => {
+    const state = newFakeState({
+      liveResources: {
+        apps: [{ id: 'app-1', name: 'app.web', logicalId: 'app.web' }],
+        buckets: [{ id: 'bkt-1', name: 'uploads', logicalId: null }],
+      },
+    });
+    const instance = new PrismaCloudContainer(
+      { appName: 'app', environment: 'production' },
+      'proj-1',
+      undefined,
+    );
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+
+    try {
+      await withEnv(baseEnv, async () => {
+        const descriptor = containerDescriptor({ client: fakeClient(state) });
+        await descriptor.remove(instance);
+
+        expect(state.deleteProjectCalls).toEqual([]);
+        const logged = logSpy.mock.calls.join(' ');
+        expect(logged).toContain('app "app.web"');
+        expect(logged).toContain('bucket "uploads"');
+      });
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  test('a listing that fails keeps the Project — nothing is deleted on an unknown answer', async () => {
+    const state = newFakeState({ listResourcesResponseStatus: 500 });
+    const instance = new PrismaCloudContainer(
+      { appName: 'app', environment: 'production' },
+      'proj-1',
+      undefined,
+    );
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      await withEnv(baseEnv, async () => {
+        const descriptor = containerDescriptor({ client: fakeClient(state) });
+        await descriptor.remove(instance);
+
+        expect(state.deleteProjectCalls).toEqual([]);
+        expect(warnSpy.mock.calls.join(' ')).toContain('Could not remove the Project');
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('a 400 from the Project delete keeps the Project and does not throw', async () => {
     const state = newFakeState({ deleteProjectResponseStatus: 400 });
     const instance = new PrismaCloudContainer(
       { appName: 'app', environment: 'production' },
