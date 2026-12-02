@@ -1,27 +1,35 @@
-name: Promote to latest
+name: Promote a release to latest
 
-# A release publishes under the npm dist-tag `next` and never moves `latest`
-# (publish.yml). This workflow moves `latest` to a published release on every
-# package, then marks its GitHub Release as GitHub's latest release. See
-# docs/oss/versioning.md.
+# A release is published under the `next` dist-tag (publish.yml); a bare
+# install resolves `latest`. This workflow moves `latest` to a published
+# release, by hand, once the Prisma ORM, Composer and prisma CLI versions that
+# work together are all released and checked. See docs/oss/versioning.md.
 #
-# npm trusted publishing covers `npm publish` only, not `npm dist-tag`, so a
-# real run needs an npm token. The repository keeps none: the promoter adds
-# the secret NPM_PROMOTE_TOKEN to the `npm-promote` environment just before
-# a run and deletes it straight after. Only the `promote` job uses that
-# environment, and only on a real run from `main`; the checks need no token.
+# Three jobs, so that the npm token meets no code from the repository and no
+# repository write access:
+#   - check: no token, read-only. Runs this workflow's own scripts on the
+#     release's tag, checked out as data only, and outputs what to move. A dry
+#     run ends here, from any branch.
+#   - promote: main only, not a dry run. Holds the token from the npm-promote
+#     environment, checks out nothing, and has no repository permissions.
+#   - mark-latest: marks the GitHub Release as Latest. Holds no npm token.
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version to promote, e.g. 0.41.0"
+        description: "Release version to promote, such as 0.41.0"
         required: true
         type: string
       dry-run:
-        description: "Dry-run only (run the checks; change nothing)."
+        description: "Dry run: check the release and print the moves, without changing any tag"
         required: false
         default: true
+        type: boolean
+      allow-downgrade:
+        description: "Allow moving latest back to an older release (a rollback)"
+        required: false
+        default: false
         type: boolean
 
 # A dry run from a branch gets its own group, so it cannot cancel a real
@@ -30,71 +38,160 @@ concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'npm-promote' || format('npm-promote-{0}', github.ref) }}
   cancel-in-progress: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   check:
-    name: Check the release can be promoted
+    name: Check the release
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+
     steps:
-      # A dry run may come from a branch, to try a change to this workflow;
-      # the job holds no secret.
-      - name: Require main for a real run
-        if: ${{ github.ref != 'refs/heads/main' && github.event.inputs.dry-run != 'true' }}
-        run: |
-          echo "::error::A real promotion runs only from main (this run is on $GITHUB_REF)."
-          exit 1
-
-      - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      - uses: ./.github/actions/setup
-
-      - name: Check every package (dry run)
+      - name: Check the inputs
         env:
-          VERSION: ${{ github.event.inputs.version }}
-        run: node scripts/promote-packages.ts --version "$VERSION" --dry-run
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          if ! printf '%s' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+            echo "::error::\"$VERSION\" is not a release version, such as 0.41.0."
+            exit 1
+          fi
+          if [ "$DRY_RUN" != "true" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::A real promotion runs only from main. Run from $GITHUB_REF as a dry run, or dispatch from main."
+            exit 1
+          fi
+
+      - name: Checkout this workflow's ref
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Data only: nothing in this folder is run.
+      - name: Checkout the release's tag as data
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: v${{ inputs.version }}
+          path: release-data
+          persist-credentials: false
+
+      - name: Check the release's tag is on main
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          tagged="$(git rev-parse "v$VERSION^{commit}")"
+          if [ "$(git -C release-data rev-parse HEAD)" != "$tagged" ]; then
+            echo "::error::The two checkouts of v$VERSION differ; the tag moved during the run."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$tagged" origin/main; then
+            echo "::error::v$VERSION points at $tagged, which is not on main. Only a release published from main can be promoted."
+            exit 1
+          fi
 
       - name: Check the GitHub Release exists
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ github.event.inputs.version }}
-        run: gh release view "v$VERSION" --json tagName > /dev/null
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json tagName > /dev/null
+
+      - uses: ./.github/actions/setup
+
+      - name: Plan the promotion
+        id: plan
+        env:
+          VERSION: ${{ inputs.version }}
+          ALLOW_DOWNGRADE: ${{ inputs.allow-downgrade }}
+        run: |
+          flags=()
+          if [ "$ALLOW_DOWNGRADE" = "true" ]; then flags+=(--allow-downgrade); fi
+          node scripts/promote-release.ts "$VERSION" --release-root release-data --plan-out "$RUNNER_TEMP/plan.json" "${flags[@]}"
+          echo "plan=$(jq -c . "$RUNNER_TEMP/plan.json")" >> "$GITHUB_OUTPUT"
 
   promote:
     name: Move latest to the release
     needs: check
-    if: ${{ github.ref == 'refs/heads/main' && github.event.inputs.dry-run != 'true' }}
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.dry-run }}
     runs-on: ubuntu-latest
     environment: npm-promote
+    permissions: {}
+    outputs:
+      version: ${{ steps.move.outputs.version }}
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      - uses: ./.github/actions/setup
-
-      - name: Promote packages
+      - name: Check the npm token
         env:
-          VERSION: ${{ github.event.inputs.version }}
-          NPM_PROMOTE_TOKEN: ${{ secrets.NPM_PROMOTE_TOKEN }}
-        run: node scripts/promote-packages.ts --version "$VERSION"
+          NPM_TOKEN: ${{ secrets.NPM_PROMOTE_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::The npm-promote environment has no NPM_PROMOTE_TOKEN secret. Create a short-lived npm token, add it to that environment as NPM_PROMOTE_TOKEN, run again, then delete the secret and revoke the token. See docs/oss/versioning.md."
+            exit 1
+          fi
+          echo "::add-mask::$NPM_TOKEN"
 
-  # Its own job, so the job holding the npm token has read-only access to
-  # the repository. The GitHub Release was created without GitHub's
-  # "Latest" mark (publish.yml); give it the mark now that npm `latest` is
-  # on it.
+      # Runs no code from the repository: the plan comes from the check job,
+      # and each name and version in it is checked before use. The token
+      # reaches npm only through this step's environment, by a config file
+      # outside any checkout that refers to NODE_AUTH_TOKEN rather than
+      # holding it.
+      - name: Move latest
+        id: move
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_PROMOTE_TOKEN }}
+          PLAN: ${{ needs.check.outputs.plan }}
+        run: |
+          set -euo pipefail
+          version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          name_re='^@prisma/composer(-[a-z0-9-]+)?$'
+          release="$(jq -r '.version' <<<"$PLAN")"
+          entries="$(jq -r '.packages[] | "\(.name) \(.version)"' <<<"$PLAN")"
+          [[ $release =~ $version_re ]] || { echo "::error::The plan's version \"$release\" is not a release version."; exit 1; }
+          [ -n "$entries" ] || { echo "::error::The plan lists no package."; exit 1; }
+          while read -r name version <&3; do
+            [[ $name =~ $name_re ]] || { echo "::error::The plan names \"$name\", which is not one of ours."; exit 1; }
+            [ "$version" = "$release" ] || { echo "::error::The plan gives $name \"$version\", not the release's $release."; exit 1; }
+          done 3<<<"$entries"
+
+          npmrc="$RUNNER_TEMP/promote.npmrc"
+          printf '%s\n' 'registry=https://registry.npmjs.org/' "//registry.npmjs.org/:_authToken=\${NODE_AUTH_TOKEN}" > "$npmrc"
+          export NPM_CONFIG_USERCONFIG="$npmrc"
+
+          while read -r name version <&3; do
+            if [ "$(npm view "$name@$version" version 2>/dev/null || true)" != "$version" ]; then
+              echo "::error::$name@$version is not on the registry. Nothing moved."
+              exit 1
+            fi
+          done 3<<<"$entries"
+
+          moved=()
+          while read -r name version <&3; do
+            if [ "$(npm view "$name" dist-tags.latest)" = "$version" ]; then
+              echo "$name: latest is already $version"
+              continue
+            fi
+            if npm dist-tag add "$name@$version" latest || npm dist-tag add "$name@$version" latest; then
+              moved+=("$name")
+              echo "$name: latest moved to $version"
+            else
+              echo "::error::Moving latest failed for $name@$version. Moved in this run: ${moved[*]:-none}. Run the workflow again to move the rest; packages already moved are left alone."
+              exit 1
+            fi
+          done 3<<<"$entries"
+          echo "version=$release" >> "$GITHUB_OUTPUT"
+
   mark-latest:
-    name: Mark the GitHub Release as latest
+    name: Mark the GitHub Release as Latest
     needs: promote
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Mark the GitHub Release as latest
+      # publish.yml creates the GitHub Release without the Latest mark.
+      - name: Mark the GitHub Release as Latest
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ github.event.inputs.version }}
-        run: gh release edit "v$VERSION" --latest
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.promote.outputs.version }}
+        run: gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --latest

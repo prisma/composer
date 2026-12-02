@@ -1,5 +1,5 @@
-// Pure helpers for `promote-packages.ts`, exercised under `node --test`
-// from `pnpm test:scripts`. All npm I/O lives in the caller.
+// Pure helpers for `promote-release.ts`, exercised under `node --test`
+// from `pnpm test:scripts`. All npm and file I/O lives in the caller.
 
 const RELEASE_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const EXACT_VERSION_PATTERN = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
@@ -29,24 +29,37 @@ export interface PackageOnNpm {
   latest: string | undefined;
 }
 
-export interface PromotionPlan {
+export interface Promotion {
+  /** Packages without the version on npm; the caller then changes nothing. */
   missing: string[];
-  toMove: string[];
-  alreadyLatest: string[];
+  /** Packages whose `latest` moves to the version, with where it moves from. */
+  moves: { name: string; from: string | undefined; back: boolean }[];
+  /** Packages whose `latest` is already on the version. */
+  unchanged: string[];
 }
 
-/**
- * Which packages to move `latest` on. Any package without the version on
- * npm is `missing`, and the caller then changes nothing at all.
- */
-export function planPromotion(version: string, packages: readonly PackageOnNpm[]): PromotionPlan {
-  const plan: PromotionPlan = { missing: [], toMove: [], alreadyLatest: [] };
+/** What promoting `version` does to each package. */
+export function planPromotion(version: string, packages: readonly PackageOnNpm[]): Promotion {
+  const promotion: Promotion = { missing: [], moves: [], unchanged: [] };
   for (const pkg of packages) {
-    if (!pkg.hasVersion) plan.missing.push(pkg.name);
-    else if (pkg.latest === version) plan.alreadyLatest.push(pkg.name);
-    else plan.toMove.push(pkg.name);
+    if (!pkg.hasVersion) promotion.missing.push(pkg.name);
+    else if (pkg.latest === version) promotion.unchanged.push(pkg.name);
+    else {
+      const back = pkg.latest !== undefined && isOlderRelease(version, pkg.latest);
+      promotion.moves.push({ name: pkg.name, from: pkg.latest, back });
+    }
   }
-  return plan;
+  return promotion;
+}
+
+/** What the promote job moves: every package of the release, at its version. */
+export interface PromotionPlan {
+  version: string;
+  packages: { name: string; version: string }[];
+}
+
+export function promotionPlan(version: string, names: readonly string[]): PromotionPlan {
+  return { version, packages: names.map((name) => ({ name, version })) };
 }
 
 export interface PublishedManifest {

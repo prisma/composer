@@ -89,7 +89,7 @@ export function planDispatchPublish(base: string, input: string | undefined): Pu
   const tag = input?.trim() || RELEASE_DIST_TAG;
   if (tag === 'latest' || tag === 'dev') {
     throw new Error(
-      `A manual publish run cannot publish under "${tag}". Re-publish a release under "next", and promote it to "latest" with the Promote to latest workflow (docs/oss/versioning.md).`,
+      `A manual publish run cannot publish under "${tag}". Re-publish a release under "next", and promote it to "latest" with the Promote a release to latest workflow (docs/oss/versioning.md).`,
     );
   }
   return { version: base, tag, release: tag === RELEASE_DIST_TAG };

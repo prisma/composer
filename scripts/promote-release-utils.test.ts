@@ -7,7 +7,8 @@ import {
   isOlderRelease,
   ormPinsNotLatest,
   planPromotion,
-} from './promote-packages-utils.ts';
+  promotionPlan,
+} from './promote-release-utils.ts';
 
 describe('assertReleaseVersion', () => {
   it('accepts a release version', () => {
@@ -26,30 +27,49 @@ describe('planPromotion', () => {
     assert.deepEqual(
       planPromotion('0.41.0', [
         { name: 'a', hasVersion: true, latest: '0.40.0' },
-        { name: 'b', hasVersion: true, latest: '0.40.0' },
+        { name: 'b', hasVersion: true, latest: undefined },
       ]),
-      { missing: [], toMove: ['a', 'b'], alreadyLatest: [] },
+      {
+        missing: [],
+        moves: [
+          { name: 'a', from: '0.40.0', back: false },
+          { name: 'b', from: undefined, back: false },
+        ],
+        unchanged: [],
+      },
     );
   });
 
   it('reports packages missing the version', () => {
     assert.deepEqual(
-      planPromotion('0.41.0', [
-        { name: 'a', hasVersion: true, latest: '0.40.0' },
-        { name: 'b', hasVersion: false, latest: '0.40.0' },
-      ]),
-      { missing: ['b'], toMove: ['a'], alreadyLatest: [] },
+      planPromotion('0.41.0', [{ name: 'b', hasVersion: false, latest: '0.40.0' }]).missing,
+      ['b'],
     );
   });
 
   it('leaves packages already on the version alone, so a second run changes nothing', () => {
+    const promotion = planPromotion('0.41.0', [{ name: 'a', hasVersion: true, latest: '0.41.0' }]);
+    assert.deepEqual(promotion.unchanged, ['a']);
+    assert.deepEqual(promotion.moves, []);
+  });
+
+  it('marks a move back to an older release', () => {
     assert.deepEqual(
-      planPromotion('0.41.0', [
-        { name: 'a', hasVersion: true, latest: '0.41.0' },
-        { name: 'b', hasVersion: true, latest: undefined },
-      ]),
-      { missing: [], toMove: ['b'], alreadyLatest: ['a'] },
+      planPromotion('0.39.0', [{ name: 'a', hasVersion: true, latest: '0.40.0' }]).moves,
+      [{ name: 'a', from: '0.40.0', back: true }],
     );
+  });
+});
+
+describe('promotionPlan', () => {
+  it('lists every package at the release version', () => {
+    assert.deepEqual(promotionPlan('0.41.0', ['@prisma/composer', '@prisma/composer-cli']), {
+      version: '0.41.0',
+      packages: [
+        { name: '@prisma/composer', version: '0.41.0' },
+        { name: '@prisma/composer-cli', version: '0.41.0' },
+      ],
+    });
   });
 });
 

@@ -60,7 +60,7 @@ undisturbed.
    gh pr create --base main --title "chore(release): v<version>" \
      --body "Release v<version>. Merging this triggers the Publish to npm workflow."
    ```
-5. **Hand off.** Tell the maintainer the PR is open and that **merging it** publishes `<version>` to npm under `next` (via OIDC trusted publishing) and cuts a GitHub Release with auto-generated notes. Users get the release only once a maintainer promotes it to `latest` with the `Promote to latest` workflow (versioning.md § Promote a release to `latest`). Do not merge it yourself unless asked.
+5. **Hand off.** Tell the maintainer the PR is open and that **merging it** publishes `<version>` to npm under `next` (via OIDC trusted publishing) and cuts a GitHub Release with auto-generated notes. Users get the release only once a maintainer promotes it to `latest` with the `Promote a release to latest` workflow (versioning.md § Promote a release to `latest`). Do not merge it yourself unless asked.
 
 ## What this skill does NOT do
 

@@ -53,8 +53,8 @@ building on a false assumption.
   [npm provenance attestation](https://docs.npmjs.com/generating-provenance-statements)
   tying it to this repository and the workflow run that produced it (provenance requires
   the repo to be public, which it is).
-- Moving `latest` needs an npm token, because trusted publishing does not cover `npm dist-tag`. The [`Promote to latest`](../../.github/workflows/promote.yml) workflow reads a short-lived, package-limited token from the `npm-promote` environment, which holds it only for the length of a promotion (see [Promote a release to `latest`](#promote-a-release-to-latest)).
-- The `Publish to npm` workflow only produces a real publish from `main`. Its dry-runs are permitted from any branch via `workflow_dispatch` (see below); every step that mutates external state is independently guarded. The `Promote to latest` workflow likewise moves `latest` only from `main`.
+- Moving `latest` needs an npm token, because trusted publishing does not cover `npm dist-tag`. The [`Promote a release to latest`](../../.github/workflows/promote.yml) workflow reads a short-lived, package-limited token from the `npm-promote` environment, which holds it only for the length of a promotion (see [Promote a release to `latest`](#promote-a-release-to-latest)).
+- The `Publish to npm` workflow only produces a real publish from `main`. Its dry-runs are permitted from any branch via `workflow_dispatch` (see below); every step that mutates external state is independently guarded. The `Promote a release to latest` workflow likewise moves `latest` only from `main`.
 
 ## Mechanism: how we deliver the contract
 
@@ -94,24 +94,26 @@ Between releases, every merge to `main` publishes a `<base>-dev.N` build under `
 
 ## Promote a release to `latest`
 
-The [`Promote to latest`](../../.github/workflows/promote.yml) workflow moves `latest` to a published release on every package the publish workflow publishes (every workspace package that is not private). Before changing anything it checks that:
+The [`Promote a release to latest`](../../.github/workflows/promote.yml) workflow moves `latest` to a published release on every package the release published (the packages in `packages/9-public/` at the release's tag). It runs in three jobs, so that the npm token meets no code from the repository and no repository write access:
 
-- a real run is on `main` (a dry run may come from a branch, to try a change to the workflow);
-- the release's GitHub Release exists;
-- every package has the version on npm;
-- every Prisma ORM version the release pins is already the ORM's `latest`. If it is not, move the ORM's `latest` to the pinned version first.
-
-Packages already on the version are left alone, so a second run is harmless, and a run that failed partway finishes when re-run. A real run then marks the release's GitHub Release as GitHub's latest release.
+- **check** holds no token and can only read. It runs [`scripts/promote-release.ts`](../../scripts/promote-release.ts) from the workflow's own ref against the release's tag, `v<version>`, which it checks out as data only. A dry run ends here, and may come from a branch, to try a change to the workflow. It refuses unless:
+  - a real run is on `main`;
+  - the tag's commit is on `main`, and the release's GitHub Release exists;
+  - every package has the version on npm;
+  - every Prisma ORM version the release pins is already the ORM's `latest`. If it is not, move the ORM's `latest` to the pinned version first;
+  - no package's `latest` would move back to an older release, unless the run sets `allow-downgrade`.
+- **promote** runs only on a real run from `main`. It holds the token, has no repository permissions and checks out nothing: it moves `latest` for each package in the plan the check job wrote, after checking each name and version in it. Packages already on the version are left alone, so a second run is harmless, and a run that failed partway finishes when re-run.
+- **mark-latest** gives the release's GitHub Release GitHub's "Latest" mark. It holds no npm token.
 
 npm trusted publishing covers `npm publish` only, not `npm dist-tag`, so a real run needs an npm token. The repository keeps none between promotions. Before the first promotion, do the [one-time setup](#one-time-setup-the-npm-promote-environment-maintainers). Then:
 
-1. Run the checks with a dry run, which needs no token: `gh workflow run promote.yml -R prisma/composer --ref main -f version=<version>`. Its log lists the packages and the ORM pins it compared, and says if `latest` would move to an older version.
+1. Run the checks with a dry run, which needs no token: `gh workflow run promote.yml -R prisma/composer --ref main -f version=<version>`. Its log lists the packages and the ORM pins it compared.
 2. On npmjs.com, create a **granular access token** with read and write access to the packages the dry run listed and nothing else, the shortest expiry npm allows, and **Bypass two-factor authentication** ticked (without it, `npm dist-tag add` in CI fails asking for a one-time password).
 3. Add it to the `npm-promote` environment: `gh secret set NPM_PROMOTE_TOKEN --env npm-promote -R prisma/composer`. It prompts for the value, so the token is not on your command line or in your shell history.
 4. Run the promotion: `gh workflow run promote.yml -R prisma/composer --ref main -f version=<version> -f dry-run=false`.
 5. As soon as the run finishes, delete the secret (`gh secret delete NPM_PROMOTE_TOKEN --env npm-promote -R prisma/composer`) and revoke the token on npmjs.com.
 
-Rolling `latest` back to an older Composer release works the same way, but the ORM check refuses it while the ORM's `latest` is newer than the ORM version that release pins. Move the ORM's `latest` back to that version first, then promote. Moving Composer's `latest` back by hand (`npm dist-tag add <package>@<version> latest`, for each package) is a last resort: `@prisma/composer-prisma-cloud` takes the ORM as an exact peer dependency, so installing it and the ORM both at `latest` then fails, and GitHub's "Latest" mark stays on the newer release until you move it (`gh release edit v<version> --latest`).
+Rolling `latest` back to an older Composer release works the same way, with `-f allow-downgrade=true`. The ORM check still refuses it while the ORM's `latest` is newer than the ORM version that release pins: move the ORM's `latest` back to that version first, then promote. Moving Composer's `latest` back by hand (`npm dist-tag add <package>@<version> latest`, for each package) is a last resort: `@prisma/composer-prisma-cloud` takes the ORM as an exact peer dependency, so installing it and the ORM both at `latest` then fails, and GitHub's "Latest" mark stays on the newer release until you move it (`gh release edit v<version> --latest`).
 
 ## Validating publish changes
 
