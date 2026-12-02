@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Committed copies of one contract must carry the same emitted types.
 //
-// The copies are compared as TypeScript tokens, so formatting and comments do
+// The copies are compared as TypeScript tokens, so whitespace and comments do
 // not count: the ORM writes a snapshot's `contract.d.ts` minified, and the
-// project's emitted `contract.d.ts` is formatted for people to read.
+// project's emitted `contract.d.ts` is formatted for people to read. A file
+// that does not parse is reported, never compared.
 //
 // The repo commits the same contract in more than one place: a project's
 // emitted `contract.json` + `contract.d.ts`, and the content-addressed
@@ -89,9 +90,14 @@ for (const members of byContract.values()) {
   const [first, ...rest] = typed;
   const expected = readFileSync(first.types, 'utf8');
   for (const member of rest) {
-    if (!sameDeclarations(readFileSync(member.types, 'utf8'), expected)) {
-      problems.push(`${member.types}\n    differs from ${first.types}`);
+    let same;
+    try {
+      same = sameDeclarations(readFileSync(member.types, 'utf8'), expected);
+    } catch (error) {
+      problems.push(`${member.types} or ${first.types}\n    does not parse: ${error.message}`);
+      continue;
     }
+    if (!same) problems.push(`${member.types}\n    differs from ${first.types}`);
   }
 }
 
@@ -101,7 +107,7 @@ if (problems.length > 0) {
   );
   for (const problem of problems) console.error(`  ${problem}`);
   console.error(
-    '\nRe-emit the contract, then copy its contract.d.ts over every committed copy — including the migrations/snapshots/<hash>/ entry. Formatting may differ; the declarations may not.',
+    '\nRun `pnpm contracts:emit`. If a snapshot under migrations/snapshots/<hash>/ still differs, the ORM does not rewrite it while its contract.json is unchanged: delete that folder and run `prisma migration plan --from <ref>` in its project, whose error says how to write the snapshot again. Do not copy the formatted contract.d.ts over a snapshot; the ORM writes snapshots minified.',
   );
   process.exit(1);
 }
