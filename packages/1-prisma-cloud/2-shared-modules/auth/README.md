@@ -236,7 +236,7 @@ The app's database now needs `targetRef`, and every deploy runs the ORM's migrat
 
 ### Upgrading to Prisma ORM 8.0.0-rc.26
 
-Prisma ORM 8.0.0-rc.26 computes every contract hash in a new way, so the auth pack's storage hash moves from `24a0762cac2c89426d118c9a9a81876ebcf32eba11789722d7c907ba710dc60d` to `cb2e6cac77e993f93581b354f39af672267ae9c5888a156e68c00bb9087f769e`. The tables do not change. Follow [Upgrading to Prisma ORM 8.0.0-rc.27](../../../../docs/guides/deploying.md#upgrading-to-prisma-orm-800-rc27): its script rewrites your copy of the auth pack's migrations in `migrations/auth/` with your own, and `prisma db sign` signs the auth pack's space with your app's.
+Prisma ORM 8.0.0-rc.26 computes every contract hash in a new way, so the auth pack's storage hash moves from `24a0762cac2c89426d118c9a9a81876ebcf32eba11789722d7c907ba710dc60d` to `cb2e6cac77e993f93581b354f39af672267ae9c5888a156e68c00bb9087f769e`. The tables do not change. Follow [Upgrading to Prisma ORM 8.0.0-rc.28](../../../../docs/guides/deploying.md#upgrading-to-prisma-orm-800-rc28): its script rewrites your copy of the auth pack's migrations in `migrations/auth/` with your own, and `prisma db sign` signs the auth pack's space with your app's.
 
 A database that only `startLocalAuthServer` uses, such as one your tests create, has no project to run `prisma db sign` from. Point the server at a fresh database instead: on a database it set up under an earlier version, it now stops with the ORM's `CONTRACT.PRISMA_SPACE_BEHIND` and changes nothing.
 
