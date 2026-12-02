@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // Committed copies of one contract must carry the same emitted types.
 //
+// The copies are compared as TypeScript tokens, so formatting and comments do
+// not count: the ORM writes a snapshot's `contract.d.ts` minified, and the
+// project's emitted `contract.d.ts` is formatted for people to read.
+//
 // The repo commits the same contract in more than one place: a project's
 // emitted `contract.json` + `contract.d.ts`, and the content-addressed
 // `migrations/snapshots/<hex>/` entry every generated `migration.ts` imports
@@ -24,6 +28,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { sameDeclarations } from './declaration-tokens.mjs';
 
 function trackedJson() {
   return execFileSync('git', ['ls-files', '-z', '*.json'], {
@@ -84,7 +89,7 @@ for (const members of byContract.values()) {
   const [first, ...rest] = typed;
   const expected = readFileSync(first.types, 'utf8');
   for (const member of rest) {
-    if (readFileSync(member.types, 'utf8') !== expected) {
+    if (!sameDeclarations(readFileSync(member.types, 'utf8'), expected)) {
       problems.push(`${member.types}\n    differs from ${first.types}`);
     }
   }
@@ -96,7 +101,7 @@ if (problems.length > 0) {
   );
   for (const problem of problems) console.error(`  ${problem}`);
   console.error(
-    '\nRe-emit the contract, then copy its contract.d.ts over every committed copy — including the migrations/snapshots/<hash>/ entry.',
+    '\nRe-emit the contract, then copy its contract.d.ts over every committed copy — including the migrations/snapshots/<hash>/ entry. Formatting may differ; the declarations may not.',
   );
   process.exit(1);
 }
