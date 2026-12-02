@@ -1,9 +1,5 @@
 import ts from 'typescript';
 
-function isJSDoc(node) {
-  return node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode;
-}
-
 /**
  * The tokens of a declaration file, taken from a parse so that template
  * literals are read whole. Whitespace and comments are left out, and each
@@ -21,7 +17,7 @@ export function declarationTokens(text) {
   const file = ts.createSourceFile('contract.d.ts', text, ts.ScriptTarget.Latest, true);
   const tokens = [];
   const visit = (node) => {
-    if (isJSDoc(node)) return;
+    if (node.kind === ts.SyntaxKind.JSDoc) return;
     const children = node.getChildren(file);
     if (children.length === 0) {
       if (node.kind === ts.SyntaxKind.EndOfFileToken) return;
@@ -34,8 +30,10 @@ export function declarationTokens(text) {
   return tokens;
 }
 
-export function sameDeclarations(a, b) {
-  const left = declarationTokens(a);
-  const right = declarationTokens(b);
+export function sameTokens(left, right) {
   return left.length === right.length && left.every((token, i) => token === right[i]);
+}
+
+export function sameDeclarations(a, b) {
+  return sameTokens(declarationTokens(a), declarationTokens(b));
 }

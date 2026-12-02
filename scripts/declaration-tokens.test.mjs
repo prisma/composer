@@ -50,6 +50,10 @@ describe('sameDeclarations', () => {
     );
   });
 
+  it('tells apart types written in JSDoc type syntax', () => {
+    assert.equal(sameDeclarations('type A = ?string;', 'type A = ?number;'), false);
+  });
+
   it('tells apart strings that differ only inside an escape', () => {
     assert.equal(sameDeclarations("type A = 'a\\nb';", "type A = 'a\\tb';"), false);
     assert.equal(sameDeclarations("type A = 'it\\'s';", 'type A = "it\'s";'), true);

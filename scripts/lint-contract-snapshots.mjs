@@ -29,7 +29,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { sameDeclarations } from './declaration-tokens.mjs';
+import { declarationTokens, sameTokens } from './declaration-tokens.mjs';
 
 function trackedJson() {
   return execFileSync('git', ['ls-files', '-z', '*.json'], {
@@ -87,17 +87,22 @@ for (const members of byContract.values()) {
   }
   if (typed.length < 2) continue;
 
-  const [first, ...rest] = typed;
-  const expected = readFileSync(first.types, 'utf8');
-  for (const member of rest) {
-    let same;
+  const tokensOf = (file) => {
     try {
-      same = sameDeclarations(readFileSync(member.types, 'utf8'), expected);
+      return declarationTokens(readFileSync(file, 'utf8'));
     } catch (error) {
-      problems.push(`${member.types} or ${first.types}\n    does not parse: ${error.message}`);
-      continue;
+      problems.push(`${file}\n    does not parse: ${error.message}`);
+      return undefined;
     }
-    if (!same) problems.push(`${member.types}\n    differs from ${first.types}`);
+  };
+  const [first, ...rest] = typed;
+  const expected = tokensOf(first.types);
+  if (expected === undefined) continue;
+  for (const member of rest) {
+    const actual = tokensOf(member.types);
+    if (actual !== undefined && !sameTokens(actual, expected)) {
+      problems.push(`${member.types}\n    differs from ${first.types}`);
+    }
   }
 }
 
@@ -107,7 +112,7 @@ if (problems.length > 0) {
   );
   for (const problem of problems) console.error(`  ${problem}`);
   console.error(
-    '\nRun `pnpm contracts:emit`. If a snapshot under migrations/snapshots/<hash>/ still differs, the ORM does not rewrite it while its contract.json is unchanged: delete that folder and run `prisma migration plan --from <ref>` in its project, whose error says how to write the snapshot again. Do not copy the formatted contract.d.ts over a snapshot; the ORM writes snapshots minified.',
+    "\nRun `pnpm contracts:emit`. If a snapshot under migrations/snapshots/<hash>/ still differs, the ORM does not rewrite it while its contract.json is unchanged. If it is an extension's snapshot, delete its folder and run `pnpm contracts:emit` again. If it is the application's, delete its folder and run `prisma migration plan --from <ref>` in its project, naming a ref that points at that snapshot's hash; its error says how to write the snapshot again. Do not copy the formatted contract.d.ts over a snapshot; the ORM writes snapshots minified.",
   );
   process.exit(1);
 }
