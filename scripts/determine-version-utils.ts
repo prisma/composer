@@ -65,28 +65,57 @@ export type PreviousVersionLookup =
   | { available: true; version: string | undefined }
   | { available: false };
 
-export interface PushPublishPlan {
+export interface PublishPlan {
   version: string;
-  tag: 'latest' | 'dev';
+  tag: string;
+  release: boolean;
   devVersion?: string;
 }
 
 /**
+ * Every release publishes under this dist-tag and never moves `latest`.
+ * `latest` moves only when a maintainer promotes a published release.
+ */
+export const RELEASE_DIST_TAG = 'next';
+
+/**
+ * The publish plan for a manual run: `<base>` under the input tag, or
+ * `next` when blank. A run under `next` re-publishes a release whose publish
+ * failed, so it counts as a release. `latest` is refused because promotion
+ * is how `latest` moves; `dev` is refused because a release version under
+ * `dev` would sit where dev builds belong.
+ */
+export function planDispatchPublish(base: string, input: string | undefined): PublishPlan {
+  const tag = input?.trim() || RELEASE_DIST_TAG;
+  if (tag === 'latest' || tag === 'dev') {
+    throw new Error(
+      `A manual publish run cannot publish under "${tag}". Re-publish a release under "next", and promote it to "latest" with the Promote a release to latest workflow (docs/oss/versioning.md).`,
+    );
+  }
+  return { version: base, tag, release: tag === RELEASE_DIST_TAG };
+}
+
+/**
  * The publish plan for a push to `main`. A changed root version means
- * the push is a release bump: publish `<base>` under `latest`, plus a
+ * the push is a release bump: publish `<base>` under `next`, plus a
  * `<base>-dev.N` follow-up so the `dev` dist-tag never falls behind
- * `latest`. An unchanged (or unreadable — a transient git error must
- * never silently promote to `latest`) previous version means the usual
+ * the release. An unchanged (or unreadable — a transient git error must
+ * never silently publish a release) previous version means the usual
  * dev-only publish.
  */
 export function planPushPublish(
   base: string,
   previous: PreviousVersionLookup,
   latestDevTag: string | undefined,
-): PushPublishPlan {
+): PublishPlan {
   const isReleaseBump = previous.available && previous.version !== base;
   if (isReleaseBump) {
-    return { version: base, tag: 'latest', devVersion: nextDevVersion(base, latestDevTag) };
+    return {
+      version: base,
+      tag: RELEASE_DIST_TAG,
+      release: true,
+      devVersion: nextDevVersion(base, latestDevTag),
+    };
   }
-  return { version: nextDevVersion(base, latestDevTag), tag: 'dev' };
+  return { version: nextDevVersion(base, latestDevTag), tag: 'dev', release: false };
 }

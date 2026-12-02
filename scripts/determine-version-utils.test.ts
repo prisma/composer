@@ -5,6 +5,7 @@ import {
   computeNextMinor,
   nextDevVersion,
   parseVersion,
+  planDispatchPublish,
   planPushPublish,
 } from './determine-version-utils.ts';
 
@@ -84,21 +85,28 @@ describe('planPushPublish', () => {
   it('publishes a dev build when the root version is unchanged', () => {
     assert.deepEqual(
       planPushPublish('0.8.0', { available: true, version: '0.8.0' }, '0.8.0-dev.4'),
-      { version: '0.8.0-dev.5', tag: 'dev' },
+      { version: '0.8.0-dev.5', tag: 'dev', release: false },
     );
   });
 
-  it('publishes a release plus a dev follow-up when the root version changed', () => {
+  it('publishes a release under next plus a dev follow-up when the root version changed', () => {
     assert.deepEqual(
       planPushPublish('0.9.0', { available: true, version: '0.8.0' }, '0.8.0-dev.7'),
-      { version: '0.9.0', tag: 'latest', devVersion: '0.9.0-dev.1' },
+      { version: '0.9.0', tag: 'next', release: true, devVersion: '0.9.0-dev.1' },
     );
   });
 
   it('continues the dev counter on a release rerun whose dev build already landed', () => {
     assert.deepEqual(
       planPushPublish('0.9.0', { available: true, version: '0.8.0' }, '0.9.0-dev.1'),
-      { version: '0.9.0', tag: 'latest', devVersion: '0.9.0-dev.2' },
+      { version: '0.9.0', tag: 'next', release: true, devVersion: '0.9.0-dev.2' },
+    );
+  });
+
+  it('keeps a dev build on dev after a release on the same base', () => {
+    assert.deepEqual(
+      planPushPublish('0.9.0', { available: true, version: '0.9.0' }, '0.9.0-dev.1'),
+      { version: '0.9.0-dev.2', tag: 'dev', release: false },
     );
   });
 
@@ -106,14 +114,44 @@ describe('planPushPublish', () => {
     assert.deepEqual(planPushPublish('0.9.0', { available: false }, '0.8.0-dev.7'), {
       version: '0.9.0-dev.1',
       tag: 'dev',
+      release: false,
     });
   });
 
   it('treats a previous package.json without a version as a release bump', () => {
     assert.deepEqual(planPushPublish('0.9.0', { available: true, version: undefined }, undefined), {
       version: '0.9.0',
-      tag: 'latest',
+      tag: 'next',
+      release: true,
       devVersion: '0.9.0-dev.1',
     });
+  });
+});
+
+describe('planDispatchPublish', () => {
+  it('re-publishes a release under next when the input is blank', () => {
+    for (const input of [undefined, '', '  ']) {
+      assert.deepEqual(planDispatchPublish('0.9.0', input), {
+        version: '0.9.0',
+        tag: 'next',
+        release: true,
+      });
+    }
+  });
+
+  it('publishes under another tag without counting as a release', () => {
+    assert.deepEqual(planDispatchPublish('0.9.0', 'beta'), {
+      version: '0.9.0',
+      tag: 'beta',
+      release: false,
+    });
+  });
+
+  it('refuses latest, which only promotion moves', () => {
+    assert.throws(() => planDispatchPublish('0.9.0', 'latest'), /cannot publish under "latest"/);
+  });
+
+  it('refuses dev, which holds dev builds', () => {
+    assert.throws(() => planDispatchPublish('0.9.0', 'dev'), /cannot publish under "dev"/);
   });
 });
