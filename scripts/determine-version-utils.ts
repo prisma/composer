@@ -65,7 +65,7 @@ export type PreviousVersionLookup =
   | { available: true; version: string | undefined }
   | { available: false };
 
-export interface PushPublishPlan {
+export interface PublishPlan {
   version: string;
   tag: string;
   release: boolean;
@@ -85,7 +85,7 @@ export const RELEASE_DIST_TAG = 'rc';
  * is how `latest` moves; `dev` is refused because a release version under
  * `dev` would sit where dev builds belong.
  */
-export function planDispatchPublish(base: string, input: string | undefined): PushPublishPlan {
+export function planDispatchPublish(base: string, input: string | undefined): PublishPlan {
   const tag = input?.trim() || RELEASE_DIST_TAG;
   if (tag === 'latest' || tag === 'dev') {
     throw new Error(
@@ -107,7 +107,7 @@ export function planPushPublish(
   base: string,
   previous: PreviousVersionLookup,
   latestDevTag: string | undefined,
-): PushPublishPlan {
+): PublishPlan {
   const isReleaseBump = previous.available && previous.version !== base;
   if (isReleaseBump) {
     return {
