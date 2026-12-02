@@ -129,9 +129,11 @@ install the pack at exactly the facade's version.
   `db.clientWith(options)` once at module scope.
 - `postgres(contract)` and `db.client` behave exactly as before. Existing
   services change nothing.
-- `verifyMarker` is reachable through `clientWith`. Composer still sets it
-  nowhere: the deploy is the schema check (ADR-0022), and an app that turns
-  it on has chosen a runtime check for itself.
+- `verifyMarker` (named `verifyContractSignature` from Prisma ORM 8.0.0-rc.26) is reachable through `clientWith`. Amended 2026-12-02: Composer
+  builds every client with it set to `false`, because from rc.26 the ORM's
+  default check prints a warning on every cold start of a service whose ref
+  trails its code; the deploy is the schema check (ADR-0022), and an app that
+  turns the check on through `clientWith` has chosen a runtime check for itself.
 - A test double for this binding implements the same four members, for
   example with clients built over a test database, and the app's code that
   calls `clientWith` runs unchanged.

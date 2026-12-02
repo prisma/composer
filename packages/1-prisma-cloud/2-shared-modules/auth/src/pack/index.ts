@@ -13,8 +13,6 @@
  */
 import { blindCast } from '@internal/foundation/casts';
 import type { SqlControlExtensionDescriptor } from '@prisma/orm-postgres/family/control';
-import { sqlContractCanonicalizationHooks } from '@prisma/orm-postgres/family-contract/canonicalization-hooks';
-import { assertDescriptorSelfConsistency } from '@prisma/orm-toolchain/migration-tools/spaces';
 import packageJson from '../../package.json' with { type: 'json' };
 import { AUTH_PACK_HEAD_HASH, AUTH_PACK_ID, AUTH_SCHEMA } from './constants.ts';
 import type { Contract } from './contract.d.ts';
@@ -26,7 +24,7 @@ export { AUTH_PACK_HEAD_HASH, AUTH_PACK_ID, AUTH_SCHEMA };
 
 const contract = blindCast<
   Contract,
-  'JSON import narrowed to the emitted Contract type; assertDescriptorSelfConsistency below recomputes and verifies the storageHash at load time'
+  'JSON import narrowed to the emitted Contract type; the ORM recomputes and verifies its storage hash against headRef whenever a control stack loads this pack'
 >(contractJson);
 
 type AuthContractSpace = NonNullable<SqlControlExtensionDescriptor<'postgres'>['contractSpace']>;
@@ -45,17 +43,6 @@ const authContractSpace: AuthContractSpace = {
   ],
   headRef: { hash: AUTH_PACK_HEAD_HASH, invariants: [] },
 };
-
-// Fail at load, not at some downstream marker write, if contract.json was
-// regenerated without this descriptor's head following it (or vice versa).
-assertDescriptorSelfConsistency({
-  extensionId: AUTH_PACK_ID,
-  target: contract.target,
-  targetFamily: contract.targetFamily,
-  storage: contract.storage,
-  headRefHash: AUTH_PACK_HEAD_HASH,
-  ...sqlContractCanonicalizationHooks,
-});
 
 /** The `auth` extension pack — list it in a consumer's `prisma.config.ts`. */
 export const authPack: SqlControlExtensionDescriptor<'postgres'> = {

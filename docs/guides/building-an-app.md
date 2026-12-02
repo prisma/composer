@@ -201,6 +201,16 @@ connections get closed; see
 
 If you want typed queries and managed migrations, make the database a [Prisma ORM](https://github.com/prisma/orm) one. `load()` then returns `{ url, client }` and two more members covered [below](#client-options-such-as-extension-types): the raw connection string, plus a client generated from your schema — queries like `db.client.orm.public.Product.where({ id }).first()` are compile-time checked, no SQL strings, no row mapping. The client is constructed on first access, so a service that brings its own Postgres client reads `db.url` and still gets contract-checked wiring and deploy-time migrations.
 
+The app lists the ORM's packages in its own `package.json`, all at the exact version Composer names: `@prisma/orm-postgres`, which the app imports, and the four packages it is built from, `@prisma/orm-framework`, `@prisma/orm-family-sql`, `@prisma/orm-target-postgres` and `@prisma/orm-toolchain`, plus `pg`, `@types/pg` and `temporal-polyfill`. The ORM's packages name each other as peer dependencies, so the app's list is where the one installed copy of each comes from; `prisma orm init` writes these lines. In `prisma.config.ts`, the contract entry lists the database capabilities it requires; Prisma Postgres runs PostgreSQL 17:
+
+```ts
+import { defineConfig as orm, postgres17, postgresDriver } from '@prisma/orm-postgres/config';
+
+orm({
+  contract: { path: './contract.prisma', requiredCapabilities: [...postgres17, ...postgresDriver] },
+});
+```
+
 The workflow, once per schema change (Prisma ORM commands, via the `prisma` CLI — see the Prisma ORM docs for the details):
 
 1. Edit `contract.prisma` — your schema.
@@ -211,7 +221,7 @@ The workflow, once per schema change (Prisma ORM commands, via the `prisma` CLI 
 
 **Every deploy, and every `prisma dev` converge, runs the ORM's migrate** for each ORM database: the equivalent of `prisma db migrate --to <targetRef>` against the database Composer provisioned, whether or not anything in your repository changed. The ORM works out what is pending; when nothing is, it applies nothing, and the deploy redeploys no service because of it. When it applies something, the deploy prints the ORM's own summary as a line naming the migration step, such as `shop.database.migration: Applied 1 migration(s) (2 operation(s)) across 1 contract space(s)`. The deploy only migrates: it never runs `db update`, `db init` or `db sign`, and it never creates schema from the contract. A fresh database is brought up by replaying the committed migrations from empty.
 
-**Under `prisma dev`, plan a migration for each contract change.** A current limitation: a local database moved with `prisma db update` to a contract no migration ends at is refused on every rebuild with the ORM's `MIGRATION.MARKER_MISMATCH`, although it is already at the target, until you plan a migration that ends at that contract. This is a Prisma ORM bug.
+**Under `prisma dev`, plan a migration for each contract change.** A current limitation: a local database moved with `prisma db update` to a contract no migration ends at is refused on every rebuild with the ORM's `MIGRATION.SIGNATURE_NOT_IN_GRAPH`, although it is already at the target, until you plan a migration that ends at that contract. This is a Prisma ORM bug.
 
 **A deploy moves the database to its ref, not to the code.** A ref may trail the contract your code was built against, which the ORM allows on purpose; the deploy migrates to the ref as asked and does not compare the two. Moving the ref is yours, in the pull request that changes the contract (step 4).
 
@@ -308,12 +318,7 @@ Composer does not look extensions up from the contract. If you use
 not provide matching component(s)`. A service that reads only `db.url`
 needs no extensions.
 
-The exact version matters. The pack depends on the ORM's shared packages
-(`@prisma/orm-framework`, `@prisma/orm-family-sql`) at its own exact
-version, so a pack version different from the facade's installs a second
-copy of them. The runtime extension then comes from one copy and the client
-from the other, and the client rejects or mishandles it without a clear
-error.
+The exact version matters. The pack names the ORM's packages (`@prisma/orm-framework`, `@prisma/orm-family-sql` and the others) as peer dependencies at its own exact version. With a pack version different from the app's, npm refuses the install, and pnpm, Yarn and Bun warn and install it anyway; the client then rejects or mishandles the runtime extension without a clear error.
 
 ## Reusable Modules
 

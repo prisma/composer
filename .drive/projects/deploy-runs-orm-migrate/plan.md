@@ -51,7 +51,7 @@ Each dispatch runs package-scoped checks only: the test files it touches, typech
 
 ## Outside this slice
 
-- The ORM version update, after an ORM release that carries prisma/orm#31214 (release chain).
+- The ORM version update, after an ORM release that carries prisma/orm#31214 (release chain). Done in the move to ORM 8.0.0-rc.26, branch `compat/orm-main` (2026-12-02).
 - The ORM skill's "deploy-first loop" text (`skills/prisma-8/references/migration-model.md` in prisma/orm), in its own ORM pull request.
 - The ORM bug where `db migrate` refuses a database already at its target that is off the migration graph.
 - prisma/orm#31268: advised commands carry `--db <url>` when the config names no connection.

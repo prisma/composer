@@ -20,7 +20,7 @@ The auth package ships a Prisma ORM extension pack (`id: 'auth'`) with the
 Better Auth schema contract and authored migrations. The consumer lists it in
 `extensionPacks` in their `prisma.config.ts`. The deploy's one migration step
 then brings every contract space in the database to its head, the database
-records one marker row per space, and consumer models get a foreign key to
+records one contract signature per space, and consumer models get a foreign key to
 `auth:User` through Prisma ORM's cross-contract relations. A dedicated auth
 database is the same mechanism with an empty app space; it is not a separate
 mode.
@@ -34,7 +34,7 @@ Rejected:
 - **A dedicated Postgres contract per mode** (exact match first, "slice
   satisfaction" later). This assumed Prisma ORM could not hold several
   contracts in one database. It can: contract spaces, pack-shipped migrations
-  and per-space markers are all shipped Prisma ORM features.
+  and per-space signatures are all shipped Prisma ORM features.
 
 ## The schema check runs at deploy time
 
@@ -50,7 +50,7 @@ Rejected:
 - **At wiring time**, by reading the emitted contract's `extensionPacks`. The
   emitted contract is a derived file that can lag both the installed package
   and the live database.
-- **At boot**, by reading the auth space's marker row. A green deploy followed
+- **At boot**, by reading the auth space's signature. A green deploy followed
   by a service that refuses to start is the worst failure shape; boot is too
   late.
 

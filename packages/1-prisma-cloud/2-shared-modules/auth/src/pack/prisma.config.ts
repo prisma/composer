@@ -1,5 +1,5 @@
 import { definePrismaConfig } from '@prisma/cli-engine';
-import { defineConfig } from '@prisma/orm-postgres/config';
+import { defineConfig, postgres17, postgresDriver } from '@prisma/orm-postgres/config';
 
 // The pack's own PN project: from this directory, `prisma contract emit`
 // regenerates contract.{json,d.ts} from contract.prisma, and `prisma
@@ -9,6 +9,9 @@ import { defineConfig } from '@prisma/orm-postgres/config';
 // runtime — consumers get the pack through `@internal/auth/pack`.
 export default definePrismaConfig({
   orm: defineConfig({
-    contract: './contract.prisma',
+    contract: {
+      path: './contract.prisma',
+      requiredCapabilities: [...postgres17, ...postgresDriver],
+    },
   }),
 });

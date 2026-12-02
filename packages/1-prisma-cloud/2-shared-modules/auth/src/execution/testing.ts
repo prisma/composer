@@ -2,8 +2,8 @@
  * `startLocalAuthServer`: the module's official local-dev surface — real
  * Better Auth + the real DB-direct handlers against a caller-supplied local
  * Postgres, composed through the SAME fetch topology as the deployed
- * entrypoint. No cloud credentials: the schema arrives through the real PN
- * dbInit path at boot (`ensureLocalAuthSchema` — marker-signed, no-op when
+ * entrypoint. No cloud credentials: the schema arrives through the real Prisma ORM
+ * dbInit path at boot (`ensureLocalAuthSchema` — signed, no-op when
  * already at head), the secret is a fixed dev value, and serve() runs in
  * its no-keys pass-through (nothing provisioned the accepted-keys env).
  *
@@ -88,8 +88,8 @@ export async function startLocalAuthServer(opts: {
   /** Default `'open'`; `'closed'` is the invite-only posture (`auth({ signUp: 'closed' })`). */
   signUp?: SignUpMode;
 }): Promise<LocalAuthServer> {
-  // The real deploy path in miniature: PN dbInit with the auth pack against
-  // the caller's database (no-op off the signed marker on repeat boots).
+  // The real deploy path in miniature: the ORM's dbInit with the auth pack against
+  // the caller's database (no-op off the space's signature on repeat boots).
   await ensureLocalAuthSchema(opts.databaseUrl);
 
   const capturedEmails: CapturedAuthEmail[] = [];

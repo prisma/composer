@@ -234,6 +234,12 @@ A version whose section below says otherwise needs those steps instead.
 
 The app's database now needs `targetRef`, and every deploy runs the ORM's migrate to it, for the auth pack's contract space as for the app's. Add `targetRef` to the app's `postgres({ ... })` as shown above, commit a ref per environment you deploy with `prisma migration ref set <environment> <newest migration directory>` (run where the app's `prisma.config.ts` is), and remove any placeholder `db: { connection: … }` from that `prisma.config.ts`. The auth pack's own space always migrates to its shipped head.
 
+### Upgrading to Prisma ORM 8.0.0-rc.26
+
+Prisma ORM 8.0.0-rc.26 computes every contract hash in a new way, so the auth pack's storage hash moves from `24a0762cac2c89426d118c9a9a81876ebcf32eba11789722d7c907ba710dc60d` to `cb2e6cac77e993f93581b354f39af672267ae9c5888a156e68c00bb9087f769e`. The tables do not change. Follow [Upgrading to Prisma ORM 8.0.0-rc.26](../../../../docs/guides/deploying.md#upgrading-to-prisma-orm-800-rc26): its script rewrites your copy of the auth pack's migrations in `migrations/auth/` with your own, and `prisma db sign` signs the auth pack's space with your app's.
+
+A database that only `startLocalAuthServer` uses, such as one your tests create, has no project to run `prisma db sign` from. Point the server at a fresh database instead: on a database it set up under an earlier version, it now stops with the ORM's `CONTRACT.PRISMA_SPACE_BEHIND` and changes nothing.
+
 ### Upgrading to Composer 0.34.0
 
 Composer 0.34.0 moves to Prisma ORM 8.0.0-rc.20. The auth pack's contract no longer stores its `Tstz` type alias: each column stores its own type. The tables do not change, but the auth pack's storage hash does, from `0df0ef0989ec3dd95124dde6303fbe0572bbab08bebf00abff6a7955cadd786e` to `24a0762cac2c89426d118c9a9a81876ebcf32eba11789722d7c907ba710dc60d`. Your app keeps its own copy of the auth pack's migrations (`migrations/auth/` and the snapshot in `migrations/snapshots/0df0ef…/`), and Prisma ORM rc.20 refuses to load that snapshot as it is. Every database's marker also still holds the old hash. Until you follow these steps, `prisma deploy` and `prisma dev` fail at the migration step: first with `Contract-space contract validation failed for "auth"`, and after the script in step 3 with an error that the database is at a contract no migration of contract space `"auth"` reaches.

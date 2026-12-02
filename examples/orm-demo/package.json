@@ -12,9 +12,14 @@
   "dependencies": {
     "@prisma/composer": "workspace:0.40.0",
     "@prisma/composer-prisma-cloud": "workspace:0.40.0",
-    "@prisma/orm-postgres": "8.0.0-rc.25",
+    "@prisma/orm-family-sql": "8.0.0-rc.26",
+    "@prisma/orm-framework": "8.0.0-rc.26",
+    "@prisma/orm-postgres": "8.0.0-rc.26",
+    "@prisma/orm-target-postgres": "8.0.0-rc.26",
+    "@prisma/orm-toolchain": "8.0.0-rc.26",
     "effect": "catalog:",
-    "pg": "8.22.0"
+    "pg": "8.22.0",
+    "temporal-polyfill": "1.0.8"
   },
   "devDependencies": {
     "@prisma/composer": "workspace:0.40.0",

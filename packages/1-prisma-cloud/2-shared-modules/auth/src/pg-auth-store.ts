@@ -2,7 +2,7 @@
  * The `AuthStore` over Postgres — parameterized SQL against the auth schema,
  * every table reference qualified through the ONE `AUTH_SCHEMA` constant
  * (`"user"` is a reserved word, hence the quoting throughout). No schema
- * work at boot: the deploy migrated and marker-signed the auth space before
+ * work at boot: the deploy migrated and signed the auth space before
  * this process exists. Writes are confined to `session` deletes, the three
  * ban columns, `emailVerified`, the `user` + `credential` account rows
  * `createUser` inserts, and `removeUser`'s deletes.

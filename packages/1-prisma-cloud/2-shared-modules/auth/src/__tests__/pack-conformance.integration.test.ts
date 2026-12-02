@@ -13,7 +13,7 @@
  *
  *  2. THE LOCAL-DEV PATH: `ensureLocalAuthSchema` (the testing export's
  *     bootstrap) brings a fresh DB to the same conforming schema through the
- *     same PN pipeline, and a second boot is a marker no-op.
+ *     same PN pipeline, and a second boot does nothing.
  *
  * A better-auth version bump that changes the schema fails here first.
  */
@@ -135,17 +135,14 @@ describe.skipIf(pgServer === undefined)('auth pack schema conformance', () => {
     SCHEMA_BOOTSTRAP_TIMEOUT_MS,
   );
 
-  test('the auth marker row is signed at the pack head', async () => {
-    const client = new pg.Client({ connectionString: db.url });
+  test("the auth space's signature is at the pack head", async () => {
+    const client = createPostgresControlClient({ connection: db.url, extensions: [authPack] });
     await client.connect();
     try {
-      const res = await client.query(
-        'SELECT core_hash FROM prisma_contract.marker WHERE space = $1',
-        [AUTH_PACK_ID],
-      );
-      expect(res.rows[0]?.core_hash).toBe(authPack.contractSpace?.headRef.hash);
+      const signatures = await client.readAllSignatures();
+      expect(signatures.get(AUTH_PACK_ID)?.storageHash).toBe(authPack.contractSpace?.headRef.hash);
     } finally {
-      await client.end();
+      await client.close();
     }
   });
 });
@@ -160,13 +157,13 @@ describe.skipIf(pgServer === undefined)(
     });
 
     test(
-      'boots a fresh database to a conforming schema; a second boot is a marker no-op',
+      'boots a fresh database to a conforming schema; a second boot does nothing',
       async () => {
         const db = await createTestDatabase(pgServer.url);
         try {
           await ensureLocalAuthSchema(db.url);
-          // Repeat boots are the local server's contract: the signed marker
-          // makes the second call a clean no-op.
+          // Repeat boots are the local server's contract: the auth space's
+          // signature makes the second call a clean no-op.
           await ensureLocalAuthSchema(db.url);
           await expectZeroPendingChanges(db.url);
         } finally {
@@ -176,19 +173,40 @@ describe.skipIf(pgServer === undefined)(
       SCHEMA_BOOTSTRAP_TIMEOUT_MS,
     );
 
+    test("boots a database that holds only the ORM's own tables", async () => {
+      const db = await createTestDatabase(pgServer.url);
+      try {
+        const client = createPostgresControlClient({ connection: db.url });
+        await client.connect();
+        try {
+          await client.bringPrismaSpaceUpToDate();
+        } finally {
+          await client.close();
+        }
+        await ensureLocalAuthSchema(db.url);
+        await expectZeroPendingChanges(db.url);
+      } finally {
+        await db.drop().catch(() => {});
+      }
+    });
+
     test('refuses a database that carries other contract spaces without the auth pack', async () => {
       const db = await createTestDatabase(pgServer.url);
       try {
-        const client = new pg.Client({ connectionString: db.url });
+        const appOnlyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'auth-app-only-'));
+        const client = createPostgresControlClient({ connection: db.url });
         await client.connect();
         try {
-          await client.query('CREATE SCHEMA prisma_contract');
-          await client.query(
-            'CREATE TABLE prisma_contract.marker (space text PRIMARY KEY, core_hash text NOT NULL)',
-          );
-          await client.query("INSERT INTO prisma_contract.marker VALUES ('app', 'some-app')");
+          const result = await client.dbInit({
+            contract: emptyAppContractJson,
+            mode: 'apply',
+            migrationsDir: appOnlyDir,
+            invocation: { cwd: process.cwd(), configPath: undefined, dbGiven: false },
+          });
+          expect(result.ok).toBe(true);
         } finally {
-          await client.end();
+          await client.close();
+          fs.rmSync(appOnlyDir, { recursive: true, force: true });
         }
         await expect(ensureLocalAuthSchema(db.url)).rejects.toThrow(
           /only initialises databases it owns entirely/,

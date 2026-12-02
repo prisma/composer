@@ -1,4 +1,4 @@
-import { defineConfig } from '@prisma/orm-postgres/config';
+import { defineConfig, postgres17, postgresDriver } from '@prisma/orm-postgres/config';
 import { definePrismaConfig } from 'prisma/config';
 
 // Anchors the contract source and migrations/ on disk. The deploy lowering
@@ -8,6 +8,9 @@ import { definePrismaConfig } from 'prisma/config';
 // Regenerate contract.{json,d.ts}: prisma contract emit --config prisma.config.ts
 export default definePrismaConfig({
   orm: defineConfig({
-    contract: './contract.prisma',
+    contract: {
+      path: './contract.prisma',
+      requiredCapabilities: [...postgres17, ...postgresDriver],
+    },
   }),
 });

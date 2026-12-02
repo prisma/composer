@@ -326,7 +326,12 @@ Two kinds of Postgres dependency:
    from your data contract lazily on first access, and `clientWith(options)`,
    which builds a typed client with Prisma ORM runtime options. Queries go
    through `binding.client` and are compile-time checked. Both `postgres` and `dataContract` import from
-   `@prisma/composer-prisma-cloud/orm`, not the package root. One
+   `@prisma/composer-prisma-cloud/orm`, not the package root. The app's
+   `package.json` lists `@prisma/orm-postgres` and the four ORM packages it
+   is built from (`@prisma/orm-framework`, `@prisma/orm-family-sql`,
+   `@prisma/orm-target-postgres`, `@prisma/orm-toolchain`), all at the exact
+   version Composer names, plus `pg`, `@types/pg` and `temporal-polyfill`; the ORM's packages are
+   peers of each other, so the app's list decides the one copy installed. One
    `dataContract`-wrapped value (emitted from `contract.prisma` by
    `prisma contract emit`) is referenced by both the dependency end
    (`deps: { db: postgres(catalogData) }`) and the resource end, which also
@@ -340,9 +345,10 @@ Two kinds of Postgres dependency:
    where `pgvectorRuntime` is the default export of
    `@prisma/orm-extension-pgvector/runtime`; other runtime options, such as
    `middleware`, go in the same object. Install the pack at exactly the
-   `@prisma/orm-postgres` version: the pack pins the ORM's shared packages
-   to its own version, so a mismatch installs two copies that silently
-   reject each other's values. Composer never looks extensions up itself;
+   `@prisma/orm-postgres` version: the pack names the ORM's packages as
+   peers at its own version, so with a mismatch npm refuses the install and
+   pnpm, Yarn and Bun only warn, and the client rejects the extension's
+   values. Composer never looks extensions up itself;
    with `binding.client` instead, the first access throws
    "Contract requires extension pack(s) 'pgvector'".
 
@@ -369,7 +375,7 @@ The loop for every schema change, including a new database's first schema:
 4. `prisma migration ref set <environment> <newest migration directory>` for each environment the change should reach.
 5. Commit `migrations/`, then deploy. A fresh database replays the whole path from empty.
 
-Under `prisma dev`, plan a migration for each contract change: a local database moved with `prisma db update` to a contract no migration ends at is refused on every rebuild with the ORM's `MIGRATION.MARKER_MISMATCH`, although it is at the target, until a migration ending at that contract exists. This is a current Prisma ORM bug. Plan a migration that ends at the contract; do not reset the database or edit its marker to get past it.
+Under `prisma dev`, plan a migration for each contract change: a local database moved with `prisma db update` to a contract no migration ends at is refused on every rebuild with the ORM's `MIGRATION.SIGNATURE_NOT_IN_GRAPH`, although it is at the target, until a migration ending at that contract exists. This is a current Prisma ORM bug. Plan a migration that ends at the contract; do not reset the database or edit its contract signature to get past it.
 
 A deploy moves the database to its ref, not to the code: a ref may trail the contract on purpose, and moving it is the user's job in the pull request that changes the contract. Every service that uses the database deploys only after its migration completes: a failed migration means the new code does not ship. The old code serves against the new schema until the new deployment is live, so keep each migration compatible with the code it replaces.
 

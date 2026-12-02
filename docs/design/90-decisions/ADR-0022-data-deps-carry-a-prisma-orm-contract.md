@@ -1,5 +1,7 @@
 # ADR-0022: Data deps carry a Prisma ORM contract; deploys run the ORM's migrate to the database's ref
 
+Amended 2026-12-02: Prisma ORM 8.0.0-rc.26 computes every contract hash in a new way, once, and its upgrade instructions sign every existing database with `prisma db sign --no-advance-ref` in the deploy of the release that upgrades. A Composer deploy still never runs `db sign`: signing writes a signature without moving the schema, so it is only correct for a database that is already at the contract, which only the person upgrading knows. Composer's upgrade notes ([deploying guide](../../guides/deploying.md#upgrading-to-prisma-orm-800-rc26)) have the user sign each existing database by hand once, as the auth module's 0.34.0 upgrade did. A database that is not signed fails its deploy with the ORM's `MIGRATION.SIGNATURE_NOT_IN_GRAPH` and keeps its running services. The ORM also renamed the marker to the contract signature; this record's "marker" means the signature.
+
 ## Decision
 
 A second data primitive joins bare `postgres()`: `postgres`, a Prisma-ORM-typed Postgres resource and dependency, shipped in `@prisma/composer-prisma-cloud` behind its own subpath entry (`@prisma/composer-prisma-cloud/orm`). **Prisma ORM** is Prisma's schema-and-migration engine; its unit is a **contract** — a deterministic, hashable description of a database schema, emitted as `contract.json` (data) and `contract.d.ts` (types).

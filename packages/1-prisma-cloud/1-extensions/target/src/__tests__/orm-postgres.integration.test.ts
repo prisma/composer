@@ -19,6 +19,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createPostgresControlClient } from '@prisma/orm-postgres/control';
+import pgClient from 'pg';
 import type { PostgresBinding } from '../exports/orm.ts';
 import { dataContract, postgres } from '../exports/orm.ts';
 import type { Contract as WidgetContract } from './fixtures/widget-contract/emitted/contract.d.ts';
@@ -58,7 +59,7 @@ describe.skipIf(pg === undefined)('postgres hydrate — live round trip', () => 
 
   beforeAll(async () => {
     // Bring the DB's schema to the contract via PN's control client — creates
-    // the Widget table and writes the contract marker. `migrationsDir` is a
+    // the Widget table and writes the contract signature. `migrationsDir` is a
     // fresh empty dir: with no authored migrations and no extension spaces,
     // dbInit synthesizes the additive create-table plan for the single app
     // contract and signs it.
@@ -104,5 +105,36 @@ describe.skipIf(pg === undefined)('postgres hydrate — live round trip', () => 
     const all = await db.client.orm.public.Widget.all();
     expect(all).toHaveLength(1);
     expect<string | undefined>(all[0]?.id).toBe(id);
+  });
+
+  test('a client checks no signature at runtime unless the app turns the check on (ADR-0022)', async () => {
+    const tampered = new pgClient.Client({ connectionString: testDb.url });
+    await tampered.connect();
+    await tampered.query(
+      "UPDATE prisma.signatures SET core_hash = repeat('0', 64) WHERE space = 'app'",
+    );
+    await tampered.end();
+
+    const printed: string[] = [];
+    const original = { warn: console.warn, error: console.error, log: console.log };
+    const capture = (...args: unknown[]) =>
+      printed.push(
+        args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' '),
+      );
+    console.warn = capture;
+    console.error = capture;
+    console.log = capture;
+    try {
+      const unchecked = await postgres(contract).connection.hydrate({ url: testDb.url });
+      await unchecked.client.orm.public.Widget.all();
+      expect(printed.filter((line) => line.includes('SIGNATURE'))).toEqual([]);
+
+      const checked = unchecked.clientWith({ verifyContractSignature: 'onFirstUse' });
+      await checked.orm.public.Widget.all();
+      expect(printed.some((line) => line.includes('SIGNATURE'))).toBe(true);
+      await unchecked.client.close();
+    } finally {
+      Object.assign(console, original);
+    }
   });
 });
