@@ -9,7 +9,7 @@
  * appropriate to the GitHub event:
  *
  * - `push`              → if the root `version` changed in this push,
- *                          `<base>` (no suffix), dist-tag `rc`. This
+ *                          `<base>` (no suffix), dist-tag `next`. This
  *                          is how a merged `chore(release): ...` PR
  *                          publishes a release; `latest` moves later,
  *                          when a maintainer promotes it. The plan then
@@ -21,10 +21,10 @@
  *                          (N is the next available build number,
  *                          discovered by querying npm).
  * - `workflow_dispatch` → `<base>` (no suffix), dist-tag from
- *                          `INPUT_DIST_TAG` (defaults to `rc`; `latest`
+ *                          `INPUT_DIST_TAG` (defaults to `next`; `latest`
  *                          and `dev` are refused). The manual escape
  *                          hatch: re-publish a release whose publish
- *                          failed. A run under `rc` counts as a release.
+ *                          failed. A run under `next` counts as a release.
  *
  * Outputs `version`, `tag`, `release` (whether the run publishes a
  * release) and `devVersion` (empty unless the push is a release bump)

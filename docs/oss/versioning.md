@@ -40,7 +40,7 @@ building on a false assumption.
 ## Dist-tag convention
 
 - **`latest`** — the most recent stable release; the default for `npm install @prisma/composer`. A release reaches `latest` only when a maintainer promotes it (see [Promote a release to `latest`](#promote-a-release-to-latest)). Merging a release PR never moves it.
-- **`rc`** — every release, as soon as its release PR merges. A release waits here until it is promoted, for example while Composer, Prisma ORM and the `prisma` CLI are checked together on their published versions.
+- **`next`** — every release, as soon as its release PR merges, so it always names the newest release. A release waits here until it is promoted, for example while Composer, Prisma ORM and the `prisma` CLI are checked together on their published versions.
 - **`dev`** — a `<base>-dev.N` build of every push to `main`, release or not. **No stability promise** — may be yanked freely.
 
 ## Who can publish
@@ -54,9 +54,7 @@ building on a false assumption.
   tying it to this repository and the workflow run that produced it (provenance requires
   the repo to be public, which it is).
 - Moving `latest` needs an npm token, because trusted publishing does not cover `npm dist-tag`. The [`Promote to latest`](../../.github/workflows/promote.yml) workflow reads a short-lived, package-limited token from the `npm-promote` environment, which holds it only for the length of a promotion (see [Promote a release to `latest`](#promote-a-release-to-latest)).
-- The workflow only produces a real publish from `main`. Dry-runs are permitted from any
-  branch via `workflow_dispatch` (see below); every step that mutates external state is
-  independently guarded.
+- The `Publish to npm` workflow only produces a real publish from `main`. Its dry-runs are permitted from any branch via `workflow_dispatch` (see below); every step that mutates external state is independently guarded. The `Promote to latest` workflow likewise moves `latest` only from `main`.
 
 ## Mechanism: how we deliver the contract
 
@@ -69,7 +67,7 @@ override the version and no separate release-manifest file.
   invocation walks every workspace `package.json`, writes the requested version, and
   rewrites internal `workspace:` deps to `workspace:<version>` (which pnpm turns into an
   exact `X.Y.Z` pin at publish time).
-- [`scripts/determine-version.ts`](../../scripts/determine-version.ts) composes the version + dist-tag for a run: a push to `main` whose root `version` differs from the previous tip is a **release bump** → publish `<base>` under `rc` + a GitHub Release + a `<base>-dev.N` build under `dev`; otherwise → `<base>-dev.N` under `dev`.
+- [`scripts/determine-version.ts`](../../scripts/determine-version.ts) composes the version + dist-tag for a run: a push to `main` whose root `version` differs from the previous tip is a **release bump** → publish `<base>` under `next` + a GitHub Release + a `<base>-dev.N` build under `dev`; otherwise → `<base>-dev.N` under `dev`.
 - [`scripts/check-publish-deps.mjs`](../../scripts/check-publish-deps.mjs) is a
   pre-publish gate: it packs every publishable tarball and fails the publish if any
   resolved `package.json` would carry a `workspace:` / `catalog:` specifier or a
@@ -87,10 +85,10 @@ publish trigger** — there is no separate dispatch step for a normal release.
 
 1. From a clean `main`, run **`pnpm bump-minor`** in a fresh branch. It reads the root version at `HEAD`, computes the next minor (`0.1.0` → `0.2.0`), stamps every workspace `package.json`, and regenerates `pnpm-lock.yaml` (CI installs with `--frozen-lockfile`, so a bump committed without the lockfile fails every job).
 2. Open a PR titled `chore(release): v<version>`. CI runs normally.
-3. **Merge it.** The push to `main` changes the root version, so the `Publish to npm` workflow recognises a release bump. It publishes every package at `<version>` under `rc`, cuts a GitHub Release with auto-generated notes, notifies prisma-cli (whose `update-product-versions` workflow reads Composer's `rc` tag first), and publishes a `<version>-dev.1` build under `dev`.
+3. **Merge it.** The push to `main` changes the root version, so the `Publish to npm` workflow recognises a release bump. It publishes every package at `<version>` under `next`, cuts a GitHub Release with auto-generated notes, notifies prisma-cli (whose `update-product-versions` workflow reads Composer's `next` tag first), and publishes a `<version>-dev.1` build under `dev`.
 4. **Promote it** when users should get it: see [Promote a release to `latest`](#promote-a-release-to-latest).
 
-If a release's publish fails, re-run the failed workflow run. If that is not possible, run **Actions → Publish to npm → Run workflow** from `main` with the dist-tag `rc` and dry-run unchecked: it re-publishes the release under `rc` and skips packages already on npm. Manual runs refuse `latest` and `dev`.
+If a release's publish fails, re-run the failed workflow run. If that is not possible, run **Actions → Publish to npm → Run workflow** from `main` with the dist-tag `next` and dry-run unchecked: it re-publishes the release under `next` and skips packages already on npm. Manual runs refuse `latest` and `dev`.
 
 Between releases, every merge to `main` publishes a `<base>-dev.N` build under `dev` — useful for `npm install @prisma/composer@dev` reproductions.
 
@@ -98,7 +96,7 @@ Between releases, every merge to `main` publishes a `<base>-dev.N` build under `
 
 The [`Promote to latest`](../../.github/workflows/promote.yml) workflow moves `latest` to a published release on every package the publish workflow publishes (every workspace package that is not private). Before changing anything it checks that:
 
-- the run is on `main`;
+- a real run is on `main` (a dry run may come from a branch, to try a change to the workflow);
 - the release's GitHub Release exists;
 - every package has the version on npm;
 - every Prisma ORM version the release pins is already the ORM's `latest`. Promote the ORM first.
@@ -107,11 +105,13 @@ Packages already on the version are left alone, so a second run is harmless, and
 
 npm trusted publishing covers `npm publish` only, not `npm dist-tag`, so a real run needs an npm token. The repository keeps none between promotions. Before the first promotion, do the [one-time setup](#one-time-setup-the-npm-promote-environment-maintainers). Then:
 
-1. Run the checks with a dry run, which needs no token: `gh workflow run promote.yml -R prisma/composer --ref main -f version=<version>`. Its log lists the packages and says if `latest` would move to an older version.
+1. Run the checks with a dry run, which needs no token: `gh workflow run promote.yml -R prisma/composer --ref main -f version=<version>`. Its log lists the packages and the ORM pins it compared, and says if `latest` would move to an older version.
 2. On npmjs.com, create a **granular access token** with read and write access to the packages the dry run listed and nothing else, the shortest expiry npm allows, and **Bypass two-factor authentication** ticked (without it, `npm dist-tag add` in CI fails asking for a one-time password).
-3. Add it to the `npm-promote` environment: `gh secret set NPM_TOKEN --env npm-promote -R prisma/composer`. It prompts for the value, so the token is not on your command line or in your shell history.
+3. Add it to the `npm-promote` environment: `gh secret set NPM_PROMOTE_TOKEN --env npm-promote -R prisma/composer`. It prompts for the value, so the token is not on your command line or in your shell history.
 4. Run the promotion: `gh workflow run promote.yml -R prisma/composer --ref main -f version=<version> -f dry-run=false`.
-5. As soon as the run finishes, delete the secret (`gh secret delete NPM_TOKEN --env npm-promote -R prisma/composer`) and revoke the token on npmjs.com.
+5. As soon as the run finishes, delete the secret (`gh secret delete NPM_PROMOTE_TOKEN --env npm-promote -R prisma/composer`) and revoke the token on npmjs.com.
+
+Rolling `latest` back to an older Composer release works the same way, but the ORM check usually refuses it: an older release pins an older ORM, and the ORM's `latest` has moved on. Move the ORM's `latest` back first, or move Composer's `latest` by hand (`npm dist-tag add <package>@<version> latest`, for each package).
 
 ## Validating publish changes
 

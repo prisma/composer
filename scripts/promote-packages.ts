@@ -9,7 +9,7 @@
  * Before changing anything it checks that every package has the version on
  * npm and that every Prisma ORM version the release pins is already the
  * ORM's `latest`. Packages already on the version are left alone, so a
- * second run is harmless. A real run reads the npm token from `NPM_TOKEN`;
+ * second run is harmless. A real run reads the npm token from `NPM_PROMOTE_TOKEN`;
  * npm gets it through an npmrc that names the variable, never the value.
  */
 
@@ -107,12 +107,18 @@ const manifests: PublishedManifest[] = names.map((name) => ({
   dependencies: dependencyField(name, 'dependencies'),
   peerDependencies: dependencyField(name, 'peerDependencies'),
 }));
-const ormBehind = ormPinsNotLatest(collectOrmPins(manifests), latestOf);
-if (ormBehind.length > 0) {
+const ormPins = collectOrmPins(manifests);
+for (const pin of ormPins) {
+  console.log(`  ORM pin ${pin.name}@${pin.version}: latest is ${latestOf(pin.name) ?? '(none)'}`);
+}
+const ormMismatched = ormPinsNotLatest(ormPins, latestOf);
+if (ormMismatched.length > 0) {
+  const listed = ormMismatched
+    .map((pin) => `${pin.name}@${pin.version} (latest is ${latestOf(pin.name) ?? 'unset'})`)
+    .join(', ');
   fail(
-    `Not promoting: ${version} pins Prisma ORM versions that are not yet the ORM's latest: ${ormBehind
-      .map((pin) => `${pin.name}@${pin.version}`)
-      .join(', ')}. Promote the ORM first. Nothing was changed.`,
+    `Not promoting: ${version} pins Prisma ORM versions that are not the ORM's latest: ${listed}. ` +
+      "If the ORM's latest is older, promote the ORM first. If it is newer, users would get this release with an ORM it was not released with: release Composer on that ORM, or move the ORM's latest back first. Nothing was changed.",
   );
 }
 
@@ -126,36 +132,39 @@ for (const pkg of packages.filter((p) => plan.toMove.includes(p.name))) {
 
 if (dryRun || plan.toMove.length === 0) process.exit(0);
 
-if (!process.env['NPM_TOKEN']) {
+if (!process.env['NPM_PROMOTE_TOKEN']) {
   fail(
-    'NPM_TOKEN is not set. Add it as a secret of the npm-promote environment for this run (docs/oss/versioning.md). Nothing was changed.',
+    'NPM_PROMOTE_TOKEN is not set. Add it as a secret of the npm-promote environment for this run (docs/oss/versioning.md). Nothing was changed.',
   );
 }
 
 const configDir = mkdtempSync(join(process.env['RUNNER_TEMP'] ?? tmpdir(), 'promote-'));
 const npmrc = join(configDir, '.npmrc');
-// biome-ignore lint/suspicious/noTemplateCurlyInString: npm expands ${NPM_TOKEN} itself, so the file never holds the token.
-writeFileSync(npmrc, '//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n');
+// biome-ignore lint/suspicious/noTemplateCurlyInString: npm expands ${NPM_PROMOTE_TOKEN} itself, so the file never holds the token.
+writeFileSync(npmrc, '//registry.npmjs.org/:_authToken=${NPM_PROMOTE_TOKEN}\n');
 const moved: string[] = [];
+let failedOn: string | undefined;
 try {
   for (const name of plan.toMove) {
     try {
       execFileSync(
         'npm',
         ['dist-tag', 'add', `${name}@${version}`, 'latest', '--userconfig', npmrc],
-        {
-          stdio: 'inherit',
-        },
+        { stdio: 'inherit' },
       );
     } catch {
-      fail(
-        `Moving latest failed for ${name}. Moved so far: ${moved.join(', ') || 'none'}. Fix the cause and re-run the workflow; it skips packages already on ${version}.`,
-      );
+      failedOn = name;
+      break;
     }
     moved.push(name);
   }
 } finally {
   rmSync(configDir, { recursive: true, force: true });
+}
+if (failedOn !== undefined) {
+  fail(
+    `Moving latest failed for ${failedOn}. Moved so far: ${moved.join(', ') || 'none'}. Fix the cause and re-run the workflow; it skips packages already on ${version}.`,
+  );
 }
 
 // The registry can serve the old tag for a little while after a change.
@@ -166,6 +175,8 @@ for (let attempt = 1; attempt <= 6; attempt++) {
   if (attempt < 6) execFileSync('sleep', ['10']);
 }
 if (stillBehind.length > 0) {
-  fail(`latest is not on ${version} for ${stillBehind.join(', ')} after promotion.`);
+  fail(
+    `latest is not on ${version} for ${stillBehind.join(', ')} after promotion. Check npm, and re-run the workflow if it has not moved.`,
+  );
 }
 console.log(`latest is on ${version} for every package.`);

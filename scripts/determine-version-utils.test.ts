@@ -89,17 +89,17 @@ describe('planPushPublish', () => {
     );
   });
 
-  it('publishes a release under rc plus a dev follow-up when the root version changed', () => {
+  it('publishes a release under next plus a dev follow-up when the root version changed', () => {
     assert.deepEqual(
       planPushPublish('0.9.0', { available: true, version: '0.8.0' }, '0.8.0-dev.7'),
-      { version: '0.9.0', tag: 'rc', release: true, devVersion: '0.9.0-dev.1' },
+      { version: '0.9.0', tag: 'next', release: true, devVersion: '0.9.0-dev.1' },
     );
   });
 
   it('continues the dev counter on a release rerun whose dev build already landed', () => {
     assert.deepEqual(
       planPushPublish('0.9.0', { available: true, version: '0.8.0' }, '0.9.0-dev.1'),
-      { version: '0.9.0', tag: 'rc', release: true, devVersion: '0.9.0-dev.2' },
+      { version: '0.9.0', tag: 'next', release: true, devVersion: '0.9.0-dev.2' },
     );
   });
 
@@ -121,7 +121,7 @@ describe('planPushPublish', () => {
   it('treats a previous package.json without a version as a release bump', () => {
     assert.deepEqual(planPushPublish('0.9.0', { available: true, version: undefined }, undefined), {
       version: '0.9.0',
-      tag: 'rc',
+      tag: 'next',
       release: true,
       devVersion: '0.9.0-dev.1',
     });
@@ -129,11 +129,11 @@ describe('planPushPublish', () => {
 });
 
 describe('planDispatchPublish', () => {
-  it('re-publishes a release under rc when the input is blank', () => {
+  it('re-publishes a release under next when the input is blank', () => {
     for (const input of [undefined, '', '  ']) {
       assert.deepEqual(planDispatchPublish('0.9.0', input), {
         version: '0.9.0',
-        tag: 'rc',
+        tag: 'next',
         release: true,
       });
     }

@@ -15,7 +15,7 @@ describe('assertReleaseVersion', () => {
   });
 
   it('refuses dev builds, ranges and tags', () => {
-    for (const version of ['0.41.0-dev.1', '^0.41.0', 'rc', '', 'v0.41.0']) {
+    for (const version of ['0.41.0-dev.1', '^0.41.0', 'next', '', 'v0.41.0']) {
       assert.throws(() => assertReleaseVersion(version), /not a release version/);
     }
   });

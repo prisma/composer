@@ -1,15 +1,15 @@
 name: Promote to latest
 
-# A release publishes under the npm dist-tag `rc` and never moves `latest`
+# A release publishes under the npm dist-tag `next` and never moves `latest`
 # (publish.yml). This workflow moves `latest` to a published release on every
 # package, then marks its GitHub Release as GitHub's latest release. See
 # docs/oss/versioning.md.
 #
 # npm trusted publishing covers `npm publish` only, not `npm dist-tag`, so a
 # real run needs an npm token. The repository keeps none: the promoter adds
-# the secret NPM_TOKEN to the `npm-promote` environment just before a run and
-# deletes it straight after. Only the `promote` job uses that environment,
-# and only on a real run; the checks need no token.
+# the secret NPM_PROMOTE_TOKEN to the `npm-promote` environment just before
+# a run and deletes it straight after. Only the `promote` job uses that
+# environment, and only on a real run from `main`; the checks need no token.
 
 on:
   workflow_dispatch:
@@ -36,10 +36,12 @@ jobs:
     name: Check the release can be promoted
     runs-on: ubuntu-latest
     steps:
-      - name: Require main
-        if: ${{ github.ref != 'refs/heads/main' }}
+      # A dry run may come from a branch, to try a change to this workflow;
+      # the job holds no secret.
+      - name: Require main for a real run
+        if: ${{ github.ref != 'refs/heads/main' && github.event.inputs.dry-run != 'true' }}
         run: |
-          echo "::error::Promote to latest runs only from main (this run is on $GITHUB_REF)."
+          echo "::error::A real promotion runs only from main (this run is on $GITHUB_REF)."
           exit 1
 
       - name: Checkout
@@ -47,16 +49,16 @@ jobs:
 
       - uses: ./.github/actions/setup
 
+      - name: Check every package (dry run)
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: node scripts/promote-packages.ts --version "$VERSION" --dry-run
+
       - name: Check the GitHub Release exists
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ github.event.inputs.version }}
         run: gh release view "v$VERSION" --json tagName > /dev/null
-
-      - name: Check every package (dry run)
-        env:
-          VERSION: ${{ github.event.inputs.version }}
-        run: node scripts/promote-packages.ts --version "$VERSION" --dry-run
 
   promote:
     name: Move latest to the release
@@ -76,7 +78,7 @@ jobs:
       - name: Promote packages
         env:
           VERSION: ${{ github.event.inputs.version }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_PROMOTE_TOKEN: ${{ secrets.NPM_PROMOTE_TOKEN }}
         run: node scripts/promote-packages.ts --version "$VERSION"
 
       # The GitHub Release was created without GitHub's "Latest" mark

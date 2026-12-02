@@ -76,11 +76,11 @@ export interface PublishPlan {
  * Every release publishes under this dist-tag and never moves `latest`.
  * `latest` moves only when a maintainer promotes a published release.
  */
-export const RELEASE_DIST_TAG = 'rc';
+export const RELEASE_DIST_TAG = 'next';
 
 /**
  * The publish plan for a manual run: `<base>` under the input tag, or
- * `rc` when blank. A run under `rc` re-publishes a release whose publish
+ * `next` when blank. A run under `next` re-publishes a release whose publish
  * failed, so it counts as a release. `latest` is refused because promotion
  * is how `latest` moves; `dev` is refused because a release version under
  * `dev` would sit where dev builds belong.
@@ -89,7 +89,7 @@ export function planDispatchPublish(base: string, input: string | undefined): Pu
   const tag = input?.trim() || RELEASE_DIST_TAG;
   if (tag === 'latest' || tag === 'dev') {
     throw new Error(
-      `A manual publish run cannot publish under "${tag}". Re-publish a release under "rc", and promote it to "latest" with the Promote to latest workflow (docs/oss/versioning.md).`,
+      `A manual publish run cannot publish under "${tag}". Re-publish a release under "next", and promote it to "latest" with the Promote to latest workflow (docs/oss/versioning.md).`,
     );
   }
   return { version: base, tag, release: tag === RELEASE_DIST_TAG };
@@ -97,7 +97,7 @@ export function planDispatchPublish(base: string, input: string | undefined): Pu
 
 /**
  * The publish plan for a push to `main`. A changed root version means
- * the push is a release bump: publish `<base>` under `rc`, plus a
+ * the push is a release bump: publish `<base>` under `next`, plus a
  * `<base>-dev.N` follow-up so the `dev` dist-tag never falls behind
  * the release. An unchanged (or unreadable — a transient git error must
  * never silently publish a release) previous version means the usual

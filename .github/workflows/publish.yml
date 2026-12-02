@@ -9,7 +9,7 @@ name: Publish to npm
 #   - push to `main` with the root `version` unchanged → publish `<base>-dev.N`
 #     under dist-tag `dev`.
 #   - push to `main` with the root `version` changed   → publish `<base>` under
-#     dist-tag `rc` and create a GitHub Release. This is how a merged
+#     dist-tag `next` and create a GitHub Release. This is how a merged
 #     release-bump PR publishes a release. It never moves `latest`: a
 #     maintainer promotes the release to `latest` later
 #     (docs/oss/versioning.md). The same run then publishes `<base>-dev.N`
@@ -17,8 +17,8 @@ name: Publish to npm
 #     dist-tag on a build of that commit. When releases skipped the dev
 #     publish, `dev` sat on the previous base until the next routine push.
 #   - workflow_dispatch → publish `<base>` under the chosen dist-tag (default
-#     `rc`; `latest` and `dev` are refused); also the dry-run path. A run under
-#     `rc` re-publishes a release whose publish failed, and counts as a release.
+#     `next`; `latest` and `dev` are refused); also the dry-run path. A run under
+#     `next` re-publishes a release whose publish failed, and counts as a release.
 
 on:
   push:
@@ -27,9 +27,9 @@ on:
   workflow_dispatch:
     inputs:
       dist-tag:
-        description: "npm dist-tag: rc re-publishes a release whose publish failed (latest and dev are refused)"
+        description: "npm dist-tag: next re-publishes a release whose publish failed (latest and dev are refused)"
         required: true
-        default: "rc"
+        default: "next"
         type: string
       dry-run:
         description: "Dry-run only (build + pack + gate, no npm publish, no GitHub Release)."
@@ -157,7 +157,7 @@ jobs:
           fi
 
       # Emit a GitHub Release for releases: a release-bump push, or a manual
-      # run under `rc`. Notes are auto-generated from the commits/PRs since
+      # run under `next`. Notes are auto-generated from the commits/PRs since
       # the previous tag. `--latest=false`: GitHub marks it its latest release
       # when promote.yml moves npm `latest`.
       # Idempotent on rerun: edit an existing Release rather than re-create it.
@@ -182,7 +182,7 @@ jobs:
       # Tell prisma-cli a release shipped so its update-product-versions
       # workflow can open the repin PR now instead of at its daily run
       # (prisma-cli docs/oss/release-automation.md). Releases only: the
-      # receiver reads each product's `rc` tag first, so it finds this
+      # receiver reads each product's `next` tag first, so it finds this
       # release; a dev publish would be a no-op there. Never fails the publish.
       - name: Notify prisma-cli
         if: ${{ steps.version.outputs.release == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true') }}
