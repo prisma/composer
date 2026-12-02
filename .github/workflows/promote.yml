@@ -24,8 +24,10 @@ on:
         default: true
         type: boolean
 
+# A dry run from a branch gets its own group, so it cannot cancel a real
+# promotion waiting in the queue.
 concurrency:
-  group: npm-promote
+  group: ${{ github.ref == 'refs/heads/main' && 'npm-promote' || format('npm-promote-{0}', github.ref) }}
   cancel-in-progress: false
 
 permissions:
@@ -66,8 +68,6 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' && github.event.inputs.dry-run != 'true' }}
     runs-on: ubuntu-latest
     environment: npm-promote
-    permissions:
-      contents: write # Required to mark the GitHub Release as latest
 
     steps:
       - name: Checkout
@@ -81,8 +81,17 @@ jobs:
           NPM_PROMOTE_TOKEN: ${{ secrets.NPM_PROMOTE_TOKEN }}
         run: node scripts/promote-packages.ts --version "$VERSION"
 
-      # The GitHub Release was created without GitHub's "Latest" mark
-      # (publish.yml); give it the mark now that npm `latest` is on it.
+  # Its own job, so the job holding the npm token has read-only access to
+  # the repository. The GitHub Release was created without GitHub's
+  # "Latest" mark (publish.yml); give it the mark now that npm `latest` is
+  # on it.
+  mark-latest:
+    name: Mark the GitHub Release as latest
+    needs: promote
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
       - name: Mark the GitHub Release as latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

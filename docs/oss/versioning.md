@@ -111,7 +111,7 @@ npm trusted publishing covers `npm publish` only, not `npm dist-tag`, so a real 
 4. Run the promotion: `gh workflow run promote.yml -R prisma/composer --ref main -f version=<version> -f dry-run=false`.
 5. As soon as the run finishes, delete the secret (`gh secret delete NPM_PROMOTE_TOKEN --env npm-promote -R prisma/composer`) and revoke the token on npmjs.com.
 
-Rolling `latest` back to an older Composer release works the same way, but the ORM check usually refuses it: an older release pins an older ORM, and the ORM's `latest` has moved on. Move the ORM's `latest` back first, or move Composer's `latest` by hand (`npm dist-tag add <package>@<version> latest`, for each package).
+Rolling `latest` back to an older Composer release works the same way, but the ORM check refuses it while the ORM's `latest` is newer than the ORM version that release pins. Move the ORM's `latest` back to that version first, then promote. Moving Composer's `latest` back by hand (`npm dist-tag add <package>@<version> latest`, for each package) is a last resort: `@prisma/composer-prisma-cloud` takes the ORM as an exact peer dependency, so installing it and the ORM both at `latest` then fails, and GitHub's "Latest" mark stays on the newer release until you move it (`gh release edit v<version> --latest`).
 
 ## Validating publish changes
 

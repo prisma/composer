@@ -108,13 +108,17 @@ const manifests: PublishedManifest[] = names.map((name) => ({
   peerDependencies: dependencyField(name, 'peerDependencies'),
 }));
 const ormPins = collectOrmPins(manifests);
+const ormLatest = new Map(ormPins.map((pin) => [pin.name, latestOf(pin.name)]));
+const ormLatestOf = (name: string) => ormLatest.get(name);
 for (const pin of ormPins) {
-  console.log(`  ORM pin ${pin.name}@${pin.version}: latest is ${latestOf(pin.name) ?? '(none)'}`);
+  console.log(
+    `  ORM pin ${pin.name}@${pin.version}: latest is ${ormLatestOf(pin.name) ?? '(none)'}`,
+  );
 }
-const ormMismatched = ormPinsNotLatest(ormPins, latestOf);
+const ormMismatched = ormPinsNotLatest(ormPins, ormLatestOf);
 if (ormMismatched.length > 0) {
   const listed = ormMismatched
-    .map((pin) => `${pin.name}@${pin.version} (latest is ${latestOf(pin.name) ?? 'unset'})`)
+    .map((pin) => `${pin.name}@${pin.version} (latest is ${ormLatestOf(pin.name) ?? 'unset'})`)
     .join(', ');
   fail(
     `Not promoting: ${version} pins Prisma ORM versions that are not the ORM's latest: ${listed}. ` +

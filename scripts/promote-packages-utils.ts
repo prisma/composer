@@ -8,7 +8,7 @@ const ORM_PACKAGE_PREFIX = '@prisma/orm-';
 export function assertReleaseVersion(version: string): void {
   if (!RELEASE_VERSION_PATTERN.test(version)) {
     throw new Error(
-      `"${version}" is not a release version. Give the version a release published, such as "0.41.0".`,
+      `"${version}" is not a release version. Give the version of a published release, such as "0.41.0".`,
     );
   }
 }
