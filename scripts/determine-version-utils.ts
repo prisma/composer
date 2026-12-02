@@ -72,23 +72,21 @@ export interface PushPublishPlan {
   devVersion?: string;
 }
 
-const RELEASE_DIST_TAG_PATTERN = /^[a-z][a-z0-9-]*$/;
-// npm refuses a dist-tag that parses as a semver range: `v1`, `x`, `vx`.
-const SEMVER_RANGE_LIKE_PATTERN = /^v?(\d|x$)/;
+/**
+ * Every release publishes under this dist-tag and never moves `latest`.
+ * `latest` moves only when a maintainer promotes a published release.
+ */
+export const RELEASE_DIST_TAG = 'rc';
 
 /**
- * The dist-tag a release bump publishes under: `latest` unless the
- * `RELEASE_DIST_TAG` repository variable names another. `dev` is refused
- * because the release's dev follow-up moves `dev` straight after.
+ * The dist-tag for a manual publish run: the input, or `rc` when blank.
+ * `latest` is refused because a manual run is not how `latest` moves.
  */
-export function resolveReleaseDistTag(configured: string | undefined): string {
-  const tag = configured?.trim() || 'latest';
-  if (!RELEASE_DIST_TAG_PATTERN.test(tag) || SEMVER_RANGE_LIKE_PATTERN.test(tag) || tag === 'dev') {
+export function resolveDispatchDistTag(input: string | undefined): string {
+  const tag = input?.trim() || RELEASE_DIST_TAG;
+  if (tag === 'latest') {
     throw new Error(
-      `RELEASE_DIST_TAG "${tag}" is not a usable release dist-tag. ` +
-        'A usable tag is lowercase letters, digits and hyphens, starts with a letter, ' +
-        'is not "dev", and is not something npm reads as a version range (such as "v1" or "x"). ' +
-        'Set it to a tag such as "rc", or delete the repository variable to release under "latest".',
+      'A manual publish run cannot publish under "latest". Publish under "rc" and promote the release to "latest" (docs/oss/versioning.md).',
     );
   }
   return tag;
@@ -96,23 +94,22 @@ export function resolveReleaseDistTag(configured: string | undefined): string {
 
 /**
  * The publish plan for a push to `main`. A changed root version means
- * the push is a release bump: publish `<base>` under `releaseTag`, plus a
+ * the push is a release bump: publish `<base>` under `rc`, plus a
  * `<base>-dev.N` follow-up so the `dev` dist-tag never falls behind
  * the release. An unchanged (or unreadable — a transient git error must
- * never silently promote to `latest`) previous version means the usual
+ * never silently publish a release) previous version means the usual
  * dev-only publish.
  */
 export function planPushPublish(
   base: string,
   previous: PreviousVersionLookup,
   latestDevTag: string | undefined,
-  releaseTag = 'latest',
 ): PushPublishPlan {
   const isReleaseBump = previous.available && previous.version !== base;
   if (isReleaseBump) {
     return {
       version: base,
-      tag: releaseTag,
+      tag: RELEASE_DIST_TAG,
       release: true,
       devVersion: nextDevVersion(base, latestDevTag),
     };

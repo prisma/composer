@@ -9,24 +9,26 @@
  * appropriate to the GitHub event:
  *
  * - `push`              → if the root `version` changed in this push,
- *                          `<base>` (no suffix), dist-tag `latest`, or the
- *                          `RELEASE_DIST_TAG` repository variable when set. This
+ *                          `<base>` (no suffix), dist-tag `rc`. This
  *                          is how a merged `chore(release): ...` PR
- *                          ships a stable release automatically. The
- *                          plan then also carries `devVersion`
- *                          (`<base>-dev.N`) so the workflow can publish
- *                          a dev build of the same commit — the `dev`
- *                          dist-tag must never fall behind `latest`.
+ *                          publishes a release; `latest` moves later,
+ *                          when a maintainer promotes it. The plan then
+ *                          also carries `devVersion` (`<base>-dev.N`) so
+ *                          the workflow can publish a dev build of the
+ *                          same commit — the `dev` dist-tag must never
+ *                          fall behind the release.
  *                         Otherwise, `<base>-dev.N`, dist-tag `dev`
  *                          (N is the next available build number,
  *                          discovered by querying npm).
  * - `workflow_dispatch` → `<base>` (no suffix), dist-tag from
- *                          `INPUT_DIST_TAG` (defaults to `latest`).
- *                          Useful as a manual escape hatch (re-publish
- *                          after a transient failure, cut a beta).
+ *                          `INPUT_DIST_TAG` (defaults to `rc`; `latest`
+ *                          is refused). Useful as a manual escape hatch
+ *                          (re-publish after a transient failure, cut a
+ *                          beta). A run under `rc` counts as a release.
  *
- * Outputs `version`, `tag`, and `devVersion` (empty unless the push is
- * a release bump) to `$GITHUB_OUTPUT` for downstream workflow steps.
+ * Outputs `version`, `tag`, `release` (whether the run publishes a
+ * release) and `devVersion` (empty unless the push is a release bump)
+ * to `$GITHUB_OUTPUT` for downstream workflow steps.
  */
 
 import { execFileSync, execSync } from 'node:child_process';
@@ -37,7 +39,8 @@ import type { PreviousVersionLookup } from './determine-version-utils.ts';
 import {
   assertCanonicalBase,
   planPushPublish,
-  resolveReleaseDistTag,
+  RELEASE_DIST_TAG,
+  resolveDispatchDistTag,
 } from './determine-version-utils.ts';
 
 const PACKAGE_NAME = process.argv[2] ?? '@prisma/composer';
@@ -127,25 +130,15 @@ let result: VersionResult;
 
 switch (eventName) {
   case 'workflow_dispatch':
-    // `??` is wrong here: an empty INPUT_DIST_TAG would slip through as
-    // the dist-tag and cause `pnpm publish --tag ""` to fail downstream.
-    // The workflow declares `dist-tag` with a `latest` default, so this
-    // fallback is a defensive belt-and-braces.
     {
-      const tag = inputDistTag || 'latest';
-      result = { version: baseVersion, tag, release: tag === 'latest' };
+      const tag = resolveDispatchDistTag(inputDistTag);
+      result = { version: baseVersion, tag, release: tag === RELEASE_DIST_TAG };
     }
     break;
 
   case 'push': {
-    const releaseTag = resolveReleaseDistTag(process.env.RELEASE_DIST_TAG);
-    if (releaseTag !== 'latest') {
-      console.log(
-        `::warning title=Releases publish under "${releaseTag}"::The repository variable RELEASE_DIST_TAG is "${releaseTag}", so a release bump publishes under "${releaseTag}" and leaves "latest" where it is. Delete the variable to release under "latest" again (docs/oss/versioning.md).`,
-      );
-    }
     const previous = readPreviousRootVersion();
-    result = planPushPublish(baseVersion, previous, getLatestDevVersion(), releaseTag);
+    result = planPushPublish(baseVersion, previous, getLatestDevVersion());
     if (result.release) {
       console.log(
         `Previous root version: ${previous.available ? (previous.version ?? '(unset)') : '(unreadable)'} → release bump detected.`,

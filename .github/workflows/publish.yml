@@ -9,16 +9,16 @@ name: Publish to npm
 #   - push to `main` with the root `version` unchanged → publish `<base>-dev.N`
 #     under dist-tag `dev`.
 #   - push to `main` with the root `version` changed   → publish `<base>` under
-#     dist-tag `latest` and create a GitHub Release. This is how a merged
-#     release-bump PR auto-ships. When the repository variable
-#     `RELEASE_DIST_TAG` is set (e.g. `rc`), the release publishes under that
-#     tag instead and `latest` stays put; everything else about the release is
-#     the same (docs/oss/versioning.md). The same run then publishes `<base>-dev.N`
+#     dist-tag `rc` and create a GitHub Release. This is how a merged
+#     release-bump PR publishes a release. It never moves `latest`: a
+#     maintainer promotes the release to `latest` later
+#     (docs/oss/versioning.md). The same run then publishes `<base>-dev.N`
 #     under `dev`, so every push to `main` — release or not — leaves the `dev`
 #     dist-tag on a build of that commit. When releases skipped the dev
 #     publish, `dev` sat on the previous base until the next routine push.
 #   - workflow_dispatch → publish `<base>` under the chosen dist-tag (default
-#     `latest`); also the dry-run path.
+#     `rc`; `latest` is refused); also the dry-run path. A run under `rc` is a
+#     release and creates the GitHub Release.
 
 on:
   push:
@@ -27,9 +27,9 @@ on:
   workflow_dispatch:
     inputs:
       dist-tag:
-        description: "npm dist-tag (e.g., latest, dev, beta)"
+        description: "npm dist-tag (rc for a release, or e.g. beta; latest is refused)"
         required: true
-        default: "latest"
+        default: "rc"
         type: string
       dry-run:
         description: "Dry-run only (build + pack + gate, no npm publish, no GitHub Release)."
@@ -59,7 +59,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           # determine-version.ts compares the root `package.json` version at
-          # `github.event.before` to HEAD to decide dev vs latest; a multi-commit
+          # `github.event.before` to HEAD to decide dev vs release; a multi-commit
           # push can place `before` arbitrarily far back, so fetch full history.
           fetch-depth: 0
 
@@ -76,7 +76,6 @@ jobs:
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           INPUT_DIST_TAG: ${{ github.event.inputs.dist-tag }}
-          RELEASE_DIST_TAG: ${{ vars.RELEASE_DIST_TAG }}
           # `before` is the ref `main` pointed at before this push;
           # determine-version.ts reads root package.json there to detect release
           # bumps. Empty for workflow_dispatch, which the script also handles.
@@ -157,9 +156,9 @@ jobs:
               -f "sha=$GITHUB_SHA"
           fi
 
-      # Emit a GitHub Release for releases: a release-bump push, under whatever
-      # dist-tag it published, or a manual run under `latest`. Notes are
-      # auto-generated from the commits/PRs since the previous tag.
+      # Emit a GitHub Release for releases: a release-bump push, or a manual
+      # run under `rc`. Notes are auto-generated from the commits/PRs since
+      # the previous tag.
       # Idempotent on rerun: edit an existing Release rather than re-create it.
       - name: Create GitHub Release
         if: ${{ steps.version.outputs.release == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true') }}
@@ -177,28 +176,6 @@ jobs:
               --title "v$VERSION" \
               --generate-notes
           fi
-
-      # Tell prisma-cli a release shipped so its update-product-versions
-      # workflow can open the repin PR now instead of at its daily run
-      # (prisma-cli docs/oss/release-automation.md). Releases only: the
-      # receiver re-reads the registry at `latest`, so a dev publish would be
-      # a no-op there, and so is a release under another tag until `latest`
-      # moves. Never fails the publish.
-      - name: Notify prisma-cli
-        if: ${{ steps.version.outputs.release == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true') }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.DEPLOY_GITHUB_TOKEN }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "DEPLOY_GITHUB_TOKEN is not configured; skipping (the daily run in prisma-cli covers this)."
-            exit 0
-          fi
-          gh api repos/prisma/prisma-cli/dispatches \
-            -f event_type=product-published \
-            -f 'client_payload[package]=@prisma/composer-cli' \
-            -f "client_payload[version]=$VERSION"
 
       # --- Dev follow-up, release pushes only (devVersion is empty otherwise).
       # The release steps above already ran the full check battery against this

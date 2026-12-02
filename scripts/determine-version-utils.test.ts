@@ -6,7 +6,7 @@ import {
   nextDevVersion,
   parseVersion,
   planPushPublish,
-  resolveReleaseDistTag,
+  resolveDispatchDistTag,
 } from './determine-version-utils.ts';
 
 describe('parseVersion', () => {
@@ -89,30 +89,23 @@ describe('planPushPublish', () => {
     );
   });
 
-  it('publishes a release plus a dev follow-up when the root version changed', () => {
+  it('publishes a release under rc plus a dev follow-up when the root version changed', () => {
     assert.deepEqual(
       planPushPublish('0.9.0', { available: true, version: '0.8.0' }, '0.8.0-dev.7'),
-      { version: '0.9.0', tag: 'latest', release: true, devVersion: '0.9.0-dev.1' },
+      { version: '0.9.0', tag: 'rc', release: true, devVersion: '0.9.0-dev.1' },
     );
   });
 
   it('continues the dev counter on a release rerun whose dev build already landed', () => {
     assert.deepEqual(
       planPushPublish('0.9.0', { available: true, version: '0.8.0' }, '0.9.0-dev.1'),
-      { version: '0.9.0', tag: 'latest', release: true, devVersion: '0.9.0-dev.2' },
+      { version: '0.9.0', tag: 'rc', release: true, devVersion: '0.9.0-dev.2' },
     );
   });
 
-  it('publishes a release under the configured release tag', () => {
+  it('keeps a dev build on dev after a release on the same base', () => {
     assert.deepEqual(
-      planPushPublish('0.9.0', { available: true, version: '0.8.0' }, '0.8.0-dev.7', 'rc'),
-      { version: '0.9.0', tag: 'rc', release: true, devVersion: '0.9.0-dev.1' },
-    );
-  });
-
-  it('keeps dev builds on dev whatever the release tag', () => {
-    assert.deepEqual(
-      planPushPublish('0.9.0', { available: true, version: '0.9.0' }, '0.9.0-dev.1', 'rc'),
+      planPushPublish('0.9.0', { available: true, version: '0.9.0' }, '0.9.0-dev.1'),
       { version: '0.9.0-dev.2', tag: 'dev', release: false },
     );
   });
@@ -128,34 +121,25 @@ describe('planPushPublish', () => {
   it('treats a previous package.json without a version as a release bump', () => {
     assert.deepEqual(planPushPublish('0.9.0', { available: true, version: undefined }, undefined), {
       version: '0.9.0',
-      tag: 'latest',
+      tag: 'rc',
       release: true,
       devVersion: '0.9.0-dev.1',
     });
   });
 });
 
-describe('resolveReleaseDistTag', () => {
-  it('defaults to latest when the variable is unset or blank', () => {
-    assert.equal(resolveReleaseDistTag(undefined), 'latest');
-    assert.equal(resolveReleaseDistTag(''), 'latest');
-    assert.equal(resolveReleaseDistTag('  '), 'latest');
+describe('resolveDispatchDistTag', () => {
+  it('defaults to rc when the input is blank', () => {
+    assert.equal(resolveDispatchDistTag(undefined), 'rc');
+    assert.equal(resolveDispatchDistTag(''), 'rc');
+    assert.equal(resolveDispatchDistTag('  '), 'rc');
   });
 
-  it('accepts a named tag', () => {
-    assert.equal(resolveReleaseDistTag('rc'), 'rc');
-    assert.equal(resolveReleaseDistTag(' rc '), 'rc');
+  it('passes another tag through', () => {
+    assert.equal(resolveDispatchDistTag('beta'), 'beta');
   });
 
-  it('refuses dev, which the dev follow-up moves straight after', () => {
-    assert.throws(() => resolveReleaseDistTag('dev'), /not a usable release dist-tag/);
-  });
-
-  it('refuses tags npm would read as a version or range, and uppercase', () => {
-    assert.throws(() => resolveReleaseDistTag('1.2.3'), /not a usable release dist-tag/);
-    assert.throws(() => resolveReleaseDistTag('v1'), /not a usable release dist-tag/);
-    assert.throws(() => resolveReleaseDistTag('x'), /not a usable release dist-tag/);
-    assert.throws(() => resolveReleaseDistTag('vx'), /not a usable release dist-tag/);
-    assert.throws(() => resolveReleaseDistTag('Next'), /not a usable release dist-tag/);
+  it('refuses latest, which only promotion moves', () => {
+    assert.throws(() => resolveDispatchDistTag('latest'), /cannot publish under "latest"/);
   });
 });
