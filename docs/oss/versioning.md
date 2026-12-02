@@ -96,7 +96,7 @@ Between releases, every merge to `main` publishes a `<base>-dev.N` build under `
 
 The [`Promote a release to latest`](../../.github/workflows/promote.yml) workflow moves `latest` to a published release on every package the release published (the packages in `packages/9-public/` at the release's tag). It runs in three jobs, so that the npm token meets no code from the repository and no repository write access:
 
-- **check** holds no token and can only read. It runs [`scripts/promote-release.ts`](../../scripts/promote-release.ts) from the workflow's own ref against the release's tag, `v<version>`, which it checks out as data only. A dry run ends here, and may come from a branch, to try a change to the workflow. It refuses unless:
+- **check** holds no npm token and can only read. It runs [`scripts/promote-release.ts`](../../scripts/promote-release.ts) from the workflow's own ref against the release's tag, `v<version>`, which it checks out as data only. A dry run ends here, and may come from a branch, to try a change to the workflow. It refuses unless:
   - a real run is on `main`;
   - the tag's commit is on `main`, and the release's GitHub Release exists;
   - every package has the version on npm;

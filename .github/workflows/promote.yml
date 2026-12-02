@@ -7,7 +7,7 @@ name: Promote a release to latest
 #
 # Three jobs, so that the npm token meets no code from the repository and no
 # repository write access:
-#   - check: no token, read-only. Runs this workflow's own scripts on the
+#   - check: no npm token, read-only. Runs this workflow's own scripts on the
 #     release's tag, checked out as data only, and outputs what to move. A dry
 #     run ends here, from any branch.
 #   - promote: main only, not a dry run. Holds the token from the npm-promote
@@ -74,7 +74,7 @@ jobs:
       - name: Checkout the release's tag as data
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          ref: v${{ inputs.version }}
+          ref: refs/tags/v${{ inputs.version }}
           path: release-data
           persist-credentials: false
 
@@ -82,7 +82,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          tagged="$(git rev-parse "v$VERSION^{commit}")"
+          tagged="$(git rev-parse "refs/tags/v$VERSION^{commit}")"
           if [ "$(git -C release-data rev-parse HEAD)" != "$tagged" ]; then
             echo "::error::The two checkouts of v$VERSION differ; the tag moved during the run."
             exit 1
@@ -98,7 +98,11 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json tagName > /dev/null
 
-      - uses: ./.github/actions/setup
+      # Node only: nothing else may run before the plan is written.
+      - name: Setup mise
+        uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4.0.1
+        with:
+          cache: false
 
       - name: Plan the promotion
         id: plan
@@ -142,6 +146,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_PROMOTE_TOKEN }}
           PLAN: ${{ needs.check.outputs.plan }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -149,6 +154,7 @@ jobs:
           release="$(jq -r '.version' <<<"$PLAN")"
           entries="$(jq -r '.packages[] | "\(.name) \(.version)"' <<<"$PLAN")"
           [[ $release =~ $version_re ]] || { echo "::error::The plan's version \"$release\" is not a release version."; exit 1; }
+          [ "$release" = "$VERSION" ] || { echo "::error::The plan is for $release, not the requested $VERSION."; exit 1; }
           [ -n "$entries" ] || { echo "::error::The plan lists no package."; exit 1; }
           while read -r name version <&3; do
             [[ $name =~ $name_re ]] || { echo "::error::The plan names \"$name\", which is not one of ours."; exit 1; }
