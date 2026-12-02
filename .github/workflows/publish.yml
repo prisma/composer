@@ -10,7 +10,10 @@ name: Publish to npm
 #     under dist-tag `dev`.
 #   - push to `main` with the root `version` changed   → publish `<base>` under
 #     dist-tag `latest` and create a GitHub Release. This is how a merged
-#     release-bump PR auto-ships. The same run then publishes `<base>-dev.N`
+#     release-bump PR auto-ships. When the repository variable
+#     `RELEASE_DIST_TAG` is set (e.g. `next`), the release publishes under that
+#     tag instead, with no GitHub Release and no prisma-cli notification; see
+#     docs/oss/versioning.md for the steps when `latest` later moves. The same run then publishes `<base>-dev.N`
 #     under `dev`, so every push to `main` — release or not — leaves the `dev`
 #     dist-tag on a build of that commit. When releases skipped the dev
 #     publish, `dev` sat on the previous base until the next routine push.
@@ -73,6 +76,7 @@ jobs:
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           INPUT_DIST_TAG: ${{ github.event.inputs.dist-tag }}
+          RELEASE_DIST_TAG: ${{ vars.RELEASE_DIST_TAG }}
           # `before` is the ref `main` pointed at before this push;
           # determine-version.ts reads root package.json there to detect release
           # bumps. Empty for workflow_dispatch, which the script also handles.

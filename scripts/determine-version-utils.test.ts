@@ -6,6 +6,7 @@ import {
   nextDevVersion,
   parseVersion,
   planPushPublish,
+  resolveReleaseDistTag,
 } from './determine-version-utils.ts';
 
 describe('parseVersion', () => {
@@ -102,6 +103,20 @@ describe('planPushPublish', () => {
     );
   });
 
+  it('publishes a release under the configured release tag', () => {
+    assert.deepEqual(
+      planPushPublish('0.9.0', { available: true, version: '0.8.0' }, '0.8.0-dev.7', 'next'),
+      { version: '0.9.0', tag: 'next', devVersion: '0.9.0-dev.1' },
+    );
+  });
+
+  it('keeps dev builds on dev whatever the release tag', () => {
+    assert.deepEqual(
+      planPushPublish('0.9.0', { available: true, version: '0.9.0' }, '0.9.0-dev.1', 'next'),
+      { version: '0.9.0-dev.2', tag: 'dev' },
+    );
+  });
+
   it('falls back to a dev build when the previous version could not be read', () => {
     assert.deepEqual(planPushPublish('0.9.0', { available: false }, '0.8.0-dev.7'), {
       version: '0.9.0-dev.1',
@@ -115,5 +130,28 @@ describe('planPushPublish', () => {
       tag: 'latest',
       devVersion: '0.9.0-dev.1',
     });
+  });
+});
+
+describe('resolveReleaseDistTag', () => {
+  it('defaults to latest when the variable is unset or blank', () => {
+    assert.equal(resolveReleaseDistTag(undefined), 'latest');
+    assert.equal(resolveReleaseDistTag(''), 'latest');
+    assert.equal(resolveReleaseDistTag('  '), 'latest');
+  });
+
+  it('accepts a named tag', () => {
+    assert.equal(resolveReleaseDistTag('next'), 'next');
+    assert.equal(resolveReleaseDistTag(' next '), 'next');
+  });
+
+  it('refuses dev, which the dev follow-up moves straight after', () => {
+    assert.throws(() => resolveReleaseDistTag('dev'), /not a usable release dist-tag/);
+  });
+
+  it('refuses tags npm would read as a version or range', () => {
+    assert.throws(() => resolveReleaseDistTag('1.2.3'), /not a usable release dist-tag/);
+    assert.throws(() => resolveReleaseDistTag('v1'), /not a usable release dist-tag/);
+    assert.throws(() => resolveReleaseDistTag('Next'), /not a usable release dist-tag/);
   });
 });

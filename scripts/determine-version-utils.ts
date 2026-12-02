@@ -67,15 +67,35 @@ export type PreviousVersionLookup =
 
 export interface PushPublishPlan {
   version: string;
-  tag: 'latest' | 'dev';
+  tag: string;
   devVersion?: string;
+}
+
+const RELEASE_DIST_TAG_PATTERN = /^[a-z][a-z0-9-]*$/;
+const VERSION_LIKE_PATTERN = /^v\d/;
+
+/**
+ * The dist-tag a release bump publishes under: `latest` unless the
+ * `RELEASE_DIST_TAG` repository variable names another. `dev` is refused
+ * because the release's dev follow-up moves `dev` straight after.
+ */
+export function resolveReleaseDistTag(configured: string | undefined): string {
+  const tag = configured?.trim() || 'latest';
+  if (!RELEASE_DIST_TAG_PATTERN.test(tag) || VERSION_LIKE_PATTERN.test(tag) || tag === 'dev') {
+    throw new Error(
+      `RELEASE_DIST_TAG "${tag}" is not a usable release dist-tag. ` +
+        'Use lowercase letters, digits and hyphens, starting with a letter other than a "v" and digit (e.g. "next"), and not "dev"; ' +
+        'or delete the repository variable to release under "latest".',
+    );
+  }
+  return tag;
 }
 
 /**
  * The publish plan for a push to `main`. A changed root version means
- * the push is a release bump: publish `<base>` under `latest`, plus a
+ * the push is a release bump: publish `<base>` under `releaseTag`, plus a
  * `<base>-dev.N` follow-up so the `dev` dist-tag never falls behind
- * `latest`. An unchanged (or unreadable — a transient git error must
+ * the release. An unchanged (or unreadable — a transient git error must
  * never silently promote to `latest`) previous version means the usual
  * dev-only publish.
  */
@@ -83,10 +103,11 @@ export function planPushPublish(
   base: string,
   previous: PreviousVersionLookup,
   latestDevTag: string | undefined,
+  releaseTag = 'latest',
 ): PushPublishPlan {
   const isReleaseBump = previous.available && previous.version !== base;
   if (isReleaseBump) {
-    return { version: base, tag: 'latest', devVersion: nextDevVersion(base, latestDevTag) };
+    return { version: base, tag: releaseTag, devVersion: nextDevVersion(base, latestDevTag) };
   }
   return { version: nextDevVersion(base, latestDevTag), tag: 'dev' };
 }

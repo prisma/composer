@@ -9,7 +9,8 @@
  * appropriate to the GitHub event:
  *
  * - `push`              → if the root `version` changed in this push,
- *                          `<base>` (no suffix), dist-tag `latest`. This
+ *                          `<base>` (no suffix), dist-tag `latest`, or the
+ *                          `RELEASE_DIST_TAG` repository variable when set. This
  *                          is how a merged `chore(release): ...` PR
  *                          ships a stable release automatically. The
  *                          plan then also carries `devVersion`
@@ -33,7 +34,11 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'pathe';
 import type { PreviousVersionLookup } from './determine-version-utils.ts';
-import { assertCanonicalBase, planPushPublish } from './determine-version-utils.ts';
+import {
+  assertCanonicalBase,
+  planPushPublish,
+  resolveReleaseDistTag,
+} from './determine-version-utils.ts';
 
 const PACKAGE_NAME = process.argv[2] ?? '@prisma/composer';
 
@@ -128,9 +133,10 @@ switch (eventName) {
     break;
 
   case 'push': {
+    const releaseTag = resolveReleaseDistTag(process.env.RELEASE_DIST_TAG);
     const previous = readPreviousRootVersion();
-    result = planPushPublish(baseVersion, previous, getLatestDevVersion());
-    if (result.tag === 'latest') {
+    result = planPushPublish(baseVersion, previous, getLatestDevVersion(), releaseTag);
+    if (result.devVersion) {
       console.log(
         `Previous root version: ${previous.available ? (previous.version ?? '(unset)') : '(unreadable)'} → release bump detected.`,
       );

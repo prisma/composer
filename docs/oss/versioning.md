@@ -48,6 +48,9 @@ building on a false assumption.
 - **`dev`** — every push to `main` that doesn't change the root `version` produces a
   `<base>-dev.N` tarball under this tag. **No stability promise** — may be yanked freely.
 - **`beta`** — reserved for hand-cut release candidates via `workflow_dispatch`.
+- **`next`** (or another name) — a release published without moving `latest`, when the
+  repository variable `RELEASE_DIST_TAG` is set. See
+  [Release without moving `latest`](#release-without-moving-latest).
 
 ## Who can publish
 
@@ -76,8 +79,9 @@ override the version and no separate release-manifest file.
   exact `X.Y.Z` pin at publish time).
 - [`scripts/determine-version.ts`](../../scripts/determine-version.ts) composes the
   version + dist-tag for a run: a push to `main` whose root `version` differs from the
-  previous tip is a **release bump** → publish `<base>` under `latest` + a GitHub
-  Release; otherwise → `<base>-dev.N` under `dev`.
+  previous tip is a **release bump** → publish `<base>` under `latest` (or the tag
+  named by the `RELEASE_DIST_TAG` repository variable) + a GitHub Release when the tag
+  is `latest`; otherwise → `<base>-dev.N` under `dev`.
 - [`scripts/check-publish-deps.mjs`](../../scripts/check-publish-deps.mjs) is a
   pre-publish gate: it packs every publishable tarball and fails the publish if any
   resolved `package.json` would carry a `workspace:` / `catalog:` specifier or a
@@ -104,6 +108,39 @@ publish trigger** — there is no separate dispatch step for a normal release.
 
 Between releases, every merge to `main` publishes a `<base>-dev.N` build under `dev` —
 useful for `npm install @prisma/composer@dev` reproductions.
+
+## Release without moving `latest`
+
+Use this when a release must be on npm before users get it by default, for example
+when Composer, Prisma ORM and the `prisma` CLI are released together and `latest`
+moves for all of them at once after a final check.
+
+1. Set the repository variable `RELEASE_DIST_TAG` to the tag, usually `next`
+   (**Settings → Secrets and variables → Actions → Variables**, or
+   `gh variable set RELEASE_DIST_TAG --body next -R prisma/composer`). The publish
+   workflow reads it on every push to `main`, and fails before publishing anything if
+   the value is not a usable tag (lowercase letters, digits and hyphens; not `dev`).
+2. Cut the release as usual (`pnpm bump-minor`, PR, merge). The workflow publishes
+   `<version>` under that tag, pushes the git tag `v<version>` and publishes the usual
+   `-dev.N` follow-up under `dev`. It does **not** create the GitHub Release and does
+   **not** notify prisma-cli, because both announce a release users get by default.
+3. Delete the variable (`gh variable delete RELEASE_DIST_TAG -R prisma/composer`), so
+   the next release goes to `latest` again.
+4. When it is time for users to get the release, a maintainer with npm publish rights
+   moves `latest` on every published package:
+
+   ```bash
+   npm dist-tag add @prisma/composer@<version> latest
+   npm dist-tag add @prisma/composer-cli@<version> latest
+   npm dist-tag add @prisma/composer-prisma-cloud@<version> latest
+   ```
+
+5. Create the GitHub Release on the existing git tag:
+   `gh release create v<version> --verify-tag --title v<version> --generate-notes -R prisma/composer`.
+6. prisma-cli's `update-product-versions` workflow follows `latest`, so it picks the
+   release up at its next daily run. To have it open its pull request at once, run it
+   by hand: `gh workflow run update-product-versions.yml -R prisma/prisma-cli`. If the
+   CLI release already pins this version, the workflow finds nothing to change.
 
 ## Validating publish changes
 
