@@ -14,11 +14,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@prisma/orm-family-sql": "8.0.1-dev.38",
-    "@prisma/orm-framework": "8.0.1-dev.38",
-    "@prisma/orm-postgres": "8.0.1-dev.38",
-    "@prisma/orm-target-postgres": "8.0.1-dev.38",
-    "@prisma/orm-toolchain": "8.0.1-dev.38",
+    "@prisma/orm-family-sql": "8.0.1-dev.40",
+    "@prisma/orm-framework": "8.0.1-dev.40",
+    "@prisma/orm-postgres": "8.0.1-dev.40",
+    "@prisma/orm-target-postgres": "8.0.1-dev.40",
+    "@prisma/orm-toolchain": "8.0.1-dev.40",
     "@store/catalog": "workspace:0.40.0",
     "arktype": "^2.2.3",
     "pg": "8.22.0",
