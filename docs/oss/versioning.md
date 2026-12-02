@@ -99,7 +99,7 @@ The [`Promote to latest`](../../.github/workflows/promote.yml) workflow moves `l
 - a real run is on `main` (a dry run may come from a branch, to try a change to the workflow);
 - the release's GitHub Release exists;
 - every package has the version on npm;
-- every Prisma ORM version the release pins is already the ORM's `latest`. Promote the ORM first.
+- every Prisma ORM version the release pins is already the ORM's `latest`. If it is not, move the ORM's `latest` to the pinned version first.
 
 Packages already on the version are left alone, so a second run is harmless, and a run that failed partway finishes when re-run. A real run then marks the release's GitHub Release as GitHub's latest release.
 

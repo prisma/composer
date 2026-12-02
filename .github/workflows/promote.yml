@@ -95,5 +95,6 @@ jobs:
       - name: Mark the GitHub Release as latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ github.event.inputs.version }}
         run: gh release edit "v$VERSION" --latest
