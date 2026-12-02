@@ -5,8 +5,8 @@ import {
   computeNextMinor,
   nextDevVersion,
   parseVersion,
+  planDispatchPublish,
   planPushPublish,
-  resolveDispatchDistTag,
 } from './determine-version-utils.ts';
 
 describe('parseVersion', () => {
@@ -128,18 +128,30 @@ describe('planPushPublish', () => {
   });
 });
 
-describe('resolveDispatchDistTag', () => {
-  it('defaults to rc when the input is blank', () => {
-    assert.equal(resolveDispatchDistTag(undefined), 'rc');
-    assert.equal(resolveDispatchDistTag(''), 'rc');
-    assert.equal(resolveDispatchDistTag('  '), 'rc');
+describe('planDispatchPublish', () => {
+  it('re-publishes a release under rc when the input is blank', () => {
+    for (const input of [undefined, '', '  ']) {
+      assert.deepEqual(planDispatchPublish('0.9.0', input), {
+        version: '0.9.0',
+        tag: 'rc',
+        release: true,
+      });
+    }
   });
 
-  it('passes another tag through', () => {
-    assert.equal(resolveDispatchDistTag('beta'), 'beta');
+  it('publishes under another tag without counting as a release', () => {
+    assert.deepEqual(planDispatchPublish('0.9.0', 'beta'), {
+      version: '0.9.0',
+      tag: 'beta',
+      release: false,
+    });
   });
 
   it('refuses latest, which only promotion moves', () => {
-    assert.throws(() => resolveDispatchDistTag('latest'), /cannot publish under "latest"/);
+    assert.throws(() => planDispatchPublish('0.9.0', 'latest'), /cannot publish under "latest"/);
+  });
+
+  it('refuses dev, which holds dev builds', () => {
+    assert.throws(() => planDispatchPublish('0.9.0', 'dev'), /cannot publish under "dev"/);
   });
 });

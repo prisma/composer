@@ -4,9 +4,10 @@ description: >-
   Cuts the next minor release of Prisma Composer: bumps the root
   package.json version, propagates it to every workspace package in lockstep,
   and opens a PR titled "chore(release): v<next-version>". When a maintainer
-  merges the PR, the `Publish to npm` workflow runs automatically and ships the
-  new version to npm under dist-tag `latest`, plus a matching GitHub Release
-  with auto-generated notes. Use when a maintainer asks to "cut the next minor",
+  merges the PR, the `Publish to npm` workflow runs automatically and publishes
+  the new version to npm under dist-tag `rc`, plus a matching GitHub Release
+  with auto-generated notes; users get it when a maintainer promotes it to
+  `latest`. Use when a maintainer asks to "cut the next minor",
   "bump to the next version", "open a release PR", or "prepare a publish PR".
 ---
 
@@ -59,9 +60,7 @@ undisturbed.
    gh pr create --base main --title "chore(release): v<version>" \
      --body "Release v<version>. Merging this triggers the Publish to npm workflow."
    ```
-5. **Hand off.** Tell the maintainer the PR is open and that **merging it** ships
-   `<version>` to npm under `latest` (via OIDC trusted publishing) and cuts a
-   GitHub Release with auto-generated notes. Do not merge it yourself unless asked.
+5. **Hand off.** Tell the maintainer the PR is open and that **merging it** publishes `<version>` to npm under `rc` (via OIDC trusted publishing) and cuts a GitHub Release with auto-generated notes. Users get the release only once a maintainer promotes it to `latest` with the `Promote to latest` workflow (versioning.md § Promote a release to `latest`). Do not merge it yourself unless asked.
 
 ## What this skill does NOT do
 

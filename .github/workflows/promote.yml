@@ -1,0 +1,65 @@
+name: Promote to latest
+
+# A release publishes under the npm dist-tag `rc` and never moves `latest`
+# (publish.yml). This workflow moves `latest` to a published release on every
+# package, then marks its GitHub Release as GitHub's latest release. See
+# docs/oss/versioning.md.
+#
+# npm trusted publishing covers `npm publish` only, not `npm dist-tag`, so a
+# real run needs an npm token. The repository keeps none: the promoter adds
+# the secret NPM_TOKEN to the `npm-promote` environment just before a run and
+# deletes it straight after. A dry run needs no token.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version to promote, e.g. 0.41.0"
+        required: true
+        type: string
+      dry-run:
+        description: "Dry-run only (check every package has the version; change nothing)."
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Move latest to the release
+    runs-on: ubuntu-latest
+    if: ${{ github.ref == 'refs/heads/main' }}
+    environment: npm-promote
+    permissions:
+      contents: write # Required to mark the GitHub Release as latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - uses: ./.github/actions/setup
+
+      - name: Promote packages (dry-run)
+        if: ${{ github.event.inputs.dry-run == 'true' }}
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: node scripts/promote-packages.ts --version "$VERSION" --dry-run
+
+      - name: Promote packages
+        if: ${{ github.event.inputs.dry-run != 'true' }}
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: node scripts/promote-packages.ts --version "$VERSION"
+
+      # The GitHub Release was created without GitHub's "Latest" mark
+      # (publish.yml); give it the mark now that npm `latest` is on it.
+      - name: Mark the GitHub Release as latest
+        if: ${{ github.event.inputs.dry-run != 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.event.inputs.version }}
+        run: gh release edit "v$VERSION" --latest

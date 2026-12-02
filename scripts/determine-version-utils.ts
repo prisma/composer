@@ -79,17 +79,20 @@ export interface PushPublishPlan {
 export const RELEASE_DIST_TAG = 'rc';
 
 /**
- * The dist-tag for a manual publish run: the input, or `rc` when blank.
- * `latest` is refused because a manual run is not how `latest` moves.
+ * The publish plan for a manual run: `<base>` under the input tag, or
+ * `rc` when blank. A run under `rc` re-publishes a release whose publish
+ * failed, so it counts as a release. `latest` is refused because promotion
+ * is how `latest` moves; `dev` is refused because a release version under
+ * `dev` would sit where dev builds belong.
  */
-export function resolveDispatchDistTag(input: string | undefined): string {
+export function planDispatchPublish(base: string, input: string | undefined): PushPublishPlan {
   const tag = input?.trim() || RELEASE_DIST_TAG;
-  if (tag === 'latest') {
+  if (tag === 'latest' || tag === 'dev') {
     throw new Error(
-      'A manual publish run cannot publish under "latest". Publish under "rc" and promote the release to "latest" (docs/oss/versioning.md).',
+      `A manual publish run cannot publish under "${tag}". Re-publish a release under "rc", and promote it to "latest" with the Promote to latest workflow (docs/oss/versioning.md).`,
     );
   }
-  return tag;
+  return { version: base, tag, release: tag === RELEASE_DIST_TAG };
 }
 
 /**

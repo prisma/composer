@@ -22,9 +22,9 @@
  *                          discovered by querying npm).
  * - `workflow_dispatch` → `<base>` (no suffix), dist-tag from
  *                          `INPUT_DIST_TAG` (defaults to `rc`; `latest`
- *                          is refused). Useful as a manual escape hatch
- *                          (re-publish after a transient failure, cut a
- *                          beta). A run under `rc` counts as a release.
+ *                          and `dev` are refused). The manual escape
+ *                          hatch: re-publish a release whose publish
+ *                          failed. A run under `rc` counts as a release.
  *
  * Outputs `version`, `tag`, `release` (whether the run publishes a
  * release) and `devVersion` (empty unless the push is a release bump)
@@ -38,9 +38,8 @@ import { dirname, join } from 'pathe';
 import type { PreviousVersionLookup } from './determine-version-utils.ts';
 import {
   assertCanonicalBase,
+  planDispatchPublish,
   planPushPublish,
-  RELEASE_DIST_TAG,
-  resolveDispatchDistTag,
 } from './determine-version-utils.ts';
 
 const PACKAGE_NAME = process.argv[2] ?? '@prisma/composer';
@@ -130,10 +129,7 @@ let result: VersionResult;
 
 switch (eventName) {
   case 'workflow_dispatch':
-    {
-      const tag = resolveDispatchDistTag(inputDistTag);
-      result = { version: baseVersion, tag, release: tag === RELEASE_DIST_TAG };
-    }
+    result = planDispatchPublish(baseVersion, inputDistTag);
     break;
 
   case 'push': {
