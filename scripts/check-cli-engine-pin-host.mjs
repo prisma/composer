@@ -119,11 +119,11 @@ export function checkHost({ hostManifestPath, workspacePackages }) {
       failures.push(`the installed prisma cannot find ${name}; run pnpm install.`);
       continue;
     }
-    const mismatched = declarers.filter(({ dir }) => packageDir(dir, name) !== hostCopy);
+    const mismatched = declarers
+      .map(({ name: declarer, dir }) => ({ declarer, copy: packageDir(dir, name) }))
+      .filter(({ copy }) => copy !== undefined && copy !== hostCopy);
     if (mismatched.length > 0) {
-      const copies = mismatched.map(
-        ({ name: declarer, dir }) => `${declarer} at ${packageDir(dir, name) ?? 'none'}`,
-      );
+      const copies = mismatched.map(({ declarer, copy }) => `${declarer} at ${copy}`);
       failures.push(
         `the host loads ${name} from ${hostCopy}, but workspace packages load different copies: ${copies.join(', ')}. ` +
           `The host was built on a different ${name} than the workspace pins; until a host release matches it, add a root pnpm override of ${name} to the workspace pin.`,

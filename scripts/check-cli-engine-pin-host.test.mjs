@@ -173,6 +173,26 @@ describe('checkHost', () => {
     );
   });
 
+  it('ignores a workspace package that names a shared package only as a peer and has no copy of it', () => {
+    healthyTree();
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'peer-only-')));
+    writeFileSync(
+      join(outside, 'package.json'),
+      JSON.stringify({ name: '@prisma/peer-only', peerDependencies: { [TOOLCHAIN]: '0.0.1' } }),
+    );
+
+    const failures = checkHost({
+      hostManifestPath: join(root, 'node_modules/prisma/package.json'),
+      workspacePackages: [
+        ...WORKSPACE_DEPENDENCIES.map((name) => ({ name, dir: join(root, workspaceDir(name)) })),
+        { name: '@prisma/peer-only', dir: outside },
+      ],
+    });
+    rmSync(outside, { recursive: true, force: true });
+
+    assert.deepEqual(failures, []);
+  });
+
   it('reports every failure together', () => {
     healthyTree();
     writePackage('node_modules/prisma/node_modules/@prisma/composer', { name: '@prisma/composer' });
