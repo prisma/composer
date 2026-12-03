@@ -15,10 +15,11 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkHost } from './check-cli-engine-pin-host.mjs';
 
 const ENGINE = '@prisma/cli-engine';
-const LIBRARIES = ['@prisma/composer', '@prisma/composer-prisma-cloud'];
+const TOOLCHAIN = '@prisma/orm-toolchain';
+const CLI = '@prisma/composer-cli';
+const WORKSPACE_DEPENDENCIES = [CLI, '@prisma/composer', '@prisma/composer-prisma-cloud'];
 
 let root;
-let cliDir;
 
 function write(relativePath, content) {
   const full = join(root, relativePath);
@@ -30,73 +31,52 @@ function writePackage(dir, manifest) {
   write(join(dir, 'package.json'), JSON.stringify(manifest));
 }
 
-/** A package that exports `./package.json`, the only path the checks resolve on it. */
-function writeEngine(dir) {
-  writePackage(dir, {
-    name: ENGINE,
-    version: '0.6.2',
-    exports: { './package.json': './package.json' },
-  });
-}
-
-/** The workspace family package; `built` controls whether dist/family.mjs exists. */
-function writeWorkspaceCli({ built }) {
-  writePackage('workspace/composer-cli', {
-    name: '@prisma/composer-cli',
-    exports: { './family': './dist/family.mjs' },
-  });
-  if (built) write('workspace/composer-cli/dist/family.mjs', 'export {};\n');
-}
-
-function linkWorkspaceCliAtRoot() {
-  mkdirSync(join(root, 'node_modules/@prisma'), { recursive: true });
-  symlinkSync(
-    join(root, 'workspace/composer-cli'),
-    join(root, 'node_modules/@prisma/composer-cli'),
-  );
-}
-
 function workspaceDir(name) {
-  return join(root, 'workspace', name.replace('@prisma/', ''));
+  return join('workspace', name.replace('@prisma/', ''));
 }
 
-/** A library package that exports `./package.json`, the only path the check resolves on it. */
-function writeLibrary(dir, name) {
-  writePackage(dir, { name, exports: { './package.json': './package.json' } });
+function writeWorkspacePackage(name, manifest = {}) {
+  writePackage(workspaceDir(name), { name, ...manifest });
+  mkdirSync(join(root, 'node_modules/@prisma'), { recursive: true });
+  symlinkSync(join(root, workspaceDir(name)), join(root, 'node_modules', name));
 }
 
-/** The workspace libraries, linked at the root as the root devDependencies link them. */
-function linkWorkspaceLibrariesAtRoot() {
-  for (const name of LIBRARIES) {
-    writeLibrary(join('workspace', name.replace('@prisma/', '')), name);
-    symlinkSync(workspaceDir(name), join(root, 'node_modules', name));
-  }
-}
-
-/** The healthy hoisted layout: host, engine and the family link all at the root. */
-function healthyTree() {
+function writeHost(dependencies) {
   writePackage('node_modules/prisma', {
     name: 'prisma',
     version: '8.0.0',
-    dependencies: { [ENGINE]: '0.6.1', '@prisma/composer-cli': '0.25.0' },
+    dependencies: Object.fromEntries(dependencies.map((name) => [name, '0.0.1'])),
   });
-  writeEngine('node_modules/@prisma/cli-engine');
-  writeWorkspaceCli({ built: true });
-  linkWorkspaceCliAtRoot();
-  linkWorkspaceLibrariesAtRoot();
+}
+
+/** The healthy hoisted layout: the host, the shared registry packages and the workspace links all at the root. */
+function healthyTree() {
+  writeHost([...WORKSPACE_DEPENDENCIES, ENGINE, TOOLCHAIN, 'execa']);
+  writePackage(`node_modules/${ENGINE}`, { name: ENGINE });
+  writePackage(`node_modules/${TOOLCHAIN}`, { name: TOOLCHAIN });
+  writeWorkspacePackage(CLI, {
+    exports: { './family': './dist/family.mjs' },
+    peerDependencies: { [ENGINE]: '0.0.1' },
+  });
+  write(join(workspaceDir(CLI), 'dist/family.mjs'), 'export {};\n');
+  writeWorkspacePackage('@prisma/composer');
+  writeWorkspacePackage('@prisma/composer-prisma-cloud', {
+    dependencies: { [TOOLCHAIN]: '0.0.1' },
+  });
 }
 
 function run() {
   return checkHost({
     hostManifestPath: join(root, 'node_modules/prisma/package.json'),
-    cliDir,
-    libraryDirs: Object.fromEntries(LIBRARIES.map((name) => [name, workspaceDir(name)])),
+    workspacePackages: WORKSPACE_DEPENDENCIES.map((name) => ({
+      name,
+      dir: join(root, workspaceDir(name)),
+    })),
   });
 }
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'cli-engine-pin-host-')));
-  cliDir = join(root, 'workspace/composer-cli');
 });
 
 afterEach(() => {
@@ -104,54 +84,16 @@ afterEach(() => {
 });
 
 describe('checkHost', () => {
-  it('passes when the host resolves the workspace family and both share one engine, whatever engine version the host declares', () => {
+  it('passes when every workspace dependency of the host is the workspace package and every shared package is one copy', () => {
     healthyTree();
 
     assert.deepEqual(run(), []);
   });
 
-  it('fails when the host resolves a registry copy of the family nested beside it', () => {
-    healthyTree();
-    writePackage('node_modules/prisma/node_modules/@prisma/composer-cli', {
-      name: '@prisma/composer-cli',
-      exports: { './family': './dist/family.mjs' },
-    });
-    write('node_modules/prisma/node_modules/@prisma/composer-cli/dist/family.mjs', 'export {};\n');
-
-    const [failure, ...rest] = run();
-
-    assert.equal(rest.length, 0);
-    assert.match(failure, /resolves @prisma\/composer-cli to .*node_modules\/prisma\/node_modules/);
-    assert.match(failure, /pnpm override/);
-  });
-
-  it('fails when the family cannot be resolved from the host, naming the override and the root link', () => {
-    healthyTree();
-    unlinkSync(join(root, 'node_modules/@prisma/composer-cli'));
-
-    const [failure, ...rest] = run();
-
-    assert.equal(rest.length, 0);
-    assert.match(failure, /cannot resolve @prisma\/composer-cli\/family/);
-    assert.match(
-      failure,
-      /pnpm override of @prisma\/composer-cli and its @prisma\/composer-cli devDependency/,
-    );
-  });
-
-  it('says to build the family first when the workspace package has no dist', () => {
-    healthyTree();
-    rmSync(join(cliDir, 'dist'), { recursive: true });
-
-    assert.deepEqual(run(), [
-      `${join(cliDir, 'dist/family.mjs')} does not exist: build @prisma/composer-cli first (pnpm turbo run build --filter=@prisma/composer-cli).`,
-    ]);
-  });
-
-  for (const name of LIBRARIES) {
+  for (const name of WORKSPACE_DEPENDENCIES) {
     it(`fails when the host resolves a registry copy of ${name} nested beside it`, () => {
       healthyTree();
-      writeLibrary(join('node_modules/prisma/node_modules', name), name);
+      writePackage(join('node_modules/prisma/node_modules', name), { name });
 
       const [failure, ...rest] = run();
 
@@ -160,26 +102,88 @@ describe('checkHost', () => {
       assert.match(failure, new RegExp(`pnpm override of ${name}`));
     });
 
-    it(`fails when ${name} cannot be resolved from the host`, () => {
+    it(`fails when ${name} cannot be found from the host`, () => {
       healthyTree();
       unlinkSync(join(root, 'node_modules', name));
 
       const [failure, ...rest] = run();
 
       assert.equal(rest.length, 0);
-      assert.match(failure, new RegExp(`cannot resolve ${name} `));
+      assert.match(failure, new RegExp(`cannot find ${name}\\.`));
       assert.match(failure, new RegExp(`its ${name} devDependency`));
     });
   }
 
+  it('fails for a workspace package the host newly depends on that has no override', () => {
+    healthyTree();
+    writeHost([...WORKSPACE_DEPENDENCIES, ENGINE, TOOLCHAIN, '@prisma/composer-new-target']);
+    writePackage('workspace/composer-new-target', { name: '@prisma/composer-new-target' });
+    writePackage('node_modules/prisma/node_modules/@prisma/composer-new-target', {
+      name: '@prisma/composer-new-target',
+    });
+
+    const failures = checkHost({
+      hostManifestPath: join(root, 'node_modules/prisma/package.json'),
+      workspacePackages: [...WORKSPACE_DEPENDENCIES, '@prisma/composer-new-target'].map((name) => ({
+        name,
+        dir: join(root, workspaceDir(name)),
+      })),
+    });
+
+    assert.equal(failures.length, 1);
+    assert.match(
+      failures[0],
+      /resolves @prisma\/composer-new-target to .*node_modules\/prisma\/node_modules/,
+    );
+  });
+
+  it('says to build the family first when the workspace package has no dist', () => {
+    healthyTree();
+    rmSync(join(root, workspaceDir(CLI), 'dist'), { recursive: true });
+
+    assert.deepEqual(run(), [
+      `${join(root, workspaceDir(CLI), 'dist/family.mjs')} does not exist: build ${CLI} first (pnpm turbo run build --filter=${CLI}).`,
+    ]);
+  });
+
   it('fails when the host and the family load different copies of the engine', () => {
     healthyTree();
-    writeEngine('node_modules/prisma/node_modules/@prisma/cli-engine');
+    writePackage(`node_modules/prisma/node_modules/${ENGINE}`, { name: ENGINE });
 
     const [failure, ...rest] = run();
 
     assert.equal(rest.length, 0);
-    assert.match(failure, /different copies of @prisma\/cli-engine/);
+    assert.match(
+      failure,
+      /loads @prisma\/cli-engine from .*, but workspace packages load different copies: @prisma\/composer-cli at /,
+    );
     assert.match(failure, /root pnpm override of @prisma\/cli-engine/);
+  });
+
+  it('fails when the host and a workspace package load different copies of an ORM package', () => {
+    healthyTree();
+    writePackage(`node_modules/prisma/node_modules/${TOOLCHAIN}`, { name: TOOLCHAIN });
+
+    const [failure, ...rest] = run();
+
+    assert.equal(rest.length, 0);
+    assert.match(
+      failure,
+      /loads @prisma\/orm-toolchain from .*, but workspace packages load different copies: @prisma\/composer-prisma-cloud at /,
+    );
+  });
+
+  it('reports every failure together', () => {
+    healthyTree();
+    writePackage('node_modules/prisma/node_modules/@prisma/composer', { name: '@prisma/composer' });
+    unlinkSync(join(root, 'node_modules/@prisma/composer-prisma-cloud'));
+    writePackage(`node_modules/prisma/node_modules/${ENGINE}`, { name: ENGINE });
+
+    const failures = run();
+
+    assert.equal(failures.length, 3);
+    assert.match(failures.join('\n'), /resolves @prisma\/composer to /);
+    assert.match(failures.join('\n'), /cannot find @prisma\/composer-prisma-cloud\./);
+    assert.match(failures.join('\n'), /loads @prisma\/cli-engine from /);
   });
 });

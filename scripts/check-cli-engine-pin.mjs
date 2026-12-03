@@ -50,16 +50,19 @@
 //   copy the scan cannot detect.
 //
 //   The workspace's host. The examples and CI run the published `prisma`
-//   host (pinned once, in the pnpm catalog), and root pnpm overrides point
-//   its `@prisma/composer-cli`, `@prisma/composer` and
-//   `@prisma/composer-prisma-cloud` at the workspace packages; the host's own
-//   deploy code imports the last two. This script checks that the installed
-//   host really resolves all three to the workspace and that the host and the
-//   family resolve the same engine copy, because a drifted override leaves CI
-//   green while it tests the registry's packages, loads two copies of
-//   `@prisma/composer` in one process, and two engine copies break every
-//   cross-package instanceof. It compares resolved
-//   copies, not declared versions: see check-cli-engine-pin-host.mjs.
+//   host, pinned once in the pnpm catalog. Root pnpm overrides point each
+//   workspace package the host depends on (`@prisma/composer-cli`,
+//   `@prisma/composer`, `@prisma/composer-prisma-cloud`) at the workspace.
+//   This script checks that the installed host resolves every workspace
+//   package in its `dependencies` to the workspace, and that every other
+//   `@prisma/*` package it shares with the workspace (the engine, the ORM
+//   packages) is one copy. A drifted override makes the host run the
+//   registry's command family while CI stays green, and loads a second
+//   `@prisma/composer` into the host's process. Two copies of the engine or
+//   the ORM break every cross-package instanceof. The check proves where the
+//   packages resolve; no test here runs the host's own deploy path. It
+//   compares resolved copies, not declared versions: see
+//   check-cli-engine-pin-host.mjs.
 //
 // Requires both public packages to be built (`pnpm turbo run build
 // --filter=@prisma/composer --filter=@prisma/composer-cli`) and the
@@ -179,18 +182,17 @@ if (hostManifestPath !== undefined) {
     host.version === hostVersion,
     `the installed prisma is ${host.version}, but the catalog pins ${hostVersion}; run pnpm install.`,
   );
-  const hostFailures = checkHost({
-    hostManifestPath,
-    cliDir,
-    libraryDirs: {
-      '@prisma/composer': libraryDir,
-      '@prisma/composer-prisma-cloud': join(repoRoot, 'packages/9-public/composer-prisma-cloud'),
-    },
-  });
+  const workspacePackages = JSON.parse(
+    execFileSync('pnpm', ['-r', 'ls', '--depth', '-1', '--json'], {
+      cwd: repoRoot,
+      encoding: 'utf-8',
+    }),
+  ).map(({ name, path }) => ({ name, dir: path }));
+  const hostFailures = checkHost({ hostManifestPath, workspacePackages });
   for (const failure of hostFailures) require_(false, failure);
   if (hostFailures.length === 0) {
     process.stderr.write(
-      `prisma@${host.version} resolves the workspace's Composer packages and shares ${ENGINE} with the family\n`,
+      `prisma@${host.version} resolves the workspace's packages and shares one copy of each @prisma package with the workspace\n`,
     );
   }
 }

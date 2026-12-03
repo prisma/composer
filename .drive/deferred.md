@@ -379,3 +379,7 @@ Each needs a change to the Prisma Cloud Management API.
 # Skills sync at the workspace root — deferred at review (2026-12-03, PR #484)
 
 - **Auth module README, Composer 0.34.0 upgrade note:** it runs `prisma skills sync` "from the app's root" and then `node .agents/skills/prisma-8/...`. With `prisma` 8.0.0-rc.38 or later in a monorepo, the sync writes the copy at the workspace root, so that path does not exist from the app's folder. Say "from the workspace root". Found in the review of prisma/composer#484.
+
+# prisma host 8.0.0-rc.39 move — deferred at review (2026-12-04)
+
+- **Nothing in this repository's CI runs the host's deploy path for a folder with no Composer config.** Since `prisma` 8.0.0-rc.39 that path uses Composer's authoring and control API: `defineConfig` from `@prisma/composer/config`, `node()` and `compute()` in a generated `service.ts`, `@prisma/composer/node/control`, `@prisma/composer-prisma-cloud/control` and `composerSection.validate` from `@prisma/composer-cli/family`. The root overrides make the host load the workspace's copies, and `check:cli-engine-pin` proves where they resolve, but a breaking change to those surfaces passes CI here and breaks the next host release. Origin: drive code review of the rc.39 move. Reason to wait: running the host's deploy path needs a design of its own (a fixture project, and whether it deploys or stops before the network), and the host's code lives in the prisma CLI repository.
