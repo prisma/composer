@@ -20,7 +20,7 @@
     "@prisma/orm-postgres": "8.0.0-rc.28",
     "@prisma/orm-target-postgres": "8.0.0-rc.28",
     "@prisma/orm-toolchain": "8.0.0-rc.28",
-    "arktype": "^2.2.3",
+    "arktype": "^2.2.10",
     "hono": "^4.12.31",
     "pg": "8.22.0",
     "temporal-polyfill": "1.0.8"

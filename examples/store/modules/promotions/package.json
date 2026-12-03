@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@store/catalog": "workspace:0.41.2",
-    "arktype": "^2.2.3"
+    "arktype": "^2.2.10"
   },
   "peerDependencies": {
     "@prisma/composer": "workspace:0.41.2",
