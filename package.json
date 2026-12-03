@@ -41,6 +41,7 @@
     "@clack/prompts": "^1.7.0",
     "@prisma/composer": "workspace:0.41.2",
     "@prisma/composer-cli": "workspace:0.41.2",
+    "@prisma/composer-prisma-cloud": "workspace:0.41.2",
     "dependency-cruiser": "^17.4.3",
     "husky": "^9.1.7",
     "lint-staged": "^17.0.7",
@@ -52,9 +53,10 @@
   },
   "pnpm": {
     "overrides": {
+      "@prisma/composer": "workspace:*",
       "@prisma/composer-cli": "workspace:*",
-      "@prisma/cli-engine": "0.10.4",
-      "prisma>@prisma/orm-toolchain": "8.0.0-rc.28"
+      "@prisma/composer-prisma-cloud": "workspace:*",
+      "@prisma/cli-engine": "0.10.4"
     },
     "onlyBuiltDependencies": [
       "prisma",
