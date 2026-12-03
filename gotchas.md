@@ -36,7 +36,7 @@ The capture workflow is the Ignite `product-record-gotcha` skill.
 - [prisma dev fetches its implementation at run time — a broken @prisma/cli-dev publish fails every cold-cache invocation, regardless of the pinned CLI version](#prisma-dev-fetches-its-implementation-at-run-time--a-broken-prismacli-dev-publish-fails-every-cold-cache-invocation-regardless-of-the-pinned-cli-version)
 - [prisma dev shares one Postgres session across all connections — a restarted Bun.SQL client crash-loops on 42P05](#prisma-dev-shares-one-postgres-session-across-all-connections--a-restarted-bunsql-client-crash-loops-on-42p05)
 - [A default-export Bun server never starts on Compute — call `Bun.serve()` explicitly](#a-default-export-bun-server-never-starts-on-compute--call-bunserve-explicitly)
-- [In this repository the published prisma host runs the workspace family only through a pnpm override plus a root devDependency](#in-this-repository-the-published-prisma-host-runs-the-workspace-family-only-through-a-pnpm-override-plus-a-root-devdependency)
+- [In this repository the published prisma host runs the workspace's Composer packages only through pnpm overrides plus root devDependencies](#in-this-repository-the-published-prisma-host-runs-the-workspaces-composer-packages-only-through-pnpm-overrides-plus-root-devdependencies)
 
 ---
 
@@ -658,7 +658,7 @@ Consumers then see `Unable to connect` / `ConnectionRefused` on the service's RP
 
 ---
 
-## In this repository the published prisma host runs the workspace family only through a pnpm override plus a root devDependency
+## In this repository the published prisma host runs the workspace's Composer packages only through pnpm overrides plus root devDependencies
 
 **Filed upstream:** not applicable (workspace mechanics)
 **Product:** the `prisma` host (`prisma@8.0.0-rc.19`) installed with pnpm's `node-linker=hoisted`
@@ -666,13 +666,13 @@ Consumers then see `Unable to connect` / `ConnectionRefused` on the service's RP
 
 **Symptom.** Without both root entries below, one of two things happens. Either `prisma` fails at start with `Cannot find module '@prisma/composer-cli/family'`, or, worse, it starts and runs the registry's `@prisma/composer-cli` instead of the workspace package, so CI tests the last release of the family and stays green.
 
-**Cause.** The published `prisma` pins an exact `@prisma/composer-cli` from the registry. Two entries in the root `package.json` redirect it:
+**Cause.** The published `prisma` pins an exact `@prisma/composer-cli` from the registry. Since `prisma@8.0.0-rc.39` it also pins `@prisma/composer` and `@prisma/composer-prisma-cloud`, which its own deploy code imports. Two entries in the root `package.json` redirect each of the three:
 
-- `pnpm.overrides["@prisma/composer-cli"] = "workspace:*"` makes the host depend on the workspace package. Without it, pnpm installs the registry version beside the host.
-- The root devDependency on `@prisma/composer-cli` puts that package's link in the root `node_modules`. The hoisted linker places `prisma` in the root `node_modules` but does not create the overridden link beside it (`node_modules/prisma/node_modules/@prisma/` stays empty), so the host finds the family only by walking up to the root.
+- `pnpm.overrides["<package>"] = "workspace:*"` makes the host depend on the workspace package. Without it, pnpm installs the registry version beside the host, and for `@prisma/composer` that is a second copy in the same process.
+- The root devDependency on the package puts its link in the root `node_modules`. The hoisted linker places `prisma` in the root `node_modules` but does not create the overridden link beside it (`node_modules/prisma/node_modules/@prisma/` stays empty), so the host finds the family only by walking up to the root.
 
 The examples also declare `@prisma/composer-cli` as a devDependency, so CI's filtered build (`turbo run build --filter <example>...`) builds the family dist the host loads.
 
 The same layout is why package scripts run `bun ../../node_modules/.bin/prisma`: the hoisted linker links bins of hoisted packages only into the root `node_modules/.bin`.
 
-**Guard.** `pnpm check:cli-engine-pin` resolves `@prisma/composer-cli/family` from the installed host and fails unless it is the workspace package, and fails unless the host and the family share one `@prisma/cli-engine`. The host version lives once, in the `catalog` of `pnpm-workspace.yaml`.
+**Guard.** `pnpm check:cli-engine-pin` resolves `@prisma/composer-cli/family`, `@prisma/composer` and `@prisma/composer-prisma-cloud` from the installed host and fails unless each is the workspace package, and fails unless the host and the family share one `@prisma/cli-engine`. The host version lives once, in the `catalog` of `pnpm-workspace.yaml`.

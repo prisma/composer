@@ -50,12 +50,15 @@
 //   copy the scan cannot detect.
 //
 //   The workspace's host. The examples and CI run the published `prisma`
-//   host (pinned once, in the pnpm catalog), and a root pnpm override points
-//   its `@prisma/composer-cli` at the workspace package. This script checks
-//   that the installed host really resolves the workspace family and that
-//   the host and the family resolve the same engine copy, because a drifted
-//   override leaves CI green while it tests the registry's family, and two
-//   engine copies break every cross-package instanceof. It compares resolved
+//   host (pinned once, in the pnpm catalog), and root pnpm overrides point
+//   its `@prisma/composer-cli`, `@prisma/composer` and
+//   `@prisma/composer-prisma-cloud` at the workspace packages; the host's own
+//   deploy code imports the last two. This script checks that the installed
+//   host really resolves all three to the workspace and that the host and the
+//   family resolve the same engine copy, because a drifted override leaves CI
+//   green while it tests the registry's packages, loads two copies of
+//   `@prisma/composer` in one process, and two engine copies break every
+//   cross-package instanceof. It compares resolved
 //   copies, not declared versions: see check-cli-engine-pin-host.mjs.
 //
 // Requires both public packages to be built (`pnpm turbo run build
@@ -176,11 +179,18 @@ if (hostManifestPath !== undefined) {
     host.version === hostVersion,
     `the installed prisma is ${host.version}, but the catalog pins ${hostVersion}; run pnpm install.`,
   );
-  const hostFailures = checkHost({ hostManifestPath, cliDir });
+  const hostFailures = checkHost({
+    hostManifestPath,
+    cliDir,
+    libraryDirs: {
+      '@prisma/composer': libraryDir,
+      '@prisma/composer-prisma-cloud': join(repoRoot, 'packages/9-public/composer-prisma-cloud'),
+    },
+  });
   for (const failure of hostFailures) require_(false, failure);
   if (hostFailures.length === 0) {
     process.stderr.write(
-      `prisma@${host.version} resolves the workspace family and shares ${ENGINE} with it\n`,
+      `prisma@${host.version} resolves the workspace's Composer packages and shares ${ENGINE} with the family\n`,
     );
   }
 }

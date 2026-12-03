@@ -1,7 +1,8 @@
 /**
  * The host half of scripts/check-cli-engine-pin.mjs: the installed `prisma`
- * host must run the workspace's command family, and the host and the family
- * must load one copy of `@prisma/cli-engine`.
+ * host must run the workspace's command family and load the workspace's
+ * `@prisma/composer` and `@prisma/composer-prisma-cloud`, and the host and the
+ * family must load one copy of `@prisma/cli-engine`.
  *
  * It compares resolved copies, not declared versions. The release order is
  * engine, then Composer, then the host, so between releases the published
@@ -15,8 +16,8 @@ import { join, sep } from 'node:path';
 
 const ENGINE = '@prisma/cli-engine';
 const FAMILY = '@prisma/composer-cli/family';
-const OVERRIDE_HINT =
-  "Check the root package.json's pnpm override and its @prisma/composer-cli devDependency (gotchas.md).";
+const overrideHint = (name) =>
+  `Check the root package.json's pnpm override of ${name} and its ${name} devDependency (gotchas.md).`;
 
 function firstLine(error) {
   return (error instanceof Error ? error.message : String(error)).split('\n')[0];
@@ -27,14 +28,38 @@ function realResolve(fromFile, specifier) {
   return realpathSync(createRequire(fromFile).resolve(specifier));
 }
 
+function isInside(file, dir) {
+  return file.startsWith(realpathSync(dir) + sep);
+}
+
 /**
  * Every failure for the host at `hostManifestPath` against the workspace
- * family package at `cliDir`; an empty list when both hold.
+ * family package at `cliDir` and the workspace libraries in `libraryDirs`
+ * (package name to directory); an empty list when all hold.
  */
-export function checkHost({ hostManifestPath, cliDir }) {
+export function checkHost({ hostManifestPath, cliDir, libraryDirs }) {
+  const failures = [];
+  for (const [name, dir] of Object.entries(libraryDirs)) {
+    let resolved;
+    try {
+      resolved = realResolve(hostManifestPath, `${name}/package.json`);
+    } catch (error) {
+      failures.push(
+        `the installed prisma cannot resolve ${name} (${firstLine(error)}). ${overrideHint(name)}`,
+      );
+      continue;
+    }
+    if (!isInside(resolved, dir)) {
+      failures.push(
+        `the installed prisma resolves ${name} to ${resolved}, not to the workspace package. ${overrideHint(name)}`,
+      );
+    }
+  }
+
   const familyEntry = join(cliDir, 'dist/family.mjs');
   if (!existsSync(familyEntry)) {
     return [
+      ...failures,
       `${familyEntry} does not exist: build @prisma/composer-cli first (pnpm turbo run build --filter=@prisma/composer-cli).`,
     ];
   }
@@ -44,22 +69,24 @@ export function checkHost({ hostManifestPath, cliDir }) {
     family = realResolve(hostManifestPath, FAMILY);
   } catch (error) {
     return [
-      `the installed prisma cannot resolve ${FAMILY} (${firstLine(error)}). ${OVERRIDE_HINT}`,
+      ...failures,
+      `the installed prisma cannot resolve ${FAMILY} (${firstLine(error)}). ${overrideHint('@prisma/composer-cli')}`,
     ];
   }
-  if (!family.startsWith(realpathSync(cliDir) + sep)) {
+  if (!isInside(family, cliDir)) {
     return [
-      `the installed prisma resolves @prisma/composer-cli to ${family}, not to the workspace package. ${OVERRIDE_HINT}`,
+      ...failures,
+      `the installed prisma resolves @prisma/composer-cli to ${family}, not to the workspace package. ${overrideHint('@prisma/composer-cli')}`,
     ];
   }
 
   const hostEngine = realResolve(hostManifestPath, `${ENGINE}/package.json`);
   const familyEngine = realResolve(family, `${ENGINE}/package.json`);
   if (hostEngine !== familyEngine) {
-    return [
+    failures.push(
       `the host and the family load different copies of ${ENGINE}: ${hostEngine} and ${familyEngine}. ` +
         `The host declares a different engine than the workspace pins; during a tandem release, add a root pnpm override of ${ENGINE} to the workspace pin.`,
-    ];
+    );
   }
-  return [];
+  return failures;
 }
