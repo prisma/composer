@@ -369,7 +369,7 @@ type ContractBase = Omit<
       readonly id: 'auth';
       readonly kind: 'extension';
       readonly targetId: 'postgres';
-      readonly version: '0.41.1';
+      readonly version: '0.41.2';
     };
   };
   readonly meta: {};
