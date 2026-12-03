@@ -77,6 +77,8 @@ binary (a production install with no dev dependencies) from failing:
 }
 ```
 
+In a monorepo (a pnpm, npm or Yarn workspace), put the hook in the `package.json` at the workspace root (the directory with `pnpm-workspace.yaml`, or the `package.json` that lists `workspaces`), not in a workspace package's: hooks in several packages run at the same time and can leave the skill copy at the root missing a file. The root's sync installs the skills of every workspace package. List `prisma` there as a dev dependency, at the version your packages use, so the root's hook can find the command. If `prisma` warns with `SKILLS.MEMBER_LEFTOVER`, a workspace package still has something an earlier `prisma` put there: move the hook to the root, and delete the other files the warning names, such as old skill copies.
+
 Those copies are derived from your lockfile, like `node_modules` — gitignore
 them rather than committing them.
 

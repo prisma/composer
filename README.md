@@ -35,10 +35,7 @@ pnpm add -D prisma
 pnpm prisma skills sync
 ```
 
-That's the whole setup — and because the skill travelled in the tarball, it
-describes the exact version you installed. Add
-`"postinstall": "prisma skills sync || exit 0"` to your `package.json` and
-every upgrade brings the matching skill with it.
+That's the whole setup — and because the skill travelled in the tarball, it describes the exact version you installed. Add `"postinstall": "prisma skills sync || exit 0"` to your `package.json` and every upgrade brings the matching skill with it. In a monorepo, the hook goes in the workspace root's `package.json`; see [Getting started](docs/guides/getting-started.md#1-project-setup).
 
 Your agent now knows the entire API and arrives
 prepped with the **building blocks** it can snap together — ready-made
