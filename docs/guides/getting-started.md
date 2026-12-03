@@ -77,7 +77,7 @@ binary (a production install with no dev dependencies) from failing:
 }
 ```
 
-In a workspace, put the hook in the workspace root's `package.json`, not in a member's, and list `prisma` there as a dev dependency at the same version your packages use. The root's sync installs the skills of every member's packages. Hooks in several members run at the same time and can delete each other's copies, so `prisma` warns about a member's hook with `SKILLS.MEMBER_LEFTOVER`.
+In a workspace, put the hook in the `package.json` at the workspace root (the directory with `pnpm-workspace.yaml`, or the `package.json` that lists `workspaces`), not in a workspace package's. List `prisma` there as a dev dependency, at the version your packages use, so the root's hook can find the command. The root's sync installs the skills of every workspace package. If `prisma` warns with `SKILLS.MEMBER_LEFTOVER`, a workspace package still has the hook: move it to the root. Hooks in several packages run at the same time and can leave a copy incomplete.
 
 Those copies are derived from your lockfile, like `node_modules` — gitignore
 them rather than committing them.
