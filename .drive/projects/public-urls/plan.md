@@ -26,16 +26,12 @@ Already done or running: the upstream Alchemy fix that lets a custom domain atta
 
 ## Increment 3. A Composer author declares a hostname before DNS, and it goes live on its own
 
-**Started.** Status on 2026-11-18:
-- **Platform slice 3 is in production** (prisma/pdp-control-plane#5924, 2026-11-06).
-- **The platform has since shipped more:**
-  - the Console's workspace Domains pages (its slice 4a);
-  - the emails before and after a hostname stops serving (its slice 4);
-  - a RoutingUrl and a domain ownership for every custom domain made on today's page and routes (its slice 4b, prisma/pdp-control-plane#6041);
-  - the backfill script for existing custom domains (prisma/pdp-control-plane#6063). The backfill has not run in production.
+**Started.** Status on 2026-12-04, checked against GitHub and the platform's plan on `main`:
+- **The platform side is done.** Slices 3 to 7d are merged and in production, including the backfill of existing custom domains (2026-11-17, 248 RoutingUrls), hostnames following promote and rollback (slice 5), today's Console page and routes on RoutingUrls (slice 6), `error.code` on refusals (6c), `createDomainOwnership` only when asked and the `no_domain_ownership` state (6h, prisma/pdp-control-plane#6153), and the Console's full hostname and domain ownership pages (7).
 - **The apex fix is in.** `RoutingUrls.md` now says an apex uses ALIAS, ANAME or a flattened CNAME.
-- **U2 is built and reviewed on the bot's forks, and held.** It waits for platform slice 8, as Will decided.
-- **P2 has not started.**
+- **U2's Distilled half has merged:** alchemy-run/distilled#1348 and #1508 (2026-11-26).
+- **U2's Alchemy half, alchemy-run/alchemy#3529, is ready for review** at `689f5ada` since 2026-11-30. No maintainer has reviewed it and its CI has not run, because a maintainer must approve runs from a fork. Alchemy released `2.0.0-beta.88` on 2026-12-03 without it; Composer pins `beta.87`.
+- **P2 has not started.** Its spec is written while #3529 waits.
 
 - **Platform slice 3. Hostnames through the API.** Create, check, update and delete a hostname for a service through the Management API, before its DNS exists. A hostname is pending until every condition is met, and active once a covering domain ownership is verified and Foundry has registered the custom domain and issued its certificate. Nothing is sent to Foundry for a pending hostname whose domain ownership is not verified. Create and update take `createDomainOwnership`, default `true`: the route also creates an `unverified` domain ownership for the exact hostname when no verified one covers it. Alchemy's `Prisma.RoutingUrl` always sends it and defaults it to `false`, so Composer's lowering passes `createDomainOwnership: true`. A deploy before DNS then gets the domain ownership with its hostname; the domain ownership belongs to the workspace, and Composer neither records nor deletes it. Check never creates anything. Ownership is met under a `verified` domain ownership, or, for a hostname that is already active, under an `expiring` one; becoming active needs `verified`. When no covering domain ownership keeps the hostname serving any more, it goes back to pending and its custom domain is removed. `syncRoutingUrl` runs on the sync queue slice 2 built. prisma/pdp-control-plane#5889 merged and deployed on 2026-11-06 before the slice: domain ownership statuses are now `unverified`, `verified` and `expiring`, and the API carries `expiresAt`. A verified domain ownership whose TXT record a lookup no longer finds becomes `expiring` for 30 days. Its active hostnames keep serving, but no new hostname starts serving under it. If the record is found again it becomes `verified`; if it is still missing at the first lookup at or after `expiresAt`, it becomes `unverified` and its hostnames stop. A lookup that finds another workspace's value makes it `unverified` at once. The slice is in progress on the branch `feat/routing-urls-through-the-api`, which folds in #5868 and #5870. The rest of what this increment used to hold moves to later platform slices: existing custom domains onto RoutingUrls, with the backfill, the expiry email, the daily recheck of expiring domain ownerships and the "stopped serving" email (slice 4); hostnames following the live deployment (slice 5); today's Console page and routes reading RoutingUrls (slice 6); the alerts and runbook (slice 9). In slice 4, a custom domain attached before the TXT check shipped on 24 October 2026 gets an already-active RoutingUrl and, unless a verified domain ownership covers it, an `expiring` domain ownership with `expiresAt` 30 days after the backfill. It keeps serving while the workspace publishes the TXT record.
 - **U2. The Alchemy RoutingUrl resource.** Create with no DNS, read conditions and the records to publish, update hostname or service, delete; found by `logicalId`; adopts a live row on the same service with the same hostname and no `logicalId` by writing the `logicalId` on it; refuses to change the hostname of a row that is serving to one that cannot serve yet, naming both hostnames and the records to publish, unless the platform refuses that update itself (design note 12). Written to Alchemy's own testing conventions with live credentials confirmed before dispatch, and released. Builds on platform slice 3 deployed.
@@ -44,7 +40,7 @@ Already done or running: the upstream Alchemy fix that lets a custom domain atta
 
 ## Increment 4. A Console user proves a domain and manages hostnames, behind a feature flag, then the old page goes
 
-**Started.** The workspace Domains pages merged in prisma/pdp-control-plane#5933, behind an experimental feature. The service page's hostname section and the cutover are not started.
+**Done on the platform, except retiring the old routes.** Platform slice 7 (prisma/pdp-control-plane#6178) is in production since 2026-11-27 with no experimental feature: a page per Branch and per service, add, edit, Check and delete, and the workspace's domain ownerships. The old routes' deprecation (platform slice 6d) and removal (slice 11) follow the order in "When the deprecation of the old routes can merge" below.
 
 The platform's slice 7, owned by Søren from the platform's Console brief: the Domains page in workspace settings and the service page's hostname section, built in Storybook from the start and wired to the domain ownership and hostname interactors after platform slice 6; then the cutover that removes the existing domains page and deprecates the old routes.
 
@@ -72,14 +68,13 @@ The platform's slice 7, owned by Søren from the platform's Console brief: the D
 
 | Work | Who | Starts when |
 | --- | --- | --- |
-| C1, P1, platform slices 0 to 3, 4a, 4 and 4b | done | merged |
-| platform slice 4c (run the backfill) | the platform session; Will approves each production write | being built; the backfill has not run |
-| platform slices 5, 6 and 9 | the platform session | in that order, after 4c |
-| U2 built and reviewed | done | held on the bot's forks |
-| platform slice 8's API half (`prisma.build` as a RoutingUrl, and the error codes) | the platform session | can start any time; not scheduled |
-| U2's two upstream pull requests | the agent Will assigns, from [brief.md](slices/u2-routing-url-resource/brief.md); Will opens them | platform slice 8's API half has shipped |
-| P2 | not assigned | U2 is released |
-| platform slice 7 (service page, cutover) and slice 10 (public docs) | slice 7: Søren with the platform session; slice 10: the platform session | platform slice 6 has merged |
+| C1, P1, platform slices 0 to 7d | done | merged and in production |
+| platform slice 9 (alerts and runbook) | the platform session | planned |
+| U2: alchemy-run/distilled#1348 and #1508 | done | merged 2026-11-26 |
+| U2: alchemy-run/alchemy#3529 | the Alchemy session in `/Users/wmadden/Projects/alchemy-run/alchemy-3529`; a maintainer reviews and merges | ready for review since 2026-11-30; waits for a maintainer |
+| platform slice 8's API half (`prisma.build` as a RoutingUrl) | the platform session | can start any time; not scheduled |
+| P2 | the public-urls orchestrator | spec now; build once #3529 is in an Alchemy release |
+| platform slice 10 (public docs) | the platform session | planned |
 | P3 | not assigned | platform slice 8's API half has shipped |
 | Mark the old custom domain routes deprecated in the platform's spec (the draft prisma/pdp-control-plane#6143) | Will says when it merges | the Alchemy providers no longer call those routes; see below |
 
@@ -92,7 +87,7 @@ Distilled's Prisma converter skips every operation the spec marks deprecated (`p
 1. alchemy-run/distilled#1348 (merged 2026-11-26) and alchemy-run/distilled#1508 (merged 2026-11-26) are done. alchemy-run/alchemy#3529 merges, and Alchemy releases. A session in an Alchemy checkout brought #3529 in line with Alchemy's conventions (see the skill `upstream-alchemy-distilled`). It has been ready for review since 2026-11-30, at tip `689f5ada`. No pin commit is needed, because Alchemy's `main` already pins a Distilled commit that includes #1508. It waits on a maintainer to approve the fork's CI run and to review it.
 2. Composer lowers a named hostname to `Prisma.RoutingUrl` (P2) and releases.
 3. A second Alchemy pull request deletes `Prisma.CustomDomain` and the five old operations of Alchemy's own client. After it, nothing in Alchemy calls the old routes.
-4. prisma/pdp-control-plane#6143 merges, with its removal date reset as its description says. Its own description also waits for a `prisma` CLI release that contains prisma/prisma-cli#400.
+4. prisma/pdp-control-plane#6143 merges, with its removal date reset as its description says. Its own description also waits for a `prisma` CLI release that contains prisma/prisma-cli#400; that is met, since `8.0.0-rc.35` (2026-11-23) contains it and npm `latest` is later.
 5. The platform removes the routes on that date.
 
 ## Close-out
