@@ -37,6 +37,8 @@ with it:
 }
 ```
 
+In a workspace, put the hook in the workspace root's `package.json`, not in a member's, and list `prisma` there as a dev dependency at the same version your packages use. The root's sync installs the skills of every member's packages. Hooks in several members run at the same time and can delete each other's copies, so `prisma` warns about a member's hook with `SKILLS.MEMBER_LEFTOVER`.
+
 The version you read is then always the version you installed: the skill's
 frontmatter carries `metadata.library: "@prisma/composer"` and a
 `metadata.library_version` stamped by the release that built the tarball

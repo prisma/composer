@@ -38,7 +38,7 @@ pnpm prisma skills sync
 That's the whole setup — and because the skill travelled in the tarball, it
 describes the exact version you installed. Add
 `"postinstall": "prisma skills sync || exit 0"` to your `package.json` and
-every upgrade brings the matching skill with it.
+every upgrade brings the matching skill with it. In a workspace, put the hook in the workspace root's `package.json`, not in a member's, and list `prisma` there as a dev dependency at the same version your packages use. The root's sync installs the skills of every member's packages. Hooks in several members run at the same time and can delete each other's copies, so `prisma` warns about a member's hook with `SKILLS.MEMBER_LEFTOVER`.
 
 Your agent now knows the entire API and arrives
 prepped with the **building blocks** it can snap together — ready-made
