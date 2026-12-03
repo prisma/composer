@@ -160,6 +160,15 @@ describe('checkHost', () => {
     assert.match(failure, /root pnpm override of @prisma\/cli-engine/);
   });
 
+  it('fails when a shared package the host depends on is not installed', () => {
+    healthyTree();
+    rmSync(join(root, 'node_modules', ENGINE), { recursive: true, force: true });
+
+    assert.deepEqual(run(), [
+      'the installed prisma cannot find @prisma/cli-engine; run pnpm install.',
+    ]);
+  });
+
   it('fails when the host and a workspace package load different copies of an ORM package', () => {
     healthyTree();
     writePackage(`node_modules/prisma/node_modules/${TOOLCHAIN}`, { name: TOOLCHAIN });
