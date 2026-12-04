@@ -25,8 +25,8 @@ import {
 export interface DevConvergeJob {
   /** The `prisma.config.ts` that declares the `composer` section. Absolute. */
   readonly configFile: string;
-  /** The entry module. Absolute. */
-  readonly entry: string;
+  /** The entry module. Absolute. `undefined` when the root is the `app` field of the `composer` section. */
+  readonly entry: string | undefined;
   /** Where the app's own `@prisma/composer` resolves from. */
   readonly appDir: string;
   readonly cwd: string;
@@ -46,6 +46,8 @@ export interface DevConvergeJob {
   readonly nodeAddresses: readonly string[];
   /** The value reads of the graph the session started with. */
   readonly valueReads: ValueReadsSnapshot;
+  /** The section's fingerprint at the session's first converge; `undefined` for that converge. */
+  readonly sectionFingerprint: string | undefined;
 }
 
 /** Where a dev converge reports what happens while it runs. */
@@ -61,13 +63,17 @@ export interface DevConvergeReport {
  * `error`: a structured error stopped it before it began, as its envelope.
  * `value-reads-changed`: the app now reads other platform variables than the session prepared
  * for, so nothing was converged.
+ * `config-changed`: the `composer` section changed in more than its `app`, so nothing was converged.
  */
 export type DevConvergeResult =
   | {
       readonly kind: 'outcome';
       readonly outcome: ConvergeOutcome;
       readonly appFiles: readonly string[];
+      /** The fingerprint of the section this converge imported. */
+      readonly sectionFingerprint?: string;
     }
+  | { readonly kind: 'config-changed'; readonly appFiles: readonly string[] }
   | {
       readonly kind: 'error';
       readonly error: CliErrorEnvelope;
@@ -112,6 +118,22 @@ export function thrownResult(error: unknown, appFiles: readonly string[] = []): 
     : { kind: 'outcome', outcome: { kind: 'failed', reasons: [failureReasonOf(error)] }, appFiles };
 }
 
+/**
+ * What a running session depends on in the `composer` section, other than `app`, as text: the
+ * extensions' ids, the state store's extension, the entry and each adapter's source. Comparing it
+ * across converges tells an edit to the app from one to the rest of the section. An option an
+ * extension or adapter captures in a closure is not in it.
+ */
+export function sectionFingerprint(config: PrismaAppConfig): string {
+  return JSON.stringify({
+    extensions: config.extensions.map((extension) => extension.id),
+    state: config.state.extension,
+    entry: config.entry,
+    config: config.config?.map(String),
+    secrets: config.secrets?.map(String),
+  });
+}
+
 function containersOf(
   job: DevConvergeJob,
   resolved: Awaited<ReturnType<typeof resolveLocalTargets>>,
@@ -136,6 +158,10 @@ export async function convergeDevJob(
   signal: AbortSignal | undefined,
 ): Promise<DevConvergeResult> {
   try {
+    const fingerprint = sectionFingerprint(app.config);
+    if (job.sectionFingerprint !== undefined && job.sectionFingerprint !== fingerprint) {
+      return { kind: 'config-changed', appFiles: app.appFiles };
+    }
     const graph = Load(app.root, {
       id: job.name,
       environment: { name: job.environment },
@@ -175,7 +201,7 @@ export async function convergeDevJob(
       onEvent: report.onEvent,
       output: report.output,
     });
-    return { kind: 'outcome', outcome, appFiles: app.appFiles };
+    return { kind: 'outcome', outcome, appFiles: app.appFiles, sectionFingerprint: fingerprint };
   } catch (error) {
     return thrownResult(error, app.appFiles);
   }

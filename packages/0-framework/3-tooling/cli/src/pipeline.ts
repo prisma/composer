@@ -34,7 +34,7 @@ import {
   configFileMissing,
   entryMissing,
 } from './composer-config.ts';
-import { type LoadedEntry, loadEntry } from './load-entry.ts';
+import { type LoadedEntry, loadEntry, loadSectionApp } from './load-entry.ts';
 import { credentialLookingValues, SecretRedaction, valuesUnderSecretsKeys } from './redaction.ts';
 import { validateRegistryCoverage } from './validate-coverage.ts';
 
@@ -135,6 +135,21 @@ export function resolveEntryPath(
 }
 
 /**
+ * Imports the app's root with the runtime's own loader: the entry module, or, when the section holds
+ * the root as `app` and no override names an entry, prisma.config.ts itself. The section `value` the
+ * CLI engine loaded is never the root that deploys, so deploy and dev read the app the same way.
+ */
+function loadApp(
+  override: string | undefined,
+  source: ComposerConfigSource,
+  cwd: string,
+): Promise<LoadedEntry> {
+  if (override === undefined && source.value.app !== undefined) return loadSectionApp(source.file);
+  const resolved = resolveEntryPath(override, source, cwd);
+  return loadEntry(resolved.path, cwd, resolved.fix);
+}
+
+/**
  * The pipeline's front — entry load and name resolution —
  * WITHOUT Load, coverage, or assemble. `log` needs only who the app is (its
  * config and resolved name) to reach the already-running local instance; it
@@ -149,8 +164,7 @@ export async function resolveAppIdentity(
 ): Promise<AppIdentity> {
   const checked = checkConfigSource(config, cwd);
   const { value } = checked;
-  const resolved = resolveEntryPath(entry, checked, cwd);
-  const entryModule = await loadEntry(resolved.path, cwd, resolved.fix);
+  const entryModule = await loadApp(entry, checked, cwd);
   const name = overrideName ?? entryModule.root.name;
   if (name.length === 0) {
     throw new CliStructuredError('COMPOSE.NAME_MISSING', 'The root node has no name.', {
@@ -179,9 +193,8 @@ export async function runPipeline(
   const configSource = checkConfigSource(source, cwd);
   const config = configSource.value;
 
-  // 1. Import the entry module; its default export must be the app's root.
-  const resolved = resolveEntryPath(entry, configSource, cwd);
-  const entryModule = await loadEntry(resolved.path, cwd, resolved.fix);
+  // 1. Import the app's root.
+  const entryModule = await loadApp(entry, configSource, cwd);
 
   // 2. Resolve the name. It is the root's address, so Load needs it (ADR-0057).
   const name = overrideName ?? entryModule.root.name;

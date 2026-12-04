@@ -37,7 +37,7 @@ export interface LogInput {
    * `log` reads only the section; it takes the same input as the other operations so a host builds it once.
    */
   readonly config: ComposerConfigSource;
-  /** The entry module, resolved against `cwd`. Overrides the `entry` in `config`; without either the operation fails with `CONFIG.ENTRY_MISSING`. */
+  /** The entry module, resolved against `cwd`. Overrides the `app` or `entry` in `config`; without any of them the operation fails with `CONFIG.ENTRY_MISSING`. */
   readonly entry?: string | undefined;
   readonly name?: string | undefined;
   /** The environment whose local copy to read. Defaults to `dev`. */

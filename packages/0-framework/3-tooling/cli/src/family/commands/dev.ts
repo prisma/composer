@@ -129,7 +129,7 @@ function reportDevEvent(
         report({
           kind: 'message',
           severity: 'warn',
-          text: `${event.file} changed. Restart dev to apply it; rebuilds are paused until then.`,
+          text: `The extensions, state, entry or adapters in ${event.file} changed. Restart dev to apply them; rebuilds are paused until then.`,
         });
         return;
 

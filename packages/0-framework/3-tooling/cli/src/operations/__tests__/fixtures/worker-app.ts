@@ -3,7 +3,8 @@
  * has one extension that lowers a resource by appending the resource's
  * `label` and the working directory to `seen.txt`; the config imports a
  * sibling `.ts` file by a `.js` specifier. The entry takes the label from
- * `label.ts` and provisions a service that deploys nothing. Its
+ * `label.ts` and provisions a service that deploys nothing. The config can
+ * hold that root as `app` instead. Its
  * `@prisma/composer` install re-exports this package's own converge entry
  * from source.
  */
@@ -27,7 +28,8 @@ export const record = (line: string): void =>
   fs.appendFileSync(path.join(process.cwd(), 'seen.txt'), line + '\\n');
 `;
 
-const CONFIG = `import { log } from 'node:console';
+const CONFIG = `IMPORT_APP
+import { log } from 'node:console';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as Effect from ${url('effect/Effect')};
@@ -103,6 +105,7 @@ const bundle = { dir: path.join(path.dirname(fileURLToPath(import.meta.url)), 'd
 
 export default {
   composer: {
+    APP_FIELD
     extensions: [
       {
         id: 'fixture-extension',
@@ -119,11 +122,32 @@ export default {
         }),
       },
       { id: 'fixture-build', nodes: { node: { kind: 'build', assemble: async () => bundle } } },
+      EXTRA_EXTENSION
     ],
     state: { extension: 'fixture-extension', create: () => Layer.empty },
   },
 };
 `;
+
+export interface ConfigShape {
+  /** Whether the `composer` section holds the root as `app`, imported from `module.ts`, in place of an entry. */
+  readonly appInConfig?: boolean;
+  /** Whether the section lists one more extension. */
+  readonly extraExtension?: boolean;
+}
+
+/** The config's source. */
+export function configSource(shape: ConfigShape = {}): string {
+  return CONFIG.replace(
+    'IMPORT_APP',
+    shape.appInConfig === true ? "import app from './module.ts';" : '',
+  )
+    .replace('APP_FIELD', shape.appInConfig === true ? 'app,' : '')
+    .replace(
+      'EXTRA_EXTENSION',
+      shape.extraExtension === true ? "{ id: 'fixture-extra', nodes: {} }," : '',
+    );
+}
 
 export interface EntryShape {
   /** The resources, each with `label.ts`'s label. */
@@ -169,13 +193,15 @@ export interface WorkerApp {
   readonly configFile: string;
   readonly entry: string;
   readonly labelFile: string;
+  /** Whether the config holds the root as `app`. */
+  readonly appInConfig: boolean;
   /** Sets the label the next converge's import reads. */
   label(label: string): void;
   /** The lines the lowering appended to `seen.txt`. */
   seen(): readonly string[];
 }
 
-export function makeWorkerApp(label = 'v1'): WorkerApp {
+export function makeWorkerApp(label = 'v1', config: ConfigShape = {}): WorkerApp {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'composer-dev-worker-')));
   fs.writeFileSync(
     path.join(dir, 'package.json'),
@@ -206,7 +232,7 @@ export function makeWorkerApp(label = 'v1'): WorkerApp {
   );
   fs.writeFileSync(path.join(dir, 'record.ts'), RECORD);
   const configFile = path.join(dir, 'prisma.config.ts');
-  fs.writeFileSync(configFile, CONFIG);
+  fs.writeFileSync(configFile, configSource(config));
   const entry = path.join(dir, 'module.ts');
   fs.writeFileSync(entry, entrySource());
   const labelFile = path.join(dir, 'label.ts');
@@ -215,6 +241,7 @@ export function makeWorkerApp(label = 'v1'): WorkerApp {
     configFile,
     entry,
     labelFile,
+    appInConfig: config.appInConfig === true,
     label: (next) => fs.writeFileSync(labelFile, `export const label = ${JSON.stringify(next)};\n`),
     seen: () => {
       const file = path.join(dir, 'seen.txt');
@@ -229,7 +256,7 @@ export function makeWorkerApp(label = 'v1'): WorkerApp {
 export function jobFor(app: WorkerApp, cwd: string = app.dir): DevConvergeJob {
   return {
     configFile: app.configFile,
-    entry: app.entry,
+    entry: app.appInConfig ? undefined : app.entry,
     appDir: app.dir,
     cwd,
     name: 'shop',
@@ -244,5 +271,6 @@ export function jobFor(app: WorkerApp, cwd: string = app.dir): DevConvergeJob {
     namedSecrets: {},
     nodeAddresses: ['shop', 'shop.thing', 'shop.web'],
     valueReads: { reads: [], props: {} },
+    sectionFingerprint: undefined,
   };
 }

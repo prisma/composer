@@ -30,7 +30,7 @@ export interface DeployInput {
    * Composer's configuration: the `composer` section of `prisma.config.ts` and that file. The operation does not look for a config file; it refuses a section the CLI would refuse, before any work starts.
    */
   readonly config: ComposerConfigSource;
-  /** The entry module, resolved against `cwd`. Overrides the `entry` in `config`; without either the operation fails with `CONFIG.ENTRY_MISSING`. */
+  /** The entry module, resolved against `cwd`. Overrides the `app` or `entry` in `config`; without any of them the operation fails with `CONFIG.ENTRY_MISSING`. */
   readonly entry?: string | undefined;
   /** Override the root node's name (the `--name` flag's slot). */
   readonly name?: string | undefined;

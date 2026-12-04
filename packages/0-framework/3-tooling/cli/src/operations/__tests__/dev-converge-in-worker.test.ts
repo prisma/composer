@@ -16,7 +16,14 @@ import { holdingConvergeProcess } from '../../converge-process.ts';
 import { type DevEvent, devWithDeps } from '../dev.ts';
 import type { DevConvergeReport, DevConvergeResult } from '../dev-converge.ts';
 import { runDevConvergeInWorker, runDevConvergeInWorkerWith } from '../dev-converge-in-worker.ts';
-import { entrySource, jobFor, makeWorkerApp, type WorkerApp } from './fixtures/worker-app.ts';
+import {
+  type ConfigShape,
+  configSource,
+  entrySource,
+  jobFor,
+  makeWorkerApp,
+  type WorkerApp,
+} from './fixtures/worker-app.ts';
 
 const apps: WorkerApp[] = [];
 const links: string[] = [];
@@ -25,8 +32,8 @@ afterEach(() => {
   for (const link of links.splice(0)) fs.rmSync(link, { force: true });
 });
 
-function workerApp(label?: string): WorkerApp {
-  const app = makeWorkerApp(label);
+function workerApp(label?: string, config?: ConfigShape): WorkerApp {
+  const app = makeWorkerApp(label, config);
   apps.push(app);
   return app;
 }
@@ -61,6 +68,36 @@ describe.skipIf(process.platform === 'win32')('a dev converge in a worker thread
     expect(app.seen()).toEqual([`v1 ${app.dir}`, `v2 ${app.dir}`]);
     expect(app.dir).not.toBe(before);
     expect(process.cwd()).toBe(before);
+  }, 60_000);
+
+  test('with the root in the config, imports it from the config as it is now, and reports the files the config loaded', async () => {
+    const app = workerApp('v1', { appInConfig: true });
+
+    const first = await runDevConvergeInWorker(jobFor(app), quiet);
+    app.label('v2');
+    const second = await converge(jobFor(app), quiet);
+
+    expect(outcomeOf(first)).toEqual({ kind: 'applied' });
+    expect(second).toEqual({ kind: 'applied' });
+    expect(app.seen()).toEqual([`v1 ${app.dir}`, `v2 ${app.dir}`]);
+    expect(first.appFiles).toEqual(
+      expect.arrayContaining([app.configFile, app.entry, app.labelFile]),
+    );
+  }, 60_000);
+
+  test('a converge whose config lists other extensions than the first converge saw does not converge', async () => {
+    const app = workerApp('v1', { appInConfig: true });
+
+    const first = await runDevConvergeInWorker(jobFor(app), quiet);
+    if (first.kind !== 'outcome') throw new Error(`expected a converge, got ${first.kind}`);
+    fs.writeFileSync(app.configFile, configSource({ appInConfig: true, extraExtension: true }));
+    const second = await runDevConvergeInWorker(
+      { ...jobFor(app), sectionFingerprint: first.sectionFingerprint },
+      quiet,
+    );
+
+    expect(second.kind).toBe('config-changed');
+    expect(app.seen()).toEqual([`v1 ${app.dir}`]);
   }, 60_000);
 
   test('under Node too, with a config that imports a sibling .ts file by a .js specifier, and an import of a missing extensionless file that names the file to create', () => {
@@ -300,7 +337,7 @@ async function devSession(
   const start = await devWithDeps(
     {
       config: { value: composer, file: app.configFile },
-      entry: app.entry,
+      entry: app.appInConfig ? undefined : app.entry,
       cwd: input.cwd ?? app.dir,
       onEvent: (event) => void events.push(event),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
@@ -588,5 +625,74 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
         'The app now has a node added or removed. A running `prisma dev` keeps the nodes it started with, so restart `prisma dev` to apply the change.',
       reasons: [{ tag: 'GraphChangedError' }],
     });
+  }, 60_000);
+
+  test('with the root in the config, an edit to the config, or to a file it imports, rebuilds and applies', async () => {
+    const app = workerApp('v1', { appInConfig: true });
+    const events: DevEvent[] = [];
+
+    const { session, change, watched } = await devSession(app, events);
+    const watchedAtStart = [app.configFile, app.entry, app.labelFile].map((f) => watched.has(f));
+    app.label('v2');
+    change(app.labelFile);
+    await waitUntil(() => countOf(events, 'ready') === 2);
+    fs.writeFileSync(
+      app.entry,
+      entrySource().replace(
+        "appRoot('shop', ({ provision }) => {",
+        "appRoot('shop', ({ provision }) => {\n  // edited",
+      ),
+    );
+    change(app.entry);
+    await waitUntil(() => countOf(events, 'ready') === 3);
+    fs.writeFileSync(app.configFile, `${configSource({ appInConfig: true })}\n// edited\n`);
+    change(app.configFile);
+    await waitUntil(() => countOf(events, 'ready') === 4);
+    await session.stop();
+
+    expect(watchedAtStart).toEqual([true, true, true]);
+    expect(countOf(events, 'config-changed')).toBe(0);
+    expect(app.seen()).toEqual([
+      `v1 ${app.dir}`,
+      `v2 ${app.dir}`,
+      `v2 ${app.dir}`,
+      `v2 ${app.dir}`,
+    ]);
+  }, 60_000);
+
+  for (const appInConfig of [true, false]) {
+    test(`${appInConfig ? 'with the root in the config' : 'with an entry'}, an edit to the extensions is reported, does not converge, and pauses rebuilds`, async () => {
+      const app = workerApp('v1', { appInConfig });
+      const events: DevEvent[] = [];
+
+      const { session, change } = await devSession(app, events);
+      fs.writeFileSync(app.configFile, configSource({ appInConfig, extraExtension: true }));
+      change(app.configFile);
+      await waitUntil(() => countOf(events, 'config-changed') === 1);
+      app.label('v2');
+      change(app.labelFile);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await session.stop();
+
+      expect(events.filter((event) => event.kind === 'config-changed')).toEqual([
+        { kind: 'config-changed', file: app.configFile },
+      ]);
+      expect(app.seen()).toEqual([`v1 ${app.dir}`]);
+    }, 60_000);
+  }
+
+  test('with an entry, an edit to the config that keeps its extensions, state and adapters rebuilds', async () => {
+    const app = workerApp('v1');
+    const events: DevEvent[] = [];
+
+    const { session, change } = await devSession(app, events);
+    fs.writeFileSync(app.configFile, `${configSource()}\n// edited\n`);
+    app.label('v2');
+    change(app.configFile);
+    await waitUntil(() => countOf(events, 'ready') === 2);
+    await session.stop();
+
+    expect(countOf(events, 'config-changed')).toBe(0);
+    expect(app.seen()).toEqual([`v1 ${app.dir}`, `v2 ${app.dir}`]);
   }, 60_000);
 });

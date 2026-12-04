@@ -8,7 +8,6 @@
  * import from dev.ts: this module's static graph transitively loads alchemy's
  * provider tree, so the control entry must never import it statically.
  */
-import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -155,15 +154,6 @@ function assertDevServersSupported(
         node.extension,
       );
     }
-  }
-}
-
-/** The file's content hash; undefined when it cannot be read, which counts as a change. */
-function contentHash(file: string): string | undefined {
-  try {
-    return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  } catch {
-    return undefined;
   }
 }
 
@@ -388,6 +378,7 @@ async function executeDevInner(
     const config = pipeline.configSource.value;
     definitionFiles = [
       ...new Set([
+        pipeline.configSource.file,
         ...pipeline.entryModule.files,
         ...authoringModuleTargets(pipeline.entryModule.path, graph).flatMap(
           (target) => target.paths,
@@ -490,6 +481,7 @@ async function executeDevInner(
   const redact = (text: string): string => redaction.redact(text);
   const runDevConverge = deps.runDevConverge ?? runDevConvergeInWorker;
   const startReads = valueReadsSnapshot(pipeline.graph);
+  let startFingerprint: string | undefined;
   const steps = stepTracker<DevStep>(
     (step) => (step.name === 'converge' ? step.id : `${step.converge}:${step.resourceId}`),
     emit,
@@ -533,7 +525,7 @@ async function executeDevInner(
       return await runDevConverge(
         {
           configFile: current.configSource.file,
-          entry: current.entryModule.path,
+          entry: current.entryModule.from === 'entry' ? current.entryModule.path : undefined,
           appDir: path.dirname(current.configSource.file),
           cwd,
           name: current.name,
@@ -555,6 +547,7 @@ async function executeDevInner(
           namedSecrets: namedSecrets(current),
           nodeAddresses: nodeAddresses(pipeline.graph),
           valueReads: startReads,
+          sectionFingerprint: startFingerprint,
         },
         {
           onEvent: (event) =>
@@ -649,6 +642,9 @@ async function executeDevInner(
       ),
     );
   }
+  if (firstResult.kind === 'config-changed') {
+    throw new InternalError('the first dev converge has no section fingerprint to compare with');
+  }
   if (firstResult.kind === 'error') {
     await stopStartedServices();
     return notOk(
@@ -665,6 +661,7 @@ async function executeDevInner(
     );
   }
   const first = firstResult.outcome;
+  startFingerprint = firstResult.sectionFingerprint;
   if (first.kind === 'interrupted') {
     await stopStartedServices();
     return notOk(
@@ -714,7 +711,6 @@ async function executeDevInner(
   const attachments: LocalTargetAttachment[] = [...attachmentsById.values()];
   const started: LocalTargetAttachment[] = [];
   let watch: WatchHandle | undefined;
-  let configWatch: WatchHandle | undefined;
   // Ends the inline following of dev servers' output when the session stops.
   const following = new AbortController();
   const stopBeforeExit = (): void => {
@@ -810,26 +806,10 @@ async function executeDevInner(
     const onWatchError = (error: unknown): void =>
       emit({ kind: 'watch-error', message: failureMessage(error) });
     const configFile = pipeline.configSource.file;
-    const startedConfig = contentHash(configFile);
     let configChanged = false;
     let valuesChanged = false;
     let readsChanged = false;
-    // Read on every event, not only from the config watcher: a build watch
-    // on a directory that contains the file can fire first.
-    const paused = (): boolean => {
-      if (valuesChanged || readsChanged) return true;
-      if (configChanged || contentHash(configFile) !== startedConfig) {
-        configChanged = true;
-        emit({ kind: 'config-changed', file: configFile });
-        return true;
-      }
-      return false;
-    };
-    configWatch = watchFiles(
-      [{ address: configFile, paths: [configFile] }],
-      () => void paused(),
-      onWatchError,
-    );
+    const paused = (): boolean => configChanged || valuesChanged || readsChanged;
     // The whole rebuild is inside one try/catch: it runs fire-and-forget, so
     // anything escaping it would be an unhandled rejection killing the
     // process — the exact opposite of "a converge failure keeps the running
@@ -856,6 +836,11 @@ async function executeDevInner(
           converging = undefined;
         });
         watchNewAppFiles(result.appFiles);
+        if (result.kind === 'config-changed') {
+          if (!configChanged) emit({ kind: 'config-changed', file: configFile });
+          configChanged = true;
+          return;
+        }
         if (result.kind === 'value-reads-changed') {
           if (!readsChanged) emit({ kind: 'value-reads-changed', ...result.change });
           readsChanged = true;
@@ -916,8 +901,7 @@ async function executeDevInner(
     // A rebuild finishing before the OS-level watches attach would otherwise
     // be missed entirely — wait until watching is real before handing over.
     const startedWatch = watch;
-    const startedConfigWatch = configWatch;
-    await Promise.all([watch.ready, configWatch.ready]);
+    await watch.ready;
 
     let resolveClosed: () => void = () => undefined;
     const closed = new Promise<void>((resolve) => {
@@ -931,7 +915,6 @@ async function executeDevInner(
         stopController.abort();
         following.abort();
         startedWatch.stop();
-        startedConfigWatch.stop();
         for (const later of laterWatches) later.stop();
         input.signal?.removeEventListener('abort', stopOnAbort);
         void (async () => {
@@ -971,7 +954,6 @@ async function executeDevInner(
     following.abort();
     process.off('exit', stopBeforeExit);
     watch?.stop();
-    configWatch?.stop();
     await Promise.all(started.map((a) => a.stopApp().catch(() => undefined)));
     if (CliStructuredError.is(error)) return notOk(error);
     throw error;
