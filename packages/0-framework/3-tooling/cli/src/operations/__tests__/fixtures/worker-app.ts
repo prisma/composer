@@ -132,17 +132,29 @@ export default {
 export interface ConfigShape {
   /** Whether the `composer` section holds the root as `app`, imported from `module.ts`, in place of an entry. */
   readonly appInConfig?: boolean;
+  /** Writes the root inline in the config, as `app`, with this label in place of `label.ts`'s. */
+  readonly inlineLabel?: string;
   /** Whether the section lists one more extension. */
   readonly extraExtension?: boolean;
 }
 
 /** The config's source. */
 export function configSource(shape: ConfigShape = {}): string {
+  const inline =
+    shape.inlineLabel === undefined
+      ? undefined
+      : entrySource()
+          .replace(
+            "import { label } from './label.ts';",
+            `const label = ${JSON.stringify(shape.inlineLabel)};`,
+          )
+          .replace('export default appRoot(', 'const app = appRoot(');
+  const holdsApp = shape.appInConfig === true || inline !== undefined;
   return CONFIG.replace(
     'IMPORT_APP',
-    shape.appInConfig === true ? "import app from './module.ts';" : '',
+    inline ?? (shape.appInConfig === true ? "import app from './module.ts';" : ''),
   )
-    .replace('APP_FIELD', shape.appInConfig === true ? 'app,' : '')
+    .replace('APP_FIELD', holdsApp ? 'app,' : '')
     .replace(
       'EXTRA_EXTENSION',
       shape.extraExtension === true ? "{ id: 'fixture-extra', nodes: {} }," : '',
@@ -195,6 +207,8 @@ export interface WorkerApp {
   readonly labelFile: string;
   /** Whether the config holds the root as `app`. */
   readonly appInConfig: boolean;
+  /** The file the root is written in: `module.ts`, or the config for an inline root. */
+  readonly rootFile: string;
   /** Sets the label the next converge's import reads. */
   label(label: string): void;
   /** The lines the lowering appended to `seen.txt`. */
@@ -241,7 +255,8 @@ export function makeWorkerApp(label = 'v1', config: ConfigShape = {}): WorkerApp
     configFile,
     entry,
     labelFile,
-    appInConfig: config.appInConfig === true,
+    appInConfig: config.appInConfig === true || config.inlineLabel !== undefined,
+    rootFile: config.inlineLabel === undefined ? entry : configFile,
     label: (next) => fs.writeFileSync(labelFile, `export const label = ${JSON.stringify(next)};\n`),
     seen: () => {
       const file = path.join(dir, 'seen.txt');
@@ -271,6 +286,16 @@ export function jobFor(app: WorkerApp, cwd: string = app.dir): DevConvergeJob {
     namedSecrets: {},
     nodeAddresses: ['shop', 'shop.thing', 'shop.web'],
     valueReads: { reads: [], props: {} },
+    builds: {
+      'shop.web': {
+        object: {
+          extension: 'fixture-build',
+          type: 'node',
+          module: pathToFileURL(fs.realpathSync(app.rootFile)).href,
+          entry: 'dist/server.js',
+        },
+      },
+    },
     sectionFingerprint: undefined,
   };
 }

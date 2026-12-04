@@ -327,19 +327,22 @@ describe('deploy()', () => {
     expect(result.value.summary).toBeUndefined();
   });
 
-  test('a config holding the app deploys the root a native import of the config holds, not the section value it was handed', async () => {
+  test('a config holding the app deploys the root a native import of the config holds', async () => {
     const app = makeAppDir('from-config');
     fs.writeFileSync(
       path.join(app.dir, 'prisma.config.ts'),
       "import app from './service.ts';\nexport default { composer: { app } };\n",
     );
-    const handed = (await import(pathToFileURL(makeAppDir('handed').entryPath).href)).default;
+    const handed = (await import(pathToFileURL(app.entryPath).href)).default;
     const requests: ConvergeRequest[] = [];
 
     const result = await silently(() =>
       deployWithDeps(
         {
-          config: composerConfig({ ...fakeConfig(), app: handed }),
+          config: {
+            value: { ...fakeConfig(), app: handed },
+            file: path.join(app.dir, 'prisma.config.ts'),
+          },
           environment: 'ci-7',
           cwd: app.dir,
         },
@@ -353,6 +356,39 @@ describe('deploy()', () => {
 
     if (!result.ok) throw result.failure;
     expect(requests[0]?.stack.stackName).toBe('from-config');
+  });
+
+  test('a section handed in whose root is named differently from the one the config holds is refused, and nothing converges', async () => {
+    const app = makeAppDir('from-config');
+    fs.writeFileSync(
+      path.join(app.dir, 'prisma.config.ts'),
+      "import app from './service.ts';\nexport default { composer: { app } };\n",
+    );
+    const handed = (await import(pathToFileURL(makeAppDir('handed').entryPath).href)).default;
+    const requests: ConvergeRequest[] = [];
+
+    const result = await silently(() =>
+      deployWithDeps(
+        {
+          config: {
+            value: { ...fakeConfig(), app: handed },
+            file: path.join(app.dir, 'prisma.config.ts'),
+          },
+          environment: 'ci-7',
+          cwd: app.dir,
+        },
+        {
+          runAssembler: fakeAssembler,
+          appConvergeEntry: appConvergeEntry(recordingConverge(requests)),
+          credentials: { workspaceId: 'ws_handler', client: {} },
+        },
+      ),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('unreachable');
+    expect(result.failure.code).toBe('CONFIG.APP_MISMATCH');
+    expect(requests).toEqual([]);
   });
 
   test('an entry built with module() deploys as an appRoot() entry does', async () => {
@@ -2874,7 +2910,7 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
             return APPLIED;
           }),
           watch: (targets, onChange) => {
-            if (!targets.some((t) => t.paths.includes(path.join(app.dir, 'prisma.config.ts')))) {
+            if (targets.some((t) => t.paths.includes(path.join(app.dir, 'built.txt')))) {
               buildChange = onChange;
             }
             return { ready: Promise.resolve(), stop: () => undefined };

@@ -39,7 +39,7 @@ export type DevEvent =
   | { readonly kind: 'rebuild-failed'; readonly message: string }
   /** The file watcher itself errored (EMFILE, a vanished directory); the session keeps running. */
   | { readonly kind: 'watch-error'; readonly message: string }
-  /** The `composer` section changed in more than its `app`: its extensions, state store, entry or adapters. The session keeps the config it started with and stops rebuilding until it is restarted. */
+  /** `prisma.config.ts` changed, or a file it imports changed the section's extensions, state store, entry or adapters. The session keeps the config it started with and stops rebuilding until it is restarted. */
   | { readonly kind: 'config-changed'; readonly file: string }
   /** What the `config` or `secrets` adapters return changed since the session started. The session keeps the values it started with and stops rebuilding until it is restarted. */
   | { readonly kind: 'values-changed' }
@@ -75,7 +75,7 @@ export type DevEvent =
 
 export interface DevInput {
   /**
-   * Composer's configuration: the `composer` section of `prisma.config.ts` and that file. The operation does not look for a config file; it refuses a section the CLI would refuse, before any work starts.
+   * Composer's configuration: the `composer` section of `prisma.config.ts` and that file. The operation does not look for a config file; it refuses a section the CLI would refuse, before any work starts. When the section holds `app`, the root is read from a native import of `file`, and a root whose name differs from `value.app`'s is refused with `CONFIG.APP_MISMATCH`.
    */
   readonly config: ComposerConfigSource;
   /** The entry module, resolved against `cwd`. Overrides the `app` or `entry` in `config`; without any of them the operation fails with `CONFIG.ENTRY_MISSING`. */

@@ -4,8 +4,16 @@
  * default runs it in a new worker thread (`dev-converge-in-worker.ts`), so each
  * converge imports the app's definition files as they are on disk.
  */
-import { type AppConfigurationRead, type AppRootNode, Load, type ModuleNode } from '@internal/core';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  type AppConfigurationRead,
+  type AppRootNode,
+  type Graph,
+  Load,
+  type ModuleNode,
+} from '@internal/core';
 import type { ContainerInstance, PrismaAppConfig } from '@internal/core/config';
+import { comparableProps } from '@internal/core/deploy';
 import { resolveLocalTargets } from '@internal/core/local-target';
 import { type CliErrorEnvelope, CliStructuredError } from '@internal/foundation/errors';
 import type { AppConvergeEntry } from '../app-converge.ts';
@@ -46,6 +54,8 @@ export interface DevConvergeJob {
   readonly nodeAddresses: readonly string[];
   /** The value reads of the graph the session started with. */
   readonly valueReads: ValueReadsSnapshot;
+  /** Each service's build declaration in the graph the bundles were assembled from, by address. */
+  readonly builds: Readonly<Record<string, unknown>>;
   /** The section's fingerprint at the session's first converge; `undefined` for that converge. */
   readonly sectionFingerprint: string | undefined;
 }
@@ -118,12 +128,7 @@ export function thrownResult(error: unknown, appFiles: readonly string[] = []): 
     : { kind: 'outcome', outcome: { kind: 'failed', reasons: [failureReasonOf(error)] }, appFiles };
 }
 
-/**
- * What a running session depends on in the `composer` section, other than `app`, as text: the
- * extensions' ids, the state store's extension, the entry and each adapter's source. Comparing it
- * across converges tells an edit to the app from one to the rest of the section. An option an
- * extension or adapter captures in a closure is not in it.
- */
+/** Options captured inside a factory call are not compared. */
 export function sectionFingerprint(config: PrismaAppConfig): string {
   return JSON.stringify({
     extensions: config.extensions.map((extension) => extension.id),
@@ -132,6 +137,26 @@ export function sectionFingerprint(config: PrismaAppConfig): string {
     config: config.config?.map(String),
     secrets: config.secrets?.map(String),
   });
+}
+
+/** Each service's build declaration, by address, as data a worker thread can receive. */
+export function buildsSnapshot(graph: Graph): Record<string, unknown> {
+  return Object.fromEntries(
+    graph.nodes.flatMap(({ id, node }) =>
+      node.kind === 'service' ? [[id, comparableProps(node.build)]] : [],
+    ),
+  );
+}
+
+function buildChanged(started: Readonly<Record<string, unknown>>, now: Record<string, unknown>) {
+  const changed = Object.keys(now).filter(
+    (address) => !isDeepStrictEqual(started[address], now[address]),
+  );
+  return new CliStructuredError(
+    'DEV.BUILD_CHANGED',
+    `The build of ${changed.map((address) => `"${address}"`).join(', ')} changed. A running \`prisma dev\` assembles each service from the build it started with, so restart \`prisma dev\` to apply the change.`,
+    { fix: 'Restart `prisma dev`.' },
+  );
 }
 
 function containersOf(
@@ -167,6 +192,8 @@ export async function convergeDevJob(
       environment: { name: job.environment },
       appConfigurationRead: job.appConfigurationRead,
     });
+    const builds = buildsSnapshot(graph);
+    if (!isDeepStrictEqual(job.builds, builds)) throw buildChanged(job.builds, builds);
     const change = valueReadsChange(job.valueReads, valueReadsSnapshot(graph));
     if (change !== undefined) {
       return { kind: 'value-reads-changed', change, appFiles: app.appFiles };

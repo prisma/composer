@@ -181,16 +181,30 @@ describe('loadSectionApp()', () => {
     );
   });
 
-  test('a section whose `app` is not an app root is COMPOSE.ENTRY_EXPORT_INVALID, naming the config', async () => {
+  test('a section whose `app` is not an app root is COMPOSE.CONFIG_EXPORT_INVALID, naming the config', async () => {
     const configFile = fixture(path.join('section-not-root', 'prisma.config.ts'));
 
     const error: unknown = await loadSectionApp(configFile).catch((e: unknown) => e);
 
     expect(CliStructuredError.is(error)).toBe(true);
     if (!CliStructuredError.is(error)) throw new Error('unreachable');
-    expect(error.code).toBe('COMPOSE.ENTRY_EXPORT_INVALID');
+    expect(error.code).toBe('COMPOSE.CONFIG_EXPORT_INVALID');
     expect(error.message).toBe(
       `The \`app\` field of the \`composer\` section in "${configFile}" must be the app's root.`,
+    );
+    expect(error.where?.path).toBe(configFile);
+  });
+
+  test('a config whose native import has no `composer` export is COMPOSE.CONFIG_EXPORT_INVALID, saying so', async () => {
+    const configFile = fixture(path.join('section-missing', 'prisma.config.ts'));
+
+    const error: unknown = await loadSectionApp(configFile).catch((e: unknown) => e);
+
+    expect(CliStructuredError.is(error)).toBe(true);
+    if (!CliStructuredError.is(error)) throw new Error('unreachable');
+    expect(error.code).toBe('COMPOSE.CONFIG_EXPORT_INVALID');
+    expect(error.message).toBe(
+      `${configFile} declares no \`composer\` section. Pass the prisma.config.ts that declares it.`,
     );
     expect(error.where?.path).toBe(configFile);
   });

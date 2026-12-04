@@ -8,6 +8,7 @@
  * import from dev.ts: this module's static graph transitively loads alchemy's
  * provider tree, so the control entry must never import it statically.
  */
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -52,7 +53,7 @@ import {
 } from '../secret-as-plain-value.ts';
 import { validateEnvironmentName } from '../validate-environment.ts';
 import type { DevEvent, DevInput, DevSession, DevStep } from './dev.ts';
-import type { DevConvergeResult } from './dev-converge.ts';
+import { buildsSnapshot, type DevConvergeResult } from './dev-converge.ts';
 import { runDevConvergeInWorker } from './dev-converge-in-worker.ts';
 import { claimDevEnvironmentName, requireDevEnvironmentName } from './dev-environment-name.ts';
 import { withEmulatorRetry } from './emulator-retry.ts';
@@ -154,6 +155,15 @@ function assertDevServersSupported(
         node.extension,
       );
     }
+  }
+}
+
+/** The file's content hash; undefined when it cannot be read, which counts as a change. */
+function contentHash(file: string): string | undefined {
+  try {
+    return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  } catch {
+    return undefined;
   }
 }
 
@@ -379,10 +389,8 @@ async function executeDevInner(
     definitionFiles = [
       ...new Set([
         pipeline.configSource.file,
-        ...pipeline.entryModule.files,
-        ...authoringModuleTargets(pipeline.entryModule.path, graph).flatMap(
-          (target) => target.paths,
-        ),
+        ...pipeline.app.files,
+        ...authoringModuleTargets(pipeline.app.path, graph).flatMap((target) => target.paths),
       ]),
     ];
 
@@ -525,7 +533,7 @@ async function executeDevInner(
       return await runDevConverge(
         {
           configFile: current.configSource.file,
-          entry: current.entryModule.from === 'entry' ? current.entryModule.path : undefined,
+          entry: current.app.from === 'entry' ? current.app.path : undefined,
           appDir: path.dirname(current.configSource.file),
           cwd,
           name: current.name,
@@ -547,6 +555,7 @@ async function executeDevInner(
           namedSecrets: namedSecrets(current),
           nodeAddresses: nodeAddresses(pipeline.graph),
           valueReads: startReads,
+          builds: buildsSnapshot(current.graph),
           sectionFingerprint: startFingerprint,
         },
         {
@@ -809,7 +818,15 @@ async function executeDevInner(
     let configChanged = false;
     let valuesChanged = false;
     let readsChanged = false;
-    const paused = (): boolean => configChanged || valuesChanged || readsChanged;
+    const startedConfig = contentHash(configFile);
+    // Read on every event: a build watch on a directory that contains the file can fire first.
+    const paused = (): boolean => {
+      if (configChanged || valuesChanged || readsChanged) return true;
+      if (contentHash(configFile) === startedConfig) return false;
+      configChanged = true;
+      emit({ kind: 'config-changed', file: configFile });
+      return true;
+    };
     // The whole rebuild is inside one try/catch: it runs fire-and-forget, so
     // anything escaping it would be an unhandled rejection killing the
     // process — the exact opposite of "a converge failure keeps the running

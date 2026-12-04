@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import * as path from 'node:path';
-import { type Graph, GraphCheckError } from '@internal/core';
+import { appRoot, type Graph, GraphCheckError } from '@internal/core';
+import { CliStructuredError } from '@internal/foundation/errors';
 import { resolveAppIdentity, runPipeline } from '../pipeline.ts';
 import { SecretRedaction } from '../redaction.ts';
 import prismaConfig from './fixtures/pipeline/prisma.config.ts';
 import appConfigurationConfig from './fixtures/pipeline-app-configuration/prisma.config.ts';
 import adaptersConfig from './fixtures/pipeline-config-adapters/prisma.config.ts';
+import sectionAppConfig from './fixtures/section-app/prisma.config.ts';
 
 const fixtureDir = path.join(import.meta.dir, 'fixtures', 'pipeline');
 const appConfigurationDir = path.join(import.meta.dir, 'fixtures', 'pipeline-app-configuration');
@@ -265,5 +267,34 @@ describe('an extension graph check', () => {
     await resolveAppIdentity(undefined, undefined, fixtureDir, source);
 
     expect(called).toBe(false);
+  });
+});
+
+describe('resolveAppIdentity() with the root in the `composer` section', () => {
+  const sectionAppDir = path.join(import.meta.dir, 'fixtures', 'section-app');
+  const sectionAppFile = path.join(sectionAppDir, 'prisma.config.ts');
+
+  const section = sectionAppConfig.composer;
+  if (section === undefined) throw new Error('the fixture declares a composer section');
+
+  test('names the app after the root a native import of the config holds', async () => {
+    const identity = await resolveAppIdentity(undefined, undefined, sectionAppDir, {
+      value: section,
+      file: sectionAppFile,
+    });
+
+    expect(identity.name).toBe('section-app');
+  });
+
+  test('a section handed in whose root differs from the one in the file is CONFIG.APP_MISMATCH', async () => {
+    const error: unknown = await resolveAppIdentity(undefined, undefined, sectionAppDir, {
+      value: { ...section, app: appRoot('other', () => undefined) },
+      file: sectionAppFile,
+    }).catch((e: unknown) => e);
+
+    expect(CliStructuredError.is(error)).toBe(true);
+    if (!CliStructuredError.is(error)) throw new Error('unreachable');
+    expect(error.code).toBe('CONFIG.APP_MISMATCH');
+    expect(error.where?.path).toBe(sectionAppFile);
   });
 });

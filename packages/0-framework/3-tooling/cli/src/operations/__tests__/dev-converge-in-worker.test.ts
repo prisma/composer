@@ -85,6 +85,17 @@ describe.skipIf(process.platform === 'win32')('a dev converge in a worker thread
     );
   }, 60_000);
 
+  test('with the root written in the config, each converge reads the root as the file holds it now', async () => {
+    const app = workerApp('v1', { inlineLabel: 'v1' });
+
+    const first = await converge(jobFor(app), quiet);
+    fs.writeFileSync(app.configFile, configSource({ inlineLabel: 'v2' }));
+    const second = await converge(jobFor(app), quiet);
+
+    expect([first, second]).toEqual([{ kind: 'applied' }, { kind: 'applied' }]);
+    expect(app.seen()).toEqual([`v1 ${app.dir}`, `v2 ${app.dir}`]);
+  }, 60_000);
+
   test('a converge whose config lists other extensions than the first converge saw does not converge', async () => {
     const app = workerApp('v1', { appInConfig: true });
 
@@ -627,7 +638,7 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
     });
   }, 60_000);
 
-  test('with the root in the config, an edit to the config, or to a file it imports, rebuilds and applies', async () => {
+  test('with the root in the config, an edit to a file the config imports rebuilds and applies, and the files are watched from the start', async () => {
     const app = workerApp('v1', { appInConfig: true });
     const events: DevEvent[] = [];
 
@@ -638,39 +649,39 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
     await waitUntil(() => countOf(events, 'ready') === 2);
     fs.writeFileSync(
       app.entry,
-      entrySource().replace(
-        "appRoot('shop', ({ provision }) => {",
-        "appRoot('shop', ({ provision }) => {\n  // edited",
-      ),
+      entrySource({ ids: ['thing'] }).replace("'shop', ({", "'shop', ({ /* edited */"),
     );
+    app.label('v3');
     change(app.entry);
     await waitUntil(() => countOf(events, 'ready') === 3);
-    fs.writeFileSync(app.configFile, `${configSource({ appInConfig: true })}\n// edited\n`);
-    change(app.configFile);
-    await waitUntil(() => countOf(events, 'ready') === 4);
     await session.stop();
 
     expect(watchedAtStart).toEqual([true, true, true]);
     expect(countOf(events, 'config-changed')).toBe(0);
-    expect(app.seen()).toEqual([
-      `v1 ${app.dir}`,
-      `v2 ${app.dir}`,
-      `v2 ${app.dir}`,
-      `v2 ${app.dir}`,
-    ]);
+    expect(app.seen()).toEqual([`v1 ${app.dir}`, `v2 ${app.dir}`, `v3 ${app.dir}`]);
   }, 60_000);
 
-  for (const appInConfig of [true, false]) {
-    test(`${appInConfig ? 'with the root in the config' : 'with an entry'}, an edit to the extensions is reported, does not converge, and pauses rebuilds`, async () => {
-      const app = workerApp('v1', { appInConfig });
+  for (const shape of [
+    { label: 'an entry', config: {} },
+    { label: 'the root imported into the config', config: { appInConfig: true } },
+    { label: 'the root written in the config', config: { inlineLabel: 'v1' } },
+  ] as const) {
+    test(`with ${shape.label}, any edit to prisma.config.ts is reported, does not converge, and pauses rebuilds`, async () => {
+      const app = workerApp('v1', shape.config);
       const events: DevEvent[] = [];
 
       const { session, change } = await devSession(app, events);
-      fs.writeFileSync(app.configFile, configSource({ appInConfig, extraExtension: true }));
+      fs.writeFileSync(
+        app.configFile,
+        'inlineLabel' in shape.config
+          ? configSource({ inlineLabel: 'v2' })
+          : `${configSource(shape.config)}\n// edited\n`,
+      );
       change(app.configFile);
       await waitUntil(() => countOf(events, 'config-changed') === 1);
-      app.label('v2');
-      change(app.labelFile);
+      const next = 'inlineLabel' in shape.config ? app.configFile : app.labelFile;
+      if (next === app.labelFile) app.label('v3');
+      change(next);
       await new Promise((resolve) => setTimeout(resolve, 500));
       await session.stop();
 
@@ -681,18 +692,29 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
     }, 60_000);
   }
 
-  test('with an entry, an edit to the config that keeps its extensions, state and adapters rebuilds', async () => {
-    const app = workerApp('v1');
+  test("an edit to a service's build declaration fails the rebuild, saying dev must be restarted", async () => {
+    const app = workerApp('v1', { appInConfig: true });
     const events: DevEvent[] = [];
 
     const { session, change } = await devSession(app, events);
-    fs.writeFileSync(app.configFile, `${configSource()}\n// edited\n`);
-    app.label('v2');
-    change(app.configFile);
-    await waitUntil(() => countOf(events, 'ready') === 2);
+    fs.writeFileSync(
+      app.entry,
+      entrySource().replace("entry: 'dist/server.js'", "entry: 'dist/other.js'"),
+    );
+    change(app.entry);
+    await waitUntil(() => countOf(events, 'converge-failed') === 1);
     await session.stop();
 
-    expect(countOf(events, 'config-changed')).toBe(0);
-    expect(app.seen()).toEqual([`v1 ${app.dir}`, `v2 ${app.dir}`]);
+    expect(events.find((event) => event.kind === 'converge-failed')).toMatchObject({
+      code: 'DEV.CONVERGE_FAILED',
+      reasons: [
+        {
+          tag: 'DEV.BUILD_CHANGED',
+          message:
+            'The build of "shop.web" changed. A running `prisma dev` assembles each service from the build it started with, so restart `prisma dev` to apply the change.',
+        },
+      ],
+    });
+    expect(app.seen()).toEqual([`v1 ${app.dir}`]);
   }, 60_000);
 });

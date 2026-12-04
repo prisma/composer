@@ -34,7 +34,7 @@ import {
   configFileMissing,
   entryMissing,
 } from './composer-config.ts';
-import { type LoadedEntry, loadEntry, loadSectionApp } from './load-entry.ts';
+import { type LoadedApp, loadEntry, loadSectionApp } from './load-entry.ts';
 import { credentialLookingValues, SecretRedaction, valuesUnderSecretsKeys } from './redaction.ts';
 import { validateRegistryCoverage } from './validate-coverage.ts';
 
@@ -57,7 +57,7 @@ export interface PipelineDeps {
 export interface PipelineResult {
   /** The checked config, with `file` absolute. */
   readonly configSource: ComposerConfigSource;
-  readonly entryModule: LoadedEntry;
+  readonly app: LoadedApp;
   readonly graph: Graph;
   readonly name: string;
   readonly assembled: AssembledServices;
@@ -134,19 +134,30 @@ export function resolveEntryPath(
   };
 }
 
-/**
- * Imports the app's root with the runtime's own loader: the entry module, or, when the section holds
- * the root as `app` and no override names an entry, prisma.config.ts itself. The section `value` the
- * CLI engine loaded is never the root that deploys, so deploy and dev read the app the same way.
- */
-function loadApp(
+/** The root: the entry module, or the section's `app` from a native import of prisma.config.ts. */
+async function loadApp(
   override: string | undefined,
   source: ComposerConfigSource,
   cwd: string,
-): Promise<LoadedEntry> {
-  if (override === undefined && source.value.app !== undefined) return loadSectionApp(source.file);
-  const resolved = resolveEntryPath(override, source, cwd);
-  return loadEntry(resolved.path, cwd, resolved.fix);
+): Promise<LoadedApp> {
+  const given = source.value.app;
+  if (override !== undefined || given === undefined) {
+    const resolved = resolveEntryPath(override, source, cwd);
+    return loadEntry(resolved.path, cwd, resolved.fix);
+  }
+  const loaded = await loadSectionApp(source.file);
+  if (loaded.root.name !== given.name) {
+    throw new CliStructuredError(
+      'CONFIG.APP_MISMATCH',
+      `The \`composer\` section passed in names the app "${given.name}", but ${source.file} holds "${loaded.root.name}".`,
+      {
+        why: 'The app is read from a native import of the file, so the section passed in must be the one that file declares.',
+        fix: "Pass the `composer` property of that file's default export, with that file as `file`.",
+        where: { path: source.file },
+      },
+    );
+  }
+  return loaded;
 }
 
 /**
@@ -164,8 +175,8 @@ export async function resolveAppIdentity(
 ): Promise<AppIdentity> {
   const checked = checkConfigSource(config, cwd);
   const { value } = checked;
-  const entryModule = await loadApp(entry, checked, cwd);
-  const name = overrideName ?? entryModule.root.name;
+  const app = await loadApp(entry, checked, cwd);
+  const name = overrideName ?? app.root.name;
   if (name.length === 0) {
     throw new CliStructuredError('COMPOSE.NAME_MISSING', 'The root node has no name.', {
       fix: 'Name it at authoring, or pass --name.',
@@ -194,10 +205,10 @@ export async function runPipeline(
   const config = configSource.value;
 
   // 1. Import the app's root.
-  const entryModule = await loadApp(entry, configSource, cwd);
+  const app = await loadApp(entry, configSource, cwd);
 
   // 2. Resolve the name. It is the root's address, so Load needs it (ADR-0057).
-  const name = overrideName ?? entryModule.root.name;
+  const name = overrideName ?? app.root.name;
   if (name.length === 0) {
     throw new CliStructuredError('COMPOSE.NAME_MISSING', 'The root node has no name.', {
       fix: 'Name it at authoring, or pass --name.',
@@ -213,7 +224,7 @@ export async function runPipeline(
   redaction.addCredentialLookingValues(credentialLookingValues(configuration));
 
   // 4. Load — core's LoadError (unwired connection input, etc.) surfaces as-is.
-  const graph = Load(entryModule.root, {
+  const graph = Load(app.root, {
     id: name,
     environment: { name: environment },
     configuration,
@@ -239,7 +250,7 @@ export async function runPipeline(
     throw error;
   }
 
-  return { configSource, entryModule, graph, name, assembled, configuration, secrets };
+  return { configSource, app, graph, name, assembled, configuration, secrets };
 }
 
 function checkGraph(graph: Graph, extensions: readonly ExtensionDescriptor[]): void {
