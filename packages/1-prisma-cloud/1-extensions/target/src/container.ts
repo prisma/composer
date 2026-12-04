@@ -371,7 +371,9 @@ async function removeAppProject(
     return;
   }
   if (outcome.error.status === 400) {
-    console.log(`Kept the Project (${projectId}) — it still has another environment's resources.`);
+    console.log(
+      `Kept the Project (${projectId}) — the platform refused to delete it: ${outcome.error.message}.`,
+    );
     return;
   }
   console.warn(

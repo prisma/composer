@@ -738,7 +738,7 @@ describe('containerDescriptor().remove()', () => {
     }
   });
 
-  test('a 400 from the Project delete keeps the Project and does not throw', async () => {
+  test('a 400 from the Project delete keeps the Project, prints the reason the platform gave, and does not throw', async () => {
     const state = newFakeState({ deleteProjectResponseStatus: 400 });
     const instance = new PrismaCloudContainer(
       { appName: 'app', environment: 'production' },
@@ -752,7 +752,9 @@ describe('containerDescriptor().remove()', () => {
         const descriptor = containerDescriptor({ client: fakeClient(state) });
         await descriptor.remove(instance);
 
-        expect(logSpy.mock.calls.join(' ')).toContain('Kept the Project');
+        const logged = logSpy.mock.calls.join(' ');
+        expect(logged).toContain('Kept the Project');
+        expect(logged).toContain('stubbed failure');
       });
     } finally {
       logSpy.mockRestore();
