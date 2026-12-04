@@ -692,7 +692,7 @@ Older framework versions stored deploy state differently: first in a workspace-l
 
 A database or bucket you created outside a deploy, in the Console for example, does not get in the way: a first deploy into that Project leaves it alone.
 
-Deploying over a live legacy environment is refused up front. The deploy finds no API-hosted state but sees resources that belong to a deploy (an app, or a legacy `prisma-composer-state` database) already on the Branch, and stops with an error saying the environment has no deploy state but its Branch already holds resources — instead of blindly recreating every resource and failing halfway. Cut over per app:
+Deploying over a live legacy environment is refused up front. The deploy finds no API-hosted state but sees resources that belong to a deploy (an app, a database or bucket that a deploy created, or a legacy `prisma-composer-state` database) already on the Branch, and stops with an error saying the environment has no deploy state but its Branch already holds resources — instead of blindly recreating every resource and failing halfway. Cut over per app:
 
 1. On the **old** framework version, destroy every environment: each named one, then production. (Equivalent: delete the environment's Branch — or the whole Project, for production — in the Console or via the Management API.)
 2. Upgrade the framework packages.
