@@ -372,7 +372,7 @@ async function removeAppProject(
   }
   if (outcome.error.status === 400) {
     console.log(
-      `Kept the Project (${projectId}) — the platform refused to delete it: ${outcome.error.message}.`,
+      `Kept the Project (${projectId}) — the platform refused the request: ${outcome.error.message}.`,
     );
     return;
   }
