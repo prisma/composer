@@ -37,7 +37,10 @@ covers those three
   export of the entry module, to an environment (default: `production`). The entry is
   `entry` in the `composer` section of `prisma.config.ts`, resolved against
   that file's directory; `--entry <path>` overrides it, resolved against the
-  working directory. With neither, the command fails with `CONFIG.ENTRY_MISSING`.
+  working directory. The section can instead hold the root itself as `app`,
+  read from a native import of `prisma.config.ts`; `app` and `entry` are
+  exclusive and `--entry` overrides either. With none of them, the command
+  fails with `CONFIG.ENTRY_MISSING`.
   The entry is an input to the tool, not an application fact ([ADR-0003](../90-decisions/ADR-0003-deploy-derives-everything-from-the-root-node.md)).
 - **`prisma deploy list`** — list every node the app has deployed in an
   environment (default: `production`), one row per node of the application topology the
@@ -291,8 +294,8 @@ them:
 - **Topology emission** — the serialized-topology artifact for agents/tooling;
   when it lands it must strip the machine-specific `build.module` (ADR-0004).
 - **Freshness checks** — detecting stale (not just missing) built output.
-- **Entry discovery** — the entry comes from the config's `entry` or `--entry`;
-  with neither, the command fails with `CONFIG.ENTRY_MISSING`. Nothing searches
+- **Entry discovery** — the root comes from the config's `app` or `entry`, or `--entry`;
+  with none of them, the command fails with `CONFIG.ENTRY_MISSING`. Nothing searches
   the directory for an entry module.
 
 ## CLI behavior notes

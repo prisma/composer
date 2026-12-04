@@ -300,8 +300,10 @@ export default definePrismaConfig({
 
 The commands find `prisma.config.ts` from the directory they run in, walking up
 to the repository root; the nearest file that declares `composer` wins, and its
-section is used whole, never merged key by key. Only `entry`, `extensions` and `state`
-are allowed; any other key is an error. App code never imports the file.
+section is used whole, never merged key by key. Only `app`, `entry`, `extensions`, `state`, `config` and `secrets`
+are allowed; any other key is an error. App code never imports the file: it imports the extensions' `/control` code, which must not ship in a service.
+
+The section can hold the root as `app: appRoot('shop', ({ provision }) => { ... })` in place of `entry`, importing its services into `prisma.config.ts`. Setting both is `CONFIG.APP_AND_ENTRY`; `--entry` overrides either. `deploy` and `dev` read `app` from a native `import()` of `prisma.config.ts`, as they import an entry, so the file must load under Node's type stripping or Bun.
 
 A separate `prisma-composer.config.ts` is no longer read, and the old setup is
 refused, never silently ignored: `CONFIG.SECTION_MISSING` when no loaded
@@ -610,8 +612,12 @@ that surprise:
    app, including one an earlier `--detach` left running (a failed redeploy
    has already replaced that service's process), and exits non-zero: fix the
    build and run `prisma dev --detach` again.
-4. `dev` reads `prisma.config.ts` once, at start, and watches it: after an
-   edit it says so and pauses rebuilds until you restart `dev`.
+4. `dev` watches `prisma.config.ts` and the files it imports. An edit to the
+   section's `app`, or to a file it imports, rebuilds like any app edit. An
+   edit that changes `extensions`, `state`, `entry`, `config` or `secrets`
+   says so and pauses rebuilds until you restart `dev`. Extensions compare by
+   id and adapters by source, so an option changed inside `prismaCloud({ ... })`
+   needs a restart `dev` does not ask for.
 5. `dev` reads secrets only from the `secrets` adapters. Put them where a `secrets` adapter reads them: the shell by default, or `.env.dev` with `secrets: [dotenv(), environmentVariables()]`. A required secret that is unset or empty stops `dev` with an error naming it; an optional one reaches the service as absent. A changed value takes effect on the next `prisma dev`. A `.env` that only the framework loads (Next.js) does not count: Composer reads secrets before the dev server starts. A plain platform variable (`variable({ name })`) comes from the `config` adapters, under the variable's name, read at start: set it in `.env.dev` or the shell. A value that is not text stops `dev`, and so does a typed variable's text that does not decode or fit its schema. If a rebuild changes which platform variables the app reads, or where, `dev` warns that the platform variables the app reads changed and pauses rebuilds until you restart it. An edit to `module.ts` or a file it imports is applied by the next rebuild; one that adds or removes a node fails that rebuild and says to restart `dev`.
 6. The emulators are machine-wide daemons shared by every `dev`, registered
    under `~/.prisma-composer/emulators`. Set `PRISMA_COMPOSER_EMULATORS_DIR`

@@ -2,6 +2,8 @@
 
 Amended by [ADR-0068](ADR-0068-destroy-runs-alchemy-in-process.md): `destroy` runs in process too, so no command uses the app configuration file or a generated stack file, and `LowerOptions.firstProcessNodeAddresses` is named `preparedNodeAddresses`.
 
+Amended 2026-12-05 ([ADR-0049](ADR-0049-composers-configuration-is-the-composer-section-of-prisma-config.md)): when the `composer` section holds the root as `app`, the job carries no entry and the worker takes the root from its own import of `prisma.config.ts`. The worker records the app files the config import loads, as it does an entry's. It compares the section, other than `app`, with the first converge's and returns `config-changed` without converging when they differ; that replaces the main thread's pause on any edit to the file.
+
 ## Decision
 
 Each converge of `prisma dev`, the first one and every rebuild, runs in a new worker thread (`node:worker_threads`) of the process that runs `dev`. `dev` writes no `.prisma-composer/dev/<environment>/alchemy.run.ts`, writes no app configuration file, and starts no Alchemy child.
