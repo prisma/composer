@@ -7,7 +7,7 @@ import { SecretRedaction } from '../redaction.ts';
 import prismaConfig from './fixtures/pipeline/prisma.config.ts';
 import appConfigurationConfig from './fixtures/pipeline-app-configuration/prisma.config.ts';
 import adaptersConfig from './fixtures/pipeline-config-adapters/prisma.config.ts';
-import sectionAppConfig from './fixtures/section-app/prisma.config.ts';
+import sectionAppConfig from './fixtures/section-app-identity/prisma.config.ts';
 
 const fixtureDir = path.join(import.meta.dir, 'fixtures', 'pipeline');
 const appConfigurationDir = path.join(import.meta.dir, 'fixtures', 'pipeline-app-configuration');
@@ -271,7 +271,7 @@ describe('an extension graph check', () => {
 });
 
 describe('resolveAppIdentity() with the root in the `composer` section', () => {
-  const sectionAppDir = path.join(import.meta.dir, 'fixtures', 'section-app');
+  const sectionAppDir = path.join(import.meta.dir, 'fixtures', 'section-app-identity');
   const sectionAppFile = path.join(sectionAppDir, 'prisma.config.ts');
 
   const section = sectionAppConfig.composer;
@@ -283,7 +283,7 @@ describe('resolveAppIdentity() with the root in the `composer` section', () => {
       file: sectionAppFile,
     });
 
-    expect(identity.name).toBe('section-app');
+    expect(identity.name).toBe('section-app-identity');
   });
 
   test('a section handed in whose root differs from the one in the file is CONFIG.APP_MISMATCH', async () => {

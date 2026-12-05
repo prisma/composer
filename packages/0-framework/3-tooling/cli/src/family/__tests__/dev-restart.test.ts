@@ -3,6 +3,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { CliStructuredError } from '@internal/foundation/errors';
+import { notOk } from '@internal/foundation/result';
 import type { EngineEvent } from '@prisma/cli-engine';
 import { createTestCli, type ScriptedChildProgram } from '@prisma/cli-engine/testing';
 import type { DevEvent } from '../../operations/dev.ts';
@@ -12,8 +14,12 @@ import { createComposerFamily } from '../family.ts';
 import { validComposerSection } from './fixtures/composer-section.ts';
 import { mountAsHost } from './host-mount.ts';
 
-const CONFIG_CHANGED: DevEvent = { kind: 'config-changed', file: '/repo/shop/prisma.config.ts' };
-const RESTARTING = "prisma.config.ts or a service's build changed. Restarting dev.";
+const CONFIG_CHANGED: DevEvent = {
+  kind: 'config-changed',
+  file: '/repo/shop/prisma.config.ts',
+  reason: 'file',
+};
+const RESTARTING = 'prisma.config.ts changed. Restarting dev.';
 const STOP_STEP = "Stopping the app's services — emulators and data stay up";
 
 const tmpDirs: string[] = [];
@@ -118,13 +124,13 @@ describe('dev — restarting itself', () => {
     expect(result.exitCode).toBe(130);
   });
 
-  test('a restart that fails is reported, and dev runs again when prisma.config.ts changes', async () => {
+  test('a restart that fails is reported, and dev runs again when a file of the app changes', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-restart-test-'));
     tmpDirs.push(dir);
     const configFile = path.join(dir, 'prisma.config.ts');
     fs.writeFileSync(configFile, 'v1');
     let runs = 0;
-    const { cli } = setUp([{ kind: 'config-changed', file: configFile }], () => {
+    const { cli } = setUp([{ kind: 'config-changed', file: configFile, reason: 'file' }], () => {
       runs += 1;
       return { exitCode: runs === 1 ? 2 : 130, signal: null };
     });
@@ -133,7 +139,7 @@ describe('dev — restarting itself', () => {
       cwd: dir,
       abortOn: (event) => {
         if (event.kind === 'message' && event.text.startsWith('dev could not restart')) {
-          setTimeout(() => fs.writeFileSync(configFile, 'v2'), 50);
+          setTimeout(() => fs.writeFileSync(path.join(dir, 'service.ts'), 'fixed'), 50);
         }
         return false;
       },
@@ -142,9 +148,65 @@ describe('dev — restarting itself', () => {
     expect(result.events).toContainEqual({
       kind: 'message',
       severity: 'warn',
-      text: 'dev could not restart. It tries again when prisma.config.ts changes.',
+      text: 'dev could not restart. It tries again when a file of the app changes.',
     });
     expect(result.spawns).toHaveLength(2);
     expect(result.exitCode).toBe(130);
+  });
+
+  test('the restart message names what changed', async () => {
+    const { cli } = setUp([
+      { kind: 'config-changed', file: '/repo/shop/prisma.config.ts', reason: 'nodes' },
+    ]);
+    const text = 'A node was added to or removed from the app. Restarting dev.';
+
+    const result = await run(cli, [], {
+      abortOn: (event) => event.kind === 'message' && event.text === text,
+    });
+
+    expect(result.events).toContainEqual({ kind: 'message', severity: 'warn', text });
+  });
+
+  test('an app that changed while dev started restarts dev instead of failing it', async () => {
+    const double = createOperationsDouble({
+      dev: notOk(
+        new CliStructuredError(
+          'DEV.CHANGED_WHILE_STARTING',
+          'A node was added to or removed from the app while dev started.',
+        ),
+      ),
+    });
+    const family = createComposerFamily({ operations: double.operations });
+    const cli = createTestCli({
+      commandFamilies: [family],
+      ...mountAsHost(family),
+      config: { composer: validComposerSection() },
+      spawnScript: () => ({ exitCode: 130, signal: null }),
+    });
+
+    const result = await run(cli, []);
+
+    expect(result.events).toContainEqual({
+      kind: 'message',
+      severity: 'warn',
+      text: 'A node was added to or removed from the app while dev started. Restarting dev.',
+    });
+    expect(result.spawns).toHaveLength(1);
+    expect(result.exitCode).toBe(130);
+  });
+
+  test('an app that changes each time dev starts waits for an edit after three restarts', async () => {
+    const { cli } = setUp([CONFIG_CHANGED], (request) => {
+      const file = request.env[DEV_RESTART_FILE];
+      if (file !== undefined) fs.writeFileSync(file, 'starting');
+      return { exitCode: 0, signal: null };
+    });
+
+    const result = await run(cli, [], {
+      abortOn: (event) =>
+        event.kind === 'message' && event.text.startsWith('The app changed each time'),
+    });
+
+    expect(result.spawns).toHaveLength(3);
   });
 });

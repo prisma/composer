@@ -40,7 +40,15 @@ export type DevEvent =
   /** The file watcher itself errored (EMFILE, a vanished directory); the session keeps running. */
   | { readonly kind: 'watch-error'; readonly message: string }
   /** `prisma.config.ts` changed, a file it imports changed the section's extensions, state store, entry or adapters, or a node was added or removed, or a service's build changed. The session keeps the config it started with and stops rebuilding until it is restarted; `prisma dev` restarts it. */
-  | { readonly kind: 'config-changed'; readonly file: string }
+  | {
+      readonly kind: 'config-changed';
+      /** `prisma.config.ts`. */
+      readonly file: string;
+      /** `file`: `prisma.config.ts`, or a file it imports that is not a node's own file, changed. `section`: the section's extensions, state store, `entry` or adapters changed. `nodes`: a node was added or removed. `build`: a service's build changed. */
+      readonly reason: 'file' | 'section' | 'nodes' | 'build';
+      /** For `file`, the file that changed. */
+      readonly changed?: string;
+    }
   /** What the `config` or `secrets` adapters return changed since the session started. The session keeps the values it started with and stops rebuilding until it is restarted. */
   | { readonly kind: 'values-changed' }
   /** The value resources the app reads changed since the session started. `added` holds the nodes whose reads were only added, `removed` those whose reads were only removed, and `changed` every other changed node, each by address. The session stops rebuilding until it is restarted. */

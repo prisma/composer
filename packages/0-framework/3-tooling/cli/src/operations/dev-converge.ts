@@ -4,6 +4,8 @@
  * default runs it in a new worker thread (`dev-converge-in-worker.ts`), so each
  * converge imports the app's definition files as they are on disk.
  */
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import {
   type AppConfigurationRead,
@@ -75,6 +77,17 @@ export interface DevConvergeReport {
  * for, so nothing was converged.
  * `config-changed`: the `composer` section, the set of nodes or a service's build changed since the first converge, so nothing was converged.
  */
+export type ConfigChange = 'section' | 'nodes' | 'build';
+
+/** The file's content hash; undefined when it cannot be read, which counts as a change. */
+export function contentHash(file: string): string | undefined {
+  try {
+    return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  } catch {
+    return undefined;
+  }
+}
+
 export type DevConvergeResult =
   | {
       readonly kind: 'outcome';
@@ -82,8 +95,14 @@ export type DevConvergeResult =
       readonly appFiles: readonly string[];
       /** The fingerprint of the section this converge imported. */
       readonly sectionFingerprint?: string;
+      /** With an entry: each file the import of `prisma.config.ts` loaded, with its content hash at that import. */
+      readonly configFiles?: Readonly<Record<string, string | undefined>>;
     }
-  | { readonly kind: 'config-changed'; readonly appFiles: readonly string[] }
+  | {
+      readonly kind: 'config-changed';
+      readonly reason: ConfigChange;
+      readonly appFiles: readonly string[];
+    }
   | {
       readonly kind: 'error';
       readonly error: CliErrorEnvelope;
@@ -110,6 +129,7 @@ export interface LoadedDevApp {
   readonly root: ModuleNode | AppRootNode;
   readonly entry: AppConvergeEntry;
   readonly appFiles: readonly string[];
+  readonly configFiles?: Readonly<Record<string, string | undefined>>;
 }
 
 function cloneable(envelope: CliErrorEnvelope): CliErrorEnvelope {
@@ -174,7 +194,7 @@ export async function convergeDevJob(
   try {
     const fingerprint = sectionFingerprint(app.config);
     if (job.sectionFingerprint !== undefined && job.sectionFingerprint !== fingerprint) {
-      return { kind: 'config-changed', appFiles: app.appFiles };
+      return { kind: 'config-changed', reason: 'section', appFiles: app.appFiles };
     }
     const graph = Load(app.root, {
       id: job.name,
@@ -185,12 +205,11 @@ export async function convergeDevJob(
     if (change !== undefined) {
       return { kind: 'value-reads-changed', change, appFiles: app.appFiles };
     }
-    const sameNodes = isDeepStrictEqual(
-      [...nodeAddresses(graph)].sort(),
-      [...job.nodeAddresses].sort(),
-    );
-    if (!sameNodes || !isDeepStrictEqual(job.builds, buildsSnapshot(graph))) {
-      return { kind: 'config-changed', appFiles: app.appFiles };
+    if (!isDeepStrictEqual([...nodeAddresses(graph)].sort(), [...job.nodeAddresses].sort())) {
+      return { kind: 'config-changed', reason: 'nodes', appFiles: app.appFiles };
+    }
+    if (!isDeepStrictEqual(job.builds, buildsSnapshot(graph))) {
+      return { kind: 'config-changed', reason: 'build', appFiles: app.appFiles };
     }
     const resolved = await resolveLocalTargets(app.config);
     const containers = containersOf(job, resolved);
@@ -222,7 +241,13 @@ export async function convergeDevJob(
       onEvent: report.onEvent,
       output: report.output,
     });
-    return { kind: 'outcome', outcome, appFiles: app.appFiles, sectionFingerprint: fingerprint };
+    return {
+      kind: 'outcome',
+      outcome,
+      appFiles: app.appFiles,
+      sectionFingerprint: fingerprint,
+      ...(app.configFiles === undefined ? {} : { configFiles: app.configFiles }),
+    };
   } catch (error) {
     return thrownResult(error, app.appFiles);
   }

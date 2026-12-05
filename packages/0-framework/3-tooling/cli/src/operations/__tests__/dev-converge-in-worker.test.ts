@@ -633,7 +633,7 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
       await session.stop();
 
       expect(events.filter((event) => event.kind === 'config-changed')).toEqual([
-        { kind: 'config-changed', file: app.configFile },
+        { kind: 'config-changed', file: app.configFile, reason: 'nodes' },
       ]);
       expect(countOf(events, 'converge-failed')).toBe(0);
     }, 60_000);
@@ -687,7 +687,7 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
       await session.stop();
 
       expect(events.filter((event) => event.kind === 'config-changed')).toEqual([
-        { kind: 'config-changed', file: app.configFile },
+        { kind: 'config-changed', file: app.configFile, reason: 'file', changed: app.configFile },
       ]);
       expect(app.seen()).toEqual([`v1 ${app.dir}`]);
     }, 60_000);
@@ -707,9 +707,50 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
     await session.stop();
 
     expect(events.filter((event) => event.kind === 'config-changed')).toEqual([
-      { kind: 'config-changed', file: app.configFile },
+      { kind: 'config-changed', file: app.configFile, reason: 'build' },
     ]);
     expect(countOf(events, 'converge-failed')).toBe(0);
+    expect(app.seen()).toEqual([`v1 ${app.dir}`]);
+  }, 60_000);
+
+  test("a service's build that changed after dev loaded the app and before its first converge stops dev, asking for a restart", async () => {
+    const app = workerApp('v1');
+    fs.writeFileSync(
+      app.entry,
+      `import { isMainThread } from 'node:worker_threads';\n${entrySource().replace("entry: 'dist/server.js'", "entry: isMainThread ? 'dist/server.js' : 'dist/other.js'")}`,
+    );
+    const composer = (await import(pathToFileURL(app.configFile).href)).default.composer;
+
+    const start = await devWithDeps(
+      { config: { value: composer, file: app.configFile }, entry: app.entry, cwd: app.dir },
+      { watch: () => ({ ready: Promise.resolve(), stop: () => undefined }) },
+    );
+
+    expect(start.ok).toBe(false);
+    if (start.ok) return;
+    expect(start.failure.toEnvelope()).toMatchObject({
+      code: 'DEV.CHANGED_WHILE_STARTING',
+      summary: "A service's build changed while dev started.",
+      fix: 'Run dev again.',
+    });
+    expect(app.seen()).toEqual([]);
+  }, 60_000);
+
+  test('with an entry, an edit to a file only the config imports does not converge, and is reported as config-changed', async () => {
+    const app = workerApp('v1');
+    const record = path.join(app.dir, 'record.ts');
+    const events: DevEvent[] = [];
+
+    const { session, change } = await devSession(app, events);
+    fs.appendFileSync(record, '// edited\n');
+    app.label('v2');
+    change(record);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await session.stop();
+
+    expect(events.filter((event) => event.kind === 'config-changed')).toEqual([
+      { kind: 'config-changed', file: app.configFile, reason: 'file', changed: record },
+    ]);
     expect(app.seen()).toEqual([`v1 ${app.dir}`]);
   }, 60_000);
 });

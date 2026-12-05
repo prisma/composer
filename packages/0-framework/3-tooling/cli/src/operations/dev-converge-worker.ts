@@ -18,6 +18,7 @@ import {
 } from '../entry-resolution.ts';
 import { importComposerSection, loadEntry, sectionAppRoot } from '../load-entry.ts';
 import {
+  contentHash,
   convergeDevJob,
   type DevConvergeJob,
   type DevConvergeResult,
@@ -147,6 +148,13 @@ async function run(job: DevConvergeJob): Promise<DevConvergeResult> {
   const recorded = new Set<string>();
   try {
     const { config, section } = await importConfig(job.configFile, recorded);
+    // With an entry, every file recorded so far is one only the config needs, so no edit to it can be applied live.
+    const configFiles =
+      job.entry === undefined
+        ? {}
+        : {
+            configFiles: Object.fromEntries([...recorded].map((file) => [file, contentHash(file)])),
+          };
     const root =
       job.entry === undefined
         ? sectionAppRoot(section, job.configFile)
@@ -154,7 +162,7 @@ async function run(job: DevConvergeJob): Promise<DevConvergeResult> {
     const entry = await loadAppConvergeEntry(job.appDir);
     return await convergeDevJob(
       job,
-      { config, root, entry, appFiles: [...recorded] },
+      { config, root, entry, appFiles: [...recorded], ...configFiles },
       { onEvent: (event) => post({ kind: 'event', event }), output },
       controller.signal,
     );

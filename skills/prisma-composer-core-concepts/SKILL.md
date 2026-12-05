@@ -618,6 +618,10 @@ that surprise:
    data and ports stay, and `--fresh` is not applied again. An edit to an
    imported file rebuilds, or restarts `dev` the same way when it changes
    `extensions`, `state`, `entry`, `config`, `secrets` or a service's build.
+   With an `entry`, any edit to a file only `prisma.config.ts` imports
+   restarts `dev`. With the app in `prisma.config.ts`, a changed extension
+   option in an imported file needs `dev` restarted by hand. A restart that
+   fails is tried again when any file of the app changes.
 5. `dev` reads secrets only from the `secrets` adapters. Put them where a `secrets` adapter reads them: the shell by default, or `.env.dev` with `secrets: [dotenv(), environmentVariables()]`. A required secret that is unset or empty stops `dev` with an error naming it; an optional one reaches the service as absent. A changed value takes effect on the next `prisma dev`. A `.env` that only the framework loads (Next.js) does not count: Composer reads secrets before the dev server starts. A plain platform variable (`variable({ name })`) comes from the `config` adapters, under the variable's name, read at start: set it in `.env.dev` or the shell. A value that is not text stops `dev`, and so does a typed variable's text that does not decode or fit its schema. If a rebuild changes which platform variables the app reads, or where, `dev` warns that the platform variables the app reads changed and pauses rebuilds until you restart it. An edit to `module.ts` or a file it imports is applied by the next rebuild; one that adds or removes a node fails that rebuild and says to restart `dev`.
 6. The emulators are machine-wide daemons shared by every `dev`, registered
    under `~/.prisma-composer/emulators`. Set `PRISMA_COMPOSER_EMULATORS_DIR`

@@ -2798,7 +2798,7 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
             jobs.push(job);
             return jobs.length === 1
               ? { kind: 'outcome', outcome: APPLIED, appFiles: [], sectionFingerprint: 'first' }
-              : { kind: 'config-changed', appFiles: [] };
+              : { kind: 'config-changed', reason: 'section', appFiles: [] };
           },
           watch: (targets, onChange) => {
             watchers.push({ paths: targets.flatMap((t) => t.paths), onChange });
@@ -2820,7 +2820,9 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
     });
 
     expect(jobs.map((job) => job.sectionFingerprint)).toEqual([undefined, 'first']);
-    expect(configChanges()).toEqual([{ kind: 'config-changed', file: configFile }]);
+    expect(configChanges()).toEqual([
+      { kind: 'config-changed', file: configFile, reason: 'section' },
+    ]);
   }, 20_000);
 
   test('a failing watcher is reported as a watch-error and dev keeps running', async () => {
@@ -3286,7 +3288,7 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
     return { result, stops };
   }
 
-  test('a first converge that sees other platform variable reads fails dev naming them, and stops the services', async () => {
+  test('a first converge that sees other platform variable reads fails dev as changed while starting, naming them, and stops the services', async () => {
     const { result, stops } = await devWhoseFirstConverge({
       kind: 'value-reads-changed',
       change: { added: ['hello-dev.smtpPort'], removed: [], changed: [] },
@@ -3295,7 +3297,7 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
 
     if (result.ok) throw new Error('expected a failure');
     expect(result.failure).toMatchObject({
-      code: 'DEV.CONVERGE_FAILED',
+      code: 'DEV.CHANGED_WHILE_STARTING',
       message:
         'The platform variables the app reads changed while dev started: reads of "hello-dev.smtpPort" were added.',
       why: 'An app file was edited after dev loaded it, or a module body builds a different graph each time.',

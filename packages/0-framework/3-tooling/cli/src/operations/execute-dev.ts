@@ -8,7 +8,6 @@
  * import from dev.ts: this module's static graph transitively loads alchemy's
  * provider tree, so the control entry must never import it statically.
  */
-import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -53,7 +52,7 @@ import {
 } from '../secret-as-plain-value.ts';
 import { validateEnvironmentName } from '../validate-environment.ts';
 import type { DevEvent, DevInput, DevSession, DevStep } from './dev.ts';
-import { buildsSnapshot, type DevConvergeResult } from './dev-converge.ts';
+import { buildsSnapshot, contentHash, type DevConvergeResult } from './dev-converge.ts';
 import { runDevConvergeInWorker } from './dev-converge-in-worker.ts';
 import { claimDevEnvironmentName, requireDevEnvironmentName } from './dev-environment-name.ts';
 import { withEmulatorRetry } from './emulator-retry.ts';
@@ -155,15 +154,6 @@ function assertDevServersSupported(
         node.extension,
       );
     }
-  }
-}
-
-/** The file's content hash; undefined when it cannot be read, which counts as a change. */
-function contentHash(file: string): string | undefined {
-  try {
-    return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  } catch {
-    return undefined;
   }
 }
 
@@ -291,6 +281,12 @@ const NODES_CHANGED =
 const ROOT_INPUT_CHANGED =
   "The app's root now passes on a field of its input that dev did not read when it started, so the field has no value here. Restart `prisma dev` to apply the change.";
 
+const CHANGE_TEXT = {
+  section: "The `composer` section's extensions, state store, entry or adapters changed",
+  nodes: 'A node was added to or removed from the app',
+  build: "A service's build changed",
+} as const;
+
 const CHANGED_WHILE_STARTING =
   'An app file was edited after dev loaded it, or a module body builds a different graph each time.';
 
@@ -343,6 +339,8 @@ async function executeDevInner(
   const devDir = path.join(cwd, devEnvironmentDir(environment));
 
   let pipeline: Awaited<ReturnType<typeof runPipeline>>;
+  // Read before the pipeline loads the file, so an edit made while dev starts is a change.
+  let startedConfig: string | undefined;
   let resolved: ReadonlyMap<string, LocalTargetDescriptor>;
   // The app definition files: every app file the entry import loaded, and
   // each service's authoring module.
@@ -376,6 +374,7 @@ async function executeDevInner(
       readSecrets: true,
       redaction,
     };
+    startedConfig = contentHash(path.resolve(cwd, input.config.file));
     pipeline = await runPipeline(
       input.entry,
       input.name,
@@ -642,7 +641,7 @@ async function executeDevInner(
     await stopStartedServices();
     return notOk(
       new CliStructuredError(
-        'DEV.CONVERGE_FAILED',
+        'DEV.CHANGED_WHILE_STARTING',
         `The platform variables the app reads changed while dev started: ${valueReadsChangeText(firstResult.change)}.`,
         {
           why: CHANGED_WHILE_STARTING,
@@ -652,7 +651,14 @@ async function executeDevInner(
     );
   }
   if (firstResult.kind === 'config-changed') {
-    throw new InternalError('the first dev converge has no section fingerprint to compare with');
+    await stopStartedServices();
+    return notOk(
+      new CliStructuredError(
+        'DEV.CHANGED_WHILE_STARTING',
+        `${CHANGE_TEXT[firstResult.reason]} while dev started.`,
+        { why: CHANGED_WHILE_STARTING, fix: 'Run dev again.' },
+      ),
+    );
   }
   if (firstResult.kind === 'error') {
     await stopStartedServices();
@@ -818,13 +824,18 @@ async function executeDevInner(
     let configChanged = false;
     let valuesChanged = false;
     let readsChanged = false;
-    const startedConfig = contentHash(configFile);
+    // Files only the config loaded: an option set in one cannot be compared, so any edit restarts.
+    const configHashes = new Map<string, string | undefined>([
+      ...Object.entries(firstResult.configFiles ?? {}),
+      [path.resolve(cwd, configFile), startedConfig],
+    ]);
     // Read on every event: a build watch on a directory that contains the file can fire first.
     const paused = (): boolean => {
       if (configChanged || valuesChanged || readsChanged) return true;
-      if (contentHash(configFile) === startedConfig) return false;
+      const changed = [...configHashes].find(([file, hash]) => contentHash(file) !== hash)?.[0];
+      if (changed === undefined) return false;
       configChanged = true;
-      emit({ kind: 'config-changed', file: configFile });
+      emit({ kind: 'config-changed', file: configFile, reason: 'file', changed });
       return true;
     };
     // The whole rebuild is inside one try/catch: it runs fire-and-forget, so
@@ -854,7 +865,8 @@ async function executeDevInner(
         });
         watchNewAppFiles(result.appFiles);
         if (result.kind === 'config-changed') {
-          if (!configChanged) emit({ kind: 'config-changed', file: configFile });
+          if (!configChanged)
+            emit({ kind: 'config-changed', file: configFile, reason: result.reason });
           configChanged = true;
           return;
         }
@@ -919,6 +931,7 @@ async function executeDevInner(
     // be missed entirely — wait until watching is real before handing over.
     const startedWatch = watch;
     await watch.ready;
+    paused();
 
     let resolveClosed: () => void = () => undefined;
     const closed = new Promise<void>((resolve) => {
