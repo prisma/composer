@@ -181,21 +181,23 @@ export default definePrismaConfig({
 });
 ```
 
-`simpleConfig(name, services)` writes the whole `composer` section: an app root named `name` with one Service per entry, the `prismaCloud()` extension and `prismaState()`. Each entry's key is its Service's name, so `api` above is `shop.api`, the same address as a Service provisioned in code with `provision(api, { id: 'api' })`. An entry name is letters and digits, starting with a letter.
+`simpleConfig(name, services)` writes the whole `composer` section: an app root named `name` with one Service per entry, the `prismaCloud()` extension and `prismaState()`. Each entry's key is its Service's name, so `api` above is `shop.api`, the same address as a Service provisioned in code with `provision(api, { id: 'api' })`. An entry name is letters and digits, starting with a letter: it is the Service's provision id, which takes only letters and digits, and its URL variable must start with a letter. An entry cannot be named after another entry followed by `Url` (`apiUrl` beside `api`), because Composer gives that name to the node that writes the URL variable.
 
 `service()` takes:
 
 | Option | Meaning |
 | --- | --- |
 | `build` | Required. The command that builds the Service. |
-| `start` | Required. The command that starts the built Service. It must listen on the port in `PORT`. |
+| `start` | Required. The command that starts the built Service. It runs in a shell, so `$PORT` expands, and it must listen on the port in `PORT`. On Compute the shell is Bun's, and `node` runs Bun. |
 | `install` | The command that installs dependencies before the build. Left out, a Service whose `package.json` has dependencies is installed with the package manager named by its `packageManager` field, else the one whose lockfile is present, else npm, frozen to the lockfile when there is one. |
 | `dir` | The Service folder, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. |
 | `port` | The port the Service listens on. Defaults to 3000. |
 
 `prisma deploy` runs the install, then `build`, in each Service folder, through the Compute SDK the prisma CLI's own deploy uses. `build` and `start` run word for word, and so does `install` when you write it. A failing command stops the deploy with the end of its output. The deploy ships what the build produced, and Compute runs `start` in it. Composer never works out a build or a start command of its own; only the install has a default, described above. The build writes its output to `.prisma/` in each Service folder; add `.prisma/` to your `.gitignore`. `prisma destroy` runs the same install and build before it tears anything down, so the app must build to be destroyed.
 
-Under `prisma dev`, each Service's `build` runs once in its folder when the session starts, and `start` is its dev server. The install does not run under `prisma dev`.
+Under `prisma dev`, each Service's `build` runs in its folder when the session starts, and `start` is its dev server. The install does not run under `prisma dev`. Nothing watches a template Service's folder: to pick up an edit, stop `prisma dev` and run it again.
+
+`build` runs on your machine with your shell's environment, at deploy and under `prisma dev`. It does not see `API_URL` or the other URL variables; only the running Service does. A front end whose browser code needs another Service's URL must get it from its own server at run time. Two things a front end often wants are not supported yet: serving a static folder, such as Vite's `dist/`, with no server of its own, and a development command different from `start`, such as `vite` for hot reload.
 
 Every Service gets every Service's URL as a project variable named after the entry: the entry in upper case, followed by `_URL`. Above, both Services read `API_URL` and `WEB_URL`. An entry whose variable Prisma Cloud or Composer reserves (`database` would write `DATABASE_URL`), or two entries that would write the same variable, are refused when the config loads. Adding or removing a Service redeploys every Service, because each one receives every URL.
 

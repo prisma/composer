@@ -1,6 +1,6 @@
 # ADR-0057: A node's address is its full path from the app name, and every identifier is built from it
 
-Amended by [ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md): a template Service's URL variables (`API_URL`) are rows Composer writes and adopts outside the `COMPOSER_` namespace. A marker row, `COMPOSER__OWNS_<NAME>`, stands in for the namespace as the proof that Composer wrote them; ADR-0069 states the rule and its limits.
+Amended by [ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md): a template Service's URL variables (`API_URL`) are rows Composer writes and adopts outside the `COMPOSER_` namespace. A marker row, `COMPOSER__OWNS_<NAME>`, stands in for the namespace as the proof that Composer wrote them; ADR-0069 states the rule and its limits. The `url-variable` node that writes them is not a topology node, like a platform variable node, and it names its Service by sibling id, for the reasons ADR-0069 gives.
 
 ## Decision
 

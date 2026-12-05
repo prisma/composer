@@ -1,7 +1,7 @@
 /**
  * Two Services written as commands, with no root module and no build step of the app's own.
- * `prisma deploy` runs each Service's `build` in its folder and Compute runs its `start` with
- * Node.js. Each Service reads both URLs from `API_URL` and `WEB_URL`.
+ * `prisma deploy` runs each Service's `build` in its folder and Compute runs its `start`.
+ * Each Service reads both URLs from `API_URL` and `WEB_URL`.
  */
 
 import { service, simpleConfig } from '@prisma/composer-prisma-cloud/control';

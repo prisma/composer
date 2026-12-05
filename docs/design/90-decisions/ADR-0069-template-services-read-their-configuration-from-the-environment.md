@@ -10,9 +10,13 @@ The template exists for apps that do not use Composer's model yet. Their code re
 
 ## How Composer writes the variables
 
-Each URL variable is a `url-variable` node that `simpleConfig()` provisions beside the Service, before the Services. Its lowering writes two project rows: the URL row (`API_URL`), whose value is the Service's endpoint domain, and a marker row, `COMPOSER__OWNS_API_URL`, written first and holding the Service's address. The compute node kind knows nothing about them.
+Each URL variable is a `url-variable` node that `simpleConfig()` provisions beside its Service. It writes two project rows: the URL row (`API_URL`), whose value is the Service's endpoint domain, and a marker row, `COMPOSER__OWNS_API_URL`, written first and holding the Service's address. The compute node kind knows nothing about them.
 
-Project variables reach every deployment of the project; there is no per-service scope, which is why every Service sees every URL. A project row reaches only the deployments created after it (PRO-211), so every deployment of the lowering waits for every project row the lowering writes and is replaced when one changes. That is a general rule of the target, not a template rule: a descriptor that writes a project row registers it with the lowering's project rows, and a row registered after a deployment has read them fails the deploy.
+The node names its Service by the Service's provision id, `service: 'api'`, and the lowering finds it as the node's sibling (`shop.apiUrl` → `shop.api`). [ADR-0057](ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md) gives a node one name, its full address, and rejected relative references for `serviceOrigin()`. Neither of the forms it allows works here. A full address (`shop.api`) is wrong under `prisma deploy --name`, which renames the root, as it is for `serviceOrigin()`. A dependency edge from the URL node to the Service would order the URL node after the Service's Deployment, and the rows must exist before it. The sibling id is written only by `simpleConfig()`, never by a user, so it adds no second way for a user to write an address. The graph has no edge between the two nodes; the link is in the URL node's props.
+
+A URL variable is not a node of the application topology and has no row of its own: its rows are project variables, which ADR-0057 keeps out of the topology. The target's reporter leaves it out, so a template app sends the platform the same topology as the same app written in code. Core still records it in the deploy's list of nodes, with no deployed entities, as it records any resource that creates nothing reportable.
+
+Project variables reach every deployment of the project; there is no per-service scope, which is why every Service sees every URL. A project row reaches only the deployments created after it (PRO-211), so every deployment of the lowering waits for every project row the lowering writes and is replaced when one changes. That is a general rule of the target, recorded in [`alchemy-lowering.md`](../05-prisma-cloud/alchemy-lowering.md), not a template rule. The target declares a lowering's project rows from the graph, all at once, the first time a node asks for them, whether that is a URL variable or a deployment. So the rows exist before every deployment whatever order core lowers the nodes in.
 
 ### Ownership of rows outside `COMPOSER_`
 
@@ -33,6 +37,7 @@ When the user moves to code, nothing writes the URL rows any more, and the next 
 - Moving to code keeps every address; the variables stop being written and the next deploy deletes them, unless the code reads one as a platform variable, which the preflight refuses.
 - Composer refuses to write over a URL variable it did not write, within the limits above.
 - The preflight reads one more row for each platform variable that is set, to look for its marker.
+- A template app's topology on the platform is the topology of the same app in code.
 
 ## Alternatives considered
 
