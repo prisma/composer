@@ -442,8 +442,8 @@ async function runStackPipelineInner(
       action === 'destroy'
         ? (error: Error): CliStructuredError =>
             new CliStructuredError('DEPLOY.BUILD_REQUIRED', error.message, {
-              why: 'Destroy runs the same preparation as deploy before it locates the environment, and that preparation assembles the built app.',
-              fix: 'Run the build, then retry the destroy.',
+              why: 'Destroy runs the same preparation as deploy before it locates the environment, and that preparation assembles every service. For a service whose build adapter runs its build, that includes the build.',
+              fix: 'Make the app build: run your build, or fix the build command named above. Then retry the destroy.',
               cause: error,
             })
         : undefined;
