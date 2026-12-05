@@ -4,8 +4,18 @@
  * default runs it in a new worker thread (`dev-converge-in-worker.ts`), so each
  * converge imports the app's definition files as they are on disk.
  */
-import { type AppConfigurationRead, type AppRootNode, Load, type ModuleNode } from '@internal/core';
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  type AppConfigurationRead,
+  type AppRootNode,
+  type Graph,
+  Load,
+  type ModuleNode,
+} from '@internal/core';
 import type { ContainerInstance, PrismaAppConfig } from '@internal/core/config';
+import { comparableProps, nodeAddresses } from '@internal/core/deploy';
 import { resolveLocalTargets } from '@internal/core/local-target';
 import { type CliErrorEnvelope, CliStructuredError } from '@internal/foundation/errors';
 import type { AppConvergeEntry } from '../app-converge.ts';
@@ -25,8 +35,8 @@ import {
 export interface DevConvergeJob {
   /** The `prisma.config.ts` that declares the `composer` section. Absolute. */
   readonly configFile: string;
-  /** The entry module. Absolute. */
-  readonly entry: string;
+  /** The entry module. Absolute. `undefined` when the root is the `app` field of the `composer` section. */
+  readonly entry: string | undefined;
   /** Where the app's own `@prisma/composer` resolves from. */
   readonly appDir: string;
   readonly cwd: string;
@@ -46,6 +56,10 @@ export interface DevConvergeJob {
   readonly nodeAddresses: readonly string[];
   /** The value reads of the graph the session started with. */
   readonly valueReads: ValueReadsSnapshot;
+  /** Each service's build declaration in the graph the bundles were assembled from, by address. */
+  readonly builds: Readonly<Record<string, unknown>>;
+  /** The section's fingerprint at the session's first converge; `undefined` for that converge. */
+  readonly sectionFingerprint: string | undefined;
 }
 
 /** Where a dev converge reports what happens while it runs. */
@@ -61,11 +75,32 @@ export interface DevConvergeReport {
  * `error`: a structured error stopped it before it began, as its envelope.
  * `value-reads-changed`: the app now reads other platform variables than the session prepared
  * for, so nothing was converged.
+ * `config-changed`: the `composer` section, the set of nodes or a service's build changed since the first converge, so nothing was converged.
  */
+export type ConfigChange = 'section' | 'nodes' | 'build';
+
+/** The file's content hash; undefined when it cannot be read, which counts as a change. */
+export function contentHash(file: string): string | undefined {
+  try {
+    return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  } catch {
+    return undefined;
+  }
+}
+
 export type DevConvergeResult =
   | {
       readonly kind: 'outcome';
       readonly outcome: ConvergeOutcome;
+      readonly appFiles: readonly string[];
+      /** The fingerprint of the section this converge imported. */
+      readonly sectionFingerprint?: string;
+      /** With an entry: each file the import of `prisma.config.ts` loaded, with its content hash at that import. */
+      readonly configFiles?: Readonly<Record<string, string | undefined>>;
+    }
+  | {
+      readonly kind: 'config-changed';
+      readonly reason: ConfigChange;
       readonly appFiles: readonly string[];
     }
   | {
@@ -94,6 +129,7 @@ export interface LoadedDevApp {
   readonly root: ModuleNode | AppRootNode;
   readonly entry: AppConvergeEntry;
   readonly appFiles: readonly string[];
+  readonly configFiles?: Readonly<Record<string, string | undefined>>;
 }
 
 function cloneable(envelope: CliErrorEnvelope): CliErrorEnvelope {
@@ -110,6 +146,26 @@ export function thrownResult(error: unknown, appFiles: readonly string[] = []): 
   return CliStructuredError.is(error)
     ? { kind: 'error', error: cloneable(error.toEnvelope()), appFiles }
     : { kind: 'outcome', outcome: { kind: 'failed', reasons: [failureReasonOf(error)] }, appFiles };
+}
+
+/** Options captured inside a factory call are not compared. */
+export function sectionFingerprint(config: PrismaAppConfig): string {
+  return JSON.stringify({
+    extensions: config.extensions.map((extension) => extension.id),
+    state: config.state.extension,
+    entry: config.entry,
+    config: config.config?.map(String),
+    secrets: config.secrets?.map(String),
+  });
+}
+
+/** Each service's build declaration, by address, as data a worker thread can receive. */
+export function buildsSnapshot(graph: Graph): Record<string, unknown> {
+  return Object.fromEntries(
+    graph.nodes.flatMap(({ id, node }) =>
+      node.kind === 'service' ? [[id, comparableProps(node.build)]] : [],
+    ),
+  );
 }
 
 function containersOf(
@@ -136,6 +192,10 @@ export async function convergeDevJob(
   signal: AbortSignal | undefined,
 ): Promise<DevConvergeResult> {
   try {
+    const fingerprint = sectionFingerprint(app.config);
+    if (job.sectionFingerprint !== undefined && job.sectionFingerprint !== fingerprint) {
+      return { kind: 'config-changed', reason: 'section', appFiles: app.appFiles };
+    }
     const graph = Load(app.root, {
       id: job.name,
       environment: { name: job.environment },
@@ -144,6 +204,12 @@ export async function convergeDevJob(
     const change = valueReadsChange(job.valueReads, valueReadsSnapshot(graph));
     if (change !== undefined) {
       return { kind: 'value-reads-changed', change, appFiles: app.appFiles };
+    }
+    if (!isDeepStrictEqual([...nodeAddresses(graph)].sort(), [...job.nodeAddresses].sort())) {
+      return { kind: 'config-changed', reason: 'nodes', appFiles: app.appFiles };
+    }
+    if (!isDeepStrictEqual(job.builds, buildsSnapshot(graph))) {
+      return { kind: 'config-changed', reason: 'build', appFiles: app.appFiles };
     }
     const resolved = await resolveLocalTargets(app.config);
     const containers = containersOf(job, resolved);
@@ -175,7 +241,13 @@ export async function convergeDevJob(
       onEvent: report.onEvent,
       output: report.output,
     });
-    return { kind: 'outcome', outcome, appFiles: app.appFiles };
+    return {
+      kind: 'outcome',
+      outcome,
+      appFiles: app.appFiles,
+      sectionFingerprint: fingerprint,
+      ...(app.configFiles === undefined ? {} : { configFiles: app.configFiles }),
+    };
   } catch (error) {
     return thrownResult(error, app.appFiles);
   }

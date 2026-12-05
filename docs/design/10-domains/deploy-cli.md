@@ -37,7 +37,10 @@ covers those three
   export of the entry module, to an environment (default: `production`). The entry is
   `entry` in the `composer` section of `prisma.config.ts`, resolved against
   that file's directory; `--entry <path>` overrides it, resolved against the
-  working directory. With neither, the command fails with `CONFIG.ENTRY_MISSING`.
+  working directory. The section can instead hold the root itself as `app`,
+  read from a native import of `prisma.config.ts`; `app` and `entry` are
+  exclusive and `--entry` overrides either. With none of them, the command
+  fails with `CONFIG.ENTRY_MISSING`.
   The entry is an input to the tool, not an application fact ([ADR-0003](../90-decisions/ADR-0003-deploy-derives-everything-from-the-root-node.md)).
 - **`prisma deploy list`** — list every node the app has deployed in an
   environment (default: `production`), one row per node of the application topology the
@@ -106,7 +109,7 @@ bun APIs can only deploy under bun, since loading the graph imports that module
    the extension registries and the deploy's one state store (ADR-0017).
    Extension factories validate their own environment during config
    evaluation, erroring with the exact variable name — before any slow work.
-2. **Import the entry module.** Its default export must be the app's root: an app root built with `appRoot()`, or a module built with `module()`. The graph reachable from it is what deploys. A service is not independently deployable: the CLI refuses it with `COMPOSE.ROOT_NOT_MODULE`, naming the fix (wrap it: `appRoot('name', ({ provision }) => { provision(...); })`). Anything else is `COMPOSE.ENTRY_EXPORT_INVALID`. Every command that loads the entry, including the ones that only read the app's name from it, runs this check.
+2. **Import the entry module, or the config that holds the app.** Its default export must be the app's root: an app root built with `appRoot()`, or a module built with `module()`. The graph reachable from it is what deploys. A service is not independently deployable: the CLI refuses it with `COMPOSE.ROOT_NOT_MODULE`, naming the fix (wrap it: `appRoot('name', ({ provision }) => { provision(...); })`). Anything else is `COMPOSE.ENTRY_EXPORT_INVALID`. Every command that loads the entry, including the ones that only read the app's name from it, runs this check. When the section holds the root as `app` and no `--entry` is given, the command imports `prisma.config.ts` natively instead and takes `composer.app` from that import: a failed import is `COMPOSE.CONFIG_UNLOADABLE`, an import with no `composer` export or whose `app` is not an app root is `COMPOSE.CONFIG_EXPORT_INVALID`, and a root whose name differs from the `app` in the section the command was handed is `CONFIG.APP_MISMATCH` ([ADR-0049](../90-decisions/ADR-0049-composers-configuration-is-the-composer-section-of-prisma-config.md)).
 3. **Resolve the name.** The root node's name (every node is named — ADR-0006),
    unless `--name` overrides it — CI's per-run ephemeral deploys use this so a
    name never collides with a standing demo. The resolved name is the root's
@@ -291,8 +294,8 @@ them:
 - **Topology emission** — the serialized-topology artifact for agents/tooling;
   when it lands it must strip the machine-specific `build.module` (ADR-0004).
 - **Freshness checks** — detecting stale (not just missing) built output.
-- **Entry discovery** — the entry comes from the config's `entry` or `--entry`;
-  with neither, the command fails with `CONFIG.ENTRY_MISSING`. Nothing searches
+- **Entry discovery** — the root comes from the config's `app` or `entry`, or `--entry`;
+  with none of them, the command fails with `CONFIG.ENTRY_MISSING`. Nothing searches
   the directory for an entry module.
 
 ## CLI behavior notes
