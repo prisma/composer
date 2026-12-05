@@ -22,6 +22,7 @@ import {
 import { provisionedEdges } from '../provisioned-edges.ts';
 import { resourceId } from '../resource-ids.ts';
 import { encode, type InputDocumentRow, paramEntries, serializeInput } from '../serializer.ts';
+import { urlVariableMarkerKey, urlVariableOf } from '../url-variable.ts';
 import {
   asOwnRow,
   cloudApplicationOf,
@@ -52,6 +53,8 @@ export interface ComputeProvisioned {
   readonly projectId: string;
   /** The platform-assigned public origin domain. Read it through `endpointDomainOf`, which fails the deploy when the platform reported none. */
   readonly endpointDomain: Output.Output<string | undefined>;
+  /** The row holding this service's URL, for a service that publishes it. Every deployment of the app waits for it and is replaced when its value changes. */
+  readonly urlVariable?: EnvRow;
 }
 
 /** compute's serialize → deploy handoff: the env-var rows deploy must depend on, the deployment's replacement triggers, the resolved port it routes to, and the serialized input document (when the service declares one) for the deploy report. */
@@ -131,8 +134,17 @@ function isComputeProvisioned(value: unknown): value is ComputeProvisioned {
   return typeof value === 'object' && value !== null && 'endpointDomain' in value;
 }
 
+/** The URL rows every service of the app publishes. Project variables reach every deployment, so each deployment waits for all of them. */
+function publishedUrlRows(services: ReadonlyMap<string, unknown> | undefined): readonly EnvRow[] {
+  return [...(services?.values() ?? [])].flatMap((provisioned) =>
+    isComputeProvisioned(provisioned) && provisioned.urlVariable !== undefined
+      ? [provisioned.urlVariable]
+      : [],
+  );
+}
+
 /** One environment row and its trigger member: the resource AND the value it writes, so a row cannot exist without joining the deployment's replacement triggers. */
-interface EnvRow {
+export interface EnvRow {
   readonly record: Prisma.EnvironmentVariable;
   readonly key: string;
   readonly value: Redacted.Redacted<string> | Output.Output<Redacted.Redacted<string>>;
@@ -166,7 +178,7 @@ export function computeDescriptor(
     kind: 'service' as const,
     // The service as a PLACE inside the application's Project: the App,
     // identity-bearing only, no code runs.
-    provision: ({ address, application, graph }) =>
+    provision: ({ address, application, graph, node }) =>
       Effect.gen(function* () {
         const app = graph.root.id;
         validatePlatformName('App', address);
@@ -179,7 +191,35 @@ export function computeDescriptor(
           ...(branchId !== undefined ? { branchId } : {}),
           ...logicalIdProp(application, address),
         }).pipe(asOwnRow, fromLegacyId(legacyNodeResourceId(app, address, 'svc')));
-        return { serviceId: svc.appId, projectId, endpointDomain: svc.appEndpointDomain };
+        const provisioned = {
+          serviceId: svc.appId,
+          projectId,
+          endpointDomain: svc.appEndpointDomain,
+        };
+        const key = urlVariableOf(node);
+        if (key === undefined) return provisioned;
+        // The URL row exists only once its marker does, so every URL row Composer wrote has one.
+        const classAndBranch = variableClassAndBranch(application);
+        const markerKey = urlVariableMarkerKey(address);
+        const marker = yield* Prisma.EnvironmentVariable(resourceId(address, 'env', markerKey), {
+          project: projectId,
+          key: markerKey,
+          value: envValue(key),
+          ...classAndBranch,
+        }).pipe(asOwnRow);
+        const value = envValue(
+          Output.map(
+            Output.all(endpointDomainOf(provisioned, address), marker.environmentVariableId),
+            ([domain]) => domain,
+          ),
+        );
+        const record = yield* Prisma.EnvironmentVariable(resourceId(address, 'env', key), {
+          project: projectId,
+          key,
+          value,
+          ...classAndBranch,
+        }).pipe(asOwnRow);
+        return { ...provisioned, urlVariable: { record, key, value } };
       }),
 
     serialize: (ctx, provisioned, config) =>
@@ -358,7 +398,12 @@ export function computeDescriptor(
         }),
       ),
 
-    deploy: ({ id, address, graph, lowered, preflight }, provisioned, artifact, serialized) =>
+    deploy: (
+      { id, address, graph, lowered, preflight, services },
+      provisioned,
+      artifact,
+      serialized,
+    ) =>
       Effect.gen(function* () {
         // Only to order this deployment after its producers are live; their values reach it through the rows and triggers.
         const producerOutputs = graph.edges
@@ -370,8 +415,10 @@ export function computeDescriptor(
         // collide with a row's own trigger member. The key name is historical:
         // under `prisma dev` the member holds an HMAC of the value, and
         // renaming it would redeploy every hosted deployment once.
+        const published = publishedUrlRows(services);
         const triggers = {
           ...serialized.triggers,
+          ...Object.fromEntries(published.map((row) => [row.key, row.value])),
           ...Object.fromEntries(
             serialized.platformVariables.map((name) => [
               `${name}:updatedAt`,
@@ -383,7 +430,11 @@ export function computeDescriptor(
         const deployment = yield* Prisma.Deployment(resourceId(address, 'deployment'), {
           // `app` carries the ordering edges as well as the app id — see
           // `appAfter` for why it is the only prop that can.
-          app: appAfter(provisioned.serviceId, serialized.environment, producerOutputs),
+          app: appAfter(
+            provisioned.serviceId,
+            [...serialized.environment, ...published.map((row) => row.record)],
+            producerOutputs,
+          ),
           artifactPath: artifact.path,
           // The artifact IS a gzipped tar (see @internal/lowering's packager);
           // upstream sends this as the upload's Content-Type and folds it into

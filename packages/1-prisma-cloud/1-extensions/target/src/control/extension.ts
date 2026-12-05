@@ -376,6 +376,11 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
       s3: bucketDescriptor(o),
       'public-url': publicUrlDescriptor(),
       'platform-variable': platformVariableDescriptor(),
+      [Prisma.SERVICE_BUILD_TYPE]: {
+        kind: 'build',
+        assemble: Prisma.assembleService,
+        serve: Prisma.serveService,
+      },
     },
 
     // A lazy reference, not the descriptor (ADR-0041, operator directive):

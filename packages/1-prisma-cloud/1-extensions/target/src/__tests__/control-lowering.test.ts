@@ -3675,8 +3675,14 @@ describe('local dev: the emulators hook keys each node by its main resource ID',
 });
 
 afterAll(() => {
-  // Every resource declared anywhere in this file named exactly one former ID.
-  expect(recorded.renamePolicy.filter(([, former]) => former?.length !== 1)).toEqual([]);
+  // Every resource declared anywhere in this file named exactly one former ID, except a
+  // simpleConfig() Service's URL rows, which no release before ADR-0057 wrote.
+  const urlRows = /^EnvironmentVariable \S+\.env\.(API_URL|COMPOSER_\w+_URL_VARIABLE)$/;
+  expect(
+    recorded.renamePolicy.filter(
+      ([resource, former]) => former?.length !== 1 && !urlRows.test(resource),
+    ),
+  ).toEqual([]);
   const declared = recorded.adoptPolicy.filter(([resource]) => !resource.startsWith('Connection '));
   const variables = declared
     .map(([resource]) => resource)
@@ -3688,7 +3694,7 @@ afterAll(() => {
   }
   expect(
     variables.filter((resource) => !/^EnvironmentVariable \S+\.env\.COMPOSER_/.test(resource)),
-  ).toEqual([]);
+  ).toEqual(['EnvironmentVariable shop.api.env.API_URL']);
   expect(declared.filter(([, adopt]) => adopt !== true)).toEqual([]);
 });
 
@@ -4166,5 +4172,97 @@ describe("a compute service's input document travels in its artifact", () => {
     });
     expect(pack('Shop').path).toBe(shop.path);
     expect(pack('Shop and more').path).not.toBe(shop.path);
+  });
+});
+
+describe("prismaCloud().nodes['compute'] — a Service that publishes its URL (simpleConfig)", () => {
+  const application = {
+    projectId: 'shop-project#cloud-id',
+    branchId: undefined,
+    defaultBranchId: undefined,
+    branchless: false,
+  };
+
+  test('provision writes the URL row with the endpoint domain, after a marker row that records Composer wrote it', () => {
+    const target = prismaCloud({ workspaceId: 'ws_1' });
+    const ctx = {
+      id: 'shop.api',
+      address: 'shop.api',
+      node: { kind: 'service', urlVariable: 'API_URL' },
+      graph: { root: { id: 'shop' } },
+      application,
+      opts: {},
+    } as unknown as LowerContext;
+    const before = recorded.envVar.length;
+
+    const result = run<MockedProvisioned & { urlVariable: { key: string } }>(
+      serviceDescriptorOf(target, 'compute').provision(ctx),
+    );
+
+    const rows = recorded.envVar.slice(before).map(([, props]) => props);
+    expect(rows).toEqual([
+      expect.objectContaining({ key: 'COMPOSER_SHOP_API_URL_VARIABLE', value: 'API_URL' }),
+      expect.objectContaining({ key: 'API_URL', value: 'https://shop.api.example' }),
+    ]);
+    expect(result.urlVariable.key).toBe('API_URL');
+  });
+
+  test('a service that publishes no URL writes no row at provision', () => {
+    const target = prismaCloud({ workspaceId: 'ws_1' });
+    const ctx = {
+      id: 'shop.worker',
+      address: 'shop.worker',
+      node: { kind: 'service' },
+      graph: { root: { id: 'shop' } },
+      application,
+      opts: {},
+    } as unknown as LowerContext;
+    const before = recorded.envVar.length;
+
+    run<MockedProvisioned>(serviceDescriptorOf(target, 'compute').provision(ctx));
+
+    expect(recorded.envVar.slice(before)).toEqual([]);
+  });
+
+  test("every deployment waits for every service's URL row and is replaced when its value changes", () => {
+    const target = prismaCloud({ workspaceId: 'ws_1' });
+    const apiUrl = {
+      record: { environmentVariableId: 'API_URL-var#cloud-id', key: 'API_URL' },
+      key: 'API_URL',
+      value: Redacted.make('https://api.example'),
+    };
+    const ctx = {
+      id: 'shop.web',
+      address: 'shop.web',
+      graph: { root: { id: 'shop' }, edges: [] },
+      lowered: new Map(),
+      services: new Map([
+        [
+          'shop.api',
+          { serviceId: 'api#cloud-id', endpointDomain: 'https://api.example', urlVariable: apiUrl },
+        ],
+        ['shop.web', { serviceId: 'web#cloud-id', endpointDomain: 'https://web.example' }],
+      ]),
+      opts: {},
+    } as unknown as LowerContext;
+    const before = recorded.deploy.length;
+
+    run<LoweredResult>(
+      serviceDescriptorOf(target, 'compute').deploy(
+        ctx,
+        {
+          serviceId: 'web#cloud-id',
+          projectId: 'shop-project#cloud-id',
+          endpointDomain: 'https://web.example',
+        },
+        { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
+        { environment: [], triggers: {}, platformVariables: [], port: 3000 },
+      ),
+    );
+
+    const [[, props]] = recorded.deploy.slice(before) as [
+      [string, { triggers: Record<string, unknown> }],
+    ];
+    expect(props.triggers['API_URL']).toBe(apiUrl.value);
   });
 });

@@ -67,15 +67,18 @@ export class ComputeService<
   declare readonly expose: E | undefined;
   /** Whether the service listens on its port. `prisma dev` waits for the port only when it does. */
   readonly listens: boolean;
+  /** The project variable the deploy writes this service's URL to, for every service of the app to read. Set by `simpleConfig()`. */
+  readonly urlVariable: string | undefined;
 
   #resolved: Config | undefined;
   #loadedDeps: HydratedDeps<D> | undefined;
   #loadedInput: InputValueOf<I> | undefined;
   #origin: string | undefined;
 
-  constructor(node: ServiceNode<D, ReservedParams, E, I>, listens: boolean) {
+  constructor(node: ServiceNode<D, ReservedParams, E, I>, listens: boolean, urlVariable?: string) {
     Object.assign(this, node);
     this.listens = listens;
+    this.urlVariable = urlVariable;
   }
 
   #processConfig(): Config {

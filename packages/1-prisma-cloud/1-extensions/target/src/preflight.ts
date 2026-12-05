@@ -26,6 +26,7 @@ import { isPostgresResourceNode, requiredPackHeadOf } from './orm-postgres.ts';
 import { inputVariableNames, unreadVariables } from './preflight-names.ts';
 import { checkPublicUrls } from './public-url.ts';
 import { checkRequirements, type MissingVariables } from './required-variables.ts';
+import { urlVariableMarkerKey, urlVariableOf } from './url-variable.ts';
 
 type EnvClass = 'production' | 'preview';
 
@@ -181,6 +182,40 @@ async function pendingEnvKeyClashes(
   return pending;
 }
 
+/** A URL variable a service publishes, and the address of that service. */
+interface PublishedUrl {
+  readonly address: string;
+  readonly key: string;
+}
+
+function publishedUrls(graph: Graph): readonly PublishedUrl[] {
+  return graph.nodes.flatMap(({ id, node }) => {
+    const key = node.kind === 'service' ? urlVariableOf(node) : undefined;
+    return key === undefined ? [] : [{ address: id, key }];
+  });
+}
+
+/** The URL variables that already hold a value Composer did not write: a row with the name and no marker row beside it. */
+async function foreignUrlVariables(
+  client: ManagementApiClient,
+  projectId: string,
+  branchId: string | undefined,
+  published: readonly PublishedUrl[],
+): Promise<readonly PublishedUrl[]> {
+  const found = await mapWithConcurrency(published, LIST_CONCURRENCY, async (url) => {
+    if ((await readPlatformVariable(client, projectId, branchId, url.key)) === undefined) {
+      return false;
+    }
+    return !(await composerRowExists(
+      client,
+      projectId,
+      branchId,
+      urlVariableMarkerKey(url.address),
+    ));
+  });
+  return published.filter((_, index) => found[index] === true);
+}
+
 /** The preflight input typed against this extension's own client — the concrete form of the framework's erased `PreflightInput<unknown>`. */
 export type PrismaCloudPreflightInput = PreflightInput<ManagementApiClient>;
 
@@ -261,6 +296,32 @@ function envKeyClashError(
   );
 }
 
+function urlVariableTakenError(
+  taken: readonly PublishedUrl[],
+  projectId: string,
+  branchId: string | undefined,
+  environment: string,
+): Error {
+  const lines = taken.map(
+    (url) => `  - ${url.key}: the service "${url.address}" writes its URL there.`,
+  );
+  const commands = taken.flatMap((url) => {
+    const remove = `prisma project env delete ${shellQuote(url.key)} --project ${shellQuote(projectId)}`;
+    return branchId === undefined
+      ? [`${remove} --role production`]
+      : [`${remove} --role preview`, `${remove} --branch ${shellQuote(environment)}`];
+  });
+  return new Error(
+    'Deploy failed before any resource was created, changed or deleted. ' +
+      `The project already has ${taken.length === 1 ? 'a variable' : 'variables'} that Composer did not write, ` +
+      'under a name a service of this app writes its URL to, and Composer never overwrites a variable you set:\n' +
+      `${lines.join('\n')}\n\n` +
+      'Rename your variable, or delete it, then deploy again. To delete it:\n' +
+      `${commands.map((command) => `  - ${command}`).join('\n')}\n` +
+      'Or rename the service in prisma.config.ts: its URL variable is its name in upper case, followed by _URL.',
+  );
+}
+
 async function managementClient(): Promise<ManagementApiClient> {
   if ((process.env['PRISMA_SERVICE_TOKEN'] ?? '').length === 0) throw tokenRequiredError();
   return Effect.runPromise(
@@ -298,7 +359,8 @@ export async function runPreflight(
     ...new Set([...services.flatMap((service) => service.names), ...unread.map((use) => use.name)]),
   ];
   const clashes = findEnvKeyClashes(input.graph);
-  if (names.length === 0 && clashes.length === 0) {
+  const published = publishedUrls(input.graph);
+  if (names.length === 0 && clashes.length === 0 && published.length === 0) {
     input.report?.({ checked: 0, unset: [] });
     return { updatedAt: new Map() };
   }
@@ -306,6 +368,8 @@ export async function runPreflight(
   const client = composerClientOf(input.credentials) ?? deps?.client ?? (await managementClient());
   const pending = await pendingEnvKeyClashes(client, projectId, branchId, clashes);
   if (pending.length > 0) throw envKeyClashError(pending, projectId, branchId, input.environment);
+  const taken = await foreignUrlVariables(client, projectId, branchId, published);
+  if (taken.length > 0) throw urlVariableTakenError(taken, projectId, branchId, input.environment);
 
   const rows = await mapWithConcurrency(names, LIST_CONCURRENCY, (name) =>
     readPlatformVariable(client, projectId, branchId, name),

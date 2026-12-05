@@ -13,6 +13,7 @@ import type { ManagementApiClient } from '@internal/lowering';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type } from 'arktype';
 import { PrismaCloudContainer } from '../container.ts';
+import { service, simpleConfig } from '../control/simple-config.ts';
 import { compute } from '../exports/index.ts';
 import { generatedParam } from '../param.ts';
 import { variable } from '../platform-variable.ts';
@@ -1269,5 +1270,71 @@ describe("preflight identifies Composer on the caller's client", () => {
         'x-prisma-client-version': expect.stringMatching(/^\d+\.\d+\.\d+/),
       });
     }
+  });
+});
+
+describe('runPreflight — a URL variable a simpleConfig() Service writes', () => {
+  const shopGraph = () => {
+    const { app } = simpleConfig('shop', {
+      api: service({ build: 'npm run build', start: 'node server.js' }),
+    });
+    if (app === undefined) throw new Error('simpleConfig() returned no app');
+    return Load(app);
+  };
+  const row = (key: string, branchId: string | null = null): Row => ({
+    projectId: 'proj',
+    class: branchId === null ? 'production' : 'preview',
+    key,
+    branchId,
+  });
+  let state: FakeState;
+
+  beforeEach(() => {
+    state = { gets: [], posts: [], rows: [] };
+  });
+
+  test("stops the deploy before any change when the user's own API_URL exists", async () => {
+    state.rows = [row('API_URL')];
+
+    const error = await preflightWith(
+      { graph: shopGraph(), ...production },
+      { client: fakeClient(state) },
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).toContain(
+      'Deploy failed before any resource was created, changed or deleted.',
+    );
+    expect(String(error)).toContain('API_URL: the service "shop.api" writes its URL there.');
+    expect(String(error)).toContain(
+      "prisma project env delete 'API_URL' --project 'proj' --role production",
+    );
+    expect(state.posts).toEqual([]);
+  });
+
+  test('names both scopes for a preview environment', async () => {
+    state.rows = [row('API_URL', 'br-1')];
+
+    const error = await preflightWith(
+      { graph: shopGraph(), ...preview },
+      { client: fakeClient(state) },
+    ).catch((e: unknown) => e);
+
+    expect(String(error)).toContain(
+      "prisma project env delete 'API_URL' --project 'proj' --role preview",
+    );
+    expect(String(error)).toContain(
+      "prisma project env delete 'API_URL' --project 'proj' --branch 'pr-1'",
+    );
+  });
+
+  test('passes when Composer wrote API_URL: its marker row is beside it', async () => {
+    state.rows = [row('API_URL'), row('COMPOSER_SHOP_API_URL_VARIABLE')];
+
+    await preflightWith({ graph: shopGraph(), ...production }, { client: fakeClient(state) });
+  });
+
+  test('passes on a first deploy, with no API_URL yet', async () => {
+    await preflightWith({ graph: shopGraph(), ...production }, { client: fakeClient(state) });
   });
 });
