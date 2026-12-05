@@ -19,6 +19,7 @@ import {
   deleteProject,
   fromEnv,
   isProductionEnvironment,
+  listLiveResources,
   type ManagementApiClient,
   ManagementClient,
   managementClientLayer,
@@ -326,10 +327,16 @@ async function removeEnvironmentBranch(
 /**
  * Best-effort cleanup after a successful destroy of `production`: removes
  * the app's Project so hand-run stacks don't accumulate as empty Projects
- * (they eventually hit the workspace's plan limit). Unlike `removeEnvironmentBranch`,
- * this never throws: the destroy itself already succeeded, and the API's own
- * 400 ("still has dependencies") is the only check that matters — failing
- * the command over a cleanup step would be worse than leaving a Project shell.
+ * (they eventually hit the workspace's plan limit).
+ *
+ * Deleting a Project deletes everything it still holds, so the Project is
+ * removed only when it holds no app, database or bucket. Anything left after
+ * the destroy is another environment's, or was created outside the deploy (a
+ * database made in the Console, for example), and stays.
+ *
+ * Unlike `removeEnvironmentBranch`, this never throws: the destroy itself
+ * already succeeded, and failing the command over a cleanup step would be
+ * worse than leaving a Project shell.
  */
 async function removeAppProject(
   projectId: string,
@@ -341,17 +348,32 @@ async function removeAppProject(
     console.warn(`Skipped removing the Project (${projectId}): PRISMA_SERVICE_TOKEN is not set.`);
     return;
   }
-  const program = deleteProject(projectId).pipe(
-    Effect.map(() => ({ ok: true as const })),
+  const program = Effect.gen(function* () {
+    const api = yield* ManagementClient;
+    const remaining = yield* listLiveResources(api, projectId);
+    if (remaining.length > 0) return { ok: true as const, remaining };
+    yield* deleteProject(projectId);
+    return { ok: true as const, remaining };
+  }).pipe(
     Effect.catchTag('PrismaApiError', (e) => Effect.succeed({ ok: false as const, error: e })),
   );
   const outcome = await runWithClient(program, client);
+  if (outcome.ok && outcome.remaining.length > 0) {
+    const names = outcome.remaining.map((r) => `${r.kind} "${r.name}"`).join(', ');
+    console.log(
+      `Kept the Project (${projectId}) — it still holds ${String(outcome.remaining.length)} resource(s) ` +
+        `this destroy did not remove: ${names}. Deleting the Project would delete them.`,
+    );
+    return;
+  }
   if (outcome.ok) {
     console.log(`Removed the Project (${projectId}) and every variable set on it.`);
     return;
   }
   if (outcome.error.status === 400) {
-    console.log(`Kept the Project (${projectId}) — it still has another environment's resources.`);
+    console.log(
+      `Kept the Project (${projectId}) — the platform refused the request: ${outcome.error.message}.`,
+    );
     return;
   }
   console.warn(

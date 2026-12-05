@@ -1,5 +1,7 @@
 # ADR-0045: Deploy state lives behind the platform state API; deploys hold a server-side lease
 
+> Amended 2026-12-04: the empty-scope check counts only rows that belong to a deploy: any app, a database or bucket with a `logicalId`, and the legacy state database `prisma-composer-state`. A database or bucket created outside a deploy, in the Console for example, no longer refuses the first deploy. See [ADR-0057](ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md), Consequences.
+
 ## Decision
 
 Each stage's deploy state — the provisioning engine's record of what exists in the cloud — lives behind the Management API. The platform implements Alchemy's stock `HttpStateApi` wire contract verbatim under `/v1/projects/{projectId}/branches/{branchId}/alchemy-state`, and composer's state layer is Alchemy's own stock HTTP client (`makeHttpStateStore`) pointed at it — no store code of our own. Around every run the deploy holds a **server-side lease** per `(stack, stage)`; every state operation carries the lease id and the server rejects any operation without a live lease.
