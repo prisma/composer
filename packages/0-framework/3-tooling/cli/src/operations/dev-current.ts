@@ -35,7 +35,7 @@ export interface DevUrl {
 
 export interface DevStopInput {
   readonly config: ComposerConfigSource;
-  /** The entry module, resolved against `cwd`. Overrides the `app` or `entry` in `config`; the app is its root's name. */
+  /** The entry module, resolved against `cwd`. Overrides the `entry` in `config`; the app is its root's name. */
   readonly entry?: string | undefined;
   /** The app to stop, in place of the entry root's name. */
   readonly name?: string | undefined;

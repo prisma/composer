@@ -2,13 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import type { ServiceNode } from '@internal/core';
 import { Load, module, service } from '@internal/core';
 import type { PrismaAppConfig } from '@internal/core/config';
-import type { ServeInput } from '@internal/core/deploy';
 import { CliStructuredError } from '@internal/foundation/errors';
 import { AssembleError } from '../assemble-error.ts';
 import { type AssembleEvent, assembleServices } from '../assemble-services.ts';
 
 const CWD = '/deploy-cwd';
-const OPTIONS = { configDirectory: '/app' };
 
 const fakeRun = async (node: ServiceNode) => ({
   dir: `/bundles/${node.name}`,
@@ -50,7 +48,7 @@ describe('assembleServices()', () => {
     });
     const graph = Load(root);
 
-    const assembled = await assembleServices(graph, emptyConfig, CWD, fakeRun, undefined, OPTIONS);
+    const assembled = await assembleServices(graph, emptyConfig, CWD, fakeRun);
 
     expect(assembled.bundles).toEqual({
       'fixture-module.auth': { dir: '/bundles/auth', entry: 'server.js' },
@@ -69,7 +67,7 @@ describe('assembleServices()', () => {
     });
     const graph = Load(root);
 
-    const assembled = await assembleServices(graph, emptyConfig, CWD, fakeRun, undefined, OPTIONS);
+    const assembled = await assembleServices(graph, emptyConfig, CWD, fakeRun);
 
     expect(Object.keys(assembled.bundles)).toEqual(['shop.auth.api']);
   });
@@ -78,9 +76,7 @@ describe('assembleServices()', () => {
     const root = module('empty-module', {}, () => ({}));
     const graph = Load(root);
 
-    await expect(
-      assembleServices(graph, emptyConfig, CWD, fakeRun, undefined, OPTIONS),
-    ).rejects.toThrow(AssembleError);
+    await expect(assembleServices(graph, emptyConfig, CWD, fakeRun)).rejects.toThrow(AssembleError);
   });
 
   test('the RunAssembler seam receives each service’s graph address and the deploy cwd', async () => {
@@ -95,16 +91,16 @@ describe('assembleServices()', () => {
     });
     const graph = Load(root);
 
-    await assembleServices(graph, emptyConfig, CWD, run, undefined, OPTIONS);
+    await assembleServices(graph, emptyConfig, CWD, run);
 
     expect(seen).toEqual([{ address: 'fixture-module.auth', cwd: CWD }]);
   });
 
-  test("the default RunAssembler routes through the config's build descriptor — (build.extension, build.type), any community id — and forwards the address, cwd and config directory", async () => {
+  test("the default RunAssembler routes through the config's build descriptor — (build.extension, build.type), any community id — and forwards the address + cwd", async () => {
     // A made-up extension + type a community build adapter could use —
     // nothing in this package recognizes either specially; the registry the
     // config carries is the whole routing table.
-    const seen: Array<{ type: string; address: string; cwd: string; configDirectory: string }> = [];
+    const seen: Array<{ type: string; address: string; cwd: string }> = [];
     const config: PrismaAppConfig = {
       extensions: [
         {
@@ -113,13 +109,8 @@ describe('assembleServices()', () => {
             cron: {
               kind: 'build',
               assemble: async (input) => {
-                seen.push({
-                  type: input.build.type,
-                  address: input.address,
-                  cwd: input.cwd,
-                  configDirectory: input.configDirectory,
-                });
-                return { dir: '/bundles/cron', entry: input.build.entry ?? '' };
+                seen.push({ type: input.build.type, address: input.address, cwd: input.cwd });
+                return { dir: '/bundles/cron', entry: input.build.entry };
               },
             },
           },
@@ -136,11 +127,9 @@ describe('assembleServices()', () => {
     });
     const graph = Load(root);
 
-    const assembled = await assembleServices(graph, config, CWD, undefined, undefined, OPTIONS);
+    const assembled = await assembleServices(graph, config, CWD);
 
-    expect(seen).toEqual([
-      { type: 'cron', address: 'fixture-module.svc', cwd: CWD, configDirectory: '/app' },
-    ]);
+    expect(seen).toEqual([{ type: 'cron', address: 'fixture-module.svc', cwd: CWD }]);
     expect(assembled.bundles['fixture-module.svc']).toEqual({ dir: '/bundles/cron', entry: 'x' });
   });
 
@@ -174,14 +163,7 @@ describe('assembleServices()', () => {
     });
     const events: AssembleEvent[] = [];
 
-    await assembleServices(
-      Load(root),
-      config,
-      CWD,
-      undefined,
-      (event) => events.push(event),
-      OPTIONS,
-    );
+    await assembleServices(Load(root), config, CWD, undefined, (event) => events.push(event));
 
     expect(events).toEqual([
       { kind: 'service-started', address: 'fixture-module.loud' },
@@ -202,14 +184,7 @@ describe('assembleServices()', () => {
     });
     const graph = Load(root);
 
-    const error: unknown = await assembleServices(
-      graph,
-      emptyConfig,
-      CWD,
-      undefined,
-      undefined,
-      OPTIONS,
-    ).catch((e: unknown) => e);
+    const error: unknown = await assembleServices(graph, emptyConfig, CWD).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(AssembleError);
     if (!(error instanceof AssembleError)) throw new Error('unreachable');
@@ -235,14 +210,7 @@ describe('assembleServices()', () => {
     });
     const graph = Load(root);
 
-    const error: unknown = await assembleServices(
-      graph,
-      config,
-      CWD,
-      undefined,
-      undefined,
-      OPTIONS,
-    ).catch((e: unknown) => e);
+    const error: unknown = await assembleServices(graph, config, CWD).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(AssembleError);
     if (!(error instanceof AssembleError)) throw new Error('unreachable');
@@ -262,14 +230,9 @@ describe('assembleServices()', () => {
     });
     const graph = Load(root);
 
-    const error: unknown = await assembleServices(
-      graph,
-      emptyConfig,
-      CWD,
-      failingRun,
-      undefined,
-      OPTIONS,
-    ).catch((e: unknown) => e);
+    const error: unknown = await assembleServices(graph, emptyConfig, CWD, failingRun).catch(
+      (e: unknown) => e,
+    );
 
     expect(error).toBeInstanceOf(AssembleError);
     if (!(error instanceof AssembleError)) throw new Error('unreachable');
@@ -292,14 +255,9 @@ describe('assembleServices()', () => {
     });
     const graph = Load(root);
 
-    const error: unknown = await assembleServices(
-      graph,
-      emptyConfig,
-      CWD,
-      failingRun,
-      undefined,
-      OPTIONS,
-    ).catch((e: unknown) => e);
+    const error: unknown = await assembleServices(graph, emptyConfig, CWD, failingRun).catch(
+      (e: unknown) => e,
+    );
 
     expect(error).toBe(structured);
   });
@@ -307,9 +265,7 @@ describe('assembleServices()', () => {
 
 describe('assembleServices({ devServers }) (ADR-0056)', () => {
   const server = { cwd: '/app/web', argv: () => ['next', 'dev'], display: 'next dev' };
-  const devConfig = (
-    serve: (input: ServeInput) => Promise<typeof server | undefined>,
-  ): PrismaAppConfig => ({
+  const devConfig = (serve: () => Promise<typeof server | undefined>): PrismaAppConfig => ({
     extensions: [
       {
         id: '@community/adapter',
@@ -345,7 +301,7 @@ describe('assembleServices({ devServers }) (ADR-0056)', () => {
       CWD,
       undefined,
       (event) => events.push(event),
-      { ...OPTIONS, devServers: true },
+      { devServers: true },
     );
 
     expect(assembled.devServers).toEqual({ 'fixture-module.web': server });
@@ -356,24 +312,6 @@ describe('assembleServices({ devServers }) (ADR-0056)', () => {
     ]);
   });
 
-  test('the serve step receives the address and the config directory', async () => {
-    const inputs: { address: string; configDirectory: string }[] = [];
-
-    await assembleServices(
-      Load(root()),
-      devConfig(async ({ address, configDirectory }) => {
-        inputs.push({ address, configDirectory });
-        return server;
-      }),
-      CWD,
-      undefined,
-      undefined,
-      { ...OPTIONS, devServers: true },
-    );
-
-    expect(inputs).toEqual([{ address: 'fixture-module.web', configDirectory: '/app' }]);
-  });
-
   test('a serve step returning undefined assembles the service as before', async () => {
     const assembled = await assembleServices(
       Load(root()),
@@ -381,7 +319,7 @@ describe('assembleServices({ devServers }) (ADR-0056)', () => {
       CWD,
       undefined,
       undefined,
-      { ...OPTIONS, devServers: true },
+      { devServers: true },
     );
 
     expect(assembled.devServers).toEqual({});
@@ -400,9 +338,6 @@ describe('assembleServices({ devServers }) (ADR-0056)', () => {
         return server;
       }),
       CWD,
-      undefined,
-      undefined,
-      OPTIONS,
     );
 
     expect(asked).toBe(false);
@@ -422,7 +357,7 @@ describe('assembleServices({ devServers }) (ADR-0056)', () => {
       CWD,
       undefined,
       undefined,
-      { ...OPTIONS, devServers: true },
+      { devServers: true },
     ).catch((e: unknown) => e);
 
     if (!CliStructuredError.is(error)) throw new Error('expected a structured error');

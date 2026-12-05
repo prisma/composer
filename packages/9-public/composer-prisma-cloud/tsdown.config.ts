@@ -64,7 +64,6 @@ const pluginsWithEmailToSelf = [...plugins, externalizeEmailToSelf];
 // `./scheduler-service.mjs` relative to the calling code's directory);
 // 3. the standalone programs, re-emitted from @internal/cron's dist where
 // scheduler-entrypoint was already fully inlined by that package's own build.
-const targetDist = '../../1-prisma-cloud/1-extensions/target/dist';
 const authDist = '../../1-prisma-cloud/2-shared-modules/auth/dist';
 const cronDist = '../../1-prisma-cloud/2-shared-modules/cron/dist';
 const storageDist = '../../1-prisma-cloud/2-shared-modules/storage/dist';
@@ -106,19 +105,6 @@ export default defineConfig([
       'scheduler-entrypoint': `${cronDist}/scheduler-entrypoint.mjs`,
     },
     outDir: 'dist/cron',
-    exports: false,
-    clean: false,
-    skipNodeModulesBundle: false,
-    noExternal: [/^@internal\//, ...inputDocumentRuntimeDependencies],
-    plugins,
-  },
-  {
-    // Re-emitted from @internal/prisma-cloud's dist: the module a `simpleConfig()` Service's boot
-    // wrapper is built from. It ships as a FILE beside control.mjs, because `simpleConfig()`
-    // resolves `./template-service.mjs` against its own file.
-    ...baseConfig,
-    dts: false,
-    entry: { 'template-service': `${targetDist}/template-service.mjs` },
     exports: false,
     clean: false,
     skipNodeModulesBundle: false,

@@ -23,11 +23,9 @@
  * extension package ships into runtime surfaces and may import no node
  * builtin and read no environment (its invariants 4 and 5). Reading git and
  * the deploy shell is exactly what this does, so it belongs on the lowering
- * side; the extension keeps only what this cannot know: how to read its own
- * container, and which of its resources are not topology nodes.
+ * side; the extension keeps only the one thing this cannot know, which is how
+ * to read its own container.
  */
-
-import type { ResourceNode } from '@internal/core';
 import type {
   ContainerInstance,
   DeployedEntity,
@@ -83,8 +81,6 @@ export interface BuildReporterOptions {
   readonly api?: BuildsApi;
   /** Injected by tests; the real one talks to the Management API. */
   readonly topology?: ApplicationTopologyApi;
-  /** The extension's resources that are not topology nodes, because their rows belong to the project or to other nodes (ADR-0057). */
-  readonly outsideTopology?: (node: ResourceNode) => boolean;
 }
 
 export function buildReporter(options: BuildReporterOptions): ReporterDescriptor {
@@ -158,7 +154,7 @@ async function beginSession(
     | { readonly body: ApplicationTopologyBody; readonly contentHash: string }
     | undefined;
   try {
-    const body = composeApplicationTopology(input.graph, options.outsideTopology);
+    const body = composeApplicationTopology(input.graph);
     submission = { body, contentHash: applicationTopologyContentHash(body) };
   } catch (error) {
     warn(

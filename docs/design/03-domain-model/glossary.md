@@ -40,7 +40,7 @@ distinct type, with composition behaviours a Service doesn't have.
 
 ### App root
 
-The **root** is a position: the outermost module, the one the entry default-exports, or the `composer` section of `prisma.config.ts` holds as `app`, and nothing provisions. The **root module** and the **root node** are other names for that position. A node built with `module()` can hold it: an entry that default-exports one is still accepted as the root. The section's `app` accepts only an app root.
+The **root** is a position: the outermost module, the one the entry default-exports and nothing provisions. The **root module** and the **root node** are other names for that position. A node built with `module()` can hold it: an entry that default-exports one is still accepted as the root.
 
 The **app root** is a type: `AppRootNode`, built with `appRoot()`. It is the only node this repository's guidance puts in the root position. It takes what `module()` takes minus `deps` and `expose`, because nothing provisions it, so nothing can wire into it or consume from it. Its body receives `input`, `environment` and `provision`. Its `provision()` is the only one that accepts a [value resource](#value-resource): in a `module()` body, provisioning one fails to compile with an error that names `appRoot()`. `provision()` refuses an app root, at compile time and at Load, so it is never nested. In code: `appRoot()`, `AppRootNode`, `AppRootContext`, and `isRoot()` on every module node, which answers `true` only for an app root, even when a `module()` node holds the root position.
 
@@ -52,10 +52,6 @@ boundary a Module has — but it is **atomic**: the framework sees that boundary
 inside. Lowers to a
 compute unit on the chosen deployment target — Prisma Compute on Prisma Cloud, or
 another target's equivalent (Alchemy calls it a Platform).
-
-### Template Service
-
-A Service written as commands in `prisma.config.ts`: `service({ build, start })` inside `simpleConfig()`, from `@prisma/composer-prisma-cloud/control`. "Simple" contrasts with a configuration that names an entry or an `appRoot()`, with Services written in code as `compute()` nodes. `service()` returns the template entry, not a Service node; `simpleConfig()` turns each entry into a `compute()` node with a `commands` build and the same address the Service would have in code. A template Service is the user's own unmodified app: the deploy builds it from its commands, and it reads its peers' URLs from `<ENTRY>_URL` environment variables ([ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md)). Moving it to code means writing the root with `appRoot()` under the same ids. In code: `ServiceTemplate`, `simpleConfig()`, `COMMANDS_BUILD_TYPE`, and the `url-variable` node kind.
 
 ### Resource
 
@@ -446,8 +442,6 @@ The abstract **Service** kind. The concrete constructor is target-provided —
 manifest): inspectable (the control plane reads its dependencies and exposed interfaces) and runnable (the runtime
 invokes it), but importing runs nothing. The Service body is opaque to the framework (a
 **black box**); the framework sees only its boundary.
-
-Not to be confused with `service()` from `@prisma/composer-prisma-cloud/control`, which declares a [template Service](#template-service) entry for `simpleConfig()` and returns no Service node.
 
 ### module
 

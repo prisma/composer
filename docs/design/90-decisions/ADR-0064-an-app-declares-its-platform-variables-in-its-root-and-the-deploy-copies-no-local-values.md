@@ -1,7 +1,5 @@
 # ADR-0064: An app declares its platform variables as nodes in its root, and the deploy copies no local values to them
 
-Amended by [ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md): the deploy writes, changes and deletes the URL variables of template Services (`API_URL`), which are not `COMPOSER_` rows and are marked by a `COMPOSER__OWNS_<NAME>` row. The preflight refuses a platform variable the app reads when Composer wrote it and nothing writes it any more, since that deploy would delete it.
-
 Amended by [ADR-0067](ADR-0067-prisma-dev-converges-in-a-worker-thread.md): under `prisma dev` the text of each plain platform variable (`plainVariableText`) and the named secrets reach the local target in memory, through the worker thread that runs each converge, not through the app configuration file or `PRISMA_COMPOSER_NAMED_SECRETS`. The comparison of platform variable reads on a rebuild runs in that worker, against the app as edited, which lifts the limit this record first stated for an edit to the app's own modules.
 
 ```ts

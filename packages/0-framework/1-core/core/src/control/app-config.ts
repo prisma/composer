@@ -3,7 +3,7 @@ import type * as Layer from 'effect/Layer';
 import type { CallerCredentials } from '../caller-credentials.ts';
 import type { ContainerDescriptor, ContainerInstance } from '../container.ts';
 import type { Graph } from '../graph.ts';
-import type { AppRootNode, ServiceNode } from '../node.ts';
+import type { ServiceNode } from '../node.ts';
 import type { PreflightFindings, PreflightPayload } from '../preflight.ts';
 import type {
   AlchemyStateLayer,
@@ -458,7 +458,7 @@ export type NodeDescriptor =
       assemble(input: AssembleInput): Promise<Bundle>;
       /**
        * How this app runs in development, or `undefined` when it has no dev server and is assembled instead.
-       * It never starts the dev server: it returns it as data. It may first run a step the dev server needs, such as the build of a template Service (ADR-0056).
+       * Never spawns anything: it resolves paths and binaries and returns data (ADR-0056).
        */
       serve?(input: ServeInput): Promise<DevServer | undefined>;
     };
@@ -493,8 +493,6 @@ export type NamedSecrets = Readonly<Record<string, string>>;
  * list the adapters the app configuration and the app secrets come from.
  */
 export interface PrismaAppConfig {
-  /** The app's root, written in `prisma.config.ts`. Exclusive with `entry`; `--entry` overrides it. Commands read it from a native import of the file, not from this value. */
-  readonly app?: AppRootNode;
   /** The module whose default export is the app root, relative to `prisma.config.ts`. `--entry` overrides it. */
   readonly entry?: string;
   readonly extensions: ExtensionDescriptor[];

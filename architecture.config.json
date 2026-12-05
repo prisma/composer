@@ -241,24 +241,6 @@
       "plane": "shared"
     },
     {
-      "glob": "packages/1-prisma-cloud/1-extensions/target/src/url-variable.ts",
-      "domain": "prisma-cloud",
-      "layer": "extensions",
-      "plane": "shared"
-    },
-    {
-      "glob": "packages/1-prisma-cloud/1-extensions/target/src/execution/**",
-      "domain": "prisma-cloud",
-      "layer": "extensions",
-      "plane": "execution"
-    },
-    {
-      "glob": "packages/1-prisma-cloud/1-extensions/target/src/exports/template-service.ts",
-      "domain": "prisma-cloud",
-      "layer": "extensions",
-      "plane": "execution"
-    },
-    {
       "glob": "packages/1-prisma-cloud/1-extensions/target/src/origin-key.ts",
       "domain": "prisma-cloud",
       "layer": "extensions",

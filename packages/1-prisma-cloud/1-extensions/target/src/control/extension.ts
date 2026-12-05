@@ -24,21 +24,19 @@ import {
   prismaCloudContainerOf,
 } from '../container.ts';
 import { bucketDescriptor } from '../descriptors/bucket.ts';
-import { computeDescriptor } from '../descriptors/compute.ts';
+import { computeDescriptor, endpointDomainOf } from '../descriptors/compute.ts';
 import { postgresDescriptor } from '../descriptors/orm-postgres.ts';
 import { platformVariableDescriptor } from '../descriptors/platform-variable.ts';
 import { publicUrlDescriptor } from '../descriptors/public-url.ts';
 import { rawPostgresDescriptor } from '../descriptors/raw-postgres.ts';
 import { s3CredentialsDescriptor } from '../descriptors/s3-credentials.ts';
 import { s3StoreDescriptor } from '../descriptors/s3-store.ts';
-import {
-  type CloudApplication,
-  endpointDomainOf,
-  type ProviderParam,
-  type ResolvedCloudOptions,
-  type ServiceProviderParam,
+import type {
+  CloudApplication,
+  ProviderParam,
+  ResolvedCloudOptions,
+  ServiceProviderParam,
 } from '../descriptors/shared.ts';
-import { urlVariableDescriptor } from '../descriptors/url-variable.ts';
 import { GeneratedParamProvider } from '../generated-param-resource.ts';
 import { checkGraph } from '../graph-check.ts';
 import { fromLegacyId, legacyServiceKeyId, legacyStreamsKeyId } from '../legacy-resource-ids.ts';
@@ -313,9 +311,6 @@ function lazyOptions(opts: PrismaCloudOptions): () => ResolvedCloudOptions {
   };
 }
 
-/** The module every template Service's boot wrapper is built from, emitted beside this file. */
-const TEMPLATE_SERVICE_MODULE = new URL('./template-service.mjs', import.meta.url).href;
-
 /** The Prisma Cloud extension descriptor — the `composer` section of `prisma.config.ts` lists it under `extensions`. */
 export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor => {
   const o = lazyOptions(opts);
@@ -381,12 +376,6 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
       s3: bucketDescriptor(o),
       'public-url': publicUrlDescriptor(),
       'platform-variable': platformVariableDescriptor(),
-      'url-variable': urlVariableDescriptor(),
-      [Prisma.COMMANDS_BUILD_TYPE]: {
-        kind: 'build',
-        assemble: (input) => Prisma.assembleCommands(input, TEMPLATE_SERVICE_MODULE),
-        serve: Prisma.serveCommands,
-      },
     },
 
     // A lazy reference, not the descriptor (ADR-0041, operator directive):

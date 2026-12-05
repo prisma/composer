@@ -3,8 +3,7 @@
  * has one extension that lowers a resource by appending the resource's
  * `label` and the working directory to `seen.txt`; the config imports a
  * sibling `.ts` file by a `.js` specifier. The entry takes the label from
- * `label.ts` and provisions a service that deploys nothing. The config can
- * hold that root as `app` instead. Its
+ * `label.ts` and provisions a service that deploys nothing. Its
  * `@prisma/composer` install re-exports this package's own converge entry
  * from source.
  */
@@ -28,8 +27,7 @@ export const record = (line: string): void =>
   fs.appendFileSync(path.join(process.cwd(), 'seen.txt'), line + '\\n');
 `;
 
-const CONFIG = `IMPORT_APP
-import { log } from 'node:console';
+const CONFIG = `import { log } from 'node:console';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as Effect from ${url('effect/Effect')};
@@ -105,7 +103,6 @@ const bundle = { dir: path.join(path.dirname(fileURLToPath(import.meta.url)), 'd
 
 export default {
   composer: {
-    APP_FIELD
     extensions: [
       {
         id: 'fixture-extension',
@@ -122,44 +119,11 @@ export default {
         }),
       },
       { id: 'fixture-build', nodes: { node: { kind: 'build', assemble: async () => bundle } } },
-      EXTRA_EXTENSION
     ],
     state: { extension: 'fixture-extension', create: () => Layer.empty },
   },
 };
 `;
-
-export interface ConfigShape {
-  /** Whether the `composer` section holds the root as `app`, imported from `module.ts`, in place of an entry. */
-  readonly appInConfig?: boolean;
-  /** Writes the root inline in the config, as `app`, with this label in place of `label.ts`'s. */
-  readonly inlineLabel?: string;
-  /** Whether the section lists one more extension. */
-  readonly extraExtension?: boolean;
-}
-
-/** The config's source. */
-export function configSource(shape: ConfigShape = {}): string {
-  const inline =
-    shape.inlineLabel === undefined
-      ? undefined
-      : entrySource()
-          .replace(
-            "import { label } from './label.ts';",
-            `const label = ${JSON.stringify(shape.inlineLabel)};`,
-          )
-          .replace('export default appRoot(', 'const app = appRoot(');
-  const holdsApp = shape.appInConfig === true || inline !== undefined;
-  return CONFIG.replace(
-    'IMPORT_APP',
-    inline ?? (shape.appInConfig === true ? "import app from './module.ts';" : ''),
-  )
-    .replace('APP_FIELD', holdsApp ? 'app,' : '')
-    .replace(
-      'EXTRA_EXTENSION',
-      shape.extraExtension === true ? "{ id: 'fixture-extra', nodes: {} }," : '',
-    );
-}
 
 export interface EntryShape {
   /** The resources, each with `label.ts`'s label. */
@@ -205,17 +169,13 @@ export interface WorkerApp {
   readonly configFile: string;
   readonly entry: string;
   readonly labelFile: string;
-  /** Whether the config holds the root as `app`. */
-  readonly appInConfig: boolean;
-  /** The file the root is written in: `module.ts`, or the config for an inline root. */
-  readonly rootFile: string;
   /** Sets the label the next converge's import reads. */
   label(label: string): void;
   /** The lines the lowering appended to `seen.txt`. */
   seen(): readonly string[];
 }
 
-export function makeWorkerApp(label = 'v1', config: ConfigShape = {}): WorkerApp {
+export function makeWorkerApp(label = 'v1'): WorkerApp {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'composer-dev-worker-')));
   fs.writeFileSync(
     path.join(dir, 'package.json'),
@@ -246,7 +206,7 @@ export function makeWorkerApp(label = 'v1', config: ConfigShape = {}): WorkerApp
   );
   fs.writeFileSync(path.join(dir, 'record.ts'), RECORD);
   const configFile = path.join(dir, 'prisma.config.ts');
-  fs.writeFileSync(configFile, configSource(config));
+  fs.writeFileSync(configFile, CONFIG);
   const entry = path.join(dir, 'module.ts');
   fs.writeFileSync(entry, entrySource());
   const labelFile = path.join(dir, 'label.ts');
@@ -255,8 +215,6 @@ export function makeWorkerApp(label = 'v1', config: ConfigShape = {}): WorkerApp
     configFile,
     entry,
     labelFile,
-    appInConfig: config.appInConfig === true || config.inlineLabel !== undefined,
-    rootFile: config.inlineLabel === undefined ? entry : configFile,
     label: (next) => fs.writeFileSync(labelFile, `export const label = ${JSON.stringify(next)};\n`),
     seen: () => {
       const file = path.join(dir, 'seen.txt');
@@ -271,7 +229,7 @@ export function makeWorkerApp(label = 'v1', config: ConfigShape = {}): WorkerApp
 export function jobFor(app: WorkerApp, cwd: string = app.dir): DevConvergeJob {
   return {
     configFile: app.configFile,
-    entry: app.appInConfig ? undefined : app.entry,
+    entry: app.entry,
     appDir: app.dir,
     cwd,
     name: 'shop',
@@ -286,16 +244,5 @@ export function jobFor(app: WorkerApp, cwd: string = app.dir): DevConvergeJob {
     namedSecrets: {},
     nodeAddresses: ['shop', 'shop.thing', 'shop.web'],
     valueReads: { reads: [], props: {} },
-    builds: {
-      'shop.web': {
-        object: {
-          extension: 'fixture-build',
-          type: 'node',
-          module: pathToFileURL(fs.realpathSync(app.rootFile)).href,
-          entry: 'dist/server.js',
-        },
-      },
-    },
-    sectionFingerprint: undefined,
   };
 }

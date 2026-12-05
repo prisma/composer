@@ -47,11 +47,7 @@ export type { AssembleInput, Bundle } from '@internal/core/deploy';
 /** Narrows the shared BuildAdapter to this extension's own descriptor — the value-level mirror of the registry routing on (extension, type). */
 function isNextjsBuild(descriptor: BuildAdapter): descriptor is NextjsBuildAdapter {
   return (
-    descriptor.type === 'nextjs' &&
-    'module' in descriptor &&
-    typeof descriptor.module === 'string' &&
-    'appDir' in descriptor &&
-    typeof descriptor.appDir === 'string'
+    descriptor.type === 'nextjs' && 'appDir' in descriptor && typeof descriptor.appDir === 'string'
   );
 }
 

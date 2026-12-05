@@ -9,7 +9,7 @@ description: >-
   (`@prisma/composer`): wiring its services and Modules, running it locally,
   testing composed services, or standing up / tearing down an environment.
   Triggers on "prisma composer", "@prisma/composer", "prisma app",
-  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `simpleConfig()`, `module()`, `contract()`,
+  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `module()`, `contract()`,
   `service.load()`, `mockService`, `bootstrapService`.
 ---
 
@@ -28,43 +28,15 @@ stable conceptual core and find current, fuller documentation at
 <https://www.prisma.io/docs>. For working code, read `examples/` in the
 prisma/composer repo.
 
-Two principles govern code written with Composer's model and are binding
+Two principles govern everything and are binding
 (`docs/design/01-principles/`):
 
 1. **Your code never reads environment variables.** Dependencies, configuration,
    credentials, and the port all arrive through the service node, typed.
-   `process.env` is never the answer. The one exception is a template Service
-   (next section), which has no service node.
+   `process.env` is never the answer.
 2. **Composer never bundles or transforms your code.** You build with your own
    bundler; the framework assembles the built output by deterministic steps
-   and hands it to the configured deploy target. For a template Service the
-   deploy runs the build command you wrote, as written.
-
-## Template Services: an app of plain Services
-
-An app whose Services are ordinary programs, reading `process.env`, can deploy without a root module or a build step of its own: the whole `composer` section is `simpleConfig()`, and the deploy builds each Service. Each one is a template Service. Install `@prisma/composer` and `@prisma/composer-prisma-cloud`, and `prisma` as a dev dependency, at the root.
-
-```ts
-// prisma.config.ts
-import { service, simpleConfig } from '@prisma/composer-prisma-cloud/control';
-import { definePrismaConfig } from 'prisma/config';
-
-export default definePrismaConfig({
-  composer: simpleConfig('shop', {
-    api: service({ dir: './api', build: 'npm run build', start: 'node dist/server.js' }),
-    web: service({ dir: './web', build: 'npm run build', start: 'node dist/server.js' }),
-  }),
-});
-```
-
-- **Commands.** `prisma deploy` runs `install`, then `build`, on your machine in the Service folder (`dir`, relative to `prisma.config.ts`), and Compute runs `start`. `build` and `start` are required and run as written. Without `install`, a Service whose `package.json` has dependencies is installed with the package manager in `packageManager`, else the one whose lockfile is present, else npm. The build writes `.prisma/` in each Service folder: add it to `.gitignore`. `prisma destroy` builds too, so the app must build to be destroyed.
-- **Port and shell.** `start` runs in a shell, so `$PORT` expands. The Service listens on `process.env.PORT` on `0.0.0.0`; `service({ port })` sets the port (default 3000). On Compute the shell is Bun's, and `node` runs Bun.
-- **Other Services' URLs.** Every Service reads every Service's URL from `process.env.<KEY>_URL`, the `simpleConfig()` key in upper case: `api` gives `API_URL`, `adminApi` gives `ADMINAPI_URL`. Keys are letters and digits, starting with a letter. Under `prisma dev` the URLs are `http://localhost:<port>`. Reading `process.env` here is the exception to the first principle (ADR-0069), and it ends when you move to code.
-- **A variable you set yourself.** If the project already has an `API_URL` that Composer did not write, the deploy stops before changing anything and prints the command that deletes it, such as `prisma project env delete API_URL --project <id> --role production` (`--role preview` and `--branch <environment>` for a preview environment). Delete it and deploy again, or rename the Service's key.
-- **A failed build** stops `prisma deploy` or `prisma dev`, naming the Service, with the command's exit code and output. It ran on your machine, so run the command in the Service folder to reproduce it.
-- **Under `prisma dev`**, `build` runs when the session starts, then `start` is the dev server. `install` does not run: install first. Nothing watches the Service folders; restart `prisma dev` to pick up an edit.
-- **Front ends.** `build` runs with your shell's environment and does not see `API_URL`; browser code that needs another Service's URL must get it from its own server at run time. Not supported yet: serving a static folder such as Vite's `dist/` with no server, and a development command other than `start`, such as `vite` for hot reload.
-- **Moving to code.** Write the root with `appRoot()` and provision each Service with `compute()` and a `node()` build under its key (`provision(api, { id: 'api' })`); its address (`shop.api`) and App stay. You then build before each deploy yourself (Builds are yours). `simpleConfig()` and `appRoot()` do not mix, so move every Service in one change. The next deploy deletes the `_URL` variables, so first switch your code to typed connections (Contracts and RPC). The deploy stops if code reads one through `variable({ name: 'API_URL' })`, but it cannot see a `process.env.API_URL` read, which breaks at run time once the variable is gone. A browser bundle cannot hold a typed client: its server calls the other Service.
+   and hands it to the configured deploy target.
 
 ## Declarations are data
 
@@ -269,7 +241,7 @@ its `prisma.build` hostname today.
 
 ## Builds are yours
 
-You build, the framework assembles (template Services aside). For a plain server process, `entry`
+You build, the framework assembles. For a plain server process, `entry`
 points at the ESM file your build produced. By default
 (`dependencies: 'bundled'`) deploy copies exactly that and never ships
 `node_modules`, so everything except runtime built-ins (`bun`, `bun:*`,
@@ -302,7 +274,6 @@ bite:
    'server.ts'] })` gives a node service a dev server: `prisma dev` runs that
    command (in the authoring module's directory, nothing appended; it must
    listen on `PORT`) instead of the built `entry`.
-6. **A template Service is built by the deploy** from the commands written in `prisma.config.ts`; see Template Services.
 
 Deploy configuration is the `composer` section of `prisma.config.ts`, and
 nothing else. It names the entry module, the file whose default export is the
@@ -329,10 +300,8 @@ export default definePrismaConfig({
 
 The commands find `prisma.config.ts` from the directory they run in, walking up
 to the repository root; the nearest file that declares `composer` wins, and its
-section is used whole, never merged key by key. Only `app`, `entry`, `extensions`, `state`, `config` and `secrets`
-are allowed; any other key is an error. App code never imports the file: it imports the extensions' `/control` code, which must not ship in a service.
-
-The section can hold the root as `app: appRoot('shop', ({ provision }) => { ... })` in place of `entry`, importing its services into `prisma.config.ts`. Setting both is `CONFIG.APP_AND_ENTRY`; `--entry` overrides either. `deploy` and `dev` read `app` from a native `import()` of `prisma.config.ts`, as they import an entry, so the file must load under Node's type stripping or Bun.
+section is used whole, never merged key by key. Only `entry`, `extensions` and `state`
+are allowed; any other key is an error. App code never imports the file.
 
 A separate `prisma-composer.config.ts` is no longer read, and the old setup is
 refused, never silently ignored: `CONFIG.SECTION_MISSING` when no loaded
@@ -578,7 +547,7 @@ that surprise:
    server's output prefixed `[<address>]` (other services' logs are not
    streamed). Source edits are the dev server's own hot reload; `dev` watches
    the entry and every app file it imports, applies an edit to them on the
-   next rebuild (adding or removing a node, or changing which platform variables the app reads, restarts `dev` by itself; passing on a new root input field needs `dev` restarted, and it says so), and restarts a dev server only when its environment variables changed
+   next rebuild (adding or removing a node, passing on a new root input field, or changing which platform variables the app reads needs `dev` restarted, and it says so), and restarts a dev server only when its environment variables changed
    (``<address>: its environment changed; `<command>` restarted``). It has no
    terminal (no colours or key shortcuts). The standalone build is not run
    locally, so a standalone-only bug surfaces at `prisma deploy`. Next.js
@@ -641,16 +610,8 @@ that surprise:
    app, including one an earlier `--detach` left running (a failed redeploy
    has already replaced that service's process), and exits non-zero: fix the
    build and run `prisma dev --detach` again.
-4. `dev` watches `prisma.config.ts` and the files it imports. An edit to
-   `prisma.config.ts`, an inline `app` included, restarts `dev` by itself in a
-   new process: services stop and start again with the new file; emulators,
-   data and ports stay, and `--fresh` is not applied again. An edit to an
-   imported file rebuilds, or restarts `dev` the same way when it changes
-   `extensions`, `state`, `entry`, `config`, `secrets` or a service's build.
-   With an `entry`, any edit to a file only `prisma.config.ts` imports
-   restarts `dev`. With the app in `prisma.config.ts`, a changed extension
-   option in an imported file needs `dev` restarted by hand. A restart that
-   fails is tried again when any file of the app changes.
+4. `dev` reads `prisma.config.ts` once, at start, and watches it: after an
+   edit it says so and pauses rebuilds until you restart `dev`.
 5. `dev` reads secrets only from the `secrets` adapters. Put them where a `secrets` adapter reads them: the shell by default, or `.env.dev` with `secrets: [dotenv(), environmentVariables()]`. A required secret that is unset or empty stops `dev` with an error naming it; an optional one reaches the service as absent. A changed value takes effect on the next `prisma dev`. A `.env` that only the framework loads (Next.js) does not count: Composer reads secrets before the dev server starts. A plain platform variable (`variable({ name })`) comes from the `config` adapters, under the variable's name, read at start: set it in `.env.dev` or the shell. A value that is not text stops `dev`, and so does a typed variable's text that does not decode or fit its schema. If a rebuild changes which platform variables the app reads, or where, `dev` warns that the platform variables the app reads changed and pauses rebuilds until you restart it. An edit to `module.ts` or a file it imports is applied by the next rebuild; one that adds or removes a node fails that rebuild and says to restart `dev`.
 6. The emulators are machine-wide daemons shared by every `dev`, registered
    under `~/.prisma-composer/emulators`. Set `PRISMA_COMPOSER_EMULATORS_DIR`

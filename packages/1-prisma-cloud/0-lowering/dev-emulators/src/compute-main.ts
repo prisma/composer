@@ -28,7 +28,6 @@ import { readJsonFile, StateFile } from './state-file.ts';
 const MIN_SERVICE_PORT = 3000;
 const MAX_SERVICE_PORT = 65_535;
 const TERMINATE_GRACE_MS = 5000;
-const GROUP_POLL_MS = 50;
 const STABLE_UPTIME_MS = 30_000;
 const BASE_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30_000;
@@ -219,8 +218,6 @@ interface RuntimeInfo {
   stopping: Promise<void> | undefined;
   /** Set when the instance is being deleted: no start may spawn on this runtime again. */
   deleted: boolean;
-  /** Stopping what an exited child left running in its process group. A stop and a respawn wait for it. */
-  leftovers: Promise<void> | undefined;
 }
 
 interface InFlightStart {
@@ -412,7 +409,6 @@ function main(): void {
         startedAt: undefined,
         stableTimer: undefined,
         backoffTimer: undefined,
-        leftovers: undefined,
         expectedExit: false,
         log: undefined,
         start: undefined,
@@ -490,69 +486,22 @@ function main(): void {
     });
   }
 
-  /** Signals the child's whole process group, so a shell's children stop with it. */
-  function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-    if (child.pid === undefined) return;
-    try {
-      process.kill(-child.pid, signal);
-    } catch {
-      child.kill(signal);
-    }
-  }
-
-  /** Whether any process is left in the group `pid` led. False where process groups are unsupported. */
-  function groupAlive(pid: number): boolean {
-    try {
-      process.kill(-pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  /** Waits up to `graceMs` for the group `pid` led to empty, then kills what is left. */
-  async function drainGroup(pid: number, graceMs: number): Promise<void> {
-    const deadline = Date.now() + graceMs;
-    while (groupAlive(pid) && Date.now() < deadline) await sleep(GROUP_POLL_MS);
-    if (!groupAlive(pid)) return;
-    try {
-      process.kill(-pid, 'SIGKILL');
-    } catch {
-      // The group emptied between the check and the kill.
-    }
-  }
-
-  /** Stops what a child that exited on its own left in its process group. */
-  async function stopLeftovers(pid: number): Promise<void> {
-    try {
-      process.kill(-pid, 'SIGTERM');
-    } catch {
-      return;
-    }
-    await drainGroup(pid, TERMINATE_GRACE_MS);
-  }
-
-  /** SIGTERM, wait up to `graceMs`, SIGKILL, for the child and every process in its group. Marks the exit as expected so supervision doesn't fire. */
+  /** SIGTERM, wait up to `graceMs`, SIGKILL. Marks the exit as expected so supervision doesn't fire. */
   async function killChild(rt: RuntimeInfo, graceMs: number): Promise<void> {
     const child = rt.child;
-    if (child?.pid !== undefined) {
-      const pid = child.pid;
-      rt.expectedExit = true;
-      const exited = waitForExit(child);
-      const deadline = Date.now() + graceMs;
-      signalGroup(child, 'SIGTERM');
-      const timedOut = Symbol('timeout');
-      const result = await Promise.race([
-        exited.then(() => undefined),
-        sleep(graceMs).then(() => timedOut),
-      ]);
-      if (result === timedOut) {
-        signalGroup(child, 'SIGKILL');
-        await exited;
-      }
-      await drainGroup(pid, Math.max(0, deadline - Date.now()));
+    if (!child || child.pid === undefined) return;
+    rt.expectedExit = true;
+    const exited = waitForExit(child);
+    child.kill('SIGTERM');
+    const timedOut = Symbol('timeout');
+    const result = await Promise.race([
+      exited.then(() => undefined),
+      sleep(graceMs).then(() => timedOut),
+    ]);
+    if (result === timedOut) {
+      child.kill('SIGKILL');
+      await exited;
     }
-    await rt.leftovers;
   }
 
   function handleChildExit(
@@ -571,14 +520,6 @@ function main(): void {
       rt.expectedExit = false;
       schedulePersist();
       return;
-    }
-
-    if (child.pid !== undefined) {
-      const leftovers = stopLeftovers(child.pid);
-      rt.leftovers = leftovers;
-      void leftovers.then(() => {
-        if (rt.leftovers === leftovers) rt.leftovers = undefined;
-      });
     }
 
     const uptime = rt.startedAt !== undefined ? Date.now() - rt.startedAt : 0;
@@ -601,17 +542,11 @@ function main(): void {
     getLog(inst).writeLine(
       `[emulator] exited (code ${code === null ? 'null' : String(code)}) — restarting in ${String(delayMs / 1000)}s`,
     );
-    const timer = setTimeout(() => {
-      void (async () => {
-        await rt.leftovers;
-        // A stop or a new deployment cleared or replaced this respawn while the old group stopped.
-        if (rt.backoffTimer !== timer) return;
-        rt.backoffTimer = undefined;
-        // A crash-backoff respawn — keep the crash trail this run has written.
-        void spawnInstance(inst, rt, false);
-      })();
+    rt.backoffTimer = setTimeout(() => {
+      rt.backoffTimer = undefined;
+      // A crash-backoff respawn — keep the crash trail this run has written.
+      void spawnInstance(inst, rt, false);
     }, delayMs);
-    rt.backoffTimer = timer;
   }
 
   /** Records `run` as the instance's start in flight, replacing any earlier one. */
@@ -699,13 +634,11 @@ function main(): void {
         ? spawn(executable, command.argv.slice(1), {
             cwd: command.cwd,
             env,
-            detached: true,
             stdio: ['ignore', 'pipe', 'pipe'],
           })
         : spawn(executable, ['bootstrap.js'], {
             cwd: inst.artifactDir ?? '.',
             env,
-            detached: true,
             stdio: ['ignore', 'pipe', 'pipe'],
           });
     rt.child = child;
@@ -1176,7 +1109,7 @@ function main(): void {
     for (const rt of runtimes.values()) {
       clearBackoffTimer(rt);
       clearStableTimer(rt);
-      kills.push(killChild(rt, TERMINATE_GRACE_MS));
+      if (rt.child) kills.push(killChild(rt, TERMINATE_GRACE_MS));
     }
     await Promise.all(kills);
     // Wait for every already-queued state write to actually land on disk —

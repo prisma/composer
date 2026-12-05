@@ -13,12 +13,9 @@
  */
 import type { BuildAdapter } from '@internal/core';
 
-/** The nextjs build adapter's descriptor — `appDir` is this kind's own extra path input (the Next app root). `entry` is a placeholder; the assembler locates `server.js` in the standalone tree. */
+/** The nextjs build adapter's descriptor — `appDir` is this kind's own extra path input (the Next app root), beyond the shared `{ extension, type, module, entry }`. `entry` is a placeholder; the assembler locates `server.js` in the standalone tree. */
 export interface NextjsBuildAdapter extends BuildAdapter {
   readonly type: 'nextjs';
-  /** The authoring module's `import.meta.url`: the boot wrapper is built from it, and `appDir` resolves against `dirname(module)`. */
-  readonly module: string;
-  readonly entry: string;
   readonly appDir: string;
 }
 

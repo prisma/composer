@@ -47,37 +47,6 @@ export interface ServiceProvisionedAttributes {
 }
 
 /**
- * Every env-var value goes to the platform wrapped in `Redacted`: the
- * Management API never reads a value back, so alchemy persists the desired one
- * in state to repair drift, and `Redacted` is what keeps it out of the
- * serialized state row. A value that is still an unresolved deploy-time
- * reference is wrapped inside the map, at the same point it becomes a string.
- */
-export const envValue = (
-  value: string | Output.Output<string>,
-): Redacted.Redacted<string> | Output.Output<Redacted.Redacted<string>> =>
-  Output.isOutput(value) ? Output.map(value, Redacted.make) : Redacted.make(value);
-
-export function endpointDomainOf(
-  provisioned: ServiceProvisionedAttributes,
-  address: string,
-  consequence?: string,
-): Output.Output<string> {
-  return Output.map(provisioned.endpointDomain, (domain) => {
-    if (domain === undefined) {
-      throw new Error(
-        `the App for "${address}" reported no endpoint domain${consequence === undefined ? '' : `: ${consequence}`}.`,
-      );
-    }
-    return domain;
-  });
-}
-
-export function isServiceProvisioned(value: unknown): value is ServiceProvisionedAttributes {
-  return typeof value === 'object' && value !== null && 'endpointDomain' in value;
-}
-
-/**
  * A reserved provider param whose value derives from the provider service's
  * OWN provisioned attributes rather than its inbound edges — the
  * service-derived sibling of `ProviderParam` (e.g. the service's own origin).
@@ -181,13 +150,6 @@ export function cloudApplicationOf(application: unknown): CloudApplication {
     );
   }
   return application;
-}
-
-/** One environment row and its trigger member: the resource AND the value it writes, so a row cannot exist without joining the deployment's replacement triggers. */
-export interface EnvRow {
-  readonly record: Prisma.EnvironmentVariable;
-  readonly key: string;
-  readonly value: Redacted.Redacted<string> | Output.Output<Redacted.Redacted<string>>;
 }
 
 /** The class, and on a preview environment the branch, of a variable a service writes. */
