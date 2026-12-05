@@ -208,3 +208,30 @@ describe('command deployments', () => {
     expect(String(failure)).toContain('A dev server must listen on the port in its PORT variable.');
   });
 });
+
+describe('stopping a command', () => {
+  test("stops every process the command started, not only the command's own", async () => {
+    const client = await startDaemon();
+    const cwd = commandDir();
+    const reserved = await client.createInstance({ labels: {} });
+    await client.putDeployment(reserved.id, {
+      command: { cwd, argv: ['sh', '-c', 'sleep 300 & echo $! > sleep.pid; bun server.js'] },
+      env: baseEnv({ PORT: String(reserved.port), ...servingBootstrapEnv('compound') }),
+    });
+    await waitForHttp(`http://127.0.0.1:${String(reserved.port)}`, 3000);
+    const sleepPid = Number(fs.readFileSync(path.join(cwd, 'sleep.pid'), 'utf8'));
+
+    await client.stopInstances([reserved.id]);
+
+    const alive = () => {
+      try {
+        process.kill(sleepPid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    await waitFor(() => !alive(), 5000);
+    expect(alive()).toBe(false);
+  });
+});

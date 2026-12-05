@@ -486,20 +486,30 @@ function main(): void {
     });
   }
 
+  /** Signals the child's whole process group, so a shell's children stop with it. */
+  function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+    if (child.pid === undefined) return;
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      child.kill(signal);
+    }
+  }
+
   /** SIGTERM, wait up to `graceMs`, SIGKILL. Marks the exit as expected so supervision doesn't fire. */
   async function killChild(rt: RuntimeInfo, graceMs: number): Promise<void> {
     const child = rt.child;
     if (!child || child.pid === undefined) return;
     rt.expectedExit = true;
     const exited = waitForExit(child);
-    child.kill('SIGTERM');
+    signalGroup(child, 'SIGTERM');
     const timedOut = Symbol('timeout');
     const result = await Promise.race([
       exited.then(() => undefined),
       sleep(graceMs).then(() => timedOut),
     ]);
     if (result === timedOut) {
-      child.kill('SIGKILL');
+      signalGroup(child, 'SIGKILL');
       await exited;
     }
   }
@@ -634,11 +644,13 @@ function main(): void {
         ? spawn(executable, command.argv.slice(1), {
             cwd: command.cwd,
             env,
+            detached: true,
             stdio: ['ignore', 'pipe', 'pipe'],
           })
         : spawn(executable, ['bootstrap.js'], {
             cwd: inst.artifactDir ?? '.',
             env,
+            detached: true,
             stdio: ['ignore', 'pipe', 'pipe'],
           });
     rt.child = child;
