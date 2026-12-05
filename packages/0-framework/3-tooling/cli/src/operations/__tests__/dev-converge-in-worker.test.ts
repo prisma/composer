@@ -618,25 +618,26 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
     expect(app.seen()).toEqual([]);
   }, 60_000);
 
-  test('an edit that adds a node fails the rebuild, saying dev must be restarted', async () => {
-    const app = workerApp('v1');
-    const events: DevEvent[] = [];
+  for (const edit of [
+    { label: 'adds a node', ids: ['thing', 'other'] },
+    { label: 'removes a node', ids: [] },
+  ]) {
+    test(`an edit that ${edit.label} does not converge, and is reported as config-changed`, async () => {
+      const app = workerApp('v1');
+      const events: DevEvent[] = [];
 
-    const { session, change } = await devSession(app, events);
-    fs.writeFileSync(app.entry, entrySource({ ids: ['thing', 'other'] }));
-    change(app.entry);
-    await waitUntil(() => countOf(events, 'converge-failed') === 1);
-    await session.stop();
+      const { session, change } = await devSession(app, events);
+      fs.writeFileSync(app.entry, entrySource({ ids: edit.ids }));
+      change(app.entry);
+      await waitUntil(() => countOf(events, 'config-changed') === 1);
+      await session.stop();
 
-    const failed = events.find((event) => event.kind === 'converge-failed');
-    expect(failed).toMatchObject({
-      kind: 'converge-failed',
-      code: 'DEV.CONVERGE_FAILED',
-      message:
-        'The app now has a node added or removed. A running `prisma dev` keeps the nodes it started with, so restart `prisma dev` to apply the change.',
-      reasons: [{ tag: 'GraphChangedError' }],
-    });
-  }, 60_000);
+      expect(events.filter((event) => event.kind === 'config-changed')).toEqual([
+        { kind: 'config-changed', file: app.configFile },
+      ]);
+      expect(countOf(events, 'converge-failed')).toBe(0);
+    }, 60_000);
+  }
 
   test('with the root in the config, an edit to a file the config imports rebuilds and applies, and the files are watched from the start', async () => {
     const app = workerApp('v1', { appInConfig: true });

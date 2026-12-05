@@ -549,7 +549,7 @@ that surprise:
    server's output prefixed `[<address>]` (other services' logs are not
    streamed). Source edits are the dev server's own hot reload; `dev` watches
    the entry and every app file it imports, applies an edit to them on the
-   next rebuild (adding or removing a node, passing on a new root input field, or changing which platform variables the app reads needs `dev` restarted, and it says so), and restarts a dev server only when its environment variables changed
+   next rebuild (adding or removing a node, or changing which platform variables the app reads, restarts `dev` by itself; passing on a new root input field needs `dev` restarted, and it says so), and restarts a dev server only when its environment variables changed
    (``<address>: its environment changed; `<command>` restarted``). It has no
    terminal (no colours or key shortcuts). The standalone build is not run
    locally, so a standalone-only bug surfaces at `prisma deploy`. Next.js

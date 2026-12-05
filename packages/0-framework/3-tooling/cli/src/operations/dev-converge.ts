@@ -13,7 +13,7 @@ import {
   type ModuleNode,
 } from '@internal/core';
 import type { ContainerInstance, PrismaAppConfig } from '@internal/core/config';
-import { comparableProps } from '@internal/core/deploy';
+import { comparableProps, nodeAddresses } from '@internal/core/deploy';
 import { resolveLocalTargets } from '@internal/core/local-target';
 import { type CliErrorEnvelope, CliStructuredError } from '@internal/foundation/errors';
 import type { AppConvergeEntry } from '../app-converge.ts';
@@ -73,7 +73,7 @@ export interface DevConvergeReport {
  * `error`: a structured error stopped it before it began, as its envelope.
  * `value-reads-changed`: the app now reads other platform variables than the session prepared
  * for, so nothing was converged.
- * `config-changed`: the `composer` section or a service's build changed since the first converge, so nothing was converged.
+ * `config-changed`: the `composer` section, the set of nodes or a service's build changed since the first converge, so nothing was converged.
  */
 export type DevConvergeResult =
   | {
@@ -181,12 +181,16 @@ export async function convergeDevJob(
       environment: { name: job.environment },
       appConfigurationRead: job.appConfigurationRead,
     });
-    const builds = buildsSnapshot(graph);
-    if (!isDeepStrictEqual(job.builds, builds))
-      return { kind: 'config-changed', appFiles: app.appFiles };
     const change = valueReadsChange(job.valueReads, valueReadsSnapshot(graph));
     if (change !== undefined) {
       return { kind: 'value-reads-changed', change, appFiles: app.appFiles };
+    }
+    const sameNodes = isDeepStrictEqual(
+      [...nodeAddresses(graph)].sort(),
+      [...job.nodeAddresses].sort(),
+    );
+    if (!sameNodes || !isDeepStrictEqual(job.builds, buildsSnapshot(graph))) {
+      return { kind: 'config-changed', appFiles: app.appFiles };
     }
     const resolved = await resolveLocalTargets(app.config);
     const containers = containersOf(job, resolved);

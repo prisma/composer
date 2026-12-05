@@ -310,11 +310,11 @@ export const createDevCommand = (operations: ComposerOperations) =>
       description:
         'Runs credential-free and watches the app for changes, reconverging when a ' +
         "service's build output or an app definition file (the entry module, or any app file " +
-        'it loaded) changes. An edit that adds or removes a node, changes which platform ' +
-        "variables the app reads, or makes the app's root pass on an input field it did not " +
-        'pass on at start, needs a restart of dev, which says so. ' +
-        'An edit to prisma.config.ts, or one that changes its extensions, adapters or a ' +
-        "service's build, restarts dev by itself, keeping emulators, data and ports. " +
+        "it loaded) changes. An edit that makes the app's root pass on an input field it " +
+        'did not pass on at start needs a restart of dev, which says so. ' +
+        'An edit to prisma.config.ts, or one that adds or removes a node, changes its ' +
+        "extensions, adapters, the platform variables the app reads or a service's build, " +
+        'restarts dev by itself, keeping emulators, data and ports. ' +
         "A service whose build adapter declares a dev server (Next.js's `next dev`, or the " +
         '`dev` command written on node()) runs that instead of its build, and its output is ' +
         'shown here, prefixed with its address. ' +
