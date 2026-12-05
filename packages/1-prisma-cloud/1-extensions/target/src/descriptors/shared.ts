@@ -152,6 +152,52 @@ export function cloudApplicationOf(application: unknown): CloudApplication {
   return application;
 }
 
+/** One environment row and its trigger member: the resource AND the value it writes, so a row cannot exist without joining the deployment's replacement triggers. */
+export interface EnvRow {
+  readonly record: Prisma.EnvironmentVariable;
+  readonly key: string;
+  readonly value: Redacted.Redacted<string> | Output.Output<Redacted.Redacted<string>>;
+}
+
+/**
+ * The project-wide rows one lowering writes for no single service. A project row reaches only the
+ * deployments created after it (PRO-211), so every deployment waits for all of them, and a row
+ * added once a deployment has read the list fails the deploy instead of being missed.
+ */
+export class ProjectRows {
+  readonly #rows: EnvRow[] = [];
+  #read = false;
+
+  add(row: EnvRow, address: string): void {
+    if (this.#read) {
+      throw new Error(
+        `prisma-cloud: "${address}" writes the project variable ${row.key} after a deployment was declared, ` +
+          'so that deployment would start without it. Project rows must lower before every service.',
+      );
+    }
+    this.#rows.push(row);
+  }
+
+  /** Every row added so far. No row can be added after this. */
+  all(): readonly EnvRow[] {
+    this.#read = true;
+    return [...this.#rows];
+  }
+}
+
+const projectRowsByApplication = new WeakMap<CloudApplication, ProjectRows>();
+
+/** The project rows of the lowering `application` belongs to: one application handle per lowering. */
+export function projectRowsOf(application: unknown): ProjectRows {
+  const app = cloudApplicationOf(application);
+  let rows = projectRowsByApplication.get(app);
+  if (rows === undefined) {
+    rows = new ProjectRows();
+    projectRowsByApplication.set(app, rows);
+  }
+  return rows;
+}
+
 /** The class, and on a preview environment the branch, of a variable a service writes. */
 export function variableClassAndBranch(
   application: unknown,

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { appRoot, Load } from '@internal/core';
 import { service, simpleConfig } from '../control/simple-config.ts';
 import { compute } from '../exports/index.ts';
-import { urlVariableOf } from '../url-variable.ts';
+import { urlVariables } from '../url-variable.ts';
 
 const commands = { build: 'npm run build', start: 'node server.js' };
 
@@ -26,6 +26,12 @@ describe('service()', () => {
     expect(() => service({ build: ' ', start: 'node server.js' })).toThrow(/needs `build`/);
   });
 
+  test('refuses an empty install command, which can be left out instead', () => {
+    expect(() => service({ ...commands, install: '' })).toThrow(
+      /service\(\) `install` is empty: leave it out, or write the command/,
+    );
+  });
+
   test('refuses an option it does not have', () => {
     expect(() => service({ ...commands, root: 'api' } as never)).toThrow(
       /service\(\) has no option `root`/,
@@ -47,7 +53,7 @@ describe('simpleConfig()', () => {
     );
 
     expect(api?.build).toMatchObject({
-      type: 'service',
+      type: 'commands',
       dir: 'api',
       install: 'pnpm install --frozen-lockfile',
       build: 'npm run build',
@@ -61,12 +67,15 @@ describe('simpleConfig()', () => {
     expect(graph.params).toEqual([{ serviceAddress: 'shop.api', slot: 'port', binding: 8080 }]);
   });
 
-  test("gives each Service its entry's URL variable", () => {
-    const config = simpleConfig('shop', { api: service(commands), web: service(commands) });
-    const variables = loadApp(config).nodes.map(({ id, node }) => [id, urlVariableOf(node)]);
+  test("writes each Service's URL to its entry's variable, before any Service lowers", () => {
+    const graph = loadApp(simpleConfig('shop', { api: service(commands), web: service(commands) }));
 
-    expect(variables).toContainEqual(['shop.api', 'API_URL']);
-    expect(variables).toContainEqual(['shop.web', 'WEB_URL']);
+    expect(urlVariables(graph)).toEqual([
+      { address: 'shop.apiUrl', name: 'API_URL', service: 'shop.api' },
+      { address: 'shop.webUrl', name: 'WEB_URL', service: 'shop.web' },
+    ]);
+    const order = graph.nodes.map(({ id }) => id);
+    expect(order.indexOf('shop.webUrl')).toBeLessThan(order.indexOf('shop.api'));
   });
 
   test('a template Service and the same Service written in code have the same address', () => {
@@ -111,6 +120,18 @@ describe('simpleConfig()', () => {
     expect(() => simpleConfig('shop', { api: service(commands), Api: service(commands) })).toThrow(
       /entries "api" and "Api" would both write their URL to API_URL/,
     );
+  });
+
+  test('refuses an entry name that cannot be an address', () => {
+    expect(() => simpleConfig('shop', { 'api-v2': service(commands) })).toThrow(
+      /the entry name "api-v2" can't be used\. An entry name is letters and digits, starting with a letter/,
+    );
+  });
+
+  test("refuses an entry that takes the name of another entry's URL variable node", () => {
+    expect(() =>
+      simpleConfig('shop', { api: service(commands), apiUrl: service(commands) }),
+    ).toThrow(/the entry "apiUrl" takes the name Composer gives the URL variable of "api"/);
   });
 
   test('refuses an entry that is not a service()', () => {

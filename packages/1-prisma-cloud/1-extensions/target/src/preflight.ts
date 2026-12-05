@@ -26,7 +26,7 @@ import { isPostgresResourceNode, requiredPackHeadOf } from './orm-postgres.ts';
 import { inputVariableNames, unreadVariables } from './preflight-names.ts';
 import { checkPublicUrls } from './public-url.ts';
 import { checkRequirements, type MissingVariables } from './required-variables.ts';
-import { urlVariableMarkerKey, urlVariableOf } from './url-variable.ts';
+import { type UrlVariable, urlVariableMarkerKey, urlVariables } from './url-variable.ts';
 
 type EnvClass = 'production' | 'preview';
 
@@ -182,36 +182,18 @@ async function pendingEnvKeyClashes(
   return pending;
 }
 
-/** A URL variable a service publishes, and the address of that service. */
-interface PublishedUrl {
-  readonly address: string;
-  readonly key: string;
-}
-
-function publishedUrls(graph: Graph): readonly PublishedUrl[] {
-  return graph.nodes.flatMap(({ id, node }) => {
-    const key = node.kind === 'service' ? urlVariableOf(node) : undefined;
-    return key === undefined ? [] : [{ address: id, key }];
-  });
-}
-
-/** The URL variables that already hold a value Composer did not write: a row with the name and no marker row beside it. */
+/** The URL variables that already hold a value Composer did not write: a row with the name and no marker row. */
 async function foreignUrlVariables(
   client: ManagementApiClient,
   projectId: string,
   branchId: string | undefined,
-  published: readonly PublishedUrl[],
-): Promise<readonly PublishedUrl[]> {
+  published: readonly UrlVariable[],
+): Promise<readonly UrlVariable[]> {
   const found = await mapWithConcurrency(published, LIST_CONCURRENCY, async (url) => {
-    if ((await readPlatformVariable(client, projectId, branchId, url.key)) === undefined) {
+    if ((await readPlatformVariable(client, projectId, branchId, url.name)) === undefined) {
       return false;
     }
-    return !(await composerRowExists(
-      client,
-      projectId,
-      branchId,
-      urlVariableMarkerKey(url.address),
-    ));
+    return !(await composerRowExists(client, projectId, branchId, urlVariableMarkerKey(url.name)));
   });
   return published.filter((_, index) => found[index] === true);
 }
@@ -296,29 +278,59 @@ function envKeyClashError(
   );
 }
 
+function deleteCommands(
+  name: string,
+  projectId: string,
+  branchId: string | undefined,
+  environment: string,
+): string[] {
+  const remove = `prisma project env delete ${shellQuote(name)} --project ${shellQuote(projectId)}`;
+  return branchId === undefined
+    ? [`${remove} --role production`]
+    : [`${remove} --role preview`, `${remove} --branch ${shellQuote(environment)}`];
+}
+
 function urlVariableTakenError(
-  taken: readonly PublishedUrl[],
+  taken: readonly UrlVariable[],
   projectId: string,
   branchId: string | undefined,
   environment: string,
 ): Error {
   const lines = taken.map(
-    (url) => `  - ${url.key}: the service "${url.address}" writes its URL there.`,
+    (url) => `  - ${url.name}: the service "${url.service}" writes its URL there.`,
   );
-  const commands = taken.flatMap((url) => {
-    const remove = `prisma project env delete ${shellQuote(url.key)} --project ${shellQuote(projectId)}`;
-    return branchId === undefined
-      ? [`${remove} --role production`]
-      : [`${remove} --role preview`, `${remove} --branch ${shellQuote(environment)}`];
-  });
+  const commands = taken.flatMap((url) =>
+    deleteCommands(url.name, projectId, branchId, environment),
+  );
   return new Error(
     'Deploy failed before any resource was created, changed or deleted. ' +
       `The project already has ${taken.length === 1 ? 'a variable' : 'variables'} that Composer did not write, ` +
-      'under a name a service of this app writes its URL to, and Composer never overwrites a variable you set:\n' +
+      'under a name a service of this app writes its URL to:\n' +
       `${lines.join('\n')}\n\n` +
       'Rename your variable, or delete it, then deploy again. To delete it:\n' +
       `${commands.map((command) => `  - ${command}`).join('\n')}\n` +
       'Or rename the service in prisma.config.ts: its URL variable is its name in upper case, followed by _URL.',
+  );
+}
+
+function composerWroteVariableError(
+  names: readonly string[],
+  projectId: string,
+  branchId: string | undefined,
+  environment: string,
+): Error {
+  const commands = names.flatMap((name) => [
+    ...deleteCommands(name, projectId, branchId, environment),
+    ...deleteCommands(urlVariableMarkerKey(name), projectId, branchId, environment),
+  ]);
+  return new Error(
+    'Deploy failed before any resource was created, changed or deleted. ' +
+      `This app reads ${names.join(', ')} as a platform variable, but Composer wrote ${names.length === 1 ? 'that variable' : 'those variables'} ` +
+      'for a template Service that this app no longer has, so this deploy would delete ' +
+      `${names.length === 1 ? 'it' : 'them'} and the service would start without ${names.length === 1 ? 'it' : 'them'}.\n\n` +
+      'Deploy once without reading the variable, so that Composer removes its own rows, then set your own value. ' +
+      'Or delete both rows now, set your own value, and deploy again:\n' +
+      `${commands.map((command) => `  - ${command}`).join('\n')}`,
   );
 }
 
@@ -359,7 +371,7 @@ export async function runPreflight(
     ...new Set([...services.flatMap((service) => service.names), ...unread.map((use) => use.name)]),
   ];
   const clashes = findEnvKeyClashes(input.graph);
-  const published = publishedUrls(input.graph);
+  const published = urlVariables(input.graph);
   if (names.length === 0 && clashes.length === 0 && published.length === 0) {
     input.report?.({ checked: 0, unset: [] });
     return { updatedAt: new Map() };
@@ -387,6 +399,19 @@ export async function runPreflight(
     if (row.managedBySystem) managedBySystem.push(name);
   });
   if (managedBySystem.length > 0) throw managedBySystemError(managedBySystem);
+  const publishedNames = new Set(published.map((url) => url.name));
+  const setByComposer = await mapWithConcurrency(
+    names.filter((name) => updatedAt.has(name) && !publishedNames.has(name)),
+    LIST_CONCURRENCY,
+    async (name) =>
+      (await composerRowExists(client, projectId, branchId, urlVariableMarkerKey(name)))
+        ? [name]
+        : [],
+  );
+  const leftByTemplate = setByComposer.flat();
+  if (leftByTemplate.length > 0) {
+    throw composerWroteVariableError(leftByTemplate, projectId, branchId, input.environment);
+  }
   if (unset.size === 0) {
     input.report?.({ checked: names.length, unset: [] });
     return { updatedAt };

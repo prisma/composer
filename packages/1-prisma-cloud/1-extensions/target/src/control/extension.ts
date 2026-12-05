@@ -37,6 +37,7 @@ import type {
   ResolvedCloudOptions,
   ServiceProviderParam,
 } from '../descriptors/shared.ts';
+import { urlVariableDescriptor } from '../descriptors/url-variable.ts';
 import { GeneratedParamProvider } from '../generated-param-resource.ts';
 import { checkGraph } from '../graph-check.ts';
 import { fromLegacyId, legacyServiceKeyId, legacyStreamsKeyId } from '../legacy-resource-ids.ts';
@@ -311,6 +312,9 @@ function lazyOptions(opts: PrismaCloudOptions): () => ResolvedCloudOptions {
   };
 }
 
+/** The module every template Service's boot wrapper is built from, emitted beside this file. */
+const TEMPLATE_SERVICE_MODULE = new URL('./template-service.mjs', import.meta.url).href;
+
 /** The Prisma Cloud extension descriptor — the `composer` section of `prisma.config.ts` lists it under `extensions`. */
 export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor => {
   const o = lazyOptions(opts);
@@ -376,10 +380,11 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
       s3: bucketDescriptor(o),
       'public-url': publicUrlDescriptor(),
       'platform-variable': platformVariableDescriptor(),
-      [Prisma.SERVICE_BUILD_TYPE]: {
+      'url-variable': urlVariableDescriptor(),
+      [Prisma.COMMANDS_BUILD_TYPE]: {
         kind: 'build',
-        assemble: Prisma.assembleService,
-        serve: Prisma.serveService,
+        assemble: (input) => Prisma.assembleCommands(input, TEMPLATE_SERVICE_MODULE),
+        serve: Prisma.serveCommands,
       },
     },
 

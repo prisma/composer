@@ -1,14 +1,9 @@
-/**
- * The template form of the `composer` section: an app of Services, each built and started by
- * the commands its author wrote. `simpleConfig()` writes the same section a user would write by
- * hand, so moving to code later keeps every Service and its address.
- */
-
 import { appRoot } from '@internal/core';
 import type { PrismaAppConfig } from '@internal/core/config';
-import { SERVICE_BUILD_TYPE, type ServiceBuildAdapter } from '@internal/lowering/compute';
-import { ComputeService, compute } from '../compute.ts';
+import { COMMANDS_BUILD_TYPE, type CommandsBuildAdapter } from '@internal/lowering/compute';
+import { compute } from '../compute.ts';
 import { PRISMA_CLOUD_EXTENSION_ID } from '../extension-id.ts';
+import { urlVariable } from '../url-variable.ts';
 import { assertVariableName } from '../variable-name.ts';
 import { prismaCloud, prismaState } from './extension.ts';
 
@@ -39,11 +34,13 @@ const OPTION_NAMES: ReadonlySet<string> = new Set(['build', 'start', 'install', 
 function requireCommand(options: ServiceOptions, field: 'build' | 'start' | 'install'): void {
   const value: unknown = options[field];
   if (value === undefined && field === 'install') return;
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new Error(
-      `service() needs \`${field}\`: the command that ${field}s the Service, as you would type it in its folder.`,
-    );
+  if (typeof value === 'string' && value.trim().length > 0) return;
+  if (field === 'install') {
+    throw new Error('service() `install` is empty: leave it out, or write the command.');
   }
+  throw new Error(
+    `service() needs \`${field}\`: the command that ${field}s the Service, as you would type it in its folder.`,
+  );
 }
 
 /** A Service of `simpleConfig()`, built and started by the commands written here. */
@@ -81,26 +78,24 @@ function isServiceTemplate(value: unknown): value is ServiceTemplate {
 }
 
 /** The project variable that holds an entry's URL: `api` → `API_URL`. */
-export const urlVariableName = (entry: string): string =>
-  `${entry.toUpperCase().replaceAll('-', '_')}_URL`;
+export const urlVariableName = (entry: string): string => `${entry.toUpperCase()}_URL`;
 
-/** The `module` of every template Service's build: the file its boot wrapper is built from. */
-const TEMPLATE_SERVICE_MODULE = new URL('./template-service.mjs', import.meta.url).href;
+const ENTRY_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
 
-function templateNode(entry: string, options: ServiceOptions, urlVariable: string) {
-  const build: ServiceBuildAdapter = {
+/** The provision id of the node that writes an entry's URL variable. */
+const urlNodeId = (entry: string): string => `${entry}Url`;
+
+function templateNode(entry: string, options: ServiceOptions) {
+  const build: CommandsBuildAdapter = {
     extension: PRISMA_CLOUD_EXTENSION_ID,
-    type: SERVICE_BUILD_TYPE,
-    module: TEMPLATE_SERVICE_MODULE,
-    entry: '.prisma/launcher.mjs',
+    type: COMMANDS_BUILD_TYPE,
     dir: options.dir ?? '.',
     build: options.build,
     start: options.start,
     ...(options.install !== undefined ? { install: options.install } : {}),
     ...(options.port !== undefined ? { port: options.port } : {}),
   };
-  const node = compute({ name: entry, deps: {}, build });
-  return Object.freeze(new ComputeService(node, true, urlVariable));
+  return compute({ name: entry, deps: {}, build });
 }
 
 /**
@@ -126,24 +121,37 @@ export function simpleConfig(
         `simpleConfig("${name}"): entry "${entry}" is not a Service. Write it as service({ build, start }).`,
       );
     }
-    const urlVariable = urlVariableName(entry);
-    assertVariableName(urlVariable, `simpleConfig(): the URL variable of "${entry}"`, 'API_URL');
-    const taken = byVariable.get(urlVariable);
-    if (taken !== undefined) {
+    if (!ENTRY_NAME.test(entry)) {
       throw new Error(
-        `simpleConfig("${name}"): entries "${taken}" and "${entry}" would both write their URL to ${urlVariable}. Rename one of them.`,
+        `simpleConfig("${name}"): the entry name "${entry}" can't be used. An entry name is letters and digits, starting with a letter, because it becomes the Service's address and its URL variable.`,
       );
     }
-    byVariable.set(urlVariable, entry);
+    if (entries[urlNodeId(entry)] !== undefined) {
+      throw new Error(
+        `simpleConfig("${name}"): the entry "${urlNodeId(entry)}" takes the name Composer gives the URL variable of "${entry}". Rename one of them.`,
+      );
+    }
+    const variable = urlVariableName(entry);
+    assertVariableName(variable, `simpleConfig(): the URL variable of "${entry}"`, 'API_URL');
+    const taken = byVariable.get(variable);
+    if (taken !== undefined) {
+      throw new Error(
+        `simpleConfig("${name}"): entries "${taken}" and "${entry}" would both write their URL to ${variable}. Rename one of them.`,
+      );
+    }
+    byVariable.set(variable, entry);
     return {
       entry,
       port: template.options.port,
-      node: templateNode(entry, template.options, urlVariable),
+      node: templateNode(entry, template.options),
+      url: urlVariable({ id: urlNodeId(entry), name: variable, service: entry }),
     };
   });
 
   return {
     app: appRoot(name, ({ provision }) => {
+      // The URL variables come first: every deployment waits for every one of them.
+      for (const { entry, url } of nodes) provision(url, { id: urlNodeId(entry) });
       for (const { entry, port, node } of nodes) {
         provision(node, { id: entry, ...(port !== undefined ? { params: { port } } : {}) });
       }
