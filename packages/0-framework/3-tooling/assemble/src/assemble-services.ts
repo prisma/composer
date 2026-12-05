@@ -13,6 +13,8 @@ export interface AssembledServices {
 }
 
 export interface AssembleOptions {
+  /** The absolute directory of the declaring prisma.config.ts, handed to every build descriptor. */
+  readonly configDirectory: string;
   /** Ask each service's build descriptor for a dev server before assembling it; a service that has one is not assembled (ADR-0056). `prisma dev` passes `true`, `prisma deploy` `false`. */
   readonly devServers?: boolean;
 }
@@ -48,6 +50,7 @@ function buildDescriptorAssemble(
   node: ServiceNode,
   address: string,
   cwd: string,
+  configDirectory: string,
   report: AssembleReport | undefined,
 ): Promise<Bundle> {
   const { extension, type } = node.build;
@@ -78,6 +81,7 @@ function buildDescriptorAssemble(
     build: node.build,
     address,
     cwd,
+    configDirectory,
     report,
   });
 }
@@ -91,6 +95,7 @@ async function buildDescriptorServe(
   config: PrismaAppConfig,
   node: ServiceNode,
   address: string,
+  configDirectory: string,
 ): Promise<DevServer | undefined> {
   const { extension, type } = node.build;
   const nodeDescriptor = config.extensions.find((candidate) => candidate.id === extension)?.nodes[
@@ -98,7 +103,7 @@ async function buildDescriptorServe(
   ];
   if (nodeDescriptor?.kind !== 'build' || nodeDescriptor.serve === undefined) return undefined;
   try {
-    return await nodeDescriptor.serve({ build: node.build, address });
+    return await nodeDescriptor.serve({ build: node.build, address, configDirectory });
   } catch (error) {
     if (CliStructuredError.is(error)) throw error;
     const message = error instanceof Error ? error.message : String(error);
@@ -114,14 +119,14 @@ export async function assembleServices(
   graph: Graph,
   config: PrismaAppConfig,
   cwd: string,
-  run?: RunAssembler,
-  onEvent?: (event: AssembleEvent) => void,
-  options: AssembleOptions = {},
+  run: RunAssembler | undefined,
+  onEvent: ((event: AssembleEvent) => void) | undefined,
+  options: AssembleOptions,
 ): Promise<AssembledServices> {
   const runAssembler: RunAssembler =
     run ??
     ((node, address, nodeCwd, report) =>
-      buildDescriptorAssemble(config, node, address, nodeCwd, report));
+      buildDescriptorAssemble(config, node, address, nodeCwd, options.configDirectory, report));
   const serviceNodes = graph.nodes.filter(
     (n): n is GraphNode & { node: ServiceNode } => n.node.kind === 'service',
   );
@@ -136,7 +141,7 @@ export async function assembleServices(
   const devServers: Record<string, DevServer> = {};
   for (const { id, node } of serviceNodes) {
     if (options.devServers === true) {
-      const server = await buildDescriptorServe(config, node, id);
+      const server = await buildDescriptorServe(config, node, id, options.configDirectory);
       if (server !== undefined) {
         devServers[id] = server;
         continue;

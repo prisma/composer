@@ -33,7 +33,11 @@ describe('serve() — the Next.js dev server (ADR-0056)', () => {
   test("runs the app's own `next dev` in appDir, with the port and host as flags", async () => {
     const { appDir, module } = fixture(true);
 
-    const server = await serve({ build: nextjs({ module, appDir: '..' }), address: 'web' });
+    const server = await serve({
+      configDirectory: '/',
+      build: nextjs({ module, appDir: '..' }),
+      address: 'web',
+    });
 
     expect(server.cwd).toBe(appDir);
     expect(server.display).toBe('next dev');
@@ -56,7 +60,11 @@ describe('serve() — the Next.js dev server (ADR-0056)', () => {
       JSON.stringify({ name: 'next', bin: { next: './dist/bin/next' } }),
     );
 
-    const server = await serve({ build: nextjs({ module, appDir: '..' }), address: 'web' });
+    const server = await serve({
+      configDirectory: '/',
+      build: nextjs({ module, appDir: '..' }),
+      address: 'web',
+    });
 
     expect(server.argv({ port: 1, host: 'h' })[0]).toBe(path.join(hoisted, 'dist', 'bin', 'next'));
   });
@@ -65,7 +73,7 @@ describe('serve() — the Next.js dev server (ADR-0056)', () => {
     const { appDir, module } = fixture(false);
 
     await expect(
-      serve({ build: nextjs({ module, appDir: '..' }), address: 'web' }),
+      serve({ configDirectory: '/', build: nextjs({ module, appDir: '..' }), address: 'web' }),
     ).rejects.toThrow(
       `cannot find the \`next\` package from ${appDir} — install it there to run this service's dev server`,
     );
