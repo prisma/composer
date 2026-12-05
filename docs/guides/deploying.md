@@ -160,13 +160,13 @@ dependency, and no `node_modules/.bin/alchemy` link is needed on any platform.
 turbo run build && prisma deploy
 ```
 
-The one exception is a Service whose commands you wrote with `simpleConfig()` ([below](#services-built-from-their-own-commands)).
+The one exception is a template Service, whose commands you wrote with `simpleConfig()` ([below](#template-services)).
 
 Deploy state (what's already provisioned, so re-deploys diff instead of recreate) is stored with the environment it describes, not on your machine — that's the `state: prismaState()` line in the `composer` section of `prisma.config.ts`. The platform hosts each environment's state behind its API, scoped to that environment's Branch inside the app's Project; nothing extra shows up in the Console. Everyone deploying the app shares it, your laptop and CI see the same world, and two concurrent deploys of the same environment lock each other out instead of corrupting it: while one holds the deploy lease, the second fails immediately with a message naming the holder. If a deploy crashes, its lease expires (about a minute) and the next deploy takes over; a run that outlives its lease has every state operation rejected by the platform, so it can't corrupt the takeover's state. State lives and dies with its environment: deleting an environment's Branch — or the whole Project — removes that environment's state with it (production's state lifetime is spelled out under Destroying below).
 
-## Services built from their own commands
+## Template Services
 
-An app made only of Services can skip the root module and the build step. Write each Service's commands in `prisma.config.ts` with `simpleConfig()`, and `prisma deploy` runs them:
+An app made only of Services can skip the root module and the build step. Write each Service's commands in `prisma.config.ts` with `simpleConfig()`, and `prisma deploy` runs them. A Service written this way is a template Service:
 
 ```ts
 // prisma.config.ts
@@ -181,7 +181,7 @@ export default definePrismaConfig({
 });
 ```
 
-`simpleConfig(name, services)` writes the whole `composer` section: an app root named `name` with one Service per entry, the `prismaCloud()` extension and `prismaState()`. Each entry's key is its Service's name, so `api` above is `shop.api`, the same address as a Service provisioned in code with `provision(api, { id: 'api' })`.
+`simpleConfig(name, services)` writes the whole `composer` section: an app root named `name` with one Service per entry, the `prismaCloud()` extension and `prismaState()`. Each entry's key is its Service's name, so `api` above is `shop.api`, the same address as a Service provisioned in code with `provision(api, { id: 'api' })`. An entry name is letters and digits, starting with a letter.
 
 `service()` takes:
 
@@ -189,17 +189,19 @@ export default definePrismaConfig({
 | --- | --- |
 | `build` | Required. The command that builds the Service. |
 | `start` | Required. The command that starts the built Service. It must listen on the port in `PORT`. |
-| `install` | The command that installs dependencies before the build. Left out, a Service whose `package.json` has dependencies is installed with its package manager (the `packageManager` field, then the lockfile, then npm), frozen to the lockfile when there is one. |
+| `install` | The command that installs dependencies before the build. Left out, a Service whose `package.json` has dependencies is installed with the package manager named by its `packageManager` field, else the one whose lockfile is present, else npm, frozen to the lockfile when there is one. |
 | `dir` | The Service folder, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. |
 | `port` | The port the Service listens on. Defaults to 3000. |
 
-`prisma deploy` runs `install`, then `build`, in each Service folder, as written, through the Compute SDK the prisma CLI's own deploy uses. A failing command stops the deploy with the end of its output. The deploy ships what the build produced, and Compute runs `start` in it. Nothing is inferred: Composer never works out a build or a start command of its own.
+`prisma deploy` runs the install, then `build`, in each Service folder, through the Compute SDK the prisma CLI's own deploy uses. `build` and `start` run word for word, and so does `install` when you write it. A failing command stops the deploy with the end of its output. The deploy ships what the build produced, and Compute runs `start` in it. Composer never works out a build or a start command of its own; only the install has a default, described above. The build writes its output to `.prisma/` in each Service folder; add `.prisma/` to your `.gitignore`. `prisma destroy` runs the same install and build before it tears anything down, so the app must build to be destroyed.
 
-Every Service gets every Service's URL as a project variable named after the entry: the entry in upper case, followed by `_URL`. Above, both Services read `API_URL` and `WEB_URL`. An entry whose variable Prisma Cloud or Composer reserves (`database` would write `DATABASE_URL`), or two entries that would write the same variable, are refused when the config loads.
+Under `prisma dev`, each Service's `build` runs once in its folder when the session starts, and `start` is its dev server. The install does not run under `prisma dev`.
 
-Composer never overwrites a variable you set. If the project already has an `API_URL` that Composer did not write, the deploy stops before it creates, changes or deletes anything, names the variable and prints the command that deletes it. Rename your variable, delete it, or rename the Service.
+Every Service gets every Service's URL as a project variable named after the entry: the entry in upper case, followed by `_URL`. Above, both Services read `API_URL` and `WEB_URL`. An entry whose variable Prisma Cloud or Composer reserves (`database` would write `DATABASE_URL`), or two entries that would write the same variable, are refused when the config loads. Adding or removing a Service redeploys every Service, because each one receives every URL.
 
-To move to code later, write the root with `appRoot()` and provision each Service under the same id. The addresses stay the same, so each Service keeps its App and URL. The `_URL` variables are no longer declared, so the next deploy removes them; read another Service's URL through a typed connection instead.
+Composer marks each URL variable it writes with a second variable, `COMPOSER__OWNS_<NAME>`. Before it changes anything, the deploy checks that every URL variable it is about to write either does not exist yet or carries that mark. If the project already has an `API_URL` without the mark, the deploy stops, names the variable and prints the command that deletes it. Rename your variable, delete it, or rename the Service. The check runs before the deploy applies, so a variable created in between, or one you set after deleting Composer's while its mark stayed, is overwritten.
+
+To move to code later, write the root with `appRoot()` and provision each Service under the same id. The addresses stay the same, so each Service keeps its App and URL. Nothing writes the `_URL` variables any more, so the next deploy deletes them and their marks; read another Service's URL through a typed connection instead. If your code reads one of them as a platform variable, for example `variable({ name: 'API_URL' })`, the deploy stops before it deletes it: deploy once without reading it, then set your own value, or delete both variables and set your own.
 
 ## Environments
 

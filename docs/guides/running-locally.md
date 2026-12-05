@@ -90,7 +90,7 @@ own hot reload instead of a rebuild and a restart:
   It runs in the authoring module's directory with nothing appended, and must
   listen on the port in its `PORT` variable (`HOST` is set too). Remove `dev`
   and the service runs its built `entry` again.
-- **A `simpleConfig()` Service** (`service({ build, start })`): `prisma dev` runs `build`, then `start`, in the Service folder, each as written. `install` is not run, so install dependencies yourself first. The Service must listen on the port in `PORT`, and it reads every Service's URL as `<NAME>_URL`, as it does when deployed. To pick up an edit, stop `prisma dev` and run it again.
+- **A template Service** (`service({ build, start })` in `simpleConfig()`): `prisma dev` runs `build` once in the Service folder, as written, and fails with its output if it fails; then `start` is the dev server. `install` is not run, so install dependencies yourself first. The Service must listen on the port in `PORT`, and it reads every Service's URL as `<NAME>_URL`, as it does when deployed. To pick up an edit, stop `prisma dev` and run it again.
 
 There is no flag: `prisma dev` is the whole command. The output
 names each dev server before the app comes up, and its lines are prefixed with

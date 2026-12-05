@@ -1,5 +1,7 @@
 # ADR-0056: `prisma dev` runs a service with its build adapter's dev server
 
+Amended 2026-12-05 for template Services ([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)): a third build type, `commands`, declares a dev server. Its `serve` runs the author's `build` command once, in the Service folder, before it returns, so a failed build fails `prisma dev` with its output and the readiness limit covers only the start; the dev server is the author's `start` command, run with `sh -c`. This is the one `serve` that runs a command; the others still only resolve paths and binaries. The emulator now starts each dev server in its own process group and stops the group, so a `start` command that runs more than one process stops whole.
+
 Amended by [ADR-0067](ADR-0067-prisma-dev-converges-in-a-worker-thread.md): `prisma dev` runs each converge in a new worker thread of its own process and writes no dev stack file; `unassembled` is passed to `lower()` as a value. An edit to an authoring module, or to any other app definition file (an app file the entry loaded), rebuilds and converges, because the worker imports the app as it is on disk. An edit that adds or removes a node fails the rebuild and asks for a restart. Edits to built output, and the serve step after every successful reconverge, are unchanged.
 
 Amended 2026-10-23: `prisma dev` takes no positional entry; the entry is `entry` in the `composer` section of `prisma.config.ts`, or `--entry <path>` ([ADR-0050](ADR-0050-composer-runs-as-prisma-deploy-and-prisma-dev.md)).
