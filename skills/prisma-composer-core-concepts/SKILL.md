@@ -9,7 +9,7 @@ description: >-
   (`@prisma/composer`): wiring its services and Modules, running it locally,
   testing composed services, or standing up / tearing down an environment.
   Triggers on "prisma composer", "@prisma/composer", "prisma app",
-  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `module()`, `contract()`,
+  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `simpleConfig()`, `module()`, `contract()`,
   `service.load()`, `mockService`, `bootstrapService`.
 ---
 
@@ -274,6 +274,7 @@ bite:
    'server.ts'] })` gives a node service a dev server: `prisma dev` runs that
    command (in the authoring module's directory, nothing appended; it must
    listen on `PORT`) instead of the built `entry`.
+6. **An app of plain Services can let the deploy build them.** `simpleConfig('shop', { api: service({ dir: './api', build: 'npm run build', start: 'node dist/server.js' }) })`, imported from `@prisma/composer-prisma-cloud/control`, is the whole `composer` section. `prisma deploy` runs `install` (when given), then `build`, in the Service folder through the Compute SDK, and Compute runs `start`; nothing is inferred, and `start` is required. Each Service reads every Service's URL from a project variable, `<ENTRY>_URL` (`API_URL`), and the deploy stops before any change if the project already has such a variable that Composer did not write. Under `prisma dev` it runs `build`, then `start`. Its addresses match the same Services provisioned in code (`shop.api`), so moving to `appRoot()` later keeps them; the `_URL` variables then go away in favour of typed connections.
 
 Deploy configuration is the `composer` section of `prisma.config.ts`, and
 nothing else. It names the entry module, the file whose default export is the
