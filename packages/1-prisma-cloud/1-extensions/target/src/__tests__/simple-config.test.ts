@@ -55,6 +55,12 @@ describe('simpleConfig()', () => {
     });
   });
 
+  test('binds a written port to the Service, so Compute routes to the port it listens on', () => {
+    const graph = loadApp(simpleConfig('shop', { api: service({ ...commands, port: 8080 }) }));
+
+    expect(graph.params).toEqual([{ serviceAddress: 'shop.api', slot: 'port', binding: 8080 }]);
+  });
+
   test("gives each Service its entry's URL variable", () => {
     const config = simpleConfig('shop', { api: service(commands), web: service(commands) });
     const variables = loadApp(config).nodes.map(({ id, node }) => [id, urlVariableOf(node)]);
