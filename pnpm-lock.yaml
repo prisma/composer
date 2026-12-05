@@ -323,6 +323,9 @@ importers:
 
   examples/services:
     dependencies:
+      '@aws-sdk/client-s3':
+        specifier: ^3.1085.0
+        version: 3.1087.0
       '@prisma/composer':
         specifier: workspace:*
         version: link:../../packages/9-public/composer
@@ -332,6 +335,9 @@ importers:
       '@prisma/composer-prisma-cloud':
         specifier: workspace:*
         version: link:../../packages/9-public/composer-prisma-cloud
+      pg:
+        specifier: 8.22.0
+        version: 8.22.0
     devDependencies:
       '@prisma/management-api-sdk':
         specifier: ^1.101.0
@@ -339,6 +345,9 @@ importers:
       '@types/bun':
         specifier: ^1.3.13
         version: 1.3.14
+      '@types/pg':
+        specifier: ^8.20.0
+        version: 8.20.4
       prisma:
         specifier: 'catalog:'
         version: 8.0.0-rc.39(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
