@@ -39,6 +39,12 @@ export function projectRows(ctx: LowerContext): Effect.Effect<readonly EnvRow[],
   });
 }
 
+/** The platform may report an App's endpoint domain with or without a scheme; a URL variable always holds a full URL, with no trailing slash. */
+export function fullUrl(domain: string): string {
+  const url = /^https?:\/\//.test(domain) ? domain : `https://${domain}`;
+  return url.replace(/\/+$/, '');
+}
+
 function urlVariableRow(
   { application, services }: LowerContext,
   { address, name, service }: UrlVariable,
@@ -63,7 +69,7 @@ function urlVariableRow(
     const value = envValue(
       Output.map(
         Output.all(endpointDomainOf(provisioned, service), marker.environmentVariableId),
-        ([domain]) => domain,
+        ([domain]) => fullUrl(domain),
       ),
     );
     const record = yield* Prisma.EnvironmentVariable(resourceId(address, 'env', name), {

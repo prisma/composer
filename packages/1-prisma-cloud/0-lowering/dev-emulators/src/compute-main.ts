@@ -1176,7 +1176,7 @@ function main(): void {
     for (const rt of runtimes.values()) {
       clearBackoffTimer(rt);
       clearStableTimer(rt);
-      if (rt.child) kills.push(killChild(rt, TERMINATE_GRACE_MS));
+      kills.push(killChild(rt, TERMINATE_GRACE_MS));
     }
     await Promise.all(kills);
     // Wait for every already-queued state write to actually land on disk —

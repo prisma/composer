@@ -267,6 +267,32 @@ describe('stopping a command', () => {
     await waitFor(() => !alive(sleepPid), 5000);
     expect(alive(sleepPid)).toBe(false);
   });
+
+  test('stopping the emulator right after a crash still kills what the command left that ignores SIGTERM', async () => {
+    const client = await startDaemon();
+    const cwd = commandDir();
+    fs.writeFileSync(
+      path.join(cwd, 'stubborn.sh'),
+      "trap '' TERM; echo $$ > stubborn.pid; while true; do sleep 1; done\n",
+    );
+    const reserved = await client.createInstance({ labels: {} });
+    await client.putDeployment(reserved.id, {
+      command: { cwd, argv: ['sh', '-c', 'sh stubborn.sh & bun server.js'] },
+      env: baseEnv({ PORT: String(reserved.port), ...servingBootstrapEnv('crash-stop') }),
+    });
+    await waitForHttp(`http://127.0.0.1:${String(reserved.port)}`, 3000);
+    await waitFor(() => fs.existsSync(path.join(cwd, 'stubborn.pid')), 3000);
+    const stubbornPid = Number(fs.readFileSync(path.join(cwd, 'stubborn.pid'), 'utf8'));
+    const leader = (await instance(client, reserved.id)).pid;
+    if (leader === undefined) throw new Error('the command has no pid');
+
+    process.kill(leader, 'SIGKILL');
+    await waitFor(async () => (await instance(client, reserved.id)).status === 'backoff', 3000);
+    await stopDaemon('compute', { registryRoot });
+
+    await waitFor(() => !alive(stubbornPid), 10_000);
+    expect(alive(stubbornPid)).toBe(false);
+  }, 15_000);
 });
 
 function alive(pid: number): boolean {

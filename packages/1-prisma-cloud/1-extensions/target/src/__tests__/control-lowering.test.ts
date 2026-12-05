@@ -4270,6 +4270,30 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL in a 
     ]);
   });
 
+  test('the URL row holds a full URL whether or not the platform reports a scheme', () => {
+    for (const [domain, expected] of [
+      ['https://api.example', 'https://api.example'],
+      ['https://api.example/', 'https://api.example'],
+      ['api.example', 'https://api.example'],
+      ['http://localhost:3266', 'http://localhost:3266'],
+    ]) {
+      const before = recorded.envVar.length;
+      run<LoweredResult>(
+        resourceDescriptorOf(
+          prismaCloud(),
+          'url-variable',
+        )({
+          ...urlCtx(applicationHandle()),
+          services: new Map([['shop.api', { ...apiProvisioned, endpointDomain: domain }]]),
+        } as LowerContext),
+      );
+      expect(recorded.envVar.slice(before)[1]).toEqual([
+        'shop.apiUrl.env.API_URL',
+        expect.objectContaining({ value: expected }),
+      ]);
+    }
+  });
+
   test('a deployment that lowers before the URL variable still waits for its row and is replaced when its value changes', () => {
     const before = recorded.deploy.length;
     const appAfterCalls = recorded.appAfter.length;
