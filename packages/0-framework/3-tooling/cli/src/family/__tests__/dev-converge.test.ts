@@ -41,14 +41,16 @@ async function runWithEvents(
 }
 
 describe('dev — converging in process', () => {
-  test("hands the run's signal to the operation, and starts no child while nothing needs a restart", async () => {
+  test("hands the run's signal to the operation and starts no child", async () => {
     const { result, double } = await runWithEvents(
       [],
       (event) => event.kind === 'status' && event.status === 'ready',
     );
 
     expect(double.calls.dev[0]?.signal).toBeInstanceOf(AbortSignal);
-    expect(result.spawns).toHaveLength(0);
+    expect(createComposerFamily({ operations: double.operations }).commands['dev']?.maySpawn).toBe(
+      false,
+    );
     expect(result.exitCode).toBe(130);
   });
 

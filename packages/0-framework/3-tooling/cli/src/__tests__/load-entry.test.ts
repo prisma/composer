@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import * as path from 'node:path';
 import { CliStructuredError } from '@internal/foundation/errors';
-import { loadEntry, loadSectionApp } from '../load-entry.ts';
+import { loadEntry } from '../load-entry.ts';
 
 const fixture = (name: string) => path.join(import.meta.dir, 'fixtures', name);
 
@@ -163,49 +163,5 @@ describe('loadEntry()', () => {
   test('an extensionless import loads correctly in-process under bun', async () => {
     const entry = await loadEntry(fixture('entry-no-ext-import.ts'), import.meta.dir);
     expect(entry.root.name).toBe('fixture-no-ext-root');
-  });
-});
-
-describe('loadSectionApp()', () => {
-  test("reads the root from the `composer` section's `app` in a native import of the config, with the app files it loaded", async () => {
-    const configFile = fixture(path.join('section-app', 'prisma.config.ts'));
-
-    const loaded = await loadSectionApp(configFile);
-
-    expect(loaded.from).toBe('section');
-    expect(loaded.path).toBe(configFile);
-    expect(loaded.root.name).toBe('section-app');
-    expect(loaded.root.isRoot()).toBe(true);
-    expect([...loaded.files].sort()).toEqual(
-      [configFile, fixture(path.join('section-app', 'module.ts'))].sort(),
-    );
-  });
-
-  test('a section whose `app` is not an app root is COMPOSE.CONFIG_EXPORT_INVALID, naming the config', async () => {
-    const configFile = fixture(path.join('section-not-root', 'prisma.config.ts'));
-
-    const error: unknown = await loadSectionApp(configFile).catch((e: unknown) => e);
-
-    expect(CliStructuredError.is(error)).toBe(true);
-    if (!CliStructuredError.is(error)) throw new Error('unreachable');
-    expect(error.code).toBe('COMPOSE.CONFIG_EXPORT_INVALID');
-    expect(error.message).toBe(
-      `The \`app\` field of the \`composer\` section in "${configFile}" must be the app's root.`,
-    );
-    expect(error.where?.path).toBe(configFile);
-  });
-
-  test('a config whose native import has no `composer` export is COMPOSE.CONFIG_EXPORT_INVALID, saying so', async () => {
-    const configFile = fixture(path.join('section-missing', 'prisma.config.ts'));
-
-    const error: unknown = await loadSectionApp(configFile).catch((e: unknown) => e);
-
-    expect(CliStructuredError.is(error)).toBe(true);
-    if (!CliStructuredError.is(error)) throw new Error('unreachable');
-    expect(error.code).toBe('COMPOSE.CONFIG_EXPORT_INVALID');
-    expect(error.message).toBe(
-      `${configFile} declares no \`composer\` section. Pass the prisma.config.ts that declares it.`,
-    );
-    expect(error.where?.path).toBe(configFile);
   });
 });

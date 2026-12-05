@@ -1,7 +1,5 @@
 # ADR-0057: A node's address is its full path from the app name, and every identifier is built from it
 
-Amended by [ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md): a template Service's URL variables (`API_URL`) are rows Composer writes and adopts outside the `COMPOSER_` namespace. A marker row, `COMPOSER__OWNS_<NAME>`, stands in for the namespace as the proof that Composer wrote them; ADR-0069 states the rule and its limits. The `url-variable` node that writes them is not a topology node, like a platform variable node, and it names its Service by sibling id, for the reasons ADR-0069 gives.
-
 ## Decision
 
 A node's address is the path of provision IDs starting at the root, and the root's address is the deployed app name. Every child's address therefore starts with the app name: `shop`, `shop.catalog`, `shop.auth.api`. That one string is the node's only identity. Composer writes it, byte for byte, as the platform `logicalId` of the node's row and of its node in the branch's application topology, and builds every other identifier for the node from it.

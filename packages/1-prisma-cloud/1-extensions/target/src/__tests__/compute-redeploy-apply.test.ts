@@ -18,8 +18,6 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { compute } from '../compute.ts';
 import { computeDescriptor } from '../descriptors/compute.ts';
-import { urlVariableDescriptor } from '../descriptors/url-variable.ts';
-import { urlVariable } from '../url-variable.ts';
 
 const PROJECT_ID = 'proj_1';
 const BRANCH_ID = 'br_default';
@@ -35,8 +33,6 @@ interface FakePlatform {
   readonly events: string[];
   // While set, the producer's deployment create waits until the consumer's arrives, so a consumer that does not wait for its producer is created first.
   authCreateWaitsForWeb: Deferred.Deferred<void> | undefined;
-  // While set, the create of a URL variable waits until a deployment create arrives, so a deployment that does not wait for the row is created first.
-  urlRowWaitsForDeployment: Deferred.Deferred<void> | undefined;
 }
 
 function record(body: unknown): Record<string, unknown> {
@@ -168,7 +164,6 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
     };
     platform.variables.set(id, variable);
     platform.values.set(String(sent['key']), sent['value']);
-    platform.events.push(`variable:${String(sent['key'])}`);
     return data(variable);
   }
   const variable = platform.variables.get(
@@ -177,11 +172,6 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
   if (variable !== undefined && method === 'GET') return data(variable);
   if (variable !== undefined && method === 'PATCH') {
     platform.values.set(String(variable['key']), sent['value']);
-    return data(variable);
-  }
-  if (variable !== undefined && method === 'DELETE') {
-    platform.variables.delete(String(variable['id']));
-    platform.values.delete(String(variable['key']));
     return data(variable);
   }
 
@@ -200,7 +190,6 @@ function fakePlatform() {
     values: new Map(),
     events: [],
     authCreateWaitsForWeb: undefined,
-    urlRowWaitsForDeployment: undefined,
   };
   const api = fakeManagementApi(({ method, path, body }) =>
     Effect.gen(function* () {
@@ -215,19 +204,7 @@ function fakePlatform() {
       if (waitForWeb !== undefined && address === 'shop.auth') {
         yield* Deferred.await(waitForWeb).pipe(Effect.timeoutOption(Duration.millis(500)));
       }
-      const waitForDeployment = platform.urlRowWaitsForDeployment;
-      const creatingVariable =
-        method === 'POST' && url.pathname === '/v1/environment-variables'
-          ? record(body)['key']
-          : undefined;
-      if (waitForDeployment !== undefined && creatingVariable === 'AUTH_URL') {
-        yield* Deferred.await(waitForDeployment).pipe(Effect.timeoutOption(Duration.millis(500)));
-      }
-      const response = respond(platform, method, url, body);
-      if (waitForDeployment !== undefined && creating !== null) {
-        yield* Deferred.succeed(waitForDeployment, undefined);
-      }
-      return response;
+      return respond(platform, method, url, body);
     }),
   );
   const providers = Layer.effect(
@@ -288,39 +265,15 @@ const application = {
 const artifact = { path: import.meta.path, sha256: 'sha-artifact' };
 const changedArtifact = { path: path.join(import.meta.dir, '..', 'compute.ts'), sha256: 'sha-2' };
 
-const authUrl = urlVariable({ id: 'authUrl', name: 'AUTH_URL', service: 'auth' });
-const urlDescriptor = (() => {
-  const descriptor = urlVariableDescriptor();
-  if (descriptor.kind !== 'resource') throw new Error('url-variable is a resource descriptor');
-  return descriptor;
-})();
-
-function program(authArtifact = artifact, webArtifact = artifact, publishAuthUrl = false) {
+function program(authArtifact = artifact, webArtifact = artifact) {
   return Effect.gen(function* () {
     const lowered = new Map<string, Readonly<Record<string, unknown>>>();
-    const services = new Map<string, unknown>();
-    // One application handle per lowering, as the extension's application hook gives one.
-    const handle = { ...application };
-    const loweredGraph = {
-      ...graph,
-      nodes: publishAuthUrl ? [{ id: 'shop.authUrl', node: authUrl }] : [],
-    };
     const ctxOf = (address: string, node: unknown) =>
-      ({
-        id: address,
-        address,
-        node,
-        graph: loweredGraph,
-        application: handle,
-        lowered,
-        services,
-      }) as unknown as LowerContext;
+      ({ id: address, address, node, graph, application, lowered }) as unknown as LowerContext;
     const authCtx = ctxOf('shop.auth', auth);
     const webCtx = ctxOf('shop.web', web);
     const authProvisioned = yield* descriptor.provision(authCtx);
     const webProvisioned = yield* descriptor.provision(webCtx);
-    services.set('shop.auth', authProvisioned);
-    services.set('shop.web', webProvisioned);
     const authSerialized = yield* descriptor.serialize(authCtx, authProvisioned, {
       service: { port: 3000 },
       inputs: {},
@@ -337,8 +290,6 @@ function program(authArtifact = artifact, webArtifact = artifact, publishAuthUrl
       inputs: { auth: { url: deployed.outputs['url'] } },
     });
     yield* descriptor.deploy(webCtx, webProvisioned, webArtifact, webSerialized);
-    // Last, so the deployments above are declared before the URL variable lowers.
-    if (publishAuthUrl) yield* urlDescriptor(ctxOf('shop.authUrl', authUrl));
   }) as Effect.Effect<void>;
 }
 
@@ -388,30 +339,4 @@ test("when both artifacts change, the producer is promoted before the consumer's
   expect(
     platform.events.filter((event) => event === 'promote:shop.auth' || event === 'create:shop.web'),
   ).toEqual(['promote:shop.auth', 'create:shop.web']);
-});
-
-test("a template Service's URL row is written before every deployment, and each deployment waits for it", async () => {
-  const { platform, stack } = fakePlatform();
-  platform.urlRowWaitsForDeployment = Deferred.makeUnsafe<void>();
-
-  await runScratch(stack.deploy(program(artifact, artifact, true)));
-
-  expect(platform.values.get('AUTH_URL')).toBe('https://svc_1.cdg.prisma.build');
-  expect(platform.values.get('COMPOSER__OWNS_AUTH_URL')).toBe('shop.auth');
-  const order = platform.events.filter(
-    (event) => event === 'variable:AUTH_URL' || event.startsWith('create:'),
-  );
-  expect(order[0]).toBe('variable:AUTH_URL');
-  expect(order.slice(1).sort()).toEqual(['create:shop.auth', 'create:shop.web']);
-});
-
-test('moving to code, so nothing publishes the URL any more, deletes the URL row and its marker', async () => {
-  const { platform, stack } = fakePlatform();
-  await runScratch(stack.deploy(program(artifact, artifact, true)));
-  expect(platform.values.has('AUTH_URL')).toBe(true);
-
-  await runScratch(stack.deploy(program()));
-
-  expect(platform.values.has('AUTH_URL')).toBe(false);
-  expect(platform.values.has('COMPOSER__OWNS_AUTH_URL')).toBe(false);
 });

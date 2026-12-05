@@ -13,7 +13,5 @@ export default defineConfig({
     orm: 'src/exports/orm.ts',
     testing: 'src/exports/testing.ts',
     connection: 'src/exports/pg-connection.ts',
-    // `simpleConfig()` resolves `./template-service.mjs` beside its own file, so it shares this pass.
-    'template-service': 'src/exports/template-service.ts',
   },
 });

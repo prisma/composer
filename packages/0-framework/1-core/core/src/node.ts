@@ -316,21 +316,16 @@ export type InputValueOf<I> = I extends StandardSchemaV1
 // biome-ignore lint/suspicious/noExplicitAny: the one alias for this bound — see doc comment.
 export type AnyContract = Contract<any, any>;
 
-/**
- * How a service's app becomes a runnable artifact: the build descriptor's routing key plus the
- * fields its build type declares. A path written in an authoring module resolves against that
- * module (ADR-0004); a path written in `prisma.config.ts` resolves against its folder, which
- * assembly receives as `configDirectory`.
- */
+/** How a service's app becomes a runnable artifact — the build descriptor's routing key (`extension`/`type`) plus paths resolved relative to the authoring module. */
 export interface BuildAdapter {
   /** The extension package that provides the build descriptor, e.g. "@prisma/composer/node". */
   readonly extension: string;
   /** The build descriptor's node ID within its extension, e.g. "node" · "nextjs". */
   readonly type: string;
-  /** For a build written in an authoring module: its `import.meta.url`, which the boot wrapper is built from and the type's paths resolve against. Absent for a build written in `prisma.config.ts`. */
-  readonly module?: string;
-  /** For a build written in an authoring module: the app's built runnable, relative to `dirname(module)` and interpreted by the type's build descriptor. */
-  readonly entry?: string;
+  /** The authoring module's `import.meta.url` — every other path on this descriptor resolves relative to `dirname(module)`. */
+  readonly module: string;
+  /** The app's built runnable, resolved relative to `dirname(module)` and interpreted by the type's build descriptor (e.g. "node": a server file; "nextjs": located in the standalone tree). */
+  readonly entry: string;
 }
 
 /**

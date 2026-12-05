@@ -90,7 +90,6 @@ describe('assemble()', () => {
     const root = makeAppRoot();
     await expect(
       assemble({
-        configDirectory: '/',
         address: 'web',
         cwd: root,
         build: {
@@ -107,7 +106,6 @@ describe('assemble()', () => {
     const root = makeAppRoot();
     await expect(
       assemble({
-        configDirectory: '/',
         address: 'web',
         cwd: root,
         build: nextjs({ module: moduleUrl(root), appDir: '..' }),
@@ -122,7 +120,6 @@ describe('assemble()', () => {
     tmpDirs.push(cwd);
 
     const result = await assemble({
-      configDirectory: '/',
       address: 'storefront.web',
       cwd,
       build: nextjs({ module: moduleUrl(root), appDir: '..' }),
@@ -185,7 +182,6 @@ describe('assemble()', () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-nextjs-cwd-'));
     tmpDirs.push(cwd);
     const result = await assemble({
-      configDirectory: '/',
       address: 'storefront.web',
       cwd,
       build: nextjs({ module: moduleUrl(root), appDir: '..' }),
@@ -240,7 +236,6 @@ describe('assemble()', () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-nextjs-cwd-'));
     tmpDirs.push(cwd);
     const result = await assemble({
-      configDirectory: '/',
       address: 'storefront.web',
       cwd,
       build: nextjs({ module: moduleUrl(root), appDir: '..' }),
@@ -272,7 +267,6 @@ describe('assemble()', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         address: 'storefront.web',
         cwd: root,
         build: nextjs({ module: moduleUrl(root), appDir: '..' }),
@@ -292,7 +286,6 @@ describe('assemble()', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         address: 'storefront.web',
         cwd: root,
         build: nextjs({ module: moduleUrl(root), appDir: '..' }),
@@ -330,7 +323,6 @@ describe('assemble()', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         address: 'storefront.web',
         cwd,
         build: nextjs({ module: moduleUrl(root), appDir: '..' }),
@@ -347,7 +339,6 @@ describe('assemble()', () => {
     fs.writeFileSync(manifestPath, JSON.stringify(manifest));
 
     const result = await assemble({
-      configDirectory: '/',
       address: 'storefront.web',
       cwd: root,
       build: nextjs({ module: moduleUrl(root), appDir: '..' }),

@@ -265,18 +265,6 @@ describe('composeApplicationTopology', () => {
       edges: [],
     });
   });
-
-  test('a resource the extension says is outside the topology is not sent', () => {
-    const graph = Load(
-      appRoot('shop', ({ provision }) => {
-        provision(resource({ name: 'apiUrl', extension: 'test/pack', type: 'project-row' }));
-      }),
-    );
-
-    expect(composeApplicationTopology(graph, (node) => node.type === 'project-row').nodes).toEqual([
-      { logicalId: 'shop', parentLogicalId: null, kind: 'module' },
-    ]);
-  });
 });
 
 describe('applicationTopologyContentHash', () => {

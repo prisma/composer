@@ -91,7 +91,6 @@ describe('assemble()', () => {
     const serviceDir = makeServiceDir();
     await expect(
       assemble({
-        configDirectory: '/',
         build: {
           extension: '@prisma/composer/other',
           type: 'other',
@@ -108,7 +107,6 @@ describe('assemble()', () => {
     const serviceDir = makeServiceDir();
     await expect(
       assemble({
-        configDirectory: '/',
         build: {
           extension: '@prisma/composer/node',
           type: 'node',
@@ -129,7 +127,6 @@ describe('assemble()', () => {
     fs.writeFileSync(path.join(workDir, 'server.js'), 'export default "app-entry";\n');
     await expect(
       assemble({
-        configDirectory: '/',
         build: {
           extension: '@prisma/composer/node',
           type: 'node',
@@ -155,7 +152,6 @@ describe('assemble()', () => {
 
     const reports: Readonly<Record<string, string | number>>[] = [];
     const result = await assemble({
-      configDirectory: '/',
       build: {
         extension: '@prisma/composer/node',
         type: 'node',
@@ -198,7 +194,6 @@ describe('assemble()', () => {
     writeServiceModule(serviceDir);
 
     const result = await assemble({
-      configDirectory: '/',
       build: node({ module: moduleUrl(serviceDir), entry: '../dist/server.js' }),
       address: 'svc',
       cwd,
@@ -227,7 +222,6 @@ describe('assemble()', () => {
     );
 
     const result = await assemble({
-      configDirectory: '/',
       build: {
         extension: '@prisma/composer/node',
         type: 'node',
@@ -261,7 +255,6 @@ describe('assemble()', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: {
           extension: '@prisma/composer/node',
           type: 'node',
@@ -311,7 +304,6 @@ describe('assemble()', () => {
     );
 
     const result = await assemble({
-      configDirectory: '/',
       build: {
         extension: '@prisma/composer/node',
         type: 'node',
@@ -359,7 +351,6 @@ describe('assemble() — the directory form', () => {
     writeServiceModule(serviceDir);
 
     const result = await assemble({
-      configDirectory: '/',
       build: node({ module: moduleUrl(serviceDir), dir: '../dist/server', entry: 'start.js' }),
       address: 'chat.web',
       cwd,
@@ -396,7 +387,6 @@ describe('assemble() — the directory form', () => {
     writeServiceModule(serviceDir);
 
     const result = await assemble({
-      configDirectory: '/',
       build: node({ module: moduleUrl(serviceDir), dir: '../dist/app', entry: 'server/start.js' }),
       address: 'svc',
       cwd,
@@ -413,7 +403,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({ module: moduleUrl(serviceDir), dir: '../dist/server', entry: 'start.js' }),
         address: 'svc',
         cwd: makeCwd(),
@@ -428,7 +417,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({ module: moduleUrl(serviceDir), dir: '../dist/server.js', entry: 'start.js' }),
         address: 'svc',
         cwd: makeCwd(),
@@ -443,7 +431,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({ module: moduleUrl(serviceDir), dir: '../dist/server', entry: 'start.js' }),
         address: 'svc',
         cwd: makeCwd(),
@@ -461,7 +448,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({
           module: moduleUrl(serviceDir),
           dir: '../dist/server',
@@ -483,7 +469,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({
           module: moduleUrl(serviceDir),
           dir: '../dist/server',
@@ -504,7 +489,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({
           module: pathToFileURL(path.join(workDir, 'src', 'service.ts')).href,
           dir: '../build',
@@ -527,7 +511,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({ module: moduleUrl(serviceDir), dir: '../dist/server', entry: 'start.js' }),
         address: 'svc',
         cwd,
@@ -550,7 +533,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({ module: moduleUrl(serviceDir), dir: '../dist/server', entry: 'start.js' }),
         address: 'svc',
         cwd: makeCwd(),
@@ -573,7 +555,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({ module: moduleUrl(serviceDir), dir: '../dist/server', entry: 'start.js' }),
         address: 'svc',
         cwd: makeCwd(),
@@ -595,7 +576,6 @@ describe('assemble() — the directory form', () => {
     writeServiceModule(serviceDir);
 
     const result = await assemble({
-      configDirectory: '/',
       build: node({ module: moduleUrl(serviceDir), dir: '../dist/server', entry: 'start.js' }),
       address: 'svc',
       cwd: makeCwd(),
@@ -631,7 +611,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({ module: moduleUrl(serviceDir), dir: '../dist/server', entry: 'start.js' }),
         address: 'svc',
         cwd: makeCwd(),
@@ -656,7 +635,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({ module: moduleUrl(serviceDir), dir: '../dist/server', entry: 'start.js' }),
         address: 'svc',
         cwd: makeCwd(),
@@ -675,7 +653,6 @@ describe('assemble() — the directory form', () => {
 
     const reports: Readonly<Record<string, string | number>>[] = [];
     const result = await assemble({
-      configDirectory: '/',
       build: node({
         module: moduleUrl(serviceDir),
         dir: '../dist',
@@ -738,7 +715,6 @@ describe('assemble() — the directory form', () => {
     writeServiceModule(serviceDir);
 
     const result = await assemble({
-      configDirectory: '/',
       build: node({
         module: moduleUrl(serviceDir),
         dir: '../dist',
@@ -783,7 +759,6 @@ describe('assemble() — the directory form', () => {
     writeServiceModule(serviceDir);
 
     const result = await assemble({
-      configDirectory: '/',
       build: node({
         module: moduleUrl(serviceDir),
         dir: '../dist',
@@ -851,7 +826,6 @@ describe('assemble() — the directory form', () => {
 
     const assembleFrom = (cwd: string) =>
       assemble({
-        configDirectory: '/',
         build: node({
           module: moduleUrl(serviceDir),
           dir: '../dist',
@@ -947,7 +921,6 @@ describe('assemble() — the directory form', () => {
 
     await expect(
       assemble({
-        configDirectory: '/',
         build: node({
           module: moduleUrl(serviceDir),
           dir: '../dist',
@@ -983,7 +956,6 @@ describe('assemble() with dependencies', () => {
     const reports: Report[] = [];
 
     const result = await assemble({
-      configDirectory: '/',
       build: node({ module: moduleUrl(serviceDir), dir: '../dist/server', entry: 'entry.mjs' }),
       address: 'svc',
       cwd: makeCwd(),
@@ -999,7 +971,6 @@ describe('assemble() with dependencies', () => {
     const reports: Report[] = [];
 
     const result = await assemble({
-      configDirectory: '/',
       build: node({
         module: moduleUrl(serviceDir),
         dir: '../dist/server',
@@ -1033,7 +1004,6 @@ describe('assemble() with dependencies', () => {
     const reports: Report[] = [];
 
     const result = await assemble({
-      configDirectory: '/',
       build: node({
         module: moduleUrl(serviceDir),
         entry: '../dist/server.mjs',
@@ -1071,9 +1041,7 @@ describe('assemble() with dependencies', () => {
       entry: '../dist/server.mjs',
       dependencies: 'Externel',
     };
-    await expect(
-      assemble({ configDirectory: '/', build, address: 'svc', cwd: makeCwd() }),
-    ).rejects.toThrow(
+    await expect(assemble({ build, address: 'svc', cwd: makeCwd() })).rejects.toThrow(
       `the node build adapter's dependencies must be 'bundled' or 'external', got "Externel"`,
     );
   });

@@ -31,7 +31,6 @@ describe('prismaCloud() — constructs with NO environment present (local-dev sp
       const descriptor = prismaCloud();
       expect(descriptor.id).toBe('@prisma/composer-prisma-cloud');
       expect(Object.keys(descriptor.nodes).sort()).toEqual([
-        'commands',
         'compute',
         'credentials',
         'platform-variable',
@@ -40,7 +39,6 @@ describe('prismaCloud() — constructs with NO environment present (local-dev sp
         'raw-postgres',
         's3',
         's3-store',
-        'url-variable',
       ]);
       // The localTarget descriptor is present unconditionally — an
       // extension without one is not local-target-capable, and this one

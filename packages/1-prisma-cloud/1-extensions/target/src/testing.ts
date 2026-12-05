@@ -9,7 +9,6 @@
  */
 
 import type {
-  BuildAdapter,
   Config,
   Deps,
   Expose,
@@ -38,16 +37,6 @@ export interface BootstrapConfig<
   I extends StandardSchemaV1 | undefined = StandardSchemaV1 | undefined,
 > extends Config {
   readonly input?: InputBindingOf<I>;
-}
-
-async function importBuiltEntry(build: BuildAdapter): Promise<void> {
-  const { module, entry } = build;
-  if (module === undefined || entry === undefined) {
-    throw new Error(
-      `bootstrapService(): the "${build.type}" build declares no module-relative entry; pass a boot function.`,
-    );
-  }
-  await import(new URL(entry, module).href);
 }
 
 /**
@@ -83,7 +72,11 @@ export async function bootstrapService<
         'self-listens with no way to report an OS-assigned one back to the caller.',
     );
   }
-  const bootEntry = boot ?? (() => importBuiltEntry(service.build));
+  const bootEntry =
+    boot ??
+    (async () => {
+      await import(new URL(service.build.entry, service.build.module).href);
+    });
 
   Object.assign(process.env, configRows(service, config));
   if (service.inputSchema !== undefined || config.input !== undefined) {

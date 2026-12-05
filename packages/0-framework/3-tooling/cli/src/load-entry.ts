@@ -1,6 +1,8 @@
 /**
- * Pipeline step 2 (deploy-cli.md § The pipeline): import the app's root with the runtime's own
- * loader, from the entry module or from the `composer` section's `app` in `prisma.config.ts`.
+ * Pipeline step 2 (deploy-cli.md § The pipeline): import the entry module
+ * (resolved against cwd) and require its default export to be the app's root:
+ * an app root built with `appRoot()`, or a module built with `module()`
+ * (ADR-0003).
  */
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,65 +10,15 @@ import type { AppRootNode, ModuleNode } from '@internal/core';
 import { isNode } from '@internal/core';
 import { blindCast } from '@internal/foundation/casts';
 import { CliStructuredError } from '@internal/foundation/errors';
-import { isAppRoot, noComposerExportMessage } from './composer-config.ts';
 import { recordAppFiles, registerEntryResolution } from './entry-resolution.ts';
 import { explainJsxLoadError } from './jsx-load-error.ts';
 
-export interface LoadedApp {
-  /** Where the root came from: an entry module's default export, or the `composer` section's `app`. */
-  readonly from: 'entry' | 'section';
-  /** The resolved absolute path to the module the root was read from: the entry, or prisma.config.ts. */
+export interface LoadedEntry {
+  /** The resolved absolute path to the entry module on disk. */
   readonly path: string;
   readonly root: ModuleNode | AppRootNode;
-  /** The app definition files: that module and every other app file (outside `node_modules`) this import loaded for the first time. A later import of a cached module yields only the module itself. */
+  /** The app definition files: the entry and every other app file (outside `node_modules`) this import loaded for the first time. A later import of a cached entry yields only the entry. */
   readonly files: readonly string[];
-}
-
-interface Unloadable {
-  readonly code: 'COMPOSE.ENTRY_UNLOADABLE' | 'COMPOSE.CONFIG_UNLOADABLE';
-  readonly what: string;
-  readonly fix: string | undefined;
-}
-
-async function importRecorded(
-  resolvedPath: string,
-  unloadable: Unloadable,
-  recorded: Set<string> | undefined,
-): Promise<{ readonly mod: unknown; readonly files: readonly string[] }> {
-  registerEntryResolution();
-  try {
-    const { value, files } = await recordAppFiles(
-      () => import(pathToFileURL(resolvedPath).href),
-      recorded,
-    );
-    return { mod: value, files };
-  } catch (error) {
-    const explained = explainJsxLoadError(error, resolvedPath);
-    if (explained !== undefined) {
-      throw new CliStructuredError(unloadable.code, explained.summary, {
-        why: explained.why,
-        fix: explained.fix,
-        where: { path: resolvedPath },
-        cause: error,
-      });
-    }
-    throw new CliStructuredError(
-      unloadable.code,
-      `Failed to import ${unloadable.what} "${resolvedPath}": ${error instanceof Error ? error.message : String(error)}`,
-      {
-        ...(unloadable.fix === undefined ? {} : { fix: unloadable.fix }),
-        where: { path: resolvedPath },
-        cause: error,
-      },
-    );
-  }
-}
-
-function defaultExport(mod: unknown): unknown {
-  return blindCast<
-    { default?: unknown },
-    'a dynamically-imported module namespace object; only its default export is read here, and the callers check what it holds at run time'
-  >(mod).default;
 }
 
 /**
@@ -78,14 +30,40 @@ export async function loadEntry(
   cwd: string,
   unloadableFix?: string,
   recorded?: Set<string>,
-): Promise<LoadedApp> {
+): Promise<LoadedEntry> {
+  registerEntryResolution();
   const resolvedPath = path.resolve(cwd, entryArg);
-  const { mod, files } = await importRecorded(
-    resolvedPath,
-    { code: 'COMPOSE.ENTRY_UNLOADABLE', what: 'entry module', fix: unloadableFix },
-    recorded,
-  );
-  const root = defaultExport(mod);
+  let mod: unknown;
+  let files: readonly string[];
+  try {
+    ({ value: mod, files } = await recordAppFiles(
+      () => import(pathToFileURL(resolvedPath).href),
+      recorded,
+    ));
+  } catch (error) {
+    const explained = explainJsxLoadError(error, resolvedPath);
+    if (explained !== undefined) {
+      throw new CliStructuredError('COMPOSE.ENTRY_UNLOADABLE', explained.summary, {
+        why: explained.why,
+        fix: explained.fix,
+        where: { path: resolvedPath },
+        cause: error,
+      });
+    }
+    throw new CliStructuredError(
+      'COMPOSE.ENTRY_UNLOADABLE',
+      `Failed to import entry module "${resolvedPath}": ${error instanceof Error ? error.message : String(error)}`,
+      {
+        ...(unloadableFix === undefined ? {} : { fix: unloadableFix }),
+        where: { path: resolvedPath },
+        cause: error,
+      },
+    );
+  }
+  const root: unknown = blindCast<
+    { default?: unknown },
+    'a dynamically-imported module namespace object; only its default export is read here, and the isNode()/kind checks below are the real (runtime) guard on it'
+  >(mod).default;
 
   if (isNode(root) && root.kind === 'service') {
     throw new CliStructuredError(
@@ -108,62 +86,5 @@ export async function loadEntry(
     );
   }
 
-  return { from: 'entry', path: resolvedPath, files: [...new Set([resolvedPath, ...files])], root };
-}
-
-/** Imports `configFile` natively and returns its `composer` export, `undefined` when it has none, with the app files the import loaded. */
-export async function importComposerSection(
-  configFile: string,
-  recorded?: Set<string>,
-): Promise<{ readonly section: unknown; readonly files: readonly string[] }> {
-  const { mod, files } = await importRecorded(
-    configFile,
-    {
-      code: 'COMPOSE.CONFIG_UNLOADABLE',
-      what: 'config',
-      fix: "A config that holds the app is imported with the runtime's own loader, as an entry module is. Make it load under Node's type stripping or Bun.",
-    },
-    recorded,
-  );
-  const exported = defaultExport(mod);
-  const section =
-    typeof exported === 'object' && exported !== null && 'composer' in exported
-      ? exported.composer
-      : undefined;
-  return { section, files: [...new Set([configFile, ...files])] };
-}
-
-/** The app root a `composer` section from a native import of `configFile` holds as `app`. */
-export function sectionAppRoot(section: unknown, configFile: string): AppRootNode {
-  if (section === undefined) {
-    throw new CliStructuredError(
-      'COMPOSE.CONFIG_EXPORT_INVALID',
-      noComposerExportMessage(configFile),
-      {
-        why: "The app is read from a native import of the file, and that import's default export has no `composer` property, though the Prisma CLI's own load of the file had one.",
-        fix: "Export the section from the file itself, as `export default definePrismaConfig({ composer: ... })`, with nothing that only the Prisma CLI's loader understands.",
-        where: { path: configFile },
-      },
-    );
-  }
-  const app =
-    typeof section === 'object' && section !== null && 'app' in section ? section.app : undefined;
-  if (isAppRoot(app)) return app;
-  throw new CliStructuredError(
-    'COMPOSE.CONFIG_EXPORT_INVALID',
-    `The \`app\` field of the \`composer\` section in "${configFile}" must be the app's root.`,
-    {
-      fix: "Set `app: appRoot('name', ({ provision }) => { ... })`, with appRoot imported from @prisma/composer.",
-      where: { path: configFile },
-    },
-  );
-}
-
-/** Reads the app root from the `app` field of the `composer` section in a native import of `configFile`. */
-export async function loadSectionApp(
-  configFile: string,
-  recorded?: Set<string>,
-): Promise<LoadedApp> {
-  const { section, files } = await importComposerSection(configFile, recorded);
-  return { from: 'section', path: configFile, files, root: sectionAppRoot(section, configFile) };
+  return { path: resolvedPath, files: [...new Set([resolvedPath, ...files])], root };
 }

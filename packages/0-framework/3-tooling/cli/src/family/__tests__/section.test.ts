@@ -9,7 +9,6 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { appRoot, module, service } from '@internal/core';
 import type { SectionProvenance, SectionValidation } from '@prisma/cli-engine';
 import { composerSection } from '../section.ts';
 
@@ -154,7 +153,7 @@ describe('composerSection.validate() on unknown fields', () => {
             {
               kind: 'edit-file',
               label:
-                'Remove `environment`. The section takes only `app`, `entry`, `extensions`, `state`, `config` and `secrets`.',
+                'Remove `environment`. The section takes only `entry`, `extensions`, `state`, `config` and `secrets`.',
             },
           ],
           where: { path: DECLARING_FILE },
@@ -162,55 +161,6 @@ describe('composerSection.validate() on unknown fields', () => {
         },
       ],
     });
-  });
-});
-
-describe('composerSection.validate() on `app`', () => {
-  const root = appRoot('shop', () => undefined);
-
-  test('accepts an app root and hands it to the command by reference', () => {
-    const result = validate({ ...validSection(), app: root });
-    if (!result.ok) throw new Error('expected the section to validate');
-    expect(Reflect.get(result.value.value, 'app')).toBe(root);
-  });
-
-  test('refuses anything but an app root: a module(), a service or a plain object', () => {
-    const notRoots = [
-      module('shop', () => undefined),
-      service({
-        name: 'web',
-        extension: 'ext-a',
-        type: 'service',
-        inputs: {},
-        params: {},
-        build: { extension: 'ext-a', type: 'service', module: 'file:///web.ts', entry: 'x.js' },
-      }),
-      { name: 'shop' },
-    ];
-    for (const app of notRoots) {
-      const result = validate({ ...validSection(), app });
-      expect(result.ok).toBe(false);
-      if (result.ok) continue;
-      expect(result.diagnostics).toEqual([
-        expect.objectContaining({
-          code: 'CONFIG.FIELD_INVALID',
-          summary: "`composer.app` must be the app's root, built with appRoot().",
-          meta: { field: 'app' },
-        }),
-      ]);
-    }
-  });
-
-  test('refuses `app` together with `entry`', () => {
-    const result = validate({ ...validSection(), app: root, entry: './module.ts' });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.diagnostics).toEqual([
-      expect.objectContaining({
-        code: 'CONFIG.APP_AND_ENTRY',
-        summary: 'The `composer` section sets both `app` and `entry`, so it names two app roots.',
-      }),
-    ]);
   });
 });
 
