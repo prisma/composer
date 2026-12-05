@@ -255,6 +255,8 @@ export interface LowerOptions {
   readonly findings?: PreflightFindings;
   /** What the caller already authenticated, handed to every extension's `providers()` and to the state descriptor's `create()`. Absent means each extension falls back to its own credential protocol. */
   readonly credentials?: CallerCredentials | undefined;
+  /** The absolute folder of the prisma.config.ts that declares the `composer` section, as `AssembleInput` receives it. A path written in that file resolves against it (ADR-0004). Absent when the caller has no config file. */
+  readonly configDirectory?: string;
 }
 
 /** A build descriptor's normalized output: the produced bundle dir plus the app's runnable entry within it. */

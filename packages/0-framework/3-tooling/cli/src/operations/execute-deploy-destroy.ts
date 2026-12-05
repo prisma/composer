@@ -740,6 +740,7 @@ async function convergeStack(
       preflightPayloads: resolved.preflightPayloads,
       findings: resolved.findings,
       credentials: opts.deps.credentials,
+      configDirectory: path.dirname(pipeline.configSource.file),
       ...(action === 'deploy' ? { report } : {}),
     });
   } catch (error) {

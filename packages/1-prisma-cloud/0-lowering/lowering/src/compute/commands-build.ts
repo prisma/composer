@@ -17,13 +17,15 @@ export interface CommandsBuildAdapter extends BuildAdapter {
   readonly install?: string;
   readonly build: string;
   readonly start: string;
+  /** The command run in the Service folder after the app's databases and buckets exist and before any Deployment changes. The deploy runs it, not the build. */
+  readonly release?: string;
   readonly port?: number;
 }
 
 const optionalString = (value: unknown): boolean =>
   value === undefined || typeof value === 'string';
 
-function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdapter {
+export function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdapter {
   return (
     build.type === COMMANDS_BUILD_TYPE &&
     'dir' in build &&
@@ -33,6 +35,7 @@ function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdapter {
     'start' in build &&
     typeof build.start === 'string' &&
     optionalString('install' in build ? build.install : undefined) &&
+    optionalString('release' in build ? build.release : undefined) &&
     (!('port' in build) || build.port === undefined || typeof build.port === 'number')
   );
 }
@@ -117,9 +120,15 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
   return assembleNodeBuild({ ...input, build: builtOutput });
 }
 
-function runBuild(address: string, command: string, cwd: string): Promise<void> {
+/** Runs `command` with `sh -c` in `cwd`, and fails with its output unless it exits with code 0. `failure` names what did not happen, such as "did not build". */
+function runCommand(
+  command: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  failure: string,
+): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn('sh', ['-c', command], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('sh', ['-c', command], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     child.stdout.on('data', (chunk: Buffer) => {
       output += chunk.toString();
@@ -137,12 +146,42 @@ function runBuild(address: string, command: string, cwd: string): Promise<void> 
         signal === null ? `exited with code ${String(code)}` : `was stopped by ${signal}`;
       reject(
         new Error(
-          `the Service "${address}" did not build: \`${command}\` in ${cwd} ${ended}.${output.length > 0 ? `\n${output}` : ''}`,
+          `${failure}: \`${command}\` in ${cwd} ${ended}.${output.length > 0 ? `\n${output}` : ''}`,
         ),
       );
     });
   });
 }
+
+const runBuild = (address: string, command: string, cwd: string): Promise<void> =>
+  runCommand(command, cwd, process.env, `the Service "${address}" did not build`);
+
+/** What a template Service's release command runs with. */
+export interface ReleaseInput {
+  readonly address: string;
+  readonly command: string;
+  /** The Service folder, as `service()` was given it: relative to the folder of prisma.config.ts. */
+  readonly dir: string;
+  /** The absolute folder of prisma.config.ts. */
+  readonly configDirectory: string;
+  /** The template variables, set over the deploying shell's environment. */
+  readonly variables: Readonly<Record<string, string>>;
+}
+
+/** Runs a template Service's release command in its folder. Fails with the command's output when it does not exit with code 0. */
+export const runRelease = ({
+  address,
+  command,
+  dir,
+  configDirectory,
+  variables,
+}: ReleaseInput): Promise<void> =>
+  runCommand(
+    command,
+    path.resolve(configDirectory, dir),
+    { ...process.env, ...variables },
+    `the release command of the Service "${address}" failed`,
+  );
 
 /** Under `prisma dev`: runs the build command in the Service folder, then serves the start command, each as written. */
 export async function serve(input: ServeInput): Promise<DevServer> {

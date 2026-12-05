@@ -13,7 +13,7 @@ import type { ManagementApiClient } from '@internal/lowering';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type } from 'arktype';
 import { PrismaCloudContainer } from '../container.ts';
-import { service, simpleConfig } from '../control/simple-config.ts';
+import { bucket, prismaPostgres, service, simpleConfig } from '../control/simple-config.ts';
 import { compute } from '../exports/index.ts';
 import { generatedParam } from '../param.ts';
 import { variable } from '../platform-variable.ts';
@@ -1370,5 +1370,81 @@ describe('runPreflight — a URL variable a template Service writes', () => {
     state.rows = [row('API_URL')];
 
     await preflightWith({ graph: codeGraph(), ...production }, { client: fakeClient(state) });
+  });
+});
+
+describe("runPreflight — a template database's and bucket's variables", () => {
+  const shopGraph = () => {
+    const { app } = simpleConfig('shop', {
+      database: prismaPostgres(),
+      uploads: bucket(),
+      api: service({ build: 'npm run build', start: 'node server.js' }),
+    });
+    if (app === undefined) throw new Error('simpleConfig() returned no app');
+    return Load(app);
+  };
+  const row = (key: string, isManagedBySystem = false): Row => ({
+    projectId: 'proj',
+    class: 'production',
+    key,
+    branchId: null,
+    isManagedBySystem,
+  });
+  let state: FakeState;
+
+  beforeEach(() => {
+    state = { gets: [], posts: [], rows: [] };
+  });
+
+  const failure = async () =>
+    String(
+      await preflightWith(
+        { graph: shopGraph(), ...production },
+        { client: fakeClient(state) },
+      ).catch((e: unknown) => e),
+    );
+
+  test('stops the deploy before any change when the platform created a database with the project', async () => {
+    state.rows = [row('DATABASE_URL', true), row('DATABASE_URL_POOLED', true)];
+
+    const error = await failure();
+
+    expect(error).toContain('Deploy failed before any resource was created, changed or deleted.');
+    expect(error).toContain(
+      'Prisma Cloud set DATABASE_URL and DATABASE_URL_POOLED on this project for a database it created',
+    );
+    expect(error).toContain(
+      "prisma project env delete 'DATABASE_URL_POOLED' --project 'proj' --role production",
+    );
+    expect(state.posts).toEqual([]);
+  });
+
+  test("stops the deploy when DATABASE_URL holds a value Composer did not write, such as an older release's placeholder", async () => {
+    state.rows = [row('DATABASE_URL')];
+
+    const error = await failure();
+
+    expect(error).toContain('DATABASE_URL: Composer writes the url of "shop.database" there.');
+    expect(error).toContain('wrote "-" to DATABASE_URL and DATABASE_URL_POOLED');
+    expect(error).toContain(
+      "prisma project env delete 'DATABASE_URL' --project 'proj' --role production",
+    );
+  });
+
+  test("stops the deploy when a bucket's variable holds the user's own value", async () => {
+    state.rows = [row('UPLOADS_BUCKET')];
+
+    expect(await failure()).toContain(
+      'UPLOADS_BUCKET: Composer writes the bucket of "shop.uploads" there.',
+    );
+  });
+
+  test('passes when Composer wrote every variable: each has its marker beside it', async () => {
+    state.rows = ['DATABASE_URL', 'DATABASE_URL_POOLED', 'UPLOADS_BUCKET'].flatMap((key) => [
+      row(key),
+      row(`COMPOSER__OWNS_${key}`),
+    ]);
+
+    await preflightWith({ graph: shopGraph(), ...production }, { client: fakeClient(state) });
   });
 });

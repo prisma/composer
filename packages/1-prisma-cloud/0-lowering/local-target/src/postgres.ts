@@ -5,7 +5,8 @@
  * `PgWarm`/`OrmMigration` are not here — the hosted ones run against whatever
  * URL they are handed. Attributes match upstream's shapes; the daemon's
  * DIRECT connection string maps to `directConnectionString` and
- * `databaseUrl`, everything else is left absent. A Database's `databaseId`
+ * `databaseUrl`, and to a Connection's `pooledConnectionString`, since a local
+ * database has no pooler; everything else is left absent. A Database's `databaseId`
  * is its emulator instance's id.
  */
 
@@ -117,7 +118,8 @@ export function LocalConnectionProvider(
             kind: 'postgres',
             createdAt: DEV_TIMESTAMP,
             directConnectionString: direct,
-            pooledConnectionString: undefined,
+            // A local database has no pooler, so its pooled string is the direct one.
+            pooledConnectionString: direct,
             accelerateConnectionString: undefined,
             host: undefined,
             user: undefined,
