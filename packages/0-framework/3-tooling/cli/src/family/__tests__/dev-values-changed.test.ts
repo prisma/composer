@@ -35,6 +35,8 @@ async function warningsFor(event: DevEvent, expected: string) {
 const WARNING =
   'The values the config or secrets adapters return changed since dev started. Restarting dev.';
 
+const RESTARTING = { restarting: { eventsOn: 'stderr' } };
+
 describe('dev — changed adapter values', () => {
   test('values-changed renders as a warning', async () => {
     const double = createOperationsDouble({
@@ -58,7 +60,12 @@ describe('dev — changed adapter values', () => {
       },
     });
 
-    expect(result.events).toContainEqual({ kind: 'message', severity: 'warn', text: WARNING });
+    expect(result.events).toContainEqual({
+      kind: 'message',
+      severity: 'warn',
+      text: WARNING,
+      data: RESTARTING,
+    });
   });
 
   test('a change in the platform variables the app reads is a warning that names each node in one clause', async () => {
@@ -75,7 +82,9 @@ describe('dev — changed adapter values', () => {
       expected,
     );
 
-    expect(warnings).toEqual([{ kind: 'message', severity: 'warn', text: expected }]);
+    expect(warnings).toEqual([
+      { kind: 'message', severity: 'warn', text: expected, data: RESTARTING },
+    ]);
   });
 
   test('a change in the platform variables the app reads leaves out a clause with no nodes, and lists several nodes in one clause', async () => {
@@ -92,6 +101,8 @@ describe('dev — changed adapter values', () => {
       expected,
     );
 
-    expect(warnings).toEqual([{ kind: 'message', severity: 'warn', text: expected }]);
+    expect(warnings).toEqual([
+      { kind: 'message', severity: 'warn', text: expected, data: RESTARTING },
+    ]);
   });
 });

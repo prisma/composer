@@ -164,7 +164,12 @@ describe('dev — restarting itself', () => {
       abortOn: (event) => event.kind === 'message' && event.text === text,
     });
 
-    expect(result.events).toContainEqual({ kind: 'message', severity: 'warn', text });
+    expect(result.events).toContainEqual({
+      kind: 'message',
+      severity: 'warn',
+      text,
+      data: { restarting: { eventsOn: 'stderr' } },
+    });
   });
 
   test('an app that changed while dev started restarts dev instead of failing it', async () => {
@@ -190,6 +195,7 @@ describe('dev — restarting itself', () => {
       kind: 'message',
       severity: 'warn',
       text: 'A node was added to or removed from the app while dev started. Restarting dev.',
+      data: { restarting: { eventsOn: 'stderr' } },
     });
     expect(result.spawns).toHaveLength(1);
     expect(result.exitCode).toBe(130);
@@ -208,5 +214,37 @@ describe('dev — restarting itself', () => {
     });
 
     expect(result.spawns).toHaveLength(3);
+  });
+
+  test('under --json, the last framed event before a restart says dev restarts, why, and that its events go to stderr', async () => {
+    const { cli } = setUp([CONFIG_CHANGED], () => ({ exitCode: 130, signal: null }));
+
+    const result = await run(cli, ['--json']);
+
+    const restartFrame = result.json.find(
+      (frame) => frame.kind === 'message' && frame.text === RESTARTING,
+    );
+    expect(restartFrame).toMatchObject({
+      kind: 'message',
+      severity: 'warn',
+      text: RESTARTING,
+      data: { restarting: { eventsOn: 'stderr' } },
+    });
+    expect(result.spawns).toHaveLength(1);
+  });
+
+  test('a failed restart whose app directory cannot be watched says so and ends dev instead of crashing', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-restart-test-'));
+    fs.rmSync(dir, { recursive: true });
+    const { cli } = setUp([CONFIG_CHANGED], () => ({ exitCode: 2, signal: null }));
+
+    const result = await run(cli, [], { cwd: dir });
+
+    const warnings = result.events.flatMap((event) =>
+      event.kind === 'message' && event.text.startsWith('dev cannot watch') ? [event.text] : [],
+    );
+    expect(warnings).toHaveLength(2);
+    expect(warnings[1]).toEndWith('Run dev again.');
+    expect(result.exitCode).toBe(2);
   });
 });

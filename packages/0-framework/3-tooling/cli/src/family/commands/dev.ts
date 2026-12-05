@@ -43,6 +43,12 @@ const RESTART_STARTING = 'starting';
 /** A start-up change this many times in a row, such as a build declaration that differs on each import, waits for an edit instead. */
 const MAX_RESTARTS_WHILE_STARTING = 3;
 
+/**
+ * The `data` of the message that says dev restarts. The restarted process's events reach stderr, not
+ * the framed stdout, so a `--json` consumer learns here that this process's stream ends.
+ */
+const RESTARTING = { restarting: { eventsOn: 'stderr' } } as const;
+
 /** The events after which the running session no longer matches the files, so dev restarts. */
 const RESTARTS: ReadonlySet<DevEvent['kind']> = new Set([
   'config-changed',
@@ -169,6 +175,7 @@ function reportDevEvent(
           kind: 'message',
           severity: 'warn',
           text: `${configChangeText(event, cwd)} Restarting dev.`,
+          data: RESTARTING,
         });
         return;
 
@@ -177,11 +184,17 @@ function reportDevEvent(
           kind: 'message',
           severity: 'warn',
           text: 'The values the config or secrets adapters return changed since dev started. Restarting dev.',
+          data: RESTARTING,
         });
         return;
 
       case 'value-reads-changed':
-        report({ kind: 'message', severity: 'warn', text: valueReadsChangedText(event) });
+        report({
+          kind: 'message',
+          severity: 'warn',
+          text: valueReadsChangedText(event),
+          data: RESTARTING,
+        });
         return;
 
       case 'watch-error':
@@ -271,29 +284,76 @@ type DevContext = CommandContext<ComposerConfigSource>;
 /** Never the app's own files: dependencies, dev and deploy state, and version control. */
 const NOT_THE_APP = new Set(['node_modules', '.prisma-composer', '.alchemy', '.git']);
 
+function appDirectories(dir: string): string[] {
+  return [
+    dir,
+    ...fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !NOT_THE_APP.has(entry.name))
+      .flatMap((entry) => appDirectories(path.join(dir, entry.name))),
+  ];
+}
+
 /**
- * Resolves true when a file under `dir` changes, or false when the run is asked to stop or `dir`
- * cannot be watched. A change whose file name the platform does not report counts.
+ * Resolves true when a file in `dir` or a directory under it changes, and false when the run is
+ * asked to stop. A change whose file name the platform does not report counts. If the directories
+ * cannot be watched it watches `configFile` alone, and resolves false if that fails too.
  */
-function appChanged(dir: string, signal: AbortSignal): Promise<boolean> {
+function appChanged(
+  dir: string,
+  configFile: string,
+  ctx: Pick<DevContext, 'signal' | 'report'>,
+): Promise<boolean> {
   return new Promise((resolve) => {
-    if (signal.aborted) return resolve(false);
-    let watcher: fs.FSWatcher | undefined;
+    if (ctx.signal.aborted) return resolve(false);
+    let watchers: fs.FSWatcher[] = [];
+    let onlyConfig = false;
+    const closeAll = () => {
+      for (const watcher of watchers) watcher.close();
+      watchers = [];
+    };
     const settle = (changed: boolean) => {
-      watcher?.close();
-      signal.removeEventListener('abort', onAbort);
+      closeAll();
+      ctx.signal.removeEventListener('abort', onAbort);
       resolve(changed);
     };
     const onAbort = () => settle(false);
-    signal.addEventListener('abort', onAbort, { once: true });
-    try {
-      watcher = fs.watch(dir, { recursive: true }, (_event, name) => {
-        if (name === null || !name.split(path.sep).some((part) => NOT_THE_APP.has(part))) {
-          settle(true);
+    const watch = (dirs: readonly string[]) => {
+      try {
+        for (const watched of dirs) {
+          const watcher = fs.watch(watched, (_event, name) => {
+            if (name === null || !NOT_THE_APP.has(name)) settle(true);
+          });
+          watchers.push(watcher.on('error', onError));
         }
+      } catch (error) {
+        onError(error);
+      }
+    };
+    const onError = (error: unknown) => {
+      closeAll();
+      const reason = error instanceof Error ? error.message : String(error);
+      if (onlyConfig) {
+        ctx.report({
+          kind: 'message',
+          severity: 'warn',
+          text: `dev cannot watch ${configFile} (${reason}). Run dev again.`,
+        });
+        return settle(false);
+      }
+      onlyConfig = true;
+      ctx.report({
+        kind: 'message',
+        severity: 'warn',
+        text: `dev cannot watch the app's files (${reason}). It tries again when ${configFile} changes.`,
       });
-    } catch {
-      settle(false);
+      watch([configFile]);
+    };
+    ctx.signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      watch(appDirectories(dir));
+    } catch (error) {
+      onError(error);
     }
   });
 }
@@ -305,7 +365,8 @@ function appChanged(dir: string, signal: AbortSignal): Promise<boolean> {
 async function superviseRestarts(ctx: DevContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-dev-'));
   const restartFile = path.join(dir, 'restart');
-  const appDir = path.dirname(path.resolve(ctx.cwd, ctx.config.file));
+  const configFile = path.resolve(ctx.cwd, ctx.config.file);
+  const appDir = path.dirname(configFile);
   let failedStarts = 0;
   try {
     for (;;) {
@@ -337,7 +398,7 @@ async function superviseRestarts(ctx: DevContext) {
             : 'The app changed each time dev started. It tries again when a file of the app changes.',
       });
       failedStarts = 0;
-      if (!(await appChanged(appDir, ctx.signal))) return ok(exitWithChildStatus());
+      if (!(await appChanged(appDir, configFile, ctx))) return ok(exitWithChildStatus());
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -454,6 +515,7 @@ export const createDevCommand = (operations: ComposerOperations) =>
                 kind: 'message',
                 severity: 'warn',
                 text: `${result.failure.message} Restarting dev.`,
+                data: RESTARTING,
               });
               return RESTART_STARTING;
             }
