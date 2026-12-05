@@ -1,9 +1,12 @@
 // A producer and a consumer that reads its url, deployed twice under the real Alchemy apply engine and the real `Prisma.App`, `Prisma.Deployment` and `Prisma.EnvironmentVariable` providers, against a fake Management API.
 import { expect, test } from 'bun:test';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as Prisma from '@alchemy.run/prisma';
 import { dependency, string } from '@internal/core';
 import type { LowerContext } from '@internal/core/deploy';
+import type { CommandsBuildAdapter } from '@internal/lowering/compute';
 import {
   data,
   fakeManagementApi,
@@ -12,13 +15,15 @@ import {
   scratchStack,
 } from '@internal/lowering/scratch-stack';
 import * as Provider from 'alchemy/Provider';
+import { encodeState } from 'alchemy/State/StateEncoding';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { compute } from '../compute.ts';
 import { computeDescriptor } from '../descriptors/compute.ts';
-import { urlVariableDescriptor } from '../descriptors/url-variable.ts';
+import { templateVariablesDescriptor } from '../descriptors/template-variables.ts';
+import { ReleaseProvider } from '../release-resource.ts';
 import { urlVariable } from '../url-variable.ts';
 
 const PROJECT_ID = 'proj_1';
@@ -239,6 +244,7 @@ function fakePlatform() {
         Prisma.AppProvider(),
         Prisma.DeploymentProvider(),
         Prisma.EnvironmentVariableProvider(),
+        ReleaseProvider(),
       ),
     ),
     Layer.provideMerge(api),
@@ -260,7 +266,7 @@ const build = {
   module: 'file:///test/service.ts',
   entry: 'server.js',
 };
-const auth = compute({ name: 'auth', deps: {}, build });
+const plainAuth = compute({ name: 'auth', deps: {}, build });
 const web = compute({
   name: 'web',
   deps: {
@@ -272,7 +278,8 @@ const web = compute({
   build,
 });
 
-const descriptor = computeDescriptor(() => ({ workspaceId: 'ws_1', providerParams: new Map() }));
+const options = () => ({ workspaceId: 'ws_1', providerParams: new Map() });
+const descriptor = computeDescriptor(options);
 const graph = {
   root: { id: 'shop' },
   inputBindings: [],
@@ -290,20 +297,43 @@ const changedArtifact = { path: path.join(import.meta.dir, '..', 'compute.ts'), 
 
 const authUrl = urlVariable({ id: 'authUrl', name: 'AUTH_URL', service: 'auth' });
 const urlDescriptor = (() => {
-  const descriptor = urlVariableDescriptor();
+  const descriptor = templateVariablesDescriptor(options);
   if (descriptor.kind !== 'resource') throw new Error('url-variable is a resource descriptor');
   return descriptor;
 })();
 
-function program(authArtifact = artifact, webArtifact = artifact, publishAuthUrl = false) {
+/** `auth` as a template Service whose release command is `release`. */
+const releasedAuth = (release: string) =>
+  compute({ name: 'auth', deps: {}, build: commandsBuild({ dir: '.', release }) });
+
+function commandsBuild(fields: { dir: string; release: string }): CommandsBuildAdapter {
+  return {
+    extension: '@prisma/composer-prisma-cloud',
+    type: 'commands',
+    build: 'true',
+    start: 'true',
+    ...fields,
+  };
+}
+
+function program(
+  authArtifact = artifact,
+  webArtifact = artifact,
+  publishAuthUrl = false,
+  release?: string,
+) {
   return Effect.gen(function* () {
     const lowered = new Map<string, Readonly<Record<string, unknown>>>();
     const services = new Map<string, unknown>();
     // One application handle per lowering, as the extension's application hook gives one.
     const handle = { ...application };
+    const auth = release === undefined ? plainAuth : releasedAuth(release);
     const loweredGraph = {
       ...graph,
-      nodes: publishAuthUrl ? [{ id: 'shop.authUrl', node: authUrl }] : [],
+      nodes: [
+        ...(publishAuthUrl ? [{ id: 'shop.authUrl', node: authUrl }] : []),
+        ...(release !== undefined ? [{ id: 'shop.auth', node: auth }] : []),
+      ],
     };
     const ctxOf = (address: string, node: unknown) =>
       ({
@@ -314,6 +344,7 @@ function program(authArtifact = artifact, webArtifact = artifact, publishAuthUrl
         application: handle,
         lowered,
         services,
+        opts: { configDirectory: os.tmpdir() },
       }) as unknown as LowerContext;
     const authCtx = ctxOf('shop.auth', auth);
     const webCtx = ctxOf('shop.web', web);
@@ -414,4 +445,60 @@ test('moving to code, so nothing publishes the URL any more, deletes the URL row
 
   expect(platform.values.has('AUTH_URL')).toBe(false);
   expect(platform.values.has('COMPOSER__OWNS_AUTH_URL')).toBe(false);
+});
+
+const AUTH_URL = 'https://svc_1.cdg.prisma.build';
+
+test("a template Service's release runs once, in its folder, with every template variable, before any deployment is created", async () => {
+  const { platform, createdFor, stack } = fakePlatform();
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'release-')), 'seen');
+
+  await runScratch(
+    stack.deploy(program(artifact, artifact, true, `printf '%s\\n' "$AUTH_URL" >> '${out}'`)),
+  );
+
+  // Once: Alchemy reconciles a resource again while its props keep changing.
+  expect(fs.readFileSync(out, 'utf8')).toBe(`${AUTH_URL}\n`);
+  expect(createdFor('shop.auth')).toHaveLength(1);
+  expect(platform.events.some((event) => event.startsWith('create:'))).toBe(true);
+});
+
+test('a failed release stops the first deploy before any deployment is created', async () => {
+  const { platform, stack } = fakePlatform();
+
+  await expect(
+    runScratch(stack.deploy(program(artifact, artifact, true, 'echo no schema >&2; exit 3'))),
+  ).rejects.toThrow(/release command of the Service "shop.auth" failed[\s\S]*no schema/);
+
+  expect(platform.created).toEqual([]);
+});
+
+test('a failed release leaves the running deployments in place', async () => {
+  const { createdFor, stack } = fakePlatform();
+  await runScratch(stack.deploy(program(artifact, artifact, true, 'true')));
+
+  await expect(
+    runScratch(stack.deploy(program(changedArtifact, changedArtifact, true, 'exit 3'))),
+  ).rejects.toThrow(/release command/);
+
+  expect(createdFor('shop.auth')).toHaveLength(1);
+  expect(createdFor('shop.web')).toHaveLength(1);
+});
+
+test('what Alchemy stores for a release holds no template variable', async () => {
+  const { stack } = fakePlatform();
+
+  await runScratch(stack.deploy(program(artifact, artifact, true, 'true')));
+
+  const resources = Object.values(stack.stored[stack.name]?.[stack.stage] ?? {});
+  const releases = resources
+    .map((resource) => JSON.stringify(encodeState(resource)))
+    .filter((text) => text.includes('PrismaCloud.Release'));
+  expect(releases).toHaveLength(1);
+  expect(releases[0]).toContain('"command":"true"');
+  expect(releases[0]).not.toContain(AUTH_URL);
+  // The variable rows do hold it, which is how the check above would see a leak.
+  expect(resources.map((resource) => JSON.stringify(encodeState(resource))).join()).toContain(
+    AUTH_URL,
+  );
 });

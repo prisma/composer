@@ -18,6 +18,7 @@ import * as RealDevEmulators from '@internal/dev-emulators';
 import { field, secretString } from '@internal/foundation/arktype';
 import * as RealLocalTarget from '@internal/local-target';
 import * as RealPrismaAlchemy from '@internal/lowering';
+import type { CommandsBuildAdapter } from '@internal/lowering/compute';
 import * as Alchemy from 'alchemy';
 import { AdoptPolicy } from 'alchemy/AdoptPolicy';
 import * as RealOutput from 'alchemy/Output';
@@ -42,7 +43,9 @@ import {
 import * as RealGeneratedParam from '../generated-param-resource.ts';
 import * as RealOrmMigration from '../orm-migration-resource.ts';
 import * as RealPgWarm from '../pg-warm-resource.ts';
+import * as RealRelease from '../release-resource.ts';
 import * as RealS3Credentials from '../s3-credentials-resource.ts';
+import { resourceVariables } from '../template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
 import { scopedFakes } from './scoped-fakes.ts';
 
@@ -67,6 +70,7 @@ const recorded: {
   customDomain: Array<[string, unknown]>;
   generated: Array<[string, unknown]>;
   pnMigrate: Array<[string, unknown]>;
+  release: Array<[string, unknown]>;
   adoptPolicy: Array<[string, boolean | undefined]>;
   renamePolicy: Array<[string, readonly FormerId[] | undefined]>;
   appAfter: Array<[unknown, readonly unknown[]]>;
@@ -86,6 +90,7 @@ const recorded: {
   customDomain: [],
   generated: [],
   pnMigrate: [],
+  release: [],
   adoptPolicy: [],
   renamePolicy: [],
   appAfter: [],
@@ -212,6 +217,7 @@ mock.module('@alchemy.run/prisma', () => ({
       Effect.succeed({
         connectionId: `${id}#cloud-id`,
         directConnectionString: Redacted.make(`postgres://${id}`),
+        pooledConnectionString: Redacted.make(`postgres://pooled.${id}`),
       }),
     );
   },
@@ -309,6 +315,16 @@ mock.module('../orm-migration-resource.ts', () => ({
     return recordingRenamePolicy(`OrmMigration ${id}`, Effect.succeed({}));
   },
   OrmMigrationProvider: () => ({ stub: 'pn-migration-provider' }),
+}));
+
+// A real Alchemy Resource (needs the Stack service); stubbed so the lowering runs purely.
+mock.module('../release-resource.ts', () => ({
+  ...RealRelease,
+  Release: (id: string, props: unknown) => {
+    recorded.release.push([id, props]);
+    return Effect.succeed({});
+  },
+  ReleaseProvider: () => ({ stub: 'release-provider' }),
 }));
 
 // The emulators hook, with no daemons and no record: it only reports the key it gives each node.
@@ -3696,12 +3712,12 @@ describe('local dev: the emulators hook keys each node by its main resource ID',
 });
 
 afterAll(() => {
-  // Every resource declared anywhere in this file named exactly one former ID, except a
-  // template Service's URL rows, which no earlier release wrote.
-  const urlRows = /^EnvironmentVariable \S+\.env\.(API_URL|COMPOSER__OWNS_API_URL)$/;
+  // Every resource declared anywhere in this file named exactly one former ID, except the
+  // template variables' rows, which no earlier release wrote.
+  const templateRows = /^EnvironmentVariable \S+\.env\.(COMPOSER__OWNS_\w+|(?!COMPOSER_)\w+)$/;
   expect(
     recorded.renamePolicy.filter(
-      ([resource, former]) => former?.length !== 1 && !urlRows.test(resource),
+      ([resource, former]) => former?.length !== 1 && !templateRows.test(resource),
     ),
   ).toEqual([]);
   const declared = recorded.adoptPolicy.filter(([resource]) => !resource.startsWith('Connection '));
@@ -3717,7 +3733,19 @@ afterAll(() => {
     new Set(
       variables.filter((resource) => !/^EnvironmentVariable \S+\.env\.COMPOSER_/.test(resource)),
     ),
-  ).toEqual(new Set(['EnvironmentVariable shop.apiUrl.env.API_URL']));
+  ).toEqual(
+    new Set(
+      [
+        'apiUrl.env.API_URL',
+        'databaseVariables.env.DATABASE_URL',
+        'databaseVariables.env.DATABASE_URL_POOLED',
+        'uploadsVariables.env.UPLOADS_ENDPOINT',
+        'uploadsVariables.env.UPLOADS_BUCKET',
+        'uploadsVariables.env.UPLOADS_ACCESS_KEY_ID',
+        'uploadsVariables.env.UPLOADS_SECRET_ACCESS_KEY',
+      ].map((id) => `EnvironmentVariable shop.${id}`),
+    ),
+  );
   expect(declared.filter(([, adopt]) => adopt !== true)).toEqual([]);
 });
 
@@ -4326,5 +4354,175 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL in a 
       'shop.apiUrl.env.COMPOSER__OWNS_API_URL',
       'shop.apiUrl.env.API_URL',
     ]);
+  });
+});
+
+describe("prismaCloud().nodes['resource-variables'] — a template database's or bucket's details in project variables", () => {
+  const application = () => ({
+    projectId: 'shop-project#cloud-id',
+    branchId: undefined,
+    defaultBranchId: 'main#cloud-id',
+    branchless: false,
+  });
+  const graph = {
+    root: { id: 'shop' },
+    nodes: [
+      { id: 'shop.database', node: rawPostgres({ name: 'database' }) },
+      {
+        id: 'shop.databaseVariables',
+        node: resourceVariables({
+          id: 'databaseVariables',
+          resource: 'database',
+          variables: { DATABASE_URL: 'url', DATABASE_URL_POOLED: 'pooledUrl' },
+        }),
+      },
+      { id: 'shop.uploads', node: bucket({ name: 'uploads' }) },
+      {
+        id: 'shop.uploadsVariables',
+        node: resourceVariables({
+          id: 'uploadsVariables',
+          resource: 'uploads',
+          variables: {
+            UPLOADS_ENDPOINT: 'endpoint',
+            UPLOADS_BUCKET: 'bucket',
+            UPLOADS_ACCESS_KEY_ID: 'accessKeyId',
+            UPLOADS_SECRET_ACCESS_KEY: 'secretAccessKey',
+          },
+        }),
+      },
+    ],
+    edges: [],
+  };
+  const ctxAt = (address: string, handle: unknown) =>
+    ({
+      id: address,
+      address,
+      node: graph.nodes.find((entry) => entry.id === address)?.node,
+      graph,
+      application: handle,
+      services: new Map(),
+      opts: {},
+    }) as unknown as LowerContext;
+
+  test('writes each variable after its marker, from the database and bucket of its entry', () => {
+    const before = recorded.envVar.length;
+
+    run<LoweredResult>(
+      resourceDescriptorOf(
+        prismaCloud(),
+        'resource-variables',
+      )(ctxAt('shop.databaseVariables', application())),
+    );
+
+    expect(
+      recorded.envVar.slice(before).map(([id, props]) => [id, (props as { value: unknown }).value]),
+    ).toEqual([
+      ['shop.databaseVariables.env.COMPOSER__OWNS_DATABASE_URL', 'shop.database'],
+      ['shop.databaseVariables.env.DATABASE_URL', 'postgres://shop.database.connection'],
+      ['shop.databaseVariables.env.COMPOSER__OWNS_DATABASE_URL_POOLED', 'shop.database'],
+      [
+        'shop.databaseVariables.env.DATABASE_URL_POOLED',
+        'postgres://pooled.shop.database.connection',
+      ],
+      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_ENDPOINT', 'shop.uploads'],
+      ['shop.uploadsVariables.env.UPLOADS_ENDPOINT', 'https://t3.storage.dev'],
+      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_BUCKET', 'shop.uploads'],
+      ['shop.uploadsVariables.env.UPLOADS_BUCKET', 'user-bucket-stub'],
+      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_ACCESS_KEY_ID', 'shop.uploads'],
+      ['shop.uploadsVariables.env.UPLOADS_ACCESS_KEY_ID', 'AKIA-BUCKET-STUB'],
+      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_SECRET_ACCESS_KEY', 'shop.uploads'],
+      ['shop.uploadsVariables.env.UPLOADS_SECRET_ACCESS_KEY', 'bucket-secret-stub'],
+    ]);
+  });
+
+  test('the database and bucket are declared once, whether their own nodes or the variables lower first', () => {
+    const handle = application();
+    const dbBefore = recorded.db.length;
+    const bucketBefore = recorded.bucket.length;
+
+    run<LoweredResult>(
+      resourceDescriptorOf(
+        prismaCloud(),
+        'resource-variables',
+      )(ctxAt('shop.uploadsVariables', handle)),
+    );
+    const database = run<LoweredResult>(
+      resourceDescriptorOf(prismaCloud(), 'raw-postgres')(ctxAt('shop.database', handle)),
+    );
+    run<LoweredResult>(resourceDescriptorOf(prismaCloud(), 's3')(ctxAt('shop.uploads', handle)));
+
+    expect(recorded.db.slice(dbBefore).map(([id]) => id)).toEqual(['shop.database']);
+    expect(recorded.bucket.slice(bucketBefore).map(([id]) => id)).toEqual(['shop.uploads']);
+    expect(database.outputs['url']).toBe('postgres://shop.database.connection');
+  });
+});
+
+describe("a template Service's release command", () => {
+  const releasedBuild: CommandsBuildAdapter = {
+    extension: PRISMA_CLOUD_EXTENSION_ID,
+    type: 'commands',
+    dir: './api',
+    build: 'npm run build',
+    start: 'npm start',
+    release: 'npx prisma migrate deploy',
+  };
+  const api = compute({
+    name: 'api',
+    deps: {},
+    build: releasedBuild,
+  });
+  const graph = {
+    root: { id: 'shop' },
+    nodes: [
+      { id: 'shop.api', node: api },
+      { id: 'shop.apiUrl', node: urlVariable({ id: 'apiUrl', name: 'API_URL', service: 'api' }) },
+    ],
+    edges: [],
+  };
+  const ctx = (opts: Record<string, unknown>) =>
+    ({
+      id: 'shop.apiUrl',
+      address: 'shop.apiUrl',
+      node: graph.nodes[1]?.node,
+      graph,
+      application: deployApplication(),
+      services: new Map([
+        [
+          'shop.api',
+          {
+            serviceId: 'api#cloud-id',
+            projectId: 'shop-project#cloud-id',
+            endpointDomain: 'https://api.example',
+          },
+        ],
+      ]),
+      opts,
+    }) as unknown as LowerContext;
+
+  test('runs in the Service folder, with the template variables handed over in the process, not in its props', () => {
+    const before = recorded.release.length;
+
+    run<LoweredResult>(
+      resourceDescriptorOf(prismaCloud(), 'url-variable')(ctx({ configDirectory: '/app' })),
+    );
+
+    expect(recorded.release.slice(before)).toEqual([
+      [
+        'shop.api.release',
+        {
+          address: 'shop.api',
+          command: 'npx prisma migrate deploy',
+          dir: './api',
+          configDirectory: '/app',
+          variables: 'shop.api.release',
+        },
+      ],
+    ]);
+  });
+
+  test('is refused when the deploy was not given the folder of prisma.config.ts', () => {
+    expect(() =>
+      run<LoweredResult>(resourceDescriptorOf(prismaCloud(), 'url-variable')(ctx({}))),
+    ).toThrow(/not given the folder of prisma.config.ts/);
   });
 });

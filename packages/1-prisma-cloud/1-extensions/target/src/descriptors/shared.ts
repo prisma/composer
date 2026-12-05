@@ -280,5 +280,5 @@ export const nodeDatabase = ({
       }
       return Redacted.value(value);
     });
-    return { db, url };
+    return { db, conn, url };
   });

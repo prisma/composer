@@ -247,6 +247,12 @@
       "plane": "shared"
     },
     {
+      "glob": "packages/1-prisma-cloud/1-extensions/target/src/template-variables.ts",
+      "domain": "prisma-cloud",
+      "layer": "extensions",
+      "plane": "shared"
+    },
+    {
       "glob": "packages/1-prisma-cloud/1-extensions/target/src/execution/**",
       "domain": "prisma-cloud",
       "layer": "extensions",
@@ -284,6 +290,12 @@
     },
     {
       "glob": "packages/1-prisma-cloud/1-extensions/target/src/orm-migration-resource.ts",
+      "domain": "prisma-cloud",
+      "layer": "extensions",
+      "plane": "control"
+    },
+    {
+      "glob": "packages/1-prisma-cloud/1-extensions/target/src/release-resource.ts",
       "domain": "prisma-cloud",
       "layer": "extensions",
       "plane": "control"
