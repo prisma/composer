@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Finds the example's two Services through the Management API, then checks that each one holds
- * both live URLs in API_URL and WEB_URL, and that web reaches api through API_URL.
+ * both live URLs in API_URL and WEB_URL, that web reaches api through API_URL, and that api wrote
+ * a row through DATABASE_URL, to the table its release command created, and an object through the
+ * UPLOADS_ variables.
  * Requires PRISMA_SERVICE_TOKEN; STACK_NAME overrides the app name.
  */
 
@@ -65,6 +67,8 @@ interface Reply {
   readonly service: string;
   readonly urls: Readonly<Record<string, string | undefined>>;
   readonly api?: Reply;
+  readonly data?: { readonly visits?: unknown; readonly object?: unknown };
+  readonly error?: string;
 }
 
 function isReply(value: unknown): value is Reply {
@@ -99,7 +103,16 @@ while (Date.now() < deadline) {
       checkUrls(web, 'web');
       if (web.api === undefined) fail('web did not reach api through API_URL.');
       checkUrls(web.api, 'api');
-      console.log('Both Services hold both URLs, and web reached api through API_URL.');
+      const { data } = web.api;
+      if (typeof data?.visits !== 'number' || data.visits < 1) {
+        fail(`api wrote no row through DATABASE_URL: ${JSON.stringify(web.api)}.`);
+      }
+      if (data.object !== 'hello') {
+        fail(`api read back ${JSON.stringify(data.object)} from the bucket, expected "hello".`);
+      }
+      console.log(
+        'Both Services hold both URLs, web reached api through API_URL, and api wrote a row and an object.',
+      );
       process.exit(0);
     }
     lastError = `GET ${expected.WEB_URL} returned ${res.status}`;
