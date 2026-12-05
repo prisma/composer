@@ -84,7 +84,31 @@ with one further up. The deploy imports that file again while it runs, so keep
 the section in the file itself rather than building it somewhere the file
 cannot reach.
 
-`entry` is the module whose default export is your app's root, built with `appRoot()`. It is relative to `prisma.config.ts`, so `prisma deploy` finds it from any directory below that file. `--entry <path>` on `prisma deploy` or `prisma dev` replaces it for one run, relative to the directory you run the command in. With neither, the command stops with `CONFIG.ENTRY_MISSING` before doing any work.
+`entry` is the module whose default export is your app's root, built with `appRoot()`. It is relative to `prisma.config.ts`, so `prisma deploy` finds it from any directory below that file. `--entry <path>` on `prisma deploy` or `prisma dev` replaces it for one run, relative to the directory you run the command in.
+
+The section can hold the root itself instead, as `app`:
+
+```ts
+// prisma.config.ts
+import { appRoot } from '@prisma/composer';
+import { defineConfig as composer } from '@prisma/composer/config';
+import { nodeBuild } from '@prisma/composer/node/control';
+import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
+import { definePrismaConfig } from 'prisma/config';
+import api from './api/service.ts';
+
+export default definePrismaConfig({
+  composer: composer({
+    app: appRoot('shop', ({ provision }) => {
+      provision(api, { id: 'api' });
+    }),
+    extensions: [prismaCloud(), nodeBuild()],
+    state: prismaState(),
+  }),
+});
+```
+
+`app` and `entry` cannot both be set (`CONFIG.APP_AND_ENTRY`), and `--entry` replaces `app` for one run as it replaces `entry`. With none of them, the command stops with `CONFIG.ENTRY_MISSING` before doing any work. `prisma deploy` and `prisma dev` read `app` by importing `prisma.config.ts` with the runtime's own loader, as they import an entry module, so a config that holds the app must load that way too: write imports a TypeScript-aware Node or Bun can load. Your app's code must never import `prisma.config.ts`: it imports the extensions' deploy-only code, which would then ship inside your services.
 
 `prisma dev` keeps its local state, the record of which local service,
 database and bucket backs each node, in the directory it runs in. Run
@@ -98,9 +122,10 @@ deploy module.ts` and `prisma dev module.ts` now fail with
 "module.ts"". Add `entry: './module.ts'` to the `composer` section of
 `prisma.config.ts` and run `prisma deploy`, or pass `--entry module.ts`.
 
-Before a command runs, the section is checked: `entry`, when set, must be a
-non-empty path, `extensions` a list of extension descriptors with distinct
-ids, and `state` a state descriptor. Any other key is an error. The
+Before a command runs, the section is checked: `app`, when set, must be an
+app root built with `appRoot()`, `entry`, when set, a non-empty path,
+`extensions` a list of extension descriptors with distinct ids, `state` a state
+descriptor, and `config` and `secrets`, when set, lists of adapters. Any other key is an error. The
 descriptors reach the deploy exactly as your file built them.
 
 Earlier versions read a separate `prisma-composer.config.ts`. That file is no

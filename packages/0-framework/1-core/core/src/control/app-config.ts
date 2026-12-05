@@ -3,7 +3,7 @@ import type * as Layer from 'effect/Layer';
 import type { CallerCredentials } from '../caller-credentials.ts';
 import type { ContainerDescriptor, ContainerInstance } from '../container.ts';
 import type { Graph } from '../graph.ts';
-import type { ServiceNode } from '../node.ts';
+import type { AppRootNode, ServiceNode } from '../node.ts';
 import type { PreflightFindings, PreflightPayload } from '../preflight.ts';
 import type {
   AlchemyStateLayer,
@@ -493,6 +493,8 @@ export type NamedSecrets = Readonly<Record<string, string>>;
  * list the adapters the app configuration and the app secrets come from.
  */
 export interface PrismaAppConfig {
+  /** The app's root, written in `prisma.config.ts`. Exclusive with `entry`; `--entry` overrides it. Commands read it from a native import of the file, not from this value. */
+  readonly app?: AppRootNode;
   /** The module whose default export is the app root, relative to `prisma.config.ts`. `--entry` overrides it. */
   readonly entry?: string;
   readonly extensions: ExtensionDescriptor[];
