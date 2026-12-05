@@ -10,7 +10,7 @@ The template exists for apps that do not use Composer's model yet. Their code re
 
 ## How Composer writes the variables
 
-Each URL variable is a `url-variable` node that `simpleConfig()` provisions beside its Service. It writes two project rows: the URL row (`API_URL`), whose value is the Service's full URL with no trailing slash (the platform's endpoint domain, with `https://` added when the platform reports it without a scheme), and a marker row, `COMPOSER__OWNS_API_URL`, written first and holding the Service's address. The compute node kind knows nothing about them.
+Each Service's URL variable is a `url-variable` node that `simpleConfig()` provisions beside its Service. It writes two project rows: the URL row (`API_URL`), whose value is the Service's full URL with no trailing slash (the platform's endpoint domain, with `https://` added when the platform reports it without a scheme), and a marker row, `COMPOSER__OWNS_API_URL`, written first and holding the Service's address. The compute node kind knows nothing about them.
 
 The node names its Service by the Service's provision id, `service: 'api'`, and the lowering finds it as the node's sibling (`shop.apiUrl` → `shop.api`). [ADR-0057](ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md) gives a node one name, its full address, and rejected relative references for `serviceOrigin()`. Neither of the forms it allows works here. A full address (`shop.api`) is wrong under `prisma deploy --name`, which renames the root, as it is for `serviceOrigin()`. A dependency edge from the URL node to the Service would order the URL node after the Service's Deployment, and the rows must exist before it. The sibling id is written only by `simpleConfig()`, never by a user, so it adds no second way for a user to write an address. The graph has no edge between the two nodes; the link is in the URL node's props.
 
@@ -31,9 +31,25 @@ The check is weaker than the namespace. It runs at preflight and adoption happen
 
 When the user moves to code, nothing writes the URL rows any more, and the next deploy deletes both rows. If the code reads one of them as a platform variable (`variable({ name: 'API_URL' })`), that deploy would delete a row the service reads, and the preflight's check that platform variables are set would pass, because Composer's row still holds a value. So the preflight also refuses a platform variable the app reads when its marker row exists and no URL variable in the graph writes it. The user deploys once without reading the variable, or deletes both rows, then sets their own.
 
+## Databases and buckets
+
+`simpleConfig()` also takes `prismaPostgres()` and `bucket()` entries. Their variables are named after the entry, as a Service's URL is: a database writes `<ENTRY>_URL` (the direct connection string) and `<ENTRY>_URL_POOLED`, and a bucket writes `<ENTRY>_ENDPOINT`, `<ENTRY>_BUCKET`, `<ENTRY>_ACCESS_KEY_ID` and `<ENTRY>_SECRET_ACCESS_KEY`. A database entry named `database` writes `DATABASE_URL` and `DATABASE_URL_POOLED`, the names the platform itself uses, so an app written for a platform database reads them unchanged. Only a database entry may write those two names; a Service named `database` is refused, because its URL in `DATABASE_URL` would be a mistake.
+
+The database is a `raw-postgres` node and the bucket an `s3` node at the entry's address: the nodes `rawPostgres()` and `bucket()` give in code. So each Branch gets its own database and bucket, the local emulators provide them under `prisma dev`, and moving to code keeps them. One `resource-variables` node (`shop.databaseVariables`) writes an entry's variables, with a marker row for each, exactly as a URL variable does: the same preflight checks, the same adoption, the same deletion on moving to code. The target declares the database's and bucket's resources once per lowering, for whichever of the resource node and the variables asks first, so the rows never depend on the order nodes lower in.
+
+The preflight refuses a deploy when the project already has a system-managed row for a template variable. The platform writes `DATABASE_URL` that way when a project is created with a database. That database may hold the user's data, and pointing `DATABASE_URL` at a new, empty one would hide it, so the deploy stops before any change and prints the commands that delete the rows. Adopting the existing database is not supported yet. The `"-"` placeholder rows older Composer versions wrote under `DATABASE_URL` carry no marker, so the ordinary check refuses them and prints their delete command.
+
+### The release command
+
+`service({ release })` is a command run on the deploying machine, in the Service's folder, with every template variable in its environment, after every database and bucket exists and before any Deployment is created or replaced. It is how a template app migrates its database. It runs on every deploy and every `prisma dev` converge, so it must be safe to repeat, and it must work with the Version still serving. A failing release stops the deploy, and the old Version keeps serving. It is a `PrismaCloud.Release` resource whose diff always asks for an update, as the ORM migration resource's does, and every Deployment of the lowering waits for it, as it waits for the project rows.
+
+Alchemy writes a resource's props to deploy state as they are; a `Redacted` value is stored as plain text inside a marker. So the release's props hold no variable value: the lowering keeps the values in the deploying process and the props carry only the key they are kept under, the release's resource ID. The key must not change between evaluations, because Alchemy reconciles a resource again while its props change. Running the release needs the folder of `prisma.config.ts`, which lowering is given as `LowerOptions.configDirectory`.
+
 ## Consequences
 
-- The framework writes the `<ENTRY>_URL` variables only for template Services, never for Services written in code.
+- The framework writes the template variables (`<ENTRY>_URL` for Services, and the database and bucket variables) only for template apps, never for an app written in code.
+- A template database writes `DATABASE_URL` when its entry is named `database`. That is the one case where Composer writes that name (ADR-0048).
+- A deploy stops on a project that already has a platform-created database's `DATABASE_URL`.
 - Moving to code keeps every address; the variables stop being written and the next deploy deletes them, unless the code reads one as a platform variable, which the preflight refuses.
 - Composer refuses to write over a URL variable it did not write, within the limits above.
 - The preflight reads one more row for each platform variable that is set, to look for its marker.
