@@ -5,7 +5,6 @@
  * `workerData` and posts `WorkerMessage`s back.
  */
 import { Writable } from 'node:stream';
-import { pathToFileURL } from 'node:url';
 import { format } from 'node:util';
 import { parentPort, workerData } from 'node:worker_threads';
 import type { PrismaAppConfig } from '@internal/core/config';
@@ -17,8 +16,9 @@ import {
   namesDirectoryWithIndex,
   registerEntryResolution,
 } from '../entry-resolution.ts';
-import { loadEntry } from '../load-entry.ts';
+import { importComposerSection, loadEntry, sectionAppRoot } from '../load-entry.ts';
 import {
+  contentHash,
   convergeDevJob,
   type DevConvergeJob,
   type DevConvergeResult,
@@ -127,12 +127,11 @@ port.on('message', (message: unknown) => {
   if (isAbortMessage(message)) controller.abort();
 });
 
-async function importConfig(file: string): Promise<PrismaAppConfig> {
-  const exported: unknown = (await import(pathToFileURL(file).href)).default;
-  const section =
-    typeof exported === 'object' && exported !== null && 'composer' in exported
-      ? exported.composer
-      : undefined;
+async function importConfig(
+  file: string,
+  recorded: Set<string>,
+): Promise<{ readonly config: PrismaAppConfig; readonly section: unknown }> {
+  const { section } = await importComposerSection(file, recorded);
   if (section === undefined) throw new Error(noComposerExportMessage(file));
   const checked = checkComposerConfig(section, file);
   if (!checked.ok) {
@@ -142,18 +141,28 @@ async function importConfig(file: string): Promise<PrismaAppConfig> {
       fix: finding.fix,
     });
   }
-  return checked.value;
+  return { config: checked.value, section };
 }
 
 async function run(job: DevConvergeJob): Promise<DevConvergeResult> {
   const recorded = new Set<string>();
   try {
-    const config = await importConfig(job.configFile);
-    const { root, files } = await loadEntry(job.entry, job.cwd, undefined, recorded);
+    const { config, section } = await importConfig(job.configFile, recorded);
+    // With an entry, every file recorded so far is one only the config needs, so no edit to it can be applied live.
+    const configFiles =
+      job.entry === undefined
+        ? {}
+        : {
+            configFiles: Object.fromEntries([...recorded].map((file) => [file, contentHash(file)])),
+          };
+    const root =
+      job.entry === undefined
+        ? sectionAppRoot(section, job.configFile)
+        : (await loadEntry(job.entry, job.cwd, undefined, recorded)).root;
     const entry = await loadAppConvergeEntry(job.appDir);
     return await convergeDevJob(
       job,
-      { config, root, entry, appFiles: files },
+      { config, root, entry, appFiles: [...recorded], ...configFiles },
       { onEvent: (event) => post({ kind: 'event', event }), output },
       controller.signal,
     );

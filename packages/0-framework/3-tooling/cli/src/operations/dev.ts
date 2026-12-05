@@ -39,8 +39,16 @@ export type DevEvent =
   | { readonly kind: 'rebuild-failed'; readonly message: string }
   /** The file watcher itself errored (EMFILE, a vanished directory); the session keeps running. */
   | { readonly kind: 'watch-error'; readonly message: string }
-  /** `prisma.config.ts` changed. The session keeps the config it started with and stops rebuilding until it is restarted. */
-  | { readonly kind: 'config-changed'; readonly file: string }
+  /** `prisma.config.ts` changed, a file it imports changed the section's extensions, state store, entry or adapters, or a node was added or removed, or a service's build changed. The session keeps the config it started with and stops rebuilding until it is restarted; `prisma dev` restarts it. */
+  | {
+      readonly kind: 'config-changed';
+      /** `prisma.config.ts`. */
+      readonly file: string;
+      /** `file`: `prisma.config.ts`, or a file it imports that is not a node's own file, changed. `section`: the section's extensions, state store, `entry` or adapters changed. `nodes`: a node was added or removed. `build`: a service's build changed. */
+      readonly reason: 'file' | 'section' | 'nodes' | 'build';
+      /** For `file`, the file that changed. */
+      readonly changed?: string;
+    }
   /** What the `config` or `secrets` adapters return changed since the session started. The session keeps the values it started with and stops rebuilding until it is restarted. */
   | { readonly kind: 'values-changed' }
   /** The value resources the app reads changed since the session started. `added` holds the nodes whose reads were only added, `removed` those whose reads were only removed, and `changed` every other changed node, each by address. The session stops rebuilding until it is restarted. */
@@ -75,10 +83,10 @@ export type DevEvent =
 
 export interface DevInput {
   /**
-   * Composer's configuration: the `composer` section of `prisma.config.ts` and that file. The operation does not look for a config file; it refuses a section the CLI would refuse, before any work starts.
+   * Composer's configuration: the `composer` section of `prisma.config.ts` and that file. The operation does not look for a config file; it refuses a section the CLI would refuse, before any work starts. When the section holds `app`, the root is read from a native import of `file`, and a root whose name differs from `value.app`'s is refused with `CONFIG.APP_MISMATCH`.
    */
   readonly config: ComposerConfigSource;
-  /** The entry module, resolved against `cwd`. Overrides the `entry` in `config`; without either the operation fails with `CONFIG.ENTRY_MISSING`. */
+  /** The entry module, resolved against `cwd`. Overrides the `app` or `entry` in `config`; without any of them the operation fails with `CONFIG.ENTRY_MISSING`. */
   readonly entry?: string | undefined;
   readonly name?: string | undefined;
   /** The environment to run as: a complete local copy of the app with its own services, databases and buckets. Defaults to `dev`. */

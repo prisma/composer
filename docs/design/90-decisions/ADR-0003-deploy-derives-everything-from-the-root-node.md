@@ -2,11 +2,13 @@
 
 Amended by [ADR-0050](ADR-0050-composer-runs-as-prisma-deploy-and-prisma-dev.md): the command is `prisma deploy <entry>`; the `prisma-composer` binary is retired. Amended by [ADR-0049](ADR-0049-composers-configuration-is-the-composer-section-of-prisma-config.md): the extensions and state store live in the `composer` section of `prisma.config.ts`, not in `prisma-composer.config.ts`. The derivation from the root node below is unchanged.
 
+Amended 2026-12-05: the root may also be written in `prisma.config.ts`, as the `app` field of the `composer` section, in place of an `entry`. The two are exclusive (`CONFIG.APP_AND_ENTRY`), and `--entry` overrides either. The deploy still derives everything from the root: `app` holds the root node itself, so the name still comes from the root and nothing the root says is repeated in the config. The rejected "config that names the application" below rejected fields that copy facts derivable from the root (`app` as a reference to the entry, `target`, `name`); holding the root is not that. It lets a user's configuration start in one file and move to an entry module when it grows (the onramp project). The root is read from a native import of the declaring file, as an entry is ([ADR-0049](ADR-0049-composers-configuration-is-the-composer-section-of-prisma-config.md)).
+
 Amended 2026-10-23: the entry path is the `entry` field of the `composer` section of `prisma.config.ts`, which `--entry <path>` overrides for one run; `prisma deploy` and `prisma dev` take no positional entry. The entry is an input to the tool, like the ORM section's schema path: it says where to find the root module. It is not an application fact. Application facts (`app`, `target`, `name`) stay in code, and the rejected "config that names the application" below still holds for them.
 
 ## Decision
 
-The deploy entrypoint is `prisma-composer deploy <entry>`, where `entry` is a module whose default export is the **app root**: the outermost module, built with `appRoot()`, and the composition unit that wires services and infrastructure together. A module built with `module()` is also accepted as the root. Everything about the *application* is derived from it: it is the graph reachable from that root, and its name comes from the root node (overridable with `--name`). The one thing that is not derivable — which control-plane extensions exist, and the deploy's state store — lives in `prisma-composer.config.ts` (ADR-0017). The config carries no application settings: no app reference, no name, no per-service options. *(Amended 2026-10-23: it carries one input to the tool, the `entry` path, which says where the root module is and names nothing about the application.)*
+The deploy entrypoint is `prisma-composer deploy <entry>`, where `entry` is a module whose default export is the **app root**: the outermost module, built with `appRoot()`, and the composition unit that wires services and infrastructure together. A module built with `module()` is also accepted as the root. Everything about the *application* is derived from it: it is the graph reachable from that root, and its name comes from the root node (overridable with `--name`). The one thing that is not derivable — which control-plane extensions exist, and the deploy's state store — lives in `prisma-composer.config.ts` (ADR-0017). The config carries no application settings: no app reference, no name, no per-service options. *(Amended 2026-10-23: it carries one input to the tool, the `entry` path, which says where the root module is and names nothing about the application. Amended 2026-12-05: it may instead hold the root itself as `app`, which is the application's code, not a setting copied from it.)*
 
 Here is what an app author writes: a service module declaring a service and its
 dependencies, and a root module provisioning what those dependencies need and
@@ -138,7 +140,9 @@ Deriving everything from the entry module also settles what "the root" means: it
   control-plane extension list and the state store (ADR-0017); application
   facts stay in code, against "your code is the source of truth". *(Amended
   2026-10-23: the config does carry the entry path, as an input to the tool;
-  it is where to look for the application, not a fact about it.)*
+  it is where to look for the application, not a fact about it. Amended
+  2026-12-05: the config may hold the root node itself as `app`; that is
+  the code written in the config file, not a reference that repeats it.)*
 - **Selecting a platform with a CLI flag** (`--target @prisma/composer-prisma-cloud`) —
   redundant and too coarse: the nodes already carry their extension, a flag
   can disagree with them, and one flag cannot express a mixed-platform graph.
