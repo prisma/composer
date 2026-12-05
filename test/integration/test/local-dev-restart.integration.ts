@@ -39,6 +39,7 @@ import { defineConfig as composer } from '@prisma/composer/config';
 import { nodeBuild } from '@prisma/composer/node/control';
 import { bucket, rawPostgres, variable } from '@prisma/composer-prisma-cloud';
 import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
+import { type } from 'arktype';
 import { definePrismaConfig } from 'prisma/config';
 import bgService from '${fixtures}/bg-service.ts';
 import webService from '${fixtures}/web-service.ts';
@@ -50,8 +51,14 @@ export default definePrismaConfig({
       provision(bgService, { input: { apiKey } });
       ${
         withWeb
-          ? "provision(webService, { deps: { db: provision(rawPostgres({ name: 'appdb' })), store: provision(bucket({ name: 'files' })) } });"
-          : 'void [webService, rawPostgres, bucket];'
+          ? `provision(webService, {
+        deps: { db: provision(rawPostgres({ name: 'appdb' })), store: provision(bucket({ name: 'files' })) },
+        input: {
+          greeting: provision(variable({ name: 'LOCALDEV_FIXTURE_GREETING' })),
+          smtpPort: provision(variable({ name: 'LOCALDEV_FIXTURE_SMTP_PORT', schema: type('number') })),
+        },
+      });`
+          : 'void [webService, rawPostgres, bucket, type];'
       }
     }),
     extensions: [prismaCloud(), nodeBuild()],
@@ -123,6 +130,10 @@ const restartCount = () =>
 async function waitUntil(done: () => boolean, timeoutMs: number, what: string): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!done()) {
+    const failed = frames().find(
+      (f) => f.kind === 'message' && f.text?.startsWith('dev could not restart'),
+    );
+    if (failed !== undefined) throw new Error(`${what}: ${failed.text ?? ''}`);
     if (Date.now() > deadline) throw new Error(`${what} within ${String(timeoutMs)}ms`);
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
