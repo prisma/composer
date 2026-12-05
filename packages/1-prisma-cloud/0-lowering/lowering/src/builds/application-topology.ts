@@ -18,6 +18,7 @@ import {
   type Graph,
   isValueResource,
   type PortEndpoint,
+  type ResourceNode,
 } from '@internal/core';
 import type { ManagementApiClient } from '../client.ts';
 
@@ -95,19 +96,24 @@ const endpointBody = (endpoint: PortEndpoint): ApplicationTopologyEndpointBody =
  * Composes the wire body from the Graph's authored view. Flat-view
  * dependency-slot nodes are the ports' flat representation and stay off the
  * wire; every module/service/resource node goes on it, with its stated
- * parent. An edge's `family` comes from the spec's resolution walk done
+ * parent, except a value resource and a resource `outsideTopology` names: one
+ * whose rows belong to the project or to other nodes (ADR-0057). An edge's `family` comes from the spec's resolution walk done
  * client-side: follow the source endpoint through module boundaries (a
  * module port's own one incoming edge) until a service or resource —
  * `data` when the producer is a resource, `communication` otherwise, styled
  * with the style the producing port's contract declares.
  */
-export function composeApplicationTopology(graph: Graph): ApplicationTopologyBody {
+export function composeApplicationTopology(
+  graph: Graph,
+  outsideTopology: (node: ResourceNode) => boolean = () => false,
+): ApplicationTopologyBody {
   const kinds = new Map<string, 'module' | 'service' | 'resource'>();
   const nodes: ApplicationTopologyNodeBody[] = [];
   for (const entry of graph.nodes) {
     const node = entry.node;
     if (node.kind !== 'module' && node.kind !== 'service' && node.kind !== 'resource') continue;
     if (isValueResource(node)) continue;
+    if (node.kind === 'resource' && outsideTopology(node)) continue;
     kinds.set(entry.id, node.kind);
     nodes.push({
       logicalId: entry.id,

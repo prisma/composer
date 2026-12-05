@@ -37,7 +37,6 @@ import {
   type CloudApplication,
   type ProviderParam,
   projectIdOf,
-  projectRowsOf,
   type ResolvedCloudOptions,
 } from '../descriptors/shared.ts';
 import * as RealGeneratedParam from '../generated-param-resource.ts';
@@ -1764,7 +1763,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -1838,7 +1837,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -1883,7 +1882,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.mailer',
       address: 'shop.mailer',
-      graph: { root: { id: 'shop' }, edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -1928,7 +1927,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -2081,7 +2080,7 @@ describe("prismaCloud().nodes['s3-store'] — the service descriptor with extend
     const ctx = {
       id: 'shop.store',
       address: 'shop.store',
-      graph: { root: { id: 'shop' }, edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -3231,7 +3230,7 @@ describe('resource IDs are built from the full address, and each declares the ID
     recorded.renamePolicy.filter(([r]) => r === resource).at(-1)?.[1];
   const idsSince = (rows: ReadonlyArray<[string, unknown]>, before: number) =>
     rows.slice(before).map(([id]) => id);
-  const shopGraph = { root: { id: 'shop' }, edges: [] };
+  const shopGraph = { root: { id: 'shop' }, nodes: [], edges: [] };
 
   test('compute: the App and Deployment of a nested service', () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
@@ -4033,6 +4032,7 @@ describe("a compute service's input document travels in its artifact", () => {
       node,
       graph: {
         root: { id: 'shop' },
+        nodes: [],
         inputBindings: [
           {
             serviceAddress: 'shop.web',
@@ -4211,16 +4211,45 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL in a 
     projectId: 'shop-project#cloud-id',
     endpointDomain: 'https://api.example',
   };
+  const graph = {
+    root: { id: 'shop' },
+    nodes: [
+      { id: 'shop.apiUrl', node: urlVariable({ id: 'apiUrl', name: 'API_URL', service: 'api' }) },
+    ],
+    edges: [],
+  };
+  const services = new Map([['shop.api', apiProvisioned]]);
   const urlCtx = (application: unknown) =>
     ({
       id: 'shop.apiUrl',
       address: 'shop.apiUrl',
-      node: urlVariable({ id: 'apiUrl', name: 'API_URL', service: 'api' }),
-      graph: { root: { id: 'shop' } },
+      node: graph.nodes[0]?.node,
+      graph,
       application,
-      services: new Map([['shop.api', apiProvisioned]]),
+      services,
       opts: {},
     }) as unknown as LowerContext;
+  const deployWeb = (application: unknown) =>
+    run<LoweredResult>(
+      serviceDescriptorOf(prismaCloud(), 'compute').deploy(
+        {
+          id: 'shop.web',
+          address: 'shop.web',
+          graph,
+          application,
+          services,
+          lowered: new Map(),
+          opts: {},
+        } as unknown as LowerContext,
+        {
+          serviceId: 'web#cloud-id',
+          projectId: 'shop-project#cloud-id',
+          endpointDomain: 'https://web.example',
+        },
+        { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
+        { environment: [], triggers: {}, platformVariables: [], port: 3000 },
+      ),
+    );
 
   test("writes the sibling Service's URL, after a marker row that records Composer wrote it", () => {
     const before = recorded.envVar.length;
@@ -4241,32 +4270,11 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL in a 
     ]);
   });
 
-  test('every deployment of the lowering waits for the row and is replaced when its value changes', () => {
-    const application = applicationHandle();
-    run<LoweredResult>(resourceDescriptorOf(prismaCloud(), 'url-variable')(urlCtx(application)));
-    const ctx = {
-      id: 'shop.web',
-      address: 'shop.web',
-      graph: { root: { id: 'shop' }, edges: [] },
-      application,
-      lowered: new Map(),
-      opts: {},
-    } as unknown as LowerContext;
+  test('a deployment that lowers before the URL variable still waits for its row and is replaced when its value changes', () => {
     const before = recorded.deploy.length;
     const appAfterCalls = recorded.appAfter.length;
 
-    run<LoweredResult>(
-      serviceDescriptorOf(prismaCloud(), 'compute').deploy(
-        ctx,
-        {
-          serviceId: 'web#cloud-id',
-          projectId: 'shop-project#cloud-id',
-          endpointDomain: 'https://web.example',
-        },
-        { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
-        { environment: [], triggers: {}, platformVariables: [], port: 3000 },
-      ),
-    );
+    deployWeb(applicationHandle());
 
     const [[, props]] = recorded.deploy.slice(before) as [
       [string, { triggers: Record<string, unknown> }],
@@ -4282,12 +4290,17 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL in a 
     ]);
   });
 
-  test('a URL variable that lowers after a deployment fails the deploy instead of being missed', () => {
+  test('the rows are declared once per lowering, by whichever node asks first', () => {
     const application = applicationHandle();
-    projectRowsOf(application).all();
+    const before = recorded.envVar.length;
 
-    expect(() =>
-      run<LoweredResult>(resourceDescriptorOf(prismaCloud(), 'url-variable')(urlCtx(application))),
-    ).toThrow(/"shop\.apiUrl" writes the project variable API_URL after a deployment was declared/);
+    deployWeb(application);
+    run<LoweredResult>(resourceDescriptorOf(prismaCloud(), 'url-variable')(urlCtx(application)));
+    deployWeb(application);
+
+    expect(recorded.envVar.slice(before).map(([id]) => id)).toEqual([
+      'shop.apiUrl.env.COMPOSER__OWNS_API_URL',
+      'shop.apiUrl.env.API_URL',
+    ]);
   });
 });

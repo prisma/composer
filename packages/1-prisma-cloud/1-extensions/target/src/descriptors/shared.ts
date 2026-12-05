@@ -47,6 +47,37 @@ export interface ServiceProvisionedAttributes {
 }
 
 /**
+ * Every env-var value goes to the platform wrapped in `Redacted`: the
+ * Management API never reads a value back, so alchemy persists the desired one
+ * in state to repair drift, and `Redacted` is what keeps it out of the
+ * serialized state row. A value that is still an unresolved deploy-time
+ * reference is wrapped inside the map, at the same point it becomes a string.
+ */
+export const envValue = (
+  value: string | Output.Output<string>,
+): Redacted.Redacted<string> | Output.Output<Redacted.Redacted<string>> =>
+  Output.isOutput(value) ? Output.map(value, Redacted.make) : Redacted.make(value);
+
+export function endpointDomainOf(
+  provisioned: ServiceProvisionedAttributes,
+  address: string,
+  consequence?: string,
+): Output.Output<string> {
+  return Output.map(provisioned.endpointDomain, (domain) => {
+    if (domain === undefined) {
+      throw new Error(
+        `the App for "${address}" reported no endpoint domain${consequence === undefined ? '' : `: ${consequence}`}.`,
+      );
+    }
+    return domain;
+  });
+}
+
+export function isServiceProvisioned(value: unknown): value is ServiceProvisionedAttributes {
+  return typeof value === 'object' && value !== null && 'endpointDomain' in value;
+}
+
+/**
  * A reserved provider param whose value derives from the provider service's
  * OWN provisioned attributes rather than its inbound edges — the
  * service-derived sibling of `ProviderParam` (e.g. the service's own origin).
@@ -157,45 +188,6 @@ export interface EnvRow {
   readonly record: Prisma.EnvironmentVariable;
   readonly key: string;
   readonly value: Redacted.Redacted<string> | Output.Output<Redacted.Redacted<string>>;
-}
-
-/**
- * The project-wide rows one lowering writes for no single service. A project row reaches only the
- * deployments created after it (PRO-211), so every deployment waits for all of them, and a row
- * added once a deployment has read the list fails the deploy instead of being missed.
- */
-export class ProjectRows {
-  readonly #rows: EnvRow[] = [];
-  #read = false;
-
-  add(row: EnvRow, address: string): void {
-    if (this.#read) {
-      throw new Error(
-        `prisma-cloud: "${address}" writes the project variable ${row.key} after a deployment was declared, ` +
-          'so that deployment would start without it. Project rows must lower before every service.',
-      );
-    }
-    this.#rows.push(row);
-  }
-
-  /** Every row added so far. No row can be added after this. */
-  all(): readonly EnvRow[] {
-    this.#read = true;
-    return [...this.#rows];
-  }
-}
-
-const projectRowsByApplication = new WeakMap<CloudApplication, ProjectRows>();
-
-/** The project rows of the lowering `application` belongs to: one application handle per lowering. */
-export function projectRowsOf(application: unknown): ProjectRows {
-  const app = cloudApplicationOf(application);
-  let rows = projectRowsByApplication.get(app);
-  if (rows === undefined) {
-    rows = new ProjectRows();
-    projectRowsByApplication.set(app, rows);
-  }
-  return rows;
 }
 
 /** The class, and on a preview environment the branch, of a variable a service writes. */

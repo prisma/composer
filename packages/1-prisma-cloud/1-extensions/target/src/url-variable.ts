@@ -27,6 +27,10 @@ export function publishedServiceAddress(address: string, service: string): strin
   return parent.length === 0 ? service : `${parent}.${service}`;
 }
 
+export function isUrlVariableNode(node: ResourceNode): boolean {
+  return node.extension === PRISMA_CLOUD_EXTENSION_ID && node.type === URL_VARIABLE_NODE_TYPE;
+}
+
 export interface UrlVariable {
   readonly address: string;
   readonly name: string;
@@ -35,13 +39,7 @@ export interface UrlVariable {
 
 export function urlVariables(graph: Graph): readonly UrlVariable[] {
   return graph.nodes.flatMap(({ id, node }) => {
-    if (
-      node.kind !== 'resource' ||
-      node.extension !== PRISMA_CLOUD_EXTENSION_ID ||
-      node.type !== URL_VARIABLE_NODE_TYPE
-    ) {
-      return [];
-    }
+    if (node.kind !== 'resource' || !isUrlVariableNode(node)) return [];
     const { name, service } = node.props;
     if (typeof name !== 'string' || typeof service !== 'string') {
       throw new Error(`The URL variable node "${id}" has no name or service in its props.`);

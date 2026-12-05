@@ -24,18 +24,19 @@ import {
   prismaCloudContainerOf,
 } from '../container.ts';
 import { bucketDescriptor } from '../descriptors/bucket.ts';
-import { computeDescriptor, endpointDomainOf } from '../descriptors/compute.ts';
+import { computeDescriptor } from '../descriptors/compute.ts';
 import { postgresDescriptor } from '../descriptors/orm-postgres.ts';
 import { platformVariableDescriptor } from '../descriptors/platform-variable.ts';
 import { publicUrlDescriptor } from '../descriptors/public-url.ts';
 import { rawPostgresDescriptor } from '../descriptors/raw-postgres.ts';
 import { s3CredentialsDescriptor } from '../descriptors/s3-credentials.ts';
 import { s3StoreDescriptor } from '../descriptors/s3-store.ts';
-import type {
-  CloudApplication,
-  ProviderParam,
-  ResolvedCloudOptions,
-  ServiceProviderParam,
+import {
+  type CloudApplication,
+  endpointDomainOf,
+  type ProviderParam,
+  type ResolvedCloudOptions,
+  type ServiceProviderParam,
 } from '../descriptors/shared.ts';
 import { urlVariableDescriptor } from '../descriptors/url-variable.ts';
 import { GeneratedParamProvider } from '../generated-param-resource.ts';

@@ -123,7 +123,7 @@ export function simpleConfig(
     }
     if (!ENTRY_NAME.test(entry)) {
       throw new Error(
-        `simpleConfig("${name}"): the entry name "${entry}" can't be used. An entry name is letters and digits, starting with a letter, because it becomes the Service's address and its URL variable.`,
+        `simpleConfig("${name}"): the entry name "${entry}" can't be used. An entry name is the Service's provision id, which takes only letters and digits, and it starts with a letter because its URL variable (API_URL for api) must.`,
       );
     }
     if (entries[urlNodeId(entry)] !== undefined) {
@@ -150,10 +150,9 @@ export function simpleConfig(
 
   return {
     app: appRoot(name, ({ provision }) => {
-      // The URL variables come first: every deployment waits for every one of them.
-      for (const { entry, url } of nodes) provision(url, { id: urlNodeId(entry) });
-      for (const { entry, port, node } of nodes) {
+      for (const { entry, port, node, url } of nodes) {
         provision(node, { id: entry, ...(port !== undefined ? { params: { port } } : {}) });
+        provision(url, { id: urlNodeId(entry) });
       }
     }),
     extensions: [prismaCloud()],

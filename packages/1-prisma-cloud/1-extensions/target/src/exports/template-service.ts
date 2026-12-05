@@ -1,2 +1,2 @@
-/** The module every template Service's boot wrapper is built from. Implementation lives in `../execution/template-service.ts`. */
+/** The module every template Service's boot wrapper is built from. */
 export { default } from '../execution/template-service.ts';

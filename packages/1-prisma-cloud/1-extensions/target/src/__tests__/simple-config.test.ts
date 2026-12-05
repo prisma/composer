@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { appRoot, Load } from '@internal/core';
+import { composeApplicationTopology } from '@internal/lowering/builds';
 import { service, simpleConfig } from '../control/simple-config.ts';
 import { compute } from '../exports/index.ts';
-import { urlVariables } from '../url-variable.ts';
+import { isUrlVariableNode, urlVariables } from '../url-variable.ts';
 
 const commands = { build: 'npm run build', start: 'node server.js' };
 
@@ -10,6 +11,28 @@ const loadApp = (config: ReturnType<typeof simpleConfig>) => {
   if (config.app === undefined) throw new Error('simpleConfig() returned no app');
   return Load(config.app);
 };
+
+/** The app `shop` written in code, with one node-built Service per name. */
+const codeApp = (names: readonly string[]) =>
+  Load(
+    appRoot('shop', ({ provision }) => {
+      for (const name of names) {
+        provision(
+          compute({
+            name,
+            deps: {},
+            build: {
+              extension: '@prisma/composer/node',
+              type: 'node',
+              module: `file:///app/${name}/service.ts`,
+              entry: 'server.js',
+            },
+          }),
+          { id: name },
+        );
+      }
+    }),
+  );
 
 describe('service()', () => {
   test('refuses a Service without a start command', () => {
@@ -67,41 +90,35 @@ describe('simpleConfig()', () => {
     expect(graph.params).toEqual([{ serviceAddress: 'shop.api', slot: 'port', binding: 8080 }]);
   });
 
-  test("writes each Service's URL to its entry's variable, before any Service lowers", () => {
+  test("writes each Service's URL to its entry's variable", () => {
     const graph = loadApp(simpleConfig('shop', { api: service(commands), web: service(commands) }));
 
     expect(urlVariables(graph)).toEqual([
       { address: 'shop.apiUrl', name: 'API_URL', service: 'shop.api' },
       { address: 'shop.webUrl', name: 'WEB_URL', service: 'shop.web' },
     ]);
-    const order = graph.nodes.map(({ id }) => id);
-    expect(order.indexOf('shop.webUrl')).toBeLessThan(order.indexOf('shop.api'));
   });
 
   test('a template Service and the same Service written in code have the same address', () => {
-    const template = loadApp(simpleConfig('shop', { api: service(commands) }));
-    const code = Load(
-      appRoot('shop', ({ provision }) => {
-        provision(
-          compute({
-            name: 'api',
-            deps: {},
-            build: {
-              extension: '@prisma/composer/node',
-              type: 'node',
-              module: 'file:///app/api/service.ts',
-              entry: 'server.js',
-            },
-          }),
-          { id: 'api' },
-        );
-      }),
-    );
-    const services = (graph: typeof code) =>
+    const services = (graph: ReturnType<typeof Load>) =>
       graph.nodes.filter((entry) => entry.node.kind === 'service').map((entry) => entry.id);
 
-    expect(services(template)).toEqual(['shop.api']);
-    expect(services(template)).toEqual(services(code));
+    expect(services(loadApp(simpleConfig('shop', { api: service(commands) })))).toEqual([
+      'shop.api',
+    ]);
+    expect(services(loadApp(simpleConfig('shop', { api: service(commands) })))).toEqual(
+      services(codeApp(['api'])),
+    );
+  });
+
+  test('a template app sends the application topology of the same app written in code', () => {
+    const template = loadApp(
+      simpleConfig('shop', { api: service(commands), web: service(commands) }),
+    );
+
+    expect(composeApplicationTopology(template, isUrlVariableNode)).toEqual(
+      composeApplicationTopology(codeApp(['api', 'web'])),
+    );
   });
 
   test('refuses an entry whose URL variable Prisma Cloud reserves', () => {
@@ -122,9 +139,12 @@ describe('simpleConfig()', () => {
     );
   });
 
-  test('refuses an entry name that cannot be an address', () => {
+  test('refuses an entry name that cannot be a provision id, or that starts with a digit', () => {
     expect(() => simpleConfig('shop', { 'api-v2': service(commands) })).toThrow(
-      /the entry name "api-v2" can't be used\. An entry name is letters and digits, starting with a letter/,
+      /the entry name "api-v2" can't be used\. An entry name is the Service's provision id, which takes only letters and digits/,
+    );
+    expect(() => simpleConfig('shop', { '2api': service(commands) })).toThrow(
+      /the entry name "2api" can't be used.*its URL variable \(API_URL for api\) must/,
     );
   });
 

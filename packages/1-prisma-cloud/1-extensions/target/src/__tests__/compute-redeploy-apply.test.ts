@@ -301,12 +301,16 @@ function program(authArtifact = artifact, webArtifact = artifact, publishAuthUrl
     const services = new Map<string, unknown>();
     // One application handle per lowering, as the extension's application hook gives one.
     const handle = { ...application };
+    const loweredGraph = {
+      ...graph,
+      nodes: publishAuthUrl ? [{ id: 'shop.authUrl', node: authUrl }] : [],
+    };
     const ctxOf = (address: string, node: unknown) =>
       ({
         id: address,
         address,
         node,
-        graph,
+        graph: loweredGraph,
         application: handle,
         lowered,
         services,
@@ -317,7 +321,6 @@ function program(authArtifact = artifact, webArtifact = artifact, publishAuthUrl
     const webProvisioned = yield* descriptor.provision(webCtx);
     services.set('shop.auth', authProvisioned);
     services.set('shop.web', webProvisioned);
-    if (publishAuthUrl) yield* urlDescriptor(ctxOf('shop.authUrl', authUrl));
     const authSerialized = yield* descriptor.serialize(authCtx, authProvisioned, {
       service: { port: 3000 },
       inputs: {},
@@ -334,6 +337,8 @@ function program(authArtifact = artifact, webArtifact = artifact, publishAuthUrl
       inputs: { auth: { url: deployed.outputs['url'] } },
     });
     yield* descriptor.deploy(webCtx, webProvisioned, webArtifact, webSerialized);
+    // Last, so the deployments above are declared before the URL variable lowers.
+    if (publishAuthUrl) yield* urlDescriptor(ctxOf('shop.authUrl', authUrl));
   }) as Effect.Effect<void>;
 }
 
