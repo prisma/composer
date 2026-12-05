@@ -20,7 +20,7 @@
     "@store/promotions": "workspace:0.41.2",
     "@store/storefront": "workspace:0.41.2",
     "alchemy": "catalog:",
-    "arktype": "^2.2.3",
+    "arktype": "^2.2.10",
     "effect": "catalog:"
   },
   "devDependencies": {

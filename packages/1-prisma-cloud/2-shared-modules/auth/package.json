@@ -46,9 +46,9 @@
     "@prisma/orm-postgres": "8.0.0-rc.28",
     "@prisma/orm-target-postgres": "8.0.0-rc.28",
     "@prisma/orm-toolchain": "8.0.0-rc.28",
-    "arktype": "^2.2.3",
+    "arktype": "^2.2.10",
     "better-auth": "1.6.24",
-    "jose": "^6.1.3",
+    "jose": "^6.2.18",
     "pg": "8.22.0"
   },
   "devDependencies": {
@@ -57,7 +57,7 @@
     "@prisma/dev": "^0.25.2",
     "@types/bun": "^1.3.13",
     "@types/pg": "^8.20.0",
-    "tsdown": "^0.22.7",
+    "tsdown": "^0.23.7",
     "typescript": "^6.0.3",
     "vitest": "^5.0.4"
   }
