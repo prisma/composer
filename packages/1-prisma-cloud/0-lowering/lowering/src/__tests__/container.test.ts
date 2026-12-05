@@ -833,7 +833,7 @@ describe('deleteProject', () => {
     expect(state.deleteProjectCalls).toEqual(['proj-1']);
   });
 
-  test('surfaces a non-404 error (e.g. still has dependencies) as PrismaApiError', async () => {
+  test('surfaces a non-404 error (e.g. Delete Protection is on) as PrismaApiError', async () => {
     state.deleteProjectResponseStatus = 400;
 
     const error: unknown = await runDelete('proj-1').catch((e: unknown) => e);

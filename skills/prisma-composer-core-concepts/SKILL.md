@@ -429,7 +429,9 @@ its own running services, its own empty database, its own configuration:
 with that `gitName`, created if absent. The default Branch's own name (such as
 `main`) is refused, since it would be production under a second name. A name
 must be a valid git ref name, or the deploy fails with
-`DEPLOY.ENVIRONMENT_INVALID`.
+`DEPLOY.ENVIRONMENT_INVALID`. A first deploy works in a Project that already
+has a database or bucket created outside a deploy, in the Console for
+example, and never reads, changes or deletes it.
 
 **Seeing what is deployed.** `prisma deploy list [--environment <name>]` lists every
 node of the topology the last deploy recorded, with its kind, platform ID and,
@@ -464,9 +466,11 @@ await destroy({ entry: 'module.ts', environment: 'production', config });
 Destroying any environment other than production
 deletes its Branch after removing its resources. Destroying production
 removes only the resources inside the production Branch, never the Branch
-itself directly; once the Project is empty it is deleted too, and that
-deletion takes the production Branch with it. A Project still holding
-another environment's resources is kept. Destroy never creates anything:
+itself directly; once the Project holds no app, database or bucket it is
+deleted too, and that deletion takes the production Branch with it. A Project
+that still holds one is kept: another environment's resources, or something
+created outside the deploy, such as a database made in the Console. Destroy
+never creates anything:
 destroying a
 never-deployed environment fails rather than standing one up.
 
