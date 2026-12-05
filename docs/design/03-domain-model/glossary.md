@@ -40,7 +40,7 @@ distinct type, with composition behaviours a Service doesn't have.
 
 ### App root
 
-The **root** is a position: the outermost module, the one the entry default-exports and nothing provisions. The **root module** and the **root node** are other names for that position. A node built with `module()` can hold it: an entry that default-exports one is still accepted as the root.
+The **root** is a position: the outermost module, the one the entry default-exports, or the `composer` section of `prisma.config.ts` holds as `app`, and nothing provisions. The **root module** and the **root node** are other names for that position. A node built with `module()` can hold it: an entry that default-exports one is still accepted as the root. The section's `app` accepts only an app root.
 
 The **app root** is a type: `AppRootNode`, built with `appRoot()`. It is the only node this repository's guidance puts in the root position. It takes what `module()` takes minus `deps` and `expose`, because nothing provisions it, so nothing can wire into it or consume from it. Its body receives `input`, `environment` and `provision`. Its `provision()` is the only one that accepts a [value resource](#value-resource): in a `module()` body, provisioning one fails to compile with an error that names `appRoot()`. `provision()` refuses an app root, at compile time and at Load, so it is never nested. In code: `appRoot()`, `AppRootNode`, `AppRootContext`, and `isRoot()` on every module node, which answers `true` only for an app root, even when a `module()` node holds the root position.
 

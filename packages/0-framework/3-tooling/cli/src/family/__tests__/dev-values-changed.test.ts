@@ -33,7 +33,9 @@ async function warningsFor(event: DevEvent, expected: string) {
 }
 
 const WARNING =
-  'The values the config or secrets adapters return changed since dev started. Restart dev to apply them; rebuilds are paused until then.';
+  'The values the config or secrets adapters return changed since dev started. Restarting dev.';
+
+const RESTARTING = { restarting: { eventsOn: 'stderr' } };
 
 describe('dev — changed adapter values', () => {
   test('values-changed renders as a warning', async () => {
@@ -58,12 +60,17 @@ describe('dev — changed adapter values', () => {
       },
     });
 
-    expect(result.events).toContainEqual({ kind: 'message', severity: 'warn', text: WARNING });
+    expect(result.events).toContainEqual({
+      kind: 'message',
+      severity: 'warn',
+      text: WARNING,
+      data: RESTARTING,
+    });
   });
 
   test('a change in the platform variables the app reads is a warning that names each node in one clause', async () => {
     const expected =
-      'The platform variables the app reads changed since dev started: reads of "shop.smtpPort" were added, reads of "shop.emailFrom" were removed, and "shop.sender" was changed. Restart dev to apply them; rebuilds are paused until then.';
+      'The platform variables the app reads changed since dev started: reads of "shop.smtpPort" were added, reads of "shop.emailFrom" were removed, and "shop.sender" was changed. Restarting dev.';
 
     const warnings = await warningsFor(
       {
@@ -75,12 +82,14 @@ describe('dev — changed adapter values', () => {
       expected,
     );
 
-    expect(warnings).toEqual([{ kind: 'message', severity: 'warn', text: expected }]);
+    expect(warnings).toEqual([
+      { kind: 'message', severity: 'warn', text: expected, data: RESTARTING },
+    ]);
   });
 
   test('a change in the platform variables the app reads leaves out a clause with no nodes, and lists several nodes in one clause', async () => {
     const expected =
-      'The platform variables the app reads changed since dev started: reads of "shop.a", "shop.b" and "shop.c" were added and "shop.d" and "shop.e" were changed. Restart dev to apply them; rebuilds are paused until then.';
+      'The platform variables the app reads changed since dev started: reads of "shop.a", "shop.b" and "shop.c" were added and "shop.d" and "shop.e" were changed. Restarting dev.';
 
     const warnings = await warningsFor(
       {
@@ -92,6 +101,8 @@ describe('dev — changed adapter values', () => {
       expected,
     );
 
-    expect(warnings).toEqual([{ kind: 'message', severity: 'warn', text: expected }]);
+    expect(warnings).toEqual([
+      { kind: 'message', severity: 'warn', text: expected, data: RESTARTING },
+    ]);
   });
 });

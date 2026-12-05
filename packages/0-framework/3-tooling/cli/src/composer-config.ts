@@ -4,6 +4,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { type AppRootNode, isNode } from '@internal/core';
 import type {
   ConfigAdapter,
   ExtensionDescriptor,
@@ -121,6 +122,7 @@ const stateInvalid: ConfigFinding = {
 };
 
 const SECTION_FIELDS: ReadonlySet<string> = new Set([
+  'app',
   'entry',
   'extensions',
   'state',
@@ -136,12 +138,26 @@ const entryInvalid: ConfigFinding = {
   field: 'entry',
 };
 
-/** Neither the section's `entry` nor an override names the module whose default export is the app. */
+const appInvalid: ConfigFinding = {
+  code: 'CONFIG.FIELD_INVALID',
+  summary: "`composer.app` must be the app's root, built with appRoot().",
+  fix: "Set `app` to `appRoot('name', ({ provision }) => { ... })`, imported from '@prisma/composer'.",
+  field: 'app',
+};
+
+const appAndEntry: ConfigFinding = {
+  code: 'CONFIG.APP_AND_ENTRY',
+  summary: 'The `composer` section sets both `app` and `entry`, so it names two app roots.',
+  fix: 'Keep one: `app` holds the root in prisma.config.ts, `entry` names the module that default-exports it.',
+  field: 'entry',
+};
+
+/** Neither the section's `app` or `entry` nor an override names the app. */
 export const entryMissing: ConfigFinding = {
   code: 'CONFIG.ENTRY_MISSING',
-  summary: 'No entry module is set, so there is no app to load.',
-  why: 'The entry is the module whose default export is the app root, built with appRoot(...).',
-  fix: "Set `entry: './module.ts'` in the `composer` section of prisma.config.ts, or pass `--entry <path>` (the `entry` input when calling @prisma/composer/control).",
+  summary: 'No app root is set, so there is no app to load.',
+  why: 'The app root is built with appRoot(...). The section holds it as `app`, or names the module that default-exports it as `entry`.',
+  fix: "Set `app: appRoot(...)` or `entry: './module.ts'` in the `composer` section of prisma.config.ts, or pass `--entry <path>` (the `entry` input when calling @prisma/composer/control).",
   field: 'entry',
 };
 
@@ -151,8 +167,8 @@ function unknownField(key: string): ConfigFinding {
     summary: `The \`composer\` section has no field \`${key}\`.`,
     fix:
       key === 'composer'
-        ? 'Pass the `composer` property of the prisma.config.ts export, not the whole export. The section takes only `entry`, `extensions`, `state`, `config` and `secrets`.'
-        : `Remove \`${key}\`. The section takes only \`entry\`, \`extensions\`, \`state\`, \`config\` and \`secrets\`.`,
+        ? 'Pass the `composer` property of the prisma.config.ts export, not the whole export. The section takes only `app`, `entry`, `extensions`, `state`, `config` and `secrets`.'
+        : `Remove \`${key}\`. The section takes only \`app\`, \`entry\`, \`extensions\`, \`state\`, \`config\` and \`secrets\`.`,
     field: key,
   };
 }
@@ -220,6 +236,10 @@ function checkExtensions(value: unknown): {
   return { findings, extensions };
 }
 
+export function isAppRoot(value: unknown): value is AppRootNode {
+  return isNode(value) && value.kind === 'module' && value.isRoot();
+}
+
 function isAdapterList(value: unknown): value is readonly ConfigAdapter[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === 'function');
 }
@@ -284,6 +304,10 @@ function checkFields(section: Record<string, unknown>): CheckedSection {
   const entryValid = entry === undefined || (typeof entry === 'string' && entry.length > 0);
   if (!entryValid) findings.push(entryInvalid);
 
+  const app = section['app'];
+  if (app !== undefined && !isAppRoot(app)) findings.push(appInvalid);
+  if (app !== undefined && entry !== undefined) findings.push(appAndEntry);
+
   const config = section['config'];
   const secrets = section['secrets'];
   findings.push(...checkAdapters('config', config), ...checkAdapters('secrets', secrets));
@@ -293,6 +317,7 @@ function checkFields(section: Record<string, unknown>): CheckedSection {
     first === undefined &&
     isStateDescriptor(state) &&
     entryValid &&
+    (app === undefined || isAppRoot(app)) &&
     (config === undefined || isAdapterList(config)) &&
     (secrets === undefined || isAdapterList(secrets))
   ) {
@@ -301,6 +326,7 @@ function checkFields(section: Record<string, unknown>): CheckedSection {
       value: {
         extensions: checked.extensions,
         state,
+        ...(app === undefined ? {} : { app }),
         ...(entry === undefined ? {} : { entry }),
         ...(config === undefined ? {} : { config }),
         ...(secrets === undefined ? {} : { secrets }),
