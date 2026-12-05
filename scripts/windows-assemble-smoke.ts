@@ -104,6 +104,7 @@ async function main(): Promise<void> {
   const result = await assemble({
     address: 'smoke.web',
     cwd,
+    configDirectory: appRoot,
     build: nextjs({
       module: pathToFileURL(path.join(appRoot, 'src', 'service.ts')).href,
       appDir: '..',
