@@ -692,7 +692,7 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
     }, 60_000);
   }
 
-  test("an edit to a service's build declaration fails the rebuild, saying dev must be restarted", async () => {
+  test("an edit to a service's build declaration does not converge, and is reported as config-changed", async () => {
     const app = workerApp('v1', { appInConfig: true });
     const events: DevEvent[] = [];
 
@@ -702,19 +702,13 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
       entrySource().replace("entry: 'dist/server.js'", "entry: 'dist/other.js'"),
     );
     change(app.entry);
-    await waitUntil(() => countOf(events, 'converge-failed') === 1);
+    await waitUntil(() => countOf(events, 'config-changed') === 1);
     await session.stop();
 
-    expect(events.find((event) => event.kind === 'converge-failed')).toMatchObject({
-      code: 'DEV.CONVERGE_FAILED',
-      reasons: [
-        {
-          tag: 'DEV.BUILD_CHANGED',
-          message:
-            'The build of "shop.web" changed. A running `prisma dev` assembles each service from the build it started with, so restart `prisma dev` to apply the change.',
-        },
-      ],
-    });
+    expect(events.filter((event) => event.kind === 'config-changed')).toEqual([
+      { kind: 'config-changed', file: app.configFile },
+    ]);
+    expect(countOf(events, 'converge-failed')).toBe(0);
     expect(app.seen()).toEqual([`v1 ${app.dir}`]);
   }, 60_000);
 });

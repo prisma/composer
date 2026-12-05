@@ -73,7 +73,7 @@ export interface DevConvergeReport {
  * `error`: a structured error stopped it before it began, as its envelope.
  * `value-reads-changed`: the app now reads other platform variables than the session prepared
  * for, so nothing was converged.
- * `config-changed`: the `composer` section changed in more than its `app`, so nothing was converged.
+ * `config-changed`: the `composer` section or a service's build changed since the first converge, so nothing was converged.
  */
 export type DevConvergeResult =
   | {
@@ -148,17 +148,6 @@ export function buildsSnapshot(graph: Graph): Record<string, unknown> {
   );
 }
 
-function buildChanged(started: Readonly<Record<string, unknown>>, now: Record<string, unknown>) {
-  const changed = Object.keys(now).filter(
-    (address) => !isDeepStrictEqual(started[address], now[address]),
-  );
-  return new CliStructuredError(
-    'DEV.BUILD_CHANGED',
-    `The build of ${changed.map((address) => `"${address}"`).join(', ')} changed. A running \`prisma dev\` assembles each service from the build it started with, so restart \`prisma dev\` to apply the change.`,
-    { fix: 'Restart `prisma dev`.' },
-  );
-}
-
 function containersOf(
   job: DevConvergeJob,
   resolved: Awaited<ReturnType<typeof resolveLocalTargets>>,
@@ -193,7 +182,8 @@ export async function convergeDevJob(
       appConfigurationRead: job.appConfigurationRead,
     });
     const builds = buildsSnapshot(graph);
-    if (!isDeepStrictEqual(job.builds, builds)) throw buildChanged(job.builds, builds);
+    if (!isDeepStrictEqual(job.builds, builds))
+      return { kind: 'config-changed', appFiles: app.appFiles };
     const change = valueReadsChange(job.valueReads, valueReadsSnapshot(graph));
     if (change !== undefined) {
       return { kind: 'value-reads-changed', change, appFiles: app.appFiles };

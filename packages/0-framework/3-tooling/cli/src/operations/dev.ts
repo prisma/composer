@@ -39,7 +39,7 @@ export type DevEvent =
   | { readonly kind: 'rebuild-failed'; readonly message: string }
   /** The file watcher itself errored (EMFILE, a vanished directory); the session keeps running. */
   | { readonly kind: 'watch-error'; readonly message: string }
-  /** `prisma.config.ts` changed, or a file it imports changed the section's extensions, state store, entry or adapters. The session keeps the config it started with and stops rebuilding until it is restarted. */
+  /** `prisma.config.ts` changed, a file it imports changed the section's extensions, state store, entry or adapters, or a service's build changed. The session keeps the config it started with and stops rebuilding until it is restarted; `prisma dev` restarts it. */
   | { readonly kind: 'config-changed'; readonly file: string }
   /** What the `config` or `secrets` adapters return changed since the session started. The session keeps the values it started with and stops rebuilding until it is restarted. */
   | { readonly kind: 'values-changed' }
