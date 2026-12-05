@@ -1131,8 +1131,8 @@ importers:
         specifier: workspace:0.41.2
         version: link:../../../0-framework/2-authoring/node
       '@prisma/compute-sdk':
-        specifier: 0.53.0
-        version: 0.53.0(@prisma/management-api-sdk@1.101.0)
+        specifier: 0.47.0
+        version: 0.47.0(@prisma/management-api-sdk@1.101.0)
       '@prisma/management-api-sdk':
         specifier: ^1.101.0
         version: 1.101.0
@@ -1677,8 +1677,8 @@ importers:
         specifier: workspace:*
         version: link:../composer
       '@prisma/compute-sdk':
-        specifier: 0.53.0
-        version: 0.53.0(@prisma/management-api-sdk@1.101.0)
+        specifier: 0.47.0
+        version: 0.47.0(@prisma/management-api-sdk@1.101.0)
       '@prisma/dev':
         specifier: ^0.25.2
         version: 0.25.2(typescript@6.0.3)(vite@8.1.2(@types/node@26.1.1)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -2689,12 +2689,6 @@ packages:
 
   '@prisma/compute-sdk@0.47.0':
     resolution: {integrity: sha512-5ZTjeWw7Jrgwo3QfHWkFpylS601XtGwh9DN56Z1os2uxGHQw4egU7S5cgqCtrBUwojUSK4wmsk8mxgFevWMksg==}
-    engines: {node: '>=18.0.0'}
-    peerDependencies:
-      '@prisma/management-api-sdk': ^1.69.0
-
-  '@prisma/compute-sdk@0.53.0':
-    resolution: {integrity: sha512-P61w2I+OjeH2zELX6KksG01WFmGpH6CjYx9NzB1JMlzxRRkh4fAGfGwV6mq9YlReyt6PG2hTcPM8V9AdLdyjeQ==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       '@prisma/management-api-sdk': ^1.69.0
@@ -6776,31 +6770,8 @@ snapshots:
   '@prisma/compute-sdk@0.47.0(@prisma/management-api-sdk@1.101.0)':
     dependencies:
       '@prisma/management-api-sdk': 1.101.0
-      '@vercel/nft': 1.10.2
-      better-result: 2.9.2
-      jiti: 2.7.0
-      magicast: 0.5.5
-      picomatch: 4.0.7
-      tar-stream: 3.2.1
-      tiny-invariant: 1.3.3
-      ws: 8.22.2
-      yaml: 2.9.1
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - bufferutil
-      - encoding
-      - react-native-b4a
-      - rollup
-      - supports-color
-      - utf-8-validate
-
-  '@prisma/compute-sdk@0.53.0(@prisma/management-api-sdk@1.101.0)':
-    dependencies:
-      '@prisma/management-api-sdk': 1.101.0
       '@vercel/nft': 1.11.18
       better-result: 2.9.2
-      esbuild: 0.28.2
       jiti: 2.7.0
       magicast: 0.5.5
       picomatch: 4.0.7

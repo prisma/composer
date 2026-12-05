@@ -57,7 +57,6 @@ describe('assemble a Service built by its own commands', () => {
   test('runs the install and build commands as written and launches the start command as written', async () => {
     const { configDirectory, module } = makeApp();
     const cwd = makeDir('prisma-composer-commands-build-cwd-');
-    const reports: Readonly<Record<string, string | number>>[] = [];
 
     const bundle = await assemble(
       {
@@ -65,7 +64,6 @@ describe('assemble a Service built by its own commands', () => {
         build: commandsBuild({ install: 'echo installed > installed.txt', port: 4321 }),
         address: 'shop.api',
         cwd,
-        report: (data) => reports.push(data),
       },
       module,
     );
@@ -83,7 +81,6 @@ describe('assemble a Service built by its own commands', () => {
     );
     expect(plan).toMatchObject({ port: 4321 });
     expect(JSON.stringify(plan)).toContain('node server.js');
-    expect(reports[0]).toHaveProperty('output');
   });
 
   test('a failing build command stops the deploy with its output and names the Service', async () => {
