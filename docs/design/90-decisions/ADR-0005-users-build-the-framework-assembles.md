@@ -159,6 +159,8 @@ This is the opt-in invocation the first alternative below left open, and the bou
 
 The Service folder (`dir`) is relative to `prisma.config.ts`, the file the author wrote it in, as [ADR-0004](ADR-0004-paths-resolve-relative-to-the-authoring-file.md) asks. Build adapters receive that folder as `configDirectory` on `AssembleInput` and `ServeInput`.
 
+Such a Service reads its peers' URLs from environment variables, a scoped exception to the principle that user code never touches the environment: see [ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md).
+
 What changes in the consequences above: `prisma deploy` has a build invocation for these Services only, with no convention, discovery or skip flag. Apps that build their own output deploy exactly as before.
 
 ## Related

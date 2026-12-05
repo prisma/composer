@@ -14,6 +14,8 @@ the environment. The framework propagates data to user code only through
 dependency injection. See
 [the authoring surface](../03-domain-model/authoring-surface.md).
 
+A Service written with `service({ build, start })` in `simpleConfig()` is the exception: it is the user's own unmodified app code, configured through environment variables such as `API_URL`. The principle applies once the user moves it to code, where typed clients replace the variables. See [ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md).
+
 ## Wiring precedes execution — Load, then Hydrate
 
 A Service or Module is *wired* and then *run*; it never runs itself. Executing its
