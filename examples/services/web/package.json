@@ -1,0 +1,5 @@
+{
+  "name": "services-web",
+  "private": true,
+  "type": "module"
+}

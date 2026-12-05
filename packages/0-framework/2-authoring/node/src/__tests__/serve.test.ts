@@ -34,13 +34,18 @@ describe('node({ dev }) (ADR-0056)', () => {
 
 describe('serve() — the node dev command (ADR-0056)', () => {
   test('without dev there is no dev server: the service runs its artifact', async () => {
-    expect(await serve({ build: node({ module, entry: 'server.js' }), address: 'api' })).toBe(
-      undefined,
-    );
+    expect(
+      await serve({
+        configDirectory: '/',
+        build: node({ module, entry: 'server.js' }),
+        address: 'api',
+      }),
+    ).toBe(undefined);
   });
 
   test("runs the author's command verbatim in the authoring module's directory, appending nothing", async () => {
     const server = await serve({
+      configDirectory: '/',
       build: node({ module, entry: 'server.js', dev: ['bun', '--watch', 'server.ts'] }),
       address: 'api',
     });
