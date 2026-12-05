@@ -53,8 +53,8 @@ export function watchTargetsFrom(bundles: Readonly<Record<string, Bundle>>): {
  * One watch target per authoring module (ADR-0056): the entry file and the
  * file each service's `build.module` names, deduplicated. A topology edit
  * then reconverges even when every service runs a dev server and nothing
- * else is watched. A `build.module` that is not a `file:` URL names no file
- * and is skipped.
+ * else is watched. A build with no `module`, or one that is not a `file:`
+ * URL, names no file and is skipped.
  */
 export function authoringModuleTargets(entryPath: string, graph: Graph): readonly WatchTarget[] {
   const targets = new Map<string, WatchTarget>();
@@ -64,8 +64,10 @@ export function authoringModuleTargets(entryPath: string, graph: Graph): readonl
   };
   add(graph.root.id, entryPath);
   for (const { id, node } of graph.nodes) {
-    if (node.kind !== 'service' || !node.build.module.startsWith('file:')) continue;
-    add(id, fileURLToPath(node.build.module));
+    if (node.kind !== 'service') continue;
+    const { module } = node.build;
+    if (module === undefined || !module.startsWith('file:')) continue;
+    add(id, fileURLToPath(module));
   }
   return [...targets.values()];
 }

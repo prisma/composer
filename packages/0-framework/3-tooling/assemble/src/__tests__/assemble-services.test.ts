@@ -119,7 +119,7 @@ describe('assembleServices()', () => {
                   cwd: input.cwd,
                   configDirectory: input.configDirectory,
                 });
-                return { dir: '/bundles/cron', entry: input.build.entry };
+                return { dir: '/bundles/cron', entry: input.build.entry ?? '' };
               },
             },
           },

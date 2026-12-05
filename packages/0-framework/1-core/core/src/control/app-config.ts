@@ -458,7 +458,7 @@ export type NodeDescriptor =
       assemble(input: AssembleInput): Promise<Bundle>;
       /**
        * How this app runs in development, or `undefined` when it has no dev server and is assembled instead.
-       * Never spawns anything: it resolves paths and binaries and returns data (ADR-0056).
+       * It never starts the dev server: it returns it as data. It may first run a step the dev server needs, such as the build of a template Service (ADR-0056).
        */
       serve?(input: ServeInput): Promise<DevServer | undefined>;
     };
