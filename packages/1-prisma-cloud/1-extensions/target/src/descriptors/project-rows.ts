@@ -1,10 +1,9 @@
 import * as Prisma from '@alchemy.run/prisma';
 import type { LowerContext } from '@internal/core/deploy';
 import type { ProjectRegion } from '@internal/lowering';
-import { isCommandsBuild } from '@internal/lowering/compute';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
-import { handOverVariables, Release } from '../release-resource.ts';
+import { DatabaseMigration, handOverConnection } from '../database-migration-resource.ts';
 import { resourceId } from '../resource-ids.ts';
 import {
   type TemplateVariable,
@@ -24,19 +23,19 @@ import {
   variableClassAndBranch,
 } from './shared.ts';
 
-/** What every deployment of a lowering waits for: the project rows, and the template Services' releases. */
+/** What every deployment of a lowering waits for: the project rows, and the databases' migrations. */
 export interface ProjectRows {
   readonly rows: readonly EnvRow[];
-  readonly releases: readonly Output.Output<unknown>[];
+  readonly migrations: readonly Output.Output<unknown>[];
 }
 
 const declared = new WeakMap<CloudApplication, ProjectRows>();
 
 /**
- * The project-wide rows this lowering writes for no single service: the template variables
- * (ADR-0069), and the template Services' release commands. A project row reaches only the
- * deployments created after it (PRO-211), and a release runs before any deployment changes, so
- * every deployment waits for all of them. They are declared from the graph by whichever node asks
+ * The project-wide rows this lowering writes for no single service, the template variables
+ * (ADR-0069), and the databases' `migrate` commands. A project row reaches only the deployments
+ * created after it (PRO-211), and a migration runs before any deployment changes, so every
+ * deployment waits for all of them. They are declared from the graph by whichever node asks
  * first, so the order nodes lower in does not matter. The application hook runs once per
  * lowering, so its handle keys the rows of one lowering.
  */
@@ -49,14 +48,12 @@ export function projectRows(
     const known = declared.get(application);
     if (known !== undefined) return known;
     const rows: EnvRow[] = [];
-    const values: Record<string, Output.Output<string>> = {};
     for (const variable of templateVariables(ctx.graph)) {
       const value = yield* variableValue(ctx, region, variable);
-      values[variable.name] = value;
       rows.push(yield* variableRows(ctx, variable, value));
     }
-    const releases = yield* templateReleases(ctx, values);
-    const result = { rows, releases };
+    const migrations = yield* databaseMigrations(ctx, region);
+    const result = { rows, migrations };
     declared.set(application, result);
     return result;
   });
@@ -129,45 +126,75 @@ function variableRows(
   });
 }
 
-/** Each template Service's release command, run with every template variable once all of them have values. */
-function templateReleases(
-  { graph, opts }: LowerContext,
-  values: Readonly<Record<string, Output.Output<string>>>,
+const declaredMigrations = new WeakMap<CloudApplication, Map<string, Output.Output<unknown>>>();
+
+/**
+ * The migration of the `raw-postgres` database at `address`, declared once per lowering: its own
+ * descriptor and every Service's wait ask for it. `undefined` when the database has no `migrate`.
+ */
+export function databaseMigration(
+  { application, graph, opts }: Pick<LowerContext, 'application' | 'graph' | 'opts'>,
+  region: ProjectRegion | undefined,
+  address: string,
+  node: { readonly props: Readonly<Record<string, unknown>> },
+): Effect.Effect<Output.Output<unknown> | undefined, unknown, unknown> {
+  return Effect.gen(function* () {
+    const { migrate, dir } = node.props;
+    if (migrate === undefined) return undefined;
+    if (typeof migrate !== 'string' || (dir !== undefined && typeof dir !== 'string')) {
+      throw new Error(`${address}: its migrate command and its folder must be text after Load.`);
+    }
+    const handle = cloudApplicationOf(application);
+    const byAddress = declaredMigrations.get(handle) ?? new Map<string, Output.Output<unknown>>();
+    declaredMigrations.set(handle, byAddress);
+    const known = byAddress.get(address);
+    if (known !== undefined) return known;
+    const configDirectory = opts?.configDirectory;
+    if (configDirectory === undefined) {
+      throw new Error(
+        `${address}: its migrate command runs in a folder relative to prisma.config.ts, but this deploy was not given the folder of prisma.config.ts.`,
+      );
+    }
+    const database = yield* postgresDatabase({
+      address,
+      app: graph.root.id,
+      application,
+      region,
+    });
+    const migrationId = resourceId(address, 'migration');
+    const connection = Output.map(
+      Output.all(database.url, database.pooledUrlIfAny),
+      ([url, pooled]) =>
+        handOverConnection(migrationId, {
+          DATABASE_URL: url,
+          ...(pooled !== undefined ? { DATABASE_URL_POOLED: pooled } : {}),
+        }),
+    );
+    const migration = yield* DatabaseMigration(migrationId, {
+      address,
+      command: migrate,
+      dir: dir ?? '.',
+      configDirectory,
+      connection,
+    });
+    const output = Output.of(migration);
+    byAddress.set(address, output);
+    return output;
+  });
+}
+
+/** Every `raw-postgres` database's migration. */
+function databaseMigrations(
+  ctx: LowerContext,
+  region: ProjectRegion | undefined,
 ): Effect.Effect<readonly Output.Output<unknown>[], unknown, unknown> {
   return Effect.gen(function* () {
-    const releases: Output.Output<unknown>[] = [];
-    const names = Object.keys(values);
-    const texts = Object.values(values);
-    for (const { id, node } of graph.nodes) {
-      if (node.kind !== 'service' || node.build === undefined) continue;
-      if (!isCommandsBuild(node.build) || node.build.release === undefined) continue;
-      const { configDirectory } = opts;
-      if (configDirectory === undefined) {
-        throw new Error(
-          `${id}: its release command runs in its folder, which is relative to prisma.config.ts, but this deploy was not given the folder of prisma.config.ts.`,
-        );
-      }
-      const releaseId = resourceId(id, 'release');
-      const variables = Output.map(Output.all(...texts), (resolved) =>
-        handOverVariables(
-          releaseId,
-          Object.fromEntries(
-            names.flatMap((name, index) => {
-              const text = resolved[index];
-              return text === undefined ? [] : [[name, text]];
-            }),
-          ),
-        ),
-      );
-      const release = yield* Release(releaseId, {
-        address: id,
-        command: node.build.release,
-        dir: node.build.dir,
-        configDirectory,
-        variables,
-      });
-      releases.push(Output.of(release));
+    const migrations: Output.Output<unknown>[] = [];
+    for (const { id, node } of ctx.graph.nodes) {
+      if (node.kind !== 'resource' || node.type !== 'raw-postgres') continue;
+      const migration = yield* databaseMigration(ctx, region, id, node);
+      if (migration !== undefined) migrations.push(migration);
     }
-    return releases;
+    return migrations;
   });
 }

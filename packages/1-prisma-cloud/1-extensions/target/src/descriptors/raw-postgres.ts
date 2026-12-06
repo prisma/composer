@@ -4,6 +4,7 @@ import type { NodeDescriptor } from '@internal/core/config';
 import type { Lowering } from '@internal/core/deploy';
 import * as Effect from 'effect/Effect';
 import { postgresDatabase } from './declared-resources.ts';
+import { databaseMigration } from './project-rows.ts';
 import type { ResolvedCloudOptions } from './shared.ts';
 
 /**
@@ -12,20 +13,26 @@ import type { ResolvedCloudOptions } from './shared.ts';
  * exactly once.
  */
 export function rawPostgresDescriptor(o: () => ResolvedCloudOptions): NodeDescriptor {
-  const lowering: Lowering = ({ address, application, graph }) =>
+  const lowering: Lowering = (ctx) =>
     Effect.gen(function* () {
+      const { address, application, graph, node } = ctx;
       const { databaseId, url } = yield* postgresDatabase({
         address,
         app: graph.root.id,
         application,
         region: o().region,
       });
+      const migration =
+        node !== undefined && node.kind === 'resource'
+          ? yield* databaseMigration(ctx, o().region, address, node)
+          : undefined;
       // No `url` on the entity: a Postgres connection string is not a public
       // endpoint. `url` on an entity means publicly reachable BECAUSE the
       // descriptor said so — core has no rule that could infer it, and the
       // same key means the opposite thing here as it does on compute.
       return {
-        outputs: { url },
+        // A consumer's deployment waits on every output of its producers, so it waits for the migration.
+        outputs: { url, ...(migration !== undefined ? { migration } : {}) },
         entities: [{ kind: 'postgres-database', id: databaseId }],
       };
     });

@@ -17,14 +17,12 @@ export interface CommandsBuildAdapter extends BuildAdapter {
   readonly install: string;
   readonly build: string;
   readonly start: string;
-  /** The command run in the Service folder after the app's databases and buckets exist and before any Deployment changes. The deploy runs it, not the build. */
-  readonly release?: string;
   readonly port?: number;
 }
 
 const isCommand = (value: unknown): boolean => typeof value === 'string' && value.trim().length > 0;
 
-export function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdapter {
+function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdapter {
   return (
     build.type === COMMANDS_BUILD_TYPE &&
     'dir' in build &&
@@ -35,7 +33,6 @@ export function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdap
     isCommand(build.build) &&
     'start' in build &&
     isCommand(build.start) &&
-    (!('release' in build) || build.release === undefined || isCommand(build.release)) &&
     (!('port' in build) || build.port === undefined || typeof build.port === 'number')
   );
 }
@@ -120,12 +117,17 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
   return assembleNodeBuild({ ...input, build: builtOutput });
 }
 
-/** Runs `command` with `sh -c` in `cwd`, and fails with its output unless it exits with code 0. `failure` names what did not happen, such as "did not build". */
+/**
+ * Runs `command` with `sh -c` in `cwd`, and fails with its output unless it exits with code 0.
+ * `failure` names what did not happen, such as "did not build". Each text in `hidden` is replaced
+ * in the output by `<hidden>`.
+ */
 function runCommand(
   command: string,
   cwd: string,
   env: NodeJS.ProcessEnv,
   failure: string,
+  hidden: readonly string[] = [],
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn('sh', ['-c', command], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -144,6 +146,9 @@ function runCommand(
       }
       const ended =
         signal === null ? `exited with code ${String(code)}` : `was stopped by ${signal}`;
+      for (const text of hidden) {
+        if (text.length > 0) output = output.replaceAll(text, '<hidden>');
+      }
       reject(
         new Error(
           `${failure}: \`${command}\` in ${cwd} ${ended}.${output.length > 0 ? `\n${output}` : ''}`,
@@ -156,31 +161,37 @@ function runCommand(
 const runBuild = (address: string, command: string, cwd: string): Promise<void> =>
   runCommand(command, cwd, process.env, `the Service "${address}" did not build`);
 
-/** What a template Service's release command runs with. */
-export interface ReleaseInput {
+/** What a database's migration command runs with. */
+export interface MigrationInput {
+  /** The database's address, which a failure names. */
   readonly address: string;
   readonly command: string;
-  /** The Service folder, as `service()` was given it: relative to the folder of prisma.config.ts. */
+  /** The folder the command runs in, relative to the folder of prisma.config.ts. */
   readonly dir: string;
   /** The absolute folder of prisma.config.ts. */
   readonly configDirectory: string;
-  /** The template variables, set over the deploying shell's environment. */
-  readonly variables: Readonly<Record<string, string>>;
+  /** The database's connection strings, as `DATABASE_URL` and, when the platform gives one, `DATABASE_URL_POOLED`. */
+  readonly connection: Readonly<Record<string, string>>;
 }
 
-/** Runs a template Service's release command in its folder. Fails with the command's output when it does not exit with code 0. */
-export const runRelease = ({
+/**
+ * Runs a database's migration command in its folder, with the deploying shell's environment and
+ * the database's connection strings over it. Fails with the command's output, the connection
+ * strings hidden, when it does not exit with code 0.
+ */
+export const runMigration = ({
   address,
   command,
   dir,
   configDirectory,
-  variables,
-}: ReleaseInput): Promise<void> =>
+  connection,
+}: MigrationInput): Promise<void> =>
   runCommand(
     command,
     path.resolve(configDirectory, dir),
-    { ...process.env, ...variables },
-    `the release command of the Service "${address}" failed`,
+    { ...process.env, ...connection },
+    `the migration command of the database "${address}" failed`,
+    Object.values(connection),
   );
 
 /** Under `prisma dev`: runs the build command in the Service folder, then serves the start command, each as written. */

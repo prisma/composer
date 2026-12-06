@@ -15,10 +15,10 @@ import { blindCast } from '@internal/foundation/casts';
 import { currentApp, localTargetProviders } from '@internal/local-target';
 import * as Prisma from '@internal/lowering';
 import * as Layer from 'effect/Layer';
+import { DatabaseMigrationProvider } from '../database-migration-resource.ts';
 import { GeneratedParamProvider } from '../generated-param-resource.ts';
 import { OrmMigrationProvider } from '../orm-migration-resource.ts';
 import { PgWarmProvider } from '../pg-warm-resource.ts';
-import { ReleaseProvider } from '../release-resource.ts';
 import { S3CredentialsProvider } from '../s3-credentials-resource.ts';
 import { devAttach } from './attach.ts';
 import { devContainerDescriptor } from './container.ts';
@@ -48,7 +48,7 @@ export function localTargetDescriptor(): LocalTargetDescriptor {
           localTargetProviders(input),
           PgWarmProvider(),
           OrmMigrationProvider(),
-          ReleaseProvider(),
+          DatabaseMigrationProvider(),
           S3CredentialsProvider(),
           GeneratedParamProvider(),
           Prisma.ServiceKeyProvider(),

@@ -47,8 +47,10 @@ export interface DeclaredDatabase {
   readonly databaseId: Output.Output<string>;
   /** The direct connection string, once the database has been warmed. */
   readonly url: Output.Output<string>;
-  /** The pooled connection string. Only a template variable reads it, and the platform may not give one, so it is asked for only then. */
+  /** The pooled connection string. A template variable needs one, and the platform may not give one, so this fails only when it is read. */
   readonly pooledUrl: () => Output.Output<string>;
+  /** The pooled connection string, or `undefined` when the platform gives none. */
+  readonly pooledUrlIfAny: Output.Output<string | undefined>;
 }
 
 const databases: Declared<DeclaredDatabase> = new WeakMap();
@@ -78,17 +80,21 @@ export function postgresDatabase(input: {
       const warm = yield* PgWarm(resourceId(address, 'warmup'), { url }).pipe(
         fromLegacyId(legacyNodeResourceId(app, address, 'warm')),
       );
+      const pooledUrlIfAny = Output.map(conn.pooledConnectionString, (value) =>
+        value === undefined ? undefined : Redacted.value(value),
+      );
       return {
         databaseId: db.databaseId,
         url: warm.url,
+        pooledUrlIfAny,
         pooledUrl: () =>
-          Output.map(conn.pooledConnectionString, (value) => {
+          Output.map(pooledUrlIfAny, (value) => {
             if (value === undefined) {
               throw new Error(
                 `prisma-cloud: connection "${resourceId(address, 'connection')}" returned no pooled connection string.`,
               );
             }
-            return Redacted.value(value);
+            return value;
           }),
       };
     }),

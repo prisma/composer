@@ -18,7 +18,6 @@ import * as RealDevEmulators from '@internal/dev-emulators';
 import { field, secretString } from '@internal/foundation/arktype';
 import * as RealLocalTarget from '@internal/local-target';
 import * as RealPrismaAlchemy from '@internal/lowering';
-import type { CommandsBuildAdapter } from '@internal/lowering/compute';
 import * as Alchemy from 'alchemy';
 import { AdoptPolicy } from 'alchemy/AdoptPolicy';
 import * as RealOutput from 'alchemy/Output';
@@ -29,6 +28,7 @@ import * as Option from 'effect/Option';
 import * as Redacted from 'effect/Redacted';
 import { PRISMA_CLOUD_EXTENSION_ID, PrismaCloudContainer } from '../container.ts';
 import { serializeDevPreflightPayload } from '../control/preflight-payload.ts';
+import * as RealDatabaseMigration from '../database-migration-resource.ts';
 import type { ComputeProvisioned, ComputeSerialized } from '../descriptors/compute.ts';
 import { computeDescriptor } from '../descriptors/compute.ts';
 import type { S3StoreSerialized } from '../descriptors/s3-store.ts';
@@ -43,7 +43,6 @@ import {
 import * as RealGeneratedParam from '../generated-param-resource.ts';
 import * as RealOrmMigration from '../orm-migration-resource.ts';
 import * as RealPgWarm from '../pg-warm-resource.ts';
-import * as RealRelease from '../release-resource.ts';
 import * as RealS3Credentials from '../s3-credentials-resource.ts';
 import { resourceVariables } from '../template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
@@ -70,7 +69,7 @@ const recorded: {
   customDomain: Array<[string, unknown]>;
   generated: Array<[string, unknown]>;
   pnMigrate: Array<[string, unknown]>;
-  release: Array<[string, unknown]>;
+  migration: Array<[string, unknown]>;
   adoptPolicy: Array<[string, boolean | undefined]>;
   renamePolicy: Array<[string, readonly FormerId[] | undefined]>;
   appAfter: Array<[unknown, readonly unknown[]]>;
@@ -90,7 +89,7 @@ const recorded: {
   customDomain: [],
   generated: [],
   pnMigrate: [],
-  release: [],
+  migration: [],
   adoptPolicy: [],
   renamePolicy: [],
   appAfter: [],
@@ -318,13 +317,13 @@ mock.module('../orm-migration-resource.ts', () => ({
 }));
 
 // A real Alchemy Resource (needs the Stack service); stubbed so the lowering runs purely.
-mock.module('../release-resource.ts', () => ({
-  ...RealRelease,
-  Release: (id: string, props: unknown) => {
-    recorded.release.push([id, props]);
+mock.module('../database-migration-resource.ts', () => ({
+  ...RealDatabaseMigration,
+  DatabaseMigration: (id: string, props: unknown) => {
+    recorded.migration.push([id, props]);
     return Effect.succeed({});
   },
-  ReleaseProvider: () => ({ stub: 'release-provider' }),
+  DatabaseMigrationProvider: () => ({ stub: 'database-migration-provider' }),
 }));
 
 // The emulators hook, with no daemons and no record: it only reports the key it gives each node.
@@ -4457,73 +4456,75 @@ describe("prismaCloud().nodes['resource-variables'] — a template database's or
   });
 });
 
-describe("a template Service's release command", () => {
-  const releasedBuild: CommandsBuildAdapter = {
-    extension: PRISMA_CLOUD_EXTENSION_ID,
-    type: 'commands',
+describe("a database's migrate command", () => {
+  const migrated = rawPostgres({
+    name: 'database',
+    migrate: 'prisma db migrate --to production',
     dir: './api',
-    install: 'npm ci',
-    build: 'npm run build',
-    start: 'npm start',
-    release: 'npx prisma migrate deploy',
-  };
-  const api = compute({
-    name: 'api',
-    deps: {},
-    build: releasedBuild,
   });
   const graph = {
     root: { id: 'shop' },
-    nodes: [
-      { id: 'shop.api', node: api },
-      { id: 'shop.apiUrl', node: urlVariable({ id: 'apiUrl', name: 'API_URL', service: 'api' }) },
-    ],
+    nodes: [{ id: 'shop.database', node: migrated }],
     edges: [],
   };
   const ctx = (opts: Record<string, unknown>) =>
     ({
-      id: 'shop.apiUrl',
-      address: 'shop.apiUrl',
-      node: graph.nodes[1]?.node,
+      id: 'shop.database',
+      address: 'shop.database',
+      node: migrated,
       graph,
-      application: deployApplication(),
-      services: new Map([
-        [
-          'shop.api',
-          {
-            serviceId: 'api#cloud-id',
-            projectId: 'shop-project#cloud-id',
-            endpointDomain: 'https://api.example',
-          },
-        ],
-      ]),
+      application: {
+        projectId: 'shop-project#cloud-id',
+        branchId: undefined,
+        defaultBranchId: 'main#cloud-id',
+        branchless: false,
+      },
+      services: new Map(),
       opts,
     }) as unknown as LowerContext;
 
-  test('runs in the Service folder, with the template variables handed over in the process, not in its props', () => {
-    const before = recorded.release.length;
+  test('runs in its folder once the database exists, with the connection strings handed over in the process, not in its props', () => {
+    const before = recorded.migration.length;
 
     run<LoweredResult>(
-      resourceDescriptorOf(prismaCloud(), 'url-variable')(ctx({ configDirectory: '/app' })),
+      resourceDescriptorOf(prismaCloud(), 'raw-postgres')(ctx({ configDirectory: '/app' })),
     );
 
-    expect(recorded.release.slice(before)).toEqual([
+    expect(recorded.migration.slice(before)).toEqual([
       [
-        'shop.api.release',
+        'shop.database.migration',
         {
-          address: 'shop.api',
-          command: 'npx prisma migrate deploy',
+          address: 'shop.database',
+          command: 'prisma db migrate --to production',
           dir: './api',
           configDirectory: '/app',
-          variables: 'shop.api.release',
+          connection: 'shop.database.migration',
         },
       ],
     ]);
   });
 
+  test('a database with no migrate command declares no migration', () => {
+    const plain = rawPostgres({ name: 'database' });
+    const before = recorded.migration.length;
+
+    run<LoweredResult>(
+      resourceDescriptorOf(
+        prismaCloud(),
+        'raw-postgres',
+      )({
+        ...ctx({ configDirectory: '/app' }),
+        node: plain,
+        graph: { ...graph, nodes: [{ id: 'shop.database', node: plain }] },
+      } as unknown as LowerContext),
+    );
+
+    expect(recorded.migration.slice(before)).toEqual([]);
+  });
+
   test('is refused when the deploy was not given the folder of prisma.config.ts', () => {
     expect(() =>
-      run<LoweredResult>(resourceDescriptorOf(prismaCloud(), 'url-variable')(ctx({}))),
+      run<LoweredResult>(resourceDescriptorOf(prismaCloud(), 'raw-postgres')(ctx({}))),
     ).toThrow(/not given the folder of prisma.config.ts/);
   });
 });

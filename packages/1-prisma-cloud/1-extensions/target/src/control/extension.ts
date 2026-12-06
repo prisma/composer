@@ -23,6 +23,7 @@ import {
   PRISMA_CLOUD_EXTENSION_ID,
   prismaCloudContainerOf,
 } from '../container.ts';
+import { DatabaseMigrationProvider } from '../database-migration-resource.ts';
 import { bucketDescriptor } from '../descriptors/bucket.ts';
 import { computeDescriptor } from '../descriptors/compute.ts';
 import { postgresDescriptor } from '../descriptors/orm-postgres.ts';
@@ -47,7 +48,6 @@ import { OrmMigrationProvider } from '../orm-migration-resource.ts';
 import { PgWarmProvider } from '../pg-warm-resource.ts';
 import { type PrismaCloudPreflightInput, runPreflight } from '../preflight.ts';
 import { RESERVED_PROVIDER_PARAMS } from '../provider-params.ts';
-import { ReleaseProvider } from '../release-resource.ts';
 import { prismaCloudReporter } from '../reporting/reporter.ts';
 import { resourceId } from '../resource-ids.ts';
 import { S3CredentialsProvider } from '../s3-credentials-resource.ts';
@@ -334,7 +334,7 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
           Prisma.providers(credentials),
           PgWarmProvider(),
           OrmMigrationProvider(),
-          ReleaseProvider(),
+          DatabaseMigrationProvider(),
           S3CredentialsProvider(),
           GeneratedParamProvider(),
           Prisma.ServiceKeyProvider(),

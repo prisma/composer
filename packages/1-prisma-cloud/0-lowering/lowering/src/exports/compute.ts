@@ -3,9 +3,8 @@ export {
   assemble as assembleCommands,
   COMMANDS_BUILD_TYPE,
   type CommandsBuildAdapter,
-  isCommandsBuild,
-  type ReleaseInput,
-  runRelease,
+  type MigrationInput,
+  runMigration,
   serve as serveCommands,
 } from '../compute/commands-build.ts';
 export * from '../compute/deployment-edge.ts';
