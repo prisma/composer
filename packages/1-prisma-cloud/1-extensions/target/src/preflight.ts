@@ -338,27 +338,62 @@ function variableTakenError(
       placeholder +
       'Rename your variable, or delete it, then deploy again. To delete it:\n' +
       `${commands.map((command) => `  - ${command}`).join('\n')}\n` +
-      'Or rename the entry in prisma.config.ts: its variables start with its name in upper case.',
+      "Or rename the entry's key in prisma.config.ts, whose upper case starts its variables, and set its `id` to the old key so the entry keeps its Service, database or bucket.",
   );
 }
 
-function platformDatabaseError(
-  managed: readonly TemplateVariable[],
-  projectId: string,
-  branchId: string | undefined,
-  environment: string,
-): Error {
-  const names = managed.map(({ name }) => name);
-  const commands = names.flatMap((name) => deleteCommands(name, projectId, branchId, environment));
+function defaultDatabaseError(): Error {
   return new Error(
     'Deploy failed before any resource was created, changed or deleted. ' +
-      `Prisma Cloud set ${names.join(' and ')} on this project for a database it created with the project, and this app writes ${names.length === 1 ? 'that variable' : 'those variables'} for its own database. ` +
-      'That database may hold your data, and the deploy would point your Services at a new, empty one.\n\n' +
-      `To use the new database, keep any data you need from the old one, then delete ${names.length === 1 ? 'the variable' : 'both variables'} and deploy again:\n` +
-      `${commands.map((command) => `  - ${command}`).join('\n')}\n` +
-      "Or delete them in the Prisma Console, under the project's environment variables. " +
-      'To keep using the old database, rename the database entry in prisma.config.ts and point your code at its variables instead.',
+      'This project has a default database: Prisma Cloud created it with the project, in the Prisma Console or through the Management API. ' +
+      'An app written with simpleConfig() cannot yet list a default database in prisma.config.ts, so it cannot deploy into this project. ' +
+      'Composer will not work around it, because every way to do so would change the URLs of your Services or leave the data in that database behind. ' +
+      "This becomes possible when Prisma Cloud lets a config list a project's default database.",
   );
+}
+
+interface ProjectDatabase {
+  readonly isDefault: boolean;
+}
+
+interface DatabaseListResult {
+  readonly data?: {
+    readonly data: readonly ProjectDatabase[];
+    readonly pagination: { readonly nextCursor: string | null; readonly hasMore: boolean };
+  };
+  readonly error?: unknown;
+}
+
+/** Whether the project has a default database, the one Prisma Cloud creates with a project made in the Console or through the Management API. */
+async function hasDefaultDatabase(
+  client: ManagementApiClient,
+  projectId: string,
+): Promise<boolean> {
+  let found = false;
+  await drivePagesAsync(
+    `the databases of project "${projectId}"`,
+    async (cursor) => {
+      const res = blindCast<
+        DatabaseListResult,
+        'project the SDK list response to the one field preflight reads'
+      >(
+        await client.GET('/v1/projects/{projectId}/databases', {
+          params: { path: { projectId }, query: cursor === undefined ? {} : { cursor } },
+        }),
+      );
+      if (res.error !== undefined) {
+        throw new Error(
+          `Deploy failed before any resource was created, changed or deleted: listing the databases of project "${projectId}" failed: ${JSON.stringify(res.error)}`,
+        );
+      }
+      return res.data ?? { data: [], pagination: { nextCursor: null, hasMore: false } };
+    },
+    (data) => {
+      found = data.some((database) => database.isDefault);
+      return found;
+    },
+  );
+  return found;
 }
 
 function composerWroteVariableError(
@@ -428,11 +463,11 @@ export async function runPreflight(
   const client = composerClientOf(input.credentials) ?? deps?.client ?? (await managementClient());
   const pending = await pendingEnvKeyClashes(client, projectId, branchId, clashes);
   if (pending.length > 0) throw envKeyClashError(pending, projectId, branchId, input.environment);
-  const foreign = await foreignTemplateVariables(client, projectId, branchId, published);
-  const managed = foreign.filter(({ platform }) => platform).map(({ variable }) => variable);
-  if (managed.length > 0) {
-    throw platformDatabaseError(managed, projectId, branchId, input.environment);
+  if (published.length > 0 && (await hasDefaultDatabase(client, projectId))) {
+    throw defaultDatabaseError();
   }
+  const foreign = await foreignTemplateVariables(client, projectId, branchId, published);
+  if (foreign.some(({ platform }) => platform)) throw defaultDatabaseError();
   if (foreign.length > 0) {
     throw variableTakenError(
       foreign.map(({ variable }) => variable),
