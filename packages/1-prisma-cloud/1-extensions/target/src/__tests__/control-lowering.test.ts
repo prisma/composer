@@ -2,6 +2,7 @@ import { afterAll, describe, expect, mock, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as RealAlchemyPrisma from '@alchemy.run/prisma';
 import type { Contract } from '@internal/core';
 import type { ContainerInstance, NodeDescriptor } from '@internal/core/config';
@@ -4475,6 +4476,9 @@ describe("a database's migrate command", () => {
     defaultBranchId: 'main#cloud-id',
     branchless: false,
   });
+  const configDirectory = path.resolve('/app');
+  const codeModuleFolder = path.resolve('/repo/src');
+  const codeModule = pathToFileURL(path.join(codeModuleFolder, 'module.ts')).href;
   const templateDatabase = rawPostgresNode('database', {
     migrate: 'prisma db migrate --to production',
     dir: './api',
@@ -4483,7 +4487,7 @@ describe("a database's migrate command", () => {
     name: 'database',
     migrate: 'prisma db migrate --to production',
     dir: 'db',
-    module: 'file:///repo/src/module.ts',
+    module: codeModule,
   });
   const web = compute({
     name: 'web',
@@ -4515,7 +4519,7 @@ describe("a database's migrate command", () => {
         ],
       ]),
       lowered,
-      opts: { configDirectory: '/app' },
+      opts: { configDirectory },
     }) as unknown as LowerContext;
   const lowerDatabase = (node: unknown, graph: unknown, handle: unknown) =>
     run<LoweredResult>(
@@ -4560,7 +4564,7 @@ describe("a database's migrate command", () => {
         {
           address: 'shop.database',
           command: 'prisma db migrate --to production',
-          cwd: '/app/api',
+          cwd: path.join(configDirectory, 'api'),
           connection: 'shop.database.migrate',
         },
       ],
@@ -4577,7 +4581,9 @@ describe("a database's migrate command", () => {
 
     lowerDatabase(codeDatabase, graph, application());
 
-    expect(recorded.migration.slice(before)[0]?.[1]).toMatchObject({ cwd: '/repo/src/db' });
+    expect(recorded.migration.slice(before)[0]?.[1]).toMatchObject({
+      cwd: path.join(codeModuleFolder, 'db'),
+    });
   });
 
   test("a template app's Deployment waits for the migration of the database whose variables it reads", () => {

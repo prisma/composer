@@ -1,5 +1,28 @@
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runCommand } from './run-command.ts';
+
+/** The folder a `migrate` command runs in: `dir` against its authoring module, or against prisma.config.ts for a template database, which has none (ADR-0004). */
+export function migrateCommandFolder(
+  address: string,
+  props: Readonly<Record<string, unknown>>,
+  configDirectory: string | undefined,
+): string {
+  const { dir, module } = props;
+  if (
+    (dir !== undefined && typeof dir !== 'string') ||
+    (module !== undefined && typeof module !== 'string')
+  ) {
+    throw new Error(`${address}: its migrate folder and module must be text after Load.`);
+  }
+  if (module !== undefined) return path.resolve(path.dirname(fileURLToPath(module)), dir ?? '.');
+  if (configDirectory === undefined) {
+    throw new Error(
+      `${address}: its migrate command runs in a folder relative to prisma.config.ts, but this deploy was not given the folder of prisma.config.ts.`,
+    );
+  }
+  return path.resolve(configDirectory, dir ?? '.');
+}
 
 /** What a database's `migrate` command runs with. */
 export interface MigrateCommandInput {

@@ -1,7 +1,5 @@
-import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { LowerContext } from '@internal/core/deploy';
-import type { ProjectRegion } from '@internal/lowering';
+import { migrateCommandFolder, type ProjectRegion } from '@internal/lowering';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import { handOverConnection, MigrateCommand } from '../migrate-command-resource.ts';
@@ -9,28 +7,6 @@ import { resourceId } from '../resource-ids.ts';
 import { type Declared, once, postgresDatabase } from './declared-resources.ts';
 
 const migrations: Declared<Output.Output<unknown> | undefined> = new WeakMap();
-
-/** The folder a `migrate` command runs in: `dir` against its authoring module, or against prisma.config.ts for a template database, which has none (ADR-0004). */
-function commandFolder(
-  address: string,
-  props: Readonly<Record<string, unknown>>,
-  configDirectory: string | undefined,
-): string {
-  const { dir, module } = props;
-  if (
-    (dir !== undefined && typeof dir !== 'string') ||
-    (module !== undefined && typeof module !== 'string')
-  ) {
-    throw new Error(`${address}: its migrate folder and module must be text after Load.`);
-  }
-  if (module !== undefined) return path.resolve(path.dirname(fileURLToPath(module)), dir ?? '.');
-  if (configDirectory === undefined) {
-    throw new Error(
-      `${address}: its migrate command runs in a folder relative to prisma.config.ts, but this deploy was not given the folder of prisma.config.ts.`,
-    );
-  }
-  return path.resolve(configDirectory, dir ?? '.');
-}
 
 /**
  * The `migrate` command of the `raw-postgres` database at `address`, declared once per lowering
@@ -52,7 +28,7 @@ export function databaseMigration(
       if (typeof migrate !== 'string') {
         throw new Error(`${address}: its migrate command must be text after Load.`);
       }
-      const cwd = commandFolder(address, node.props, opts?.configDirectory);
+      const cwd = migrateCommandFolder(address, node.props, opts?.configDirectory);
       const database = yield* postgresDatabase({
         address,
         app: graph.root.id,
