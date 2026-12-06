@@ -222,7 +222,7 @@ function makeAppDir(
 }
 
 const fakeAssembler = async (node: ServiceNode) => ({
-  dir: path.join(path.dirname(fileURLToPath(node.build.module)), 'dist', 'bundle'),
+  dir: path.join(path.dirname(fileURLToPath(node.build.module ?? '')), 'dist', 'bundle'),
   entry: 'server.js',
 });
 

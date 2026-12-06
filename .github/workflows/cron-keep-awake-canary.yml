@@ -45,4 +45,4 @@ jobs:
           stack-name: cron-canary-ci-${{ github.run_id }}
           verify-command: bun "${{ github.workspace }}/scripts/cron-keep-awake-canary.ts"
           destroy-label: 'cron-canary '
-          sweep-prefixes: storefront-auth orm-demo hello canary streams-canary bucket resolver cron-canary
+          sweep-prefixes: storefront-auth orm-demo hello canary streams-canary bucket resolver cron-canary services

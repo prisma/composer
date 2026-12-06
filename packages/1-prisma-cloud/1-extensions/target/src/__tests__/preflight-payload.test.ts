@@ -34,12 +34,15 @@ const graph = () =>
     }),
   );
 
-/** A platform holding STRIPE_SECRET_KEY, last written at `updatedAt`, or no row when `updatedAt` is undefined. Its VALUE is never returned — the API returns none. */
+/** A platform holding only STRIPE_SECRET_KEY, last written at `updatedAt`, or no row when `updatedAt` is undefined. Its VALUE is never returned — the API returns none. */
 const fakePlatform = (updatedAt: string | undefined): ManagementApiClient =>
   ({
-    GET: async () => ({
+    GET: async (_path: string, init: { params: { query: { key?: string } } }) => ({
       data: {
-        data: updatedAt === undefined ? [] : [{ branchId: null, updatedAt }],
+        data:
+          updatedAt === undefined || init.params.query.key !== 'STRIPE_SECRET_KEY'
+            ? []
+            : [{ branchId: null, updatedAt }],
         pagination: { nextCursor: null, hasMore: false },
       },
       error: undefined,

@@ -53,8 +53,8 @@ function builtEntryGraph(entryFileName: string): string {
   return parts.join('\n');
 }
 
-describe('entry map: authoring + control + local-target + orm + testing, no other runtime entry', () => {
-  test("package.json exports '.', './connection', './control', './local-target', './orm', and './testing' (cron lives in @internal/cron)", () => {
+describe('entry map: authoring + control + local-target + orm + template-service + testing, no other runtime entry', () => {
+  test("package.json exports '.', './connection', './control', './local-target', './orm', './template-service' and './testing' (cron lives in @internal/cron)", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
     // `./package.json` is a conventional manifest export, not a code entry.
     const codeEntries = Object.keys(pkg.exports).filter((k) => k !== './package.json');
@@ -64,6 +64,7 @@ describe('entry map: authoring + control + local-target + orm + testing, no othe
       './control',
       './local-target',
       './orm',
+      './template-service',
       './testing',
     ]);
   });

@@ -271,11 +271,16 @@ interface Config {
 // adapter's own /control registry (ADR-0017), found by the (extension, type)
 // pair below — never a computed `${extension}/assemble` import — and never ships
 // in a bundle (§ Lowering, § Extension).
+//
+// A build written in prisma.config.ts itself (a template Service's `commands`
+// build) has no authoring module, so it carries no `module` or `entry`: its paths
+// resolve against the folder of prisma.config.ts, which `assemble` and `serve`
+// receive as `configDirectory` (ADR-0004, amended).
 interface BuildAdapter {
   readonly extension: string                   // the adapter's package name, e.g. "@prisma/composer/node" — baked in by node()/nextjs(); the registry key at deploy
-  readonly type: string                        // "node" · "nextjs" — the build descriptor's id within that extension's `nodes`
-  readonly module: string                      // the authoring module's import.meta.url — the anchor every other path resolves against
-  readonly entry: string                       // built runnable, resolved relative to dirname(module) (e.g. "../dist/server.js")
+  readonly type: string                        // "node" · "nextjs" · "commands" — the build descriptor's id within that extension's `nodes`
+  readonly module?: string                     // for a build written in an authoring module: its import.meta.url, the anchor every other path resolves against
+  readonly entry?: string                      // for a build written in an authoring module: built runnable, resolved relative to dirname(module) (e.g. "../dist/server.js")
 }
 
 // ——— Nodes ———
@@ -1188,6 +1193,8 @@ export default (opts: { module: string; appDir: string; entry: string }): Nextjs
 type Assembler =
   { assemble(input: AssembleInput): Promise<Bundle> }  // { build } → { dir, entry } — the shared contract, defined once in /deploy
 // No serviceDir/serviceModule input: the descriptor's own `module` is the anchor.
+// The one directory input is `configDirectory`, the folder of prisma.config.ts,
+// which anchors a build written in prisma.config.ts itself (ADR-0004, amended).
 ```
 
 `node`'s assembler is trivial: place the app's built entry and the framework's wrapper

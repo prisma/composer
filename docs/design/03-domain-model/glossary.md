@@ -53,6 +53,10 @@ inside. Lowers to a
 compute unit on the chosen deployment target — Prisma Compute on Prisma Cloud, or
 another target's equivalent (Alchemy calls it a Platform).
 
+### Template Service
+
+A Service written as commands in `prisma.config.ts`: `service({ install, build, start })` inside `simpleConfig()`, from `@prisma/composer-prisma-cloud/control`. "Simple" contrasts with a configuration that names an entry or an `appRoot()`, with Services written in code as `compute()` nodes. `service()` returns the template entry, not a Service node; `simpleConfig()` turns each entry into a `compute()` node with a `commands` build and the same address the Service would have in code: its provision id is the entry's key, or the entry's `id` when it sets one. The key always names its URL variable. A template Service is the user's own unmodified app: the deploy builds it from its commands, and it reads its peers' URLs from `<ENTRY>_URL` environment variables ([ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md)). Moving it to code means writing the root with `appRoot()` under the same ids. In code: `ServiceTemplate`, `simpleConfig()`, `COMMANDS_BUILD_TYPE`, and the `url-variable` node kind.
+
 ### Resource
 
 A **node that is not the app's own code**: either something a provider manages for the app, which the framework can create, update and delete, or a [value resource](#value-resource), which names a value the platform holds and which the framework lists and never creates, such as a platform variable node. Most managed Resources hold **state**, such as a database, a bucket or a cache. Surfaced as a typed **capability** (via an Alchemy Layer): the Resource exposes it as an interface, a Module depends on one, and the wire is valid iff the exposed interface satisfies the dependency. A Resource may expose nothing: a public URL offers a hostname to the internet, which is outside the graph, so no node can depend on it.
@@ -442,6 +446,8 @@ The abstract **Service** kind. The concrete constructor is target-provided —
 manifest): inspectable (the control plane reads its dependencies and exposed interfaces) and runnable (the runtime
 invokes it), but importing runs nothing. The Service body is opaque to the framework (a
 **black box**); the framework sees only its boundary.
+
+Not to be confused with `service()` from `@prisma/composer-prisma-cloud/control`, which declares a [template Service](#template-service) entry for `simpleConfig()` and returns no Service node.
 
 ### module
 

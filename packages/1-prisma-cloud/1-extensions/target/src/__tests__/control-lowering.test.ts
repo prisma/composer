@@ -43,6 +43,7 @@ import * as RealGeneratedParam from '../generated-param-resource.ts';
 import * as RealOrmMigration from '../orm-migration-resource.ts';
 import * as RealPgWarm from '../pg-warm-resource.ts';
 import * as RealS3Credentials from '../s3-credentials-resource.ts';
+import { urlVariable } from '../url-variable.ts';
 import { scopedFakes } from './scoped-fakes.ts';
 
 // Stub the provider layer AND alchemy/Output so the compute target's data
@@ -68,6 +69,7 @@ const recorded: {
   pnMigrate: Array<[string, unknown]>;
   adoptPolicy: Array<[string, boolean | undefined]>;
   renamePolicy: Array<[string, readonly FormerId[] | undefined]>;
+  appAfter: Array<[unknown, readonly unknown[]]>;
 } = {
   envVar: [],
   envVarProps: [],
@@ -86,6 +88,7 @@ const recorded: {
   pnMigrate: [],
   adoptPolicy: [],
   renamePolicy: [],
+  appAfter: [],
 };
 
 mock.module('alchemy/Output', () => ({
@@ -217,6 +220,7 @@ mock.module('@alchemy.run/prisma', () => ({
 // Taken before the mock below replaces it, for the tests that pack a real artifact.
 const realPackageComputeArtifact = RealPrismaAlchemy.packageComputeArtifact;
 
+const realAppAfter = RealPrismaAlchemy.appAfter;
 mock.module('@internal/lowering', () => ({
   ...RealPrismaAlchemy,
   providers: () => ({ stub: 'providers' }),
@@ -228,11 +232,23 @@ mock.module('@internal/lowering', () => ({
     recorded.serviceKey.push([id, props]);
     return recordingRenamePolicy(`ServiceKey ${id}`, Effect.succeed({ value: `key-for-${id}` }));
   },
+  appAfter: (...args: Parameters<typeof RealPrismaAlchemy.appAfter>) => {
+    recorded.appAfter.push([args[0], args[1]]);
+    return realAppAfter(...args);
+  },
   packageComputeArtifact: (opts: { id: string }) => {
     recorded.pkg.push([opts]);
     return { path: `/tmp/${opts.id}.tar.gz`, sha256: `sha-${opts.id}` };
   },
 }));
+
+/** A fresh application handle for a test that calls a service's deploy hook by hand: one per lowering, as the extension gives it. */
+const deployApplication = (): CloudApplication => ({
+  projectId: 'shop-project#cloud-id',
+  branchId: undefined,
+  defaultBranchId: undefined,
+  branchless: false,
+});
 
 /** The trigger members with their Redacted wrappers unwrapped, so assertions can name the plain values. Under the Output mocks every member is already a resolved Redacted value. */
 const unwrapTriggers = (triggers: Readonly<Record<string, unknown>>): Record<string, unknown> =>
@@ -1747,7 +1763,8 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+      application: deployApplication(),
       lowered: new Map(),
       opts: {},
     } as unknown as LowerContext;
@@ -1820,7 +1837,8 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+      application: deployApplication(),
       lowered: new Map(),
       opts: {},
     } as unknown as LowerContext;
@@ -1864,7 +1882,8 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.mailer',
       address: 'shop.mailer',
-      graph: { root: { id: 'shop' }, edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+      application: deployApplication(),
       lowered: new Map(),
       opts: {},
     } as unknown as LowerContext;
@@ -1908,7 +1927,8 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+      application: deployApplication(),
       lowered: new Map(),
       opts: {},
     } as unknown as LowerContext;
@@ -2060,7 +2080,8 @@ describe("prismaCloud().nodes['s3-store'] — the service descriptor with extend
     const ctx = {
       id: 'shop.store',
       address: 'shop.store',
-      graph: { root: { id: 'shop' }, edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+      application: deployApplication(),
       lowered: new Map(),
       opts: {},
     } as unknown as LowerContext;
@@ -3209,7 +3230,7 @@ describe('resource IDs are built from the full address, and each declares the ID
     recorded.renamePolicy.filter(([r]) => r === resource).at(-1)?.[1];
   const idsSince = (rows: ReadonlyArray<[string, unknown]>, before: number) =>
     rows.slice(before).map(([id]) => id);
-  const shopGraph = { root: { id: 'shop' }, edges: [] };
+  const shopGraph = { root: { id: 'shop' }, nodes: [], edges: [] };
 
   test('compute: the App and Deployment of a nested service', () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
@@ -3675,8 +3696,14 @@ describe('local dev: the emulators hook keys each node by its main resource ID',
 });
 
 afterAll(() => {
-  // Every resource declared anywhere in this file named exactly one former ID.
-  expect(recorded.renamePolicy.filter(([, former]) => former?.length !== 1)).toEqual([]);
+  // Every resource declared anywhere in this file named exactly one former ID, except a
+  // template Service's URL rows, which no earlier release wrote.
+  const urlRows = /^EnvironmentVariable \S+\.env\.(API_URL|COMPOSER__OWNS_API_URL)$/;
+  expect(
+    recorded.renamePolicy.filter(
+      ([resource, former]) => former?.length !== 1 && !urlRows.test(resource),
+    ),
+  ).toEqual([]);
   const declared = recorded.adoptPolicy.filter(([resource]) => !resource.startsWith('Connection '));
   const variables = declared
     .map(([resource]) => resource)
@@ -3687,8 +3714,10 @@ afterAll(() => {
     expect(variables.some((resource) => resource.endsWith(suffix))).toBe(true);
   }
   expect(
-    variables.filter((resource) => !/^EnvironmentVariable \S+\.env\.COMPOSER_/.test(resource)),
-  ).toEqual([]);
+    new Set(
+      variables.filter((resource) => !/^EnvironmentVariable \S+\.env\.COMPOSER_/.test(resource)),
+    ),
+  ).toEqual(new Set(['EnvironmentVariable shop.apiUrl.env.API_URL']));
   expect(declared.filter(([, adopt]) => adopt !== true)).toEqual([]);
 });
 
@@ -4003,6 +4032,7 @@ describe("a compute service's input document travels in its artifact", () => {
       node,
       graph: {
         root: { id: 'shop' },
+        nodes: [],
         inputBindings: [
           {
             serviceAddress: 'shop.web',
@@ -4166,5 +4196,135 @@ describe("a compute service's input document travels in its artifact", () => {
     });
     expect(pack('Shop').path).toBe(shop.path);
     expect(pack('Shop and more').path).not.toBe(shop.path);
+  });
+});
+
+describe("prismaCloud().nodes['url-variable'] — a template Service's URL in a project variable", () => {
+  const applicationHandle = () => ({
+    projectId: 'shop-project#cloud-id',
+    branchId: undefined,
+    defaultBranchId: undefined,
+    branchless: false,
+  });
+  const apiProvisioned = {
+    serviceId: 'api#cloud-id',
+    projectId: 'shop-project#cloud-id',
+    endpointDomain: 'https://api.example',
+  };
+  const graph = {
+    root: { id: 'shop' },
+    nodes: [
+      { id: 'shop.apiUrl', node: urlVariable({ id: 'apiUrl', name: 'API_URL', service: 'api' }) },
+    ],
+    edges: [],
+  };
+  const services = new Map([['shop.api', apiProvisioned]]);
+  const urlCtx = (application: unknown) =>
+    ({
+      id: 'shop.apiUrl',
+      address: 'shop.apiUrl',
+      node: graph.nodes[0]?.node,
+      graph,
+      application,
+      services,
+      opts: {},
+    }) as unknown as LowerContext;
+  const deployWeb = (application: unknown) =>
+    run<LoweredResult>(
+      serviceDescriptorOf(prismaCloud(), 'compute').deploy(
+        {
+          id: 'shop.web',
+          address: 'shop.web',
+          graph,
+          application,
+          services,
+          lowered: new Map(),
+          opts: {},
+        } as unknown as LowerContext,
+        {
+          serviceId: 'web#cloud-id',
+          projectId: 'shop-project#cloud-id',
+          endpointDomain: 'https://web.example',
+        },
+        { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
+        { environment: [], triggers: {}, platformVariables: [], port: 3000 },
+      ),
+    );
+
+  test("writes the sibling Service's URL, after a marker row that records Composer wrote it", () => {
+    const before = recorded.envVar.length;
+
+    run<LoweredResult>(
+      resourceDescriptorOf(prismaCloud(), 'url-variable')(urlCtx(applicationHandle())),
+    );
+
+    expect(recorded.envVar.slice(before)).toEqual([
+      [
+        'shop.apiUrl.env.COMPOSER__OWNS_API_URL',
+        expect.objectContaining({ key: 'COMPOSER__OWNS_API_URL', value: 'shop.api' }),
+      ],
+      [
+        'shop.apiUrl.env.API_URL',
+        expect.objectContaining({ key: 'API_URL', value: 'https://api.example' }),
+      ],
+    ]);
+  });
+
+  test('the URL row holds a full URL whether or not the platform reports a scheme', () => {
+    for (const [domain, expected] of [
+      ['https://api.example', 'https://api.example'],
+      ['https://api.example/', 'https://api.example'],
+      ['api.example', 'https://api.example'],
+      ['http://localhost:3266', 'http://localhost:3266'],
+    ]) {
+      const before = recorded.envVar.length;
+      run<LoweredResult>(
+        resourceDescriptorOf(
+          prismaCloud(),
+          'url-variable',
+        )({
+          ...urlCtx(applicationHandle()),
+          services: new Map([['shop.api', { ...apiProvisioned, endpointDomain: domain }]]),
+        } as LowerContext),
+      );
+      expect(recorded.envVar.slice(before)[1]).toEqual([
+        'shop.apiUrl.env.API_URL',
+        expect.objectContaining({ value: expected }),
+      ]);
+    }
+  });
+
+  test('a deployment that lowers before the URL variable still waits for its row and is replaced when its value changes', () => {
+    const before = recorded.deploy.length;
+    const appAfterCalls = recorded.appAfter.length;
+
+    deployWeb(applicationHandle());
+
+    const [[, props]] = recorded.deploy.slice(before) as [
+      [string, { triggers: Record<string, unknown> }],
+    ];
+    expect(Redacted.value(props.triggers['API_URL'] as Redacted.Redacted<string>)).toBe(
+      'https://api.example',
+    );
+    expect(recorded.appAfter.slice(appAfterCalls)).toEqual([
+      [
+        'web#cloud-id',
+        [{ environmentVariableId: 'shop.apiUrl.env.API_URL#cloud-id', key: 'API_URL' }],
+      ],
+    ]);
+  });
+
+  test('the rows are declared once per lowering, by whichever node asks first', () => {
+    const application = applicationHandle();
+    const before = recorded.envVar.length;
+
+    deployWeb(application);
+    run<LoweredResult>(resourceDescriptorOf(prismaCloud(), 'url-variable')(urlCtx(application)));
+    deployWeb(application);
+
+    expect(recorded.envVar.slice(before).map(([id]) => id)).toEqual([
+      'shop.apiUrl.env.COMPOSER__OWNS_API_URL',
+      'shop.apiUrl.env.API_URL',
+    ]);
   });
 });

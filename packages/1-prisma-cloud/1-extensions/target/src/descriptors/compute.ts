@@ -6,7 +6,6 @@ import { describeDocument, type PlatformMarkerUse } from '@internal/input-docume
 import { ARTIFACT_CONTENT_TYPE, appAfter, packageComputeArtifact } from '@internal/lowering';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
-import * as Redacted from 'effect/Redacted';
 import { configKey } from '../config-key.ts';
 import { preflightView } from '../control/preflight-payload.ts';
 import { GeneratedParam } from '../generated-param-resource.ts';
@@ -22,13 +21,17 @@ import {
 import { provisionedEdges } from '../provisioned-edges.ts';
 import { resourceId } from '../resource-ids.ts';
 import { encode, type InputDocumentRow, paramEntries, serializeInput } from '../serializer.ts';
+import { projectRows } from './project-rows.ts';
 import {
   asOwnRow,
   cloudApplicationOf,
+  type EnvRow,
+  endpointDomainOf,
+  envValue,
+  isServiceProvisioned,
   logicalIdProp,
   projectIdOf,
   type ResolvedCloudOptions,
-  type ServiceProvisionedAttributes,
   validatePlatformName,
   variableClassAndBranch,
 } from './shared.ts';
@@ -75,18 +78,6 @@ export interface ComputeSerialized {
   readonly input?: InputDocumentRow;
 }
 
-/**
- * Every env-var value goes to the platform wrapped in `Redacted`: the
- * Management API never reads a value back, so alchemy persists the desired one
- * in state to repair drift, and `Redacted` is what keeps it out of the
- * serialized state row. A value that is still an unresolved deploy-time
- * reference is wrapped inside the map, at the same point it becomes a string.
- */
-const envValue = (
-  value: string | Output.Output<string>,
-): Redacted.Redacted<string> | Output.Output<Redacted.Redacted<string>> =>
-  Output.isOutput(value) ? Output.map(value, Redacted.make) : Redacted.make(value);
-
 /** The value of a `serviceOrigin(target)` leaf: the target service's endpoint domain. */
 function originOf(
   services: ReadonlyMap<string, unknown> | undefined,
@@ -94,10 +85,10 @@ function originOf(
   consumer: string,
 ): Output.Output<string> {
   const provisioned = services?.get(target);
-  if (provisioned === undefined || !isComputeProvisioned(provisioned)) {
+  if (provisioned === undefined || !isServiceProvisioned(provisioned)) {
     const known =
       [...(services ?? [])]
-        .filter(([, value]) => isComputeProvisioned(value))
+        .filter(([, value]) => isServiceProvisioned(value))
         .map(([id]) => id)
         .join(', ') || '(none)';
     throw new Error(
@@ -110,32 +101,6 @@ function originOf(
     target,
     `cannot resolve serviceOrigin("${target}") for "${consumer}"`,
   );
-}
-
-export function endpointDomainOf(
-  provisioned: ServiceProvisionedAttributes,
-  address: string,
-  consequence?: string,
-): Output.Output<string> {
-  return Output.map(provisioned.endpointDomain, (domain) => {
-    if (domain === undefined) {
-      throw new Error(
-        `the App for "${address}" reported no endpoint domain${consequence === undefined ? '' : `: ${consequence}`}.`,
-      );
-    }
-    return domain;
-  });
-}
-
-function isComputeProvisioned(value: unknown): value is ComputeProvisioned {
-  return typeof value === 'object' && value !== null && 'endpointDomain' in value;
-}
-
-/** One environment row and its trigger member: the resource AND the value it writes, so a row cannot exist without joining the deployment's replacement triggers. */
-interface EnvRow {
-  readonly record: Prisma.EnvironmentVariable;
-  readonly key: string;
-  readonly value: Redacted.Redacted<string> | Output.Output<Redacted.Redacted<string>>;
 }
 
 const sortedMarkerNames = (markers: readonly PlatformMarkerUse[]): string[] =>
@@ -358,8 +323,9 @@ export function computeDescriptor(
         }),
       ),
 
-    deploy: ({ id, address, graph, lowered, preflight }, provisioned, artifact, serialized) =>
+    deploy: (ctx, provisioned, artifact, serialized) =>
       Effect.gen(function* () {
+        const { id, address, graph, lowered, preflight } = ctx;
         // Only to order this deployment after its producers are live; their values reach it through the rows and triggers.
         const producerOutputs = graph.edges
           .filter((edge) => edge.kind === 'dependency' && edge.to === id)
@@ -370,8 +336,10 @@ export function computeDescriptor(
         // collide with a row's own trigger member. The key name is historical:
         // under `prisma dev` the member holds an HMAC of the value, and
         // renaming it would redeploy every hosted deployment once.
+        const rows = yield* projectRows(ctx);
         const triggers = {
           ...serialized.triggers,
+          ...Object.fromEntries(rows.map((row) => [row.key, row.value])),
           ...Object.fromEntries(
             serialized.platformVariables.map((name) => [
               `${name}:updatedAt`,
@@ -383,7 +351,11 @@ export function computeDescriptor(
         const deployment = yield* Prisma.Deployment(resourceId(address, 'deployment'), {
           // `app` carries the ordering edges as well as the app id — see
           // `appAfter` for why it is the only prop that can.
-          app: appAfter(provisioned.serviceId, serialized.environment, producerOutputs),
+          app: appAfter(
+            provisioned.serviceId,
+            [...serialized.environment, ...rows.map((row) => row.record)],
+            producerOutputs,
+          ),
           artifactPath: artifact.path,
           // The artifact IS a gzipped tar (see @internal/lowering's packager);
           // upstream sends this as the upload's Content-Type and folds it into

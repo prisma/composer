@@ -2,6 +2,8 @@
 
 Superseded in part by [ADR-0047](ADR-0047-compute-assembly-preserves-safe-runtime-topology.md): assembly may trace the declared entry's runtime files and preserve symlinks whose targets remain inside the final bundle; it still never dereferences a link or guesses an entry.
 
+Amended on 2026-12-05 by [A build the author wrote out](#amendment-a-build-the-author-wrote-out): the framework runs a build when, and only when, the author wrote its commands in `prisma.config.ts`.
+
 ## Decision
 
 The framework never initiates or configures a user's build. The contract is:
@@ -148,6 +150,20 @@ declared location fails loudly — an error naming the resolved path and saying
   env-to-stash step without the service module) — rejected: `run`/`load`
   live on the node, and booting requires the node; the wrapper is the boot
   protocol, not an artifact of packaging.
+
+## Amendment: a build the author wrote out
+
+A template Service, declared with `service({ install, build, start })` in `simpleConfig()` (from `@prisma/composer-prisma-cloud/control`), is built by the deploy. Its build adapter, of type `commands`, hands the commands to the Compute SDK's `buildService`, which the prisma CLI's zero-configuration deploy also uses: it runs `install`, then `build`, in the Service folder, and writes a build output whose launcher runs `start`. Assembly then treats that output as it treats `node({ dir, entry })`'s built directory. Under `prisma dev` the adapter's `serve` runs `build` in the Service folder, and the dev server is `start`.
+
+The build writes into the Service folder: the Compute SDK puts its output and launcher in `.prisma/` there, and the author's `build` writes wherever it writes. That changes the consequence above that deploy never writes into the user's build output, for these Services only: it is the build the author wrote, run by the deploy. Assembly then copies the output into deploy-owned staging, as before.
+
+This is the opt-in invocation the first alternative below left open, and the boundary has not moved: the framework never works out a build or a start command. It runs `install`, `build` and `start` word for word, and all three are required, so the Compute SDK never chooses a package manager or an install command for a template Service. Choosing one belongs to the prisma CLI, before Composer is involved. A Service with nothing to install still writes a command, such as `bun install`.
+
+The Service folder (`dir`) is relative to `prisma.config.ts`, the file the author wrote it in. That is ADR-0004's rule applied to a file with no authoring module; ADR-0004 is amended to say so, and build adapters receive the folder as `configDirectory` on `AssembleInput` and `ServeInput`.
+
+Such a Service reads its peers' URLs from environment variables, a scoped exception to the principle that user code never touches the environment: see [ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md).
+
+What changes in the consequences above: `prisma deploy` has a build invocation for these Services only, with no convention, discovery or skip flag. Apps that build their own output deploy exactly as before.
 
 ## Related
 

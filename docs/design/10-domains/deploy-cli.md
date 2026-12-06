@@ -232,9 +232,7 @@ every node already carries:
 
 - **Nodes are pure data.** A node carries `extension` (the extension's package
   name) and `type` (its node ID within it); a build *descriptor* carries the
-  same pair plus its path fields (`{ extension, type, module, entry }` —
-  where the user's build puts its output, never how to produce it; `entry`
-  and any kind-specific path resolve relative to `dirname(module)`).
+  same pair plus its path fields. A build written in an authoring module carries `{ extension, type, module, entry }`: where the user's build puts its output, never how to produce it, with `entry` and any kind-specific path resolved relative to `dirname(module)`. A build written in `prisma.config.ts` itself, such as a template Service's `commands` build, has no `module`: its paths resolve against the folder of `prisma.config.ts`, which `assemble` and `serve` receive as `configDirectory` (ADR-0004).
 - **Registries route everything.** Services, resources, and build descriptors
   all resolve the same way: `extensions[x.extension].nodes[x.type]`. A
   community extension works with zero changes anywhere — the app imports its
@@ -318,7 +316,7 @@ them:
 
 ## Known limitations
 
-- **`destroy` requires built artifacts.** The `destroy` operation runs the same preparation as deploy, which assembles the built app — so the app must build before it can be torn down, and the destroy-path error says so. Alchemy's destroy plan never runs the stack program, so the bundles are not read. Skipping assembly on a destroy is an open follow-up.
+- **`destroy` requires an app that builds.** The `destroy` operation runs the same preparation as deploy, which assembles every service. For a template Service that runs its install and build commands. So the app must build before it can be torn down, and the destroy-path error says so. Alchemy's destroy plan never runs the stack program, so the bundles are not read. Skipping assembly on a destroy is an open follow-up.
 - **Native addons don't survive wrapper inlining.** A service module
   importing a package with native bindings (`.node` files — better-sqlite3,
   sharp, …) gets its JS inlined but not the binary, failing at boot rather
