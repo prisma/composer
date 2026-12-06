@@ -206,18 +206,18 @@ Every Service gets every Service's URL as a project variable named after the ent
 
 Composer marks each variable it writes with a second variable, `COMPOSER__OWNS_<NAME>`. Before it changes anything, the deploy checks that every variable it is about to write either does not exist yet or carries that mark. If the project already has an `API_URL` without the mark, the deploy stops, names the variable and prints the command that deletes it. Rename your variable, delete it, or rename the Service's key, with `id` set to the old key so the Service stays the same. The check runs before the deploy applies, so a variable created in between, or one you set after deleting Composer's while its mark stayed, is overwritten.
 
-To move to code later, write the root with `appRoot()` and provision each Service under the same id. The addresses stay the same, so each Service keeps its App and URL. Nothing writes the template variables any more, so the next deploy deletes them and their marks; read another Service's URL through a typed connection instead. A database or bucket entry moves the same way: provision `rawPostgres({ name: 'database' })` or `bucket({ name: 'uploads' })` under the entry's provision id, and it keeps the same database or bucket. `rawPostgres()` takes the same `migrate` and `dir`, and runs the command the same way. A `variable()` entry moves as it is: provision it in the root and pass its value to the services that read it. If your code reads one of them as a platform variable, for example `variable({ name: 'API_URL' })`, the deploy stops before it deletes it: deploy once without reading it, then set your own value, or delete both variables and set your own.
+To move to code later, write the root with `appRoot()` and provision each Service under the same id. The addresses stay the same, so each Service keeps its App and URL. Nothing writes the template variables any more, so the next deploy deletes them and their marks; read another Service's URL through a typed connection instead. A database or bucket entry moves the same way: provision `rawPostgres({ name: 'database' })` or `bucket({ name: 'uploads' })` under the entry's provision id, and it keeps the same database or bucket. `rawPostgres()` takes the same `migrate` and `dir`, and runs the command the same way, with `module: import.meta.url` naming the file `dir` is relative to, as for a build; a Service written in code waits for the migration only if it depends on the database. A `variable()` entry moves as it is: provision it in the root and pass its value to the services that read it. If your code reads one of them as a platform variable, for example `variable({ name: 'API_URL' })`, the deploy stops before it deletes it: deploy once without reading it, then set your own value, or delete both variables and set your own.
 
 ### Databases and buckets
 
 A template app can also have Prisma Postgres databases and buckets. Add them as entries beside the Services:
 
 ```ts
-import { bucket, prismaPostgres, service, simpleConfig } from '@prisma/composer-prisma-cloud/control';
+import { prismaPostgres, service, simpleConfig, storageBucket } from '@prisma/composer-prisma-cloud/control';
 
 simpleConfig('shop', {
   database: prismaPostgres({ migrate: 'npx prisma db migrate --to production --db "$DATABASE_URL"' }),
-  uploads: bucket(),
+  uploads: storageBucket(),
   api: service({ dir: './api', install: 'npm ci', build: 'npm run build', start: 'node dist/server.js' }),
 });
 ```
@@ -227,9 +227,9 @@ Every Service reads each entry's details from project variables named after the 
 | Entry | Variables |
 | --- | --- |
 | `prismaPostgres()` | `<KEY>_URL`, the direct connection string, and `<KEY>_URL_POOLED`, the pooled one. |
-| `bucket()` | `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`, for any S3 client. |
+| `storageBucket()` | `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`, for any S3 client. |
 
-A database keyed `database` writes `DATABASE_URL` and `DATABASE_URL_POOLED`, the names most code reads. Each environment gets its own database and bucket: a preview environment's start empty. Under `prisma dev` the variables point at the local Postgres and bucket emulators, and `DATABASE_URL_POOLED` equals `DATABASE_URL`. Both entries take `id`, as `service()` does: `orders: prismaPostgres({ id: 'database' })` keeps the database at `shop.database` and writes `ORDERS_URL`.
+A database keyed `database` writes `DATABASE_URL` and `DATABASE_URL_POOLED`, the names most code reads. Each environment gets its own database and bucket: a preview environment's start empty. Under `prisma dev` the variables point at the local Postgres and bucket emulators, and `DATABASE_URL_POOLED` equals `DATABASE_URL`. Both entries take `id`, as `service()` does: `orders: prismaPostgres({ id: 'database' })` keeps the database at `shop.database` and writes `ORDERS_URL`. The bucket entry is `storageBucket()`; `bucket()` from `@prisma/composer-prisma-cloud` is the node an app writes in code.
 
 `prismaPostgres()` takes:
 
@@ -239,7 +239,7 @@ A database keyed `database` writes `DATABASE_URL` and `DATABASE_URL_POOLED`, the
 | `dir` | The folder `migrate` runs in, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. |
 | `id` | The database's provision id. Defaults to the entry's key. |
 
-`migrate` runs on your machine, after the database exists and before any Service's new version, on every deploy. It gets your shell's environment with this database's connection strings over it, always as `DATABASE_URL` and `DATABASE_URL_POOLED`, whatever the entry's key: a database keyed `orders` gives its Services `ORDERS_URL`, but its migration sees `DATABASE_URL`. It must be safe to run again, and while it runs the previous version still serves, so a migration must work with that version's code too. A failing migration stops the deploy with the end of its output, the connection strings replaced by `<hidden>`, and the previous version keeps serving. The connection strings are not written to deploy state. Under `prisma dev` it runs when the session starts and each time `prisma dev` applies a change to `prisma.config.ts`.
+`migrate` runs on your machine, after the database exists and before the new version of any Service that reads the database, on every deploy; a template Service reads every template database. It gets your shell's environment with this database's connection strings over it, always as `DATABASE_URL` and `DATABASE_URL_POOLED`, whatever the entry's key: a database keyed `orders` gives its Services `ORDERS_URL`, but its migration sees `DATABASE_URL`. It must be safe to run again, and while it runs the previous version still serves, so a migration must work with that version's code too. A failing migration stops the deploy with its whole output, each connection string and the password inside it replaced by `<hidden>`, and the previous version keeps serving. The migration does not write the connection strings to deploy state; the variables Composer writes for the template are kept there until Prisma Cloud can hold a connection on its own. Under `prisma dev` it runs when the session starts and each time `prisma dev` applies a change to `prisma.config.ts`.
 
 With Prisma ORM 8, migrate to the ref of the environment: `prisma db migrate --to production --db "$DATABASE_URL"`. An app written in code can instead use the ORM's `postgres()` node, which runs the same migration through Composer and checks the contract before it does ([ADR-0022](../design/90-decisions/ADR-0022-data-deps-carry-a-prisma-orm-contract.md)). `migrate` runs whatever you write, including commands such as `prisma db push` that change a production database without a migration; Composer does not check it.
 

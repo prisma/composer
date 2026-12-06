@@ -165,6 +165,8 @@ Such a Service reads its peers' URLs from environment variables, a scoped except
 
 What changes in the consequences above: `prisma deploy` has a build invocation for these Services only, with no convention, discovery or skip flag. Apps that build their own output deploy exactly as before.
 
+A database's `migrate` command ([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)) is the second command the framework runs for the author, as written: in a template (`prismaPostgres({ migrate })`) or in code (`rawPostgres({ migrate })`). The framework works out no part of it either.
+
 ## Related
 
 - [`ADR-0004`](ADR-0004-paths-resolve-relative-to-the-authoring-file.md) —
