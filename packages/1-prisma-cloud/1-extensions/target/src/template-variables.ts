@@ -6,18 +6,11 @@ import { isUrlVariableNode, publishedServiceAddress, urlVariables } from './url-
 const RESOURCE_VARIABLES_NODE_TYPE = 'resource-variables';
 
 /** The value of a database's or bucket's variable, by what it holds. */
-export type ResourceOutput =
-  | 'url'
-  | 'pooledUrl'
-  | 'endpoint'
-  | 'bucket'
-  | 'accessKeyId'
-  | 'secretAccessKey';
+export type ResourceOutput = 'url' | 'pooledUrl' | 'bucket' | 'accessKeyId' | 'secretAccessKey';
 
 const RESOURCE_OUTPUTS: ReadonlySet<string> = new Set<ResourceOutput>([
   'url',
   'pooledUrl',
-  'endpoint',
   'bucket',
   'accessKeyId',
   'secretAccessKey',
@@ -45,7 +38,7 @@ export function resourceVariables(opts: {
 }
 
 /** A node that writes template variables: the project rows of `simpleConfig()`, which are not part of the application topology. */
-export function isTemplateVariablesNode(node: ResourceNode): boolean {
+export function writesTemplateVariables(node: ResourceNode): boolean {
   return (
     isUrlVariableNode(node) ||
     (node.extension === PRISMA_CLOUD_EXTENSION_ID && node.type === RESOURCE_VARIABLES_NODE_TYPE)

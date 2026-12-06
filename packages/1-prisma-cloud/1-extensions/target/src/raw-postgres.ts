@@ -18,24 +18,19 @@ export const rawPostgresContract: Contract<'raw-postgres', RawPostgresConfig> = 
   satisfies: (required: Contract<'raw-postgres', unknown>) => required.kind === 'raw-postgres',
 });
 
-/** How a database is migrated: a command the deploy runs, and the folder it runs in. */
+/** How a database is migrated. */
 export interface RawPostgresMigration {
-  /**
-   * A command `prisma deploy` runs on the deploying machine after the database exists and before
-   * any Service's new Version, on every deploy and whenever `prisma dev` converges. It gets the
-   * shell's environment with the database's connection strings over it, as `DATABASE_URL` and
-   * `DATABASE_URL_POOLED`. It must be safe to repeat. When it fails, the deploy stops and the
-   * running Versions keep serving. A value computed with `resolve()` is resolved at deploy.
-   */
+  /** Runs before any Service's new Version, with this database as `DATABASE_URL`; must be safe to repeat. */
   readonly migrate?: string | Value<string>;
-  /** The folder `migrate` runs in, relative to the folder of prisma.config.ts. Defaults to that folder. */
+  /** The folder `migrate` runs in, relative to `module`. */
   readonly dir?: string;
 }
 
-/** A `raw-postgres` node's props, which Load resolves. */
+/** A `raw-postgres` node's props, which Load resolves. `module` is absent for a template database, whose `dir` is relative to prisma.config.ts. */
 export type RawPostgresProps = {
   readonly migrate?: string | Value<string>;
   readonly dir?: string;
+  readonly module?: string;
 };
 
 /** Why `migration` cannot migrate a database, or `undefined` when it can. */
@@ -49,7 +44,7 @@ export function rawPostgresMigrationProblem(migration: RawPostgresMigration): st
     return '`migrate` must be the command that migrates the database, or a value that resolves to one.';
   }
   if (dir !== undefined && (typeof dir !== 'string' || dir.length === 0)) {
-    return '`dir` must name the folder `migrate` runs in, relative to prisma.config.ts.';
+    return '`dir` must name the folder `migrate` runs in.';
   }
   if (dir !== undefined && migrate === undefined) {
     return '`dir` is the folder `migrate` runs in, and there is no `migrate`.';
@@ -57,16 +52,41 @@ export function rawPostgresMigrationProblem(migration: RawPostgresMigration): st
   return undefined;
 }
 
+type RawPostgresNode = ResourceNode<
+  typeof rawPostgresContract,
+  Record<never, never>,
+  RawPostgresProps
+>;
+
+/** The `raw-postgres` node, for `rawPostgres()` and for a template database. */
+export function rawPostgresNode(
+  name: string,
+  { migrate, dir, module }: RawPostgresProps,
+): RawPostgresNode {
+  return resource({
+    name,
+    extension: '@prisma/composer-prisma-cloud',
+    provides: rawPostgresContract,
+    props: {
+      ...(migrate !== undefined ? { migrate } : {}),
+      ...(dir !== undefined ? { dir } : {}),
+      ...(module !== undefined ? { module } : {}),
+    },
+  });
+}
+
 /**
  * The one Postgres factory; the argument shape picks the role.
  *
- * `{ name, migrate?, dir? }` — the resource identity a module provisions: the
- * ONE place the database exists, providing `rawPostgresContract`. Return type
- * declared explicitly so nothing widens.
+ * `{ name }` — the resource identity a module provisions: the ONE place the
+ * database exists, providing `rawPostgresContract`. With `migrate`, `module`
+ * is the authoring module (`import.meta.url`), which `dir` is relative to.
  */
 export function rawPostgres(
-  opts: { name: string } & RawPostgresMigration,
-): ResourceNode<typeof rawPostgresContract, Record<never, never>, RawPostgresProps>;
+  opts:
+    | { readonly name: string }
+    | ({ readonly name: string; readonly module: string } & RawPostgresMigration),
+): RawPostgresNode;
 /**
  * `rawPostgres()` — a service's dependency on a Postgres. Its binding (what
  * `load()` returns) is the typed connection config `RawPostgresConfig` itself —
@@ -77,24 +97,18 @@ export function rawPostgres(
  */
 export function rawPostgres(): DependencyEnd<RawPostgresConfig, typeof rawPostgresContract>;
 export function rawPostgres(
-  opts?: { name: string } & RawPostgresMigration,
-):
-  | ResourceNode<typeof rawPostgresContract, Record<never, never>, RawPostgresProps>
-  | DependencyEnd<RawPostgresConfig, typeof rawPostgresContract> {
+  opts?: { readonly name: string; readonly module?: string } & RawPostgresMigration,
+): RawPostgresNode | DependencyEnd<RawPostgresConfig, typeof rawPostgresContract> {
   if (opts?.name !== undefined) {
+    const where = `rawPostgres(${JSON.stringify(opts.name)})`;
     const problem = rawPostgresMigrationProblem(opts);
-    if (problem !== undefined)
-      throw new Error(`rawPostgres(${JSON.stringify(opts.name)}): ${problem}`);
-    const { migrate, dir } = opts;
-    return resource({
-      name: opts.name,
-      extension: '@prisma/composer-prisma-cloud',
-      provides: rawPostgresContract,
-      props: {
-        ...(migrate !== undefined ? { migrate } : {}),
-        ...(dir !== undefined ? { dir } : {}),
-      },
-    });
+    if (problem !== undefined) throw new Error(`${where}: ${problem}`);
+    if (opts.migrate !== undefined && typeof opts.module !== 'string') {
+      throw new Error(
+        `${where}: \`migrate\` needs \`module: import.meta.url\`, the module its folder is relative to.`,
+      );
+    }
+    return rawPostgresNode(opts.name, opts);
   }
   return dependency({
     type: 'raw-postgres',

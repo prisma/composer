@@ -336,7 +336,7 @@ export function computeDescriptor(
         // collide with a row's own trigger member. The key name is historical:
         // under `prisma dev` the member holds an HMAC of the value, and
         // renaming it would redeploy every hosted deployment once.
-        const { rows, migrations } = yield* projectRows(ctx, o().region);
+        const rows = yield* projectRows(ctx, o().region);
         const triggers = {
           ...serialized.triggers,
           ...Object.fromEntries(rows.map((row) => [row.key, row.value])),
@@ -354,7 +354,11 @@ export function computeDescriptor(
           app: appAfter(
             provisioned.serviceId,
             [...serialized.environment, ...rows.map((row) => row.record)],
-            [...producerOutputs, ...migrations],
+            // A Deployment reads every template variable, so it consumes each database one holds.
+            [
+              ...producerOutputs,
+              ...rows.flatMap(({ migration }) => (migration === undefined ? [] : [migration])),
+            ],
           ),
           artifactPath: artifact.path,
           // The artifact IS a gzipped tar (see @internal/lowering's packager);

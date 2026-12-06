@@ -4,7 +4,7 @@ import type { NodeDescriptor } from '@internal/core/config';
 import type { Lowering } from '@internal/core/deploy';
 import * as Effect from 'effect/Effect';
 import { postgresDatabase } from './declared-resources.ts';
-import { databaseMigration } from './project-rows.ts';
+import { databaseMigration } from './migrate-command.ts';
 import type { ResolvedCloudOptions } from './shared.ts';
 
 /**

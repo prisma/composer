@@ -8,8 +8,8 @@ import { PRISMA_CLOUD_EXTENSION_ID } from '../extension-id.ts';
 import { isPlatformVariableNode, type PlatformVariableEntry } from '../platform-variable.ts';
 import {
   type RawPostgresMigration,
-  rawPostgres,
   rawPostgresMigrationProblem,
+  rawPostgresNode,
 } from '../raw-postgres.ts';
 import { type ResourceOutput, resourceVariables } from '../template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
@@ -116,7 +116,7 @@ function isServiceTemplate(value: unknown): value is ServiceTemplate {
 
 const RESOURCE_TEMPLATE: unique symbol = Symbol.for('prisma:prisma-cloud-resource-template');
 
-/** A Prisma Postgres database of `simpleConfig()`, and how the deploy migrates it. */
+/** A Prisma Postgres database of `simpleConfig()`. `dir` is relative to prisma.config.ts. */
 export interface PrismaPostgresOptions extends RawPostgresMigration {
   /** The database's provision id, which makes its address. Defaults to the entry's key. */
   readonly id?: string;
@@ -135,13 +135,7 @@ export type ResourceTemplate =
 
 const DATABASE_OPTION_NAMES: ReadonlySet<string> = new Set(['migrate', 'dir', 'id']);
 
-/**
- * A Prisma Postgres database of `simpleConfig()`. Every Service gets its direct connection string
- * as `<KEY>_URL` and its pooled one as `<KEY>_URL_POOLED`: `DATABASE_URL` and
- * `DATABASE_URL_POOLED` for an entry keyed `database`. `migrate` runs on every deploy before any
- * Service's new Version, and sees the database as `DATABASE_URL` and `DATABASE_URL_POOLED`
- * whatever the entry's key. Each preview environment gets its own database.
- */
+/** A Prisma Postgres database of `simpleConfig()`; every Service reads `<KEY>_URL` and `<KEY>_URL_POOLED`. */
 export function prismaPostgres(options: PrismaPostgresOptions = {}): ResourceTemplate {
   refuseUnknownOptions('prismaPostgres()', options, DATABASE_OPTION_NAMES);
   requireId('prismaPostgres()', options.id, 'database');
@@ -155,14 +149,10 @@ export function prismaPostgres(options: PrismaPostgresOptions = {}): ResourceTem
 
 const BUCKET_OPTION_NAMES: ReadonlySet<string> = new Set(['id']);
 
-/**
- * An object storage bucket of `simpleConfig()`. Every Service gets its S3 endpoint, bucket name
- * and read-write key as `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and
- * `<KEY>_SECRET_ACCESS_KEY`. Each preview environment gets its own.
- */
-export function bucket(options: BucketOptions = {}): ResourceTemplate {
-  refuseUnknownOptions('bucket()', options, BUCKET_OPTION_NAMES);
-  requireId('bucket()', options.id, 'bucket');
+/** A bucket of `simpleConfig()`; every Service reads `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`. */
+export function storageBucket(options: BucketOptions = {}): ResourceTemplate {
+  refuseUnknownOptions('storageBucket()', options, BUCKET_OPTION_NAMES);
+  requireId('storageBucket()', options.id, 'bucket');
   return Object.freeze({
     [RESOURCE_TEMPLATE]: 'bucket' as const,
     options: Object.freeze({ ...options }),
@@ -187,7 +177,7 @@ function resourceVariableNames(
   return kind === 'database'
     ? { [`${prefix}_URL`]: 'url', [`${prefix}_URL_POOLED`]: 'pooledUrl' }
     : {
-        [`${prefix}_ENDPOINT`]: 'endpoint',
+        [`${prefix}_ENDPOINT`]: 'url',
         [`${prefix}_BUCKET`]: 'bucket',
         [`${prefix}_ACCESS_KEY_ID`]: 'accessKeyId',
         [`${prefix}_SECRET_ACCESS_KEY`]: 'secretAccessKey',
@@ -202,11 +192,7 @@ const urlNodeId = (entry: string): string => `${entry}Url`;
 /** The provision id of the node that writes a database's or bucket's variables. */
 const resourceVariablesNodeId = (entry: string): string => `${entry}Variables`;
 
-/**
- * The input of a template Service: every variable the app declares, each required. The Service
- * reads them from its environment; declaring them as its input makes the deploy require them,
- * `prisma dev` give them to it, and a changed value redeploy it, as for a Service that reads one.
- */
+/** Every declared variable, required, so ADR-0064 treats a template Service as a reader of each. */
 function templateInput(names: readonly string[]): StandardSchemaV1<Record<string, unknown>> {
   return {
     '~standard': {
@@ -273,7 +259,7 @@ function planEntries(name: string, entries: TemplateEntries) {
       variable,
       `simpleConfig(): the variable ${variable} of "${entry}"`,
       'API_URL',
-      { templateVariable: database },
+      { mayBeDatabaseUrl: database },
     );
     const taken = byVariable.get(variable);
     if (taken !== undefined) {
@@ -346,7 +332,7 @@ function planEntries(name: string, entries: TemplateEntries) {
       planned.push({ entry, id: entry, owner: `the variable of entry "${entry}"` });
     } else {
       throw new Error(
-        `simpleConfig("${name}"): entry "${entry}" is not a template entry. Write it as service({ install, build, start }), prismaPostgres(), bucket(), variable() or variable.secret().`,
+        `simpleConfig("${name}"): entry "${entry}" is not a template entry. Write it as service({ install, build, start }), prismaPostgres(), storageBucket(), variable() or variable.secret().`,
       );
     }
   }
@@ -386,8 +372,7 @@ export function simpleConfig(
         if (template[RESOURCE_TEMPLATE] === 'database') {
           const { migrate, dir } = template.options;
           provision(
-            rawPostgres({
-              name: id,
+            rawPostgresNode(id, {
               ...(migrate !== undefined ? { migrate } : {}),
               ...(dir !== undefined ? { dir } : {}),
             }),

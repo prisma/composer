@@ -23,7 +23,6 @@ import {
   PRISMA_CLOUD_EXTENSION_ID,
   prismaCloudContainerOf,
 } from '../container.ts';
-import { DatabaseMigrationProvider } from '../database-migration-resource.ts';
 import { bucketDescriptor } from '../descriptors/bucket.ts';
 import { computeDescriptor } from '../descriptors/compute.ts';
 import { postgresDescriptor } from '../descriptors/orm-postgres.ts';
@@ -43,6 +42,7 @@ import { templateVariablesDescriptor } from '../descriptors/template-variables.t
 import { GeneratedParamProvider } from '../generated-param-resource.ts';
 import { checkGraph } from '../graph-check.ts';
 import { fromLegacyId, legacyServiceKeyId, legacyStreamsKeyId } from '../legacy-resource-ids.ts';
+import { MigrateCommandProvider } from '../migrate-command-resource.ts';
 import { SELF_ORIGIN } from '../origin-key.ts';
 import { OrmMigrationProvider } from '../orm-migration-resource.ts';
 import { PgWarmProvider } from '../pg-warm-resource.ts';
@@ -334,7 +334,7 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
           Prisma.providers(credentials),
           PgWarmProvider(),
           OrmMigrationProvider(),
-          DatabaseMigrationProvider(),
+          MigrateCommandProvider(),
           S3CredentialsProvider(),
           GeneratedParamProvider(),
           Prisma.ServiceKeyProvider(),

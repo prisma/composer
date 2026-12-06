@@ -2,14 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { appRoot, Load, resolve } from '@internal/core';
 import { composeApplicationTopology } from '@internal/lowering/builds';
 import {
-  bucket,
   prismaPostgres,
   service,
   simpleConfig,
+  storageBucket,
   variable,
 } from '../control/simple-config.ts';
 import { bucket as codeBucket, compute, rawPostgres } from '../exports/index.ts';
-import { isTemplateVariablesNode, templateVariables } from '../template-variables.ts';
+import { templateVariables, writesTemplateVariables } from '../template-variables.ts';
 import { isUrlVariableNode, urlVariables } from '../url-variable.ts';
 
 const commands = { install: 'npm ci', build: 'npm run build', start: 'node server.js' };
@@ -87,7 +87,7 @@ describe('simpleConfig() databases and buckets', () => {
     loadApp(
       simpleConfig('shop', {
         database: prismaPostgres(),
-        uploads: bucket(),
+        uploads: storageBucket(),
         api: service({ ...commands, dir: 'api' }),
       }),
     );
@@ -99,7 +99,7 @@ describe('simpleConfig() databases and buckets', () => {
       ['API_URL', 'shop.api', 'endpoint-url'],
       ['DATABASE_URL', 'shop.database', 'url'],
       ['DATABASE_URL_POOLED', 'shop.database', 'pooledUrl'],
-      ['UPLOADS_ENDPOINT', 'shop.uploads', 'endpoint'],
+      ['UPLOADS_ENDPOINT', 'shop.uploads', 'url'],
       ['UPLOADS_BUCKET', 'shop.uploads', 'bucket'],
       ['UPLOADS_ACCESS_KEY_ID', 'shop.uploads', 'accessKeyId'],
       ['UPLOADS_SECRET_ACCESS_KEY', 'shop.uploads', 'secretAccessKey'],
@@ -115,7 +115,7 @@ describe('simpleConfig() databases and buckets', () => {
     );
     const resources = (graph: ReturnType<typeof Load>) =>
       graph.nodes.flatMap(({ id, node }) =>
-        node.kind === 'resource' && !isTemplateVariablesNode(node) ? [[id, node.type]] : [],
+        node.kind === 'resource' && !writesTemplateVariables(node) ? [[id, node.type]] : [],
       );
 
     expect(resources(app())).toEqual(resources(code));
@@ -166,7 +166,7 @@ describe('simpleConfig() databases and buckets', () => {
     const graph = loadApp(
       simpleConfig('shop', {
         orders: prismaPostgres({ id: 'database' }),
-        files: bucket({ id: 'uploads' }),
+        files: storageBucket({ id: 'uploads' }),
         api: service(commands),
       }),
     );
@@ -188,7 +188,7 @@ describe('simpleConfig() databases and buckets', () => {
   test('renaming a resource entry that keeps its id keeps the resource', () => {
     const resources = (config: ReturnType<typeof simpleConfig>) =>
       loadApp(config).nodes.flatMap(({ id, node }) =>
-        node.kind === 'resource' && !isTemplateVariablesNode(node) ? [id] : [],
+        node.kind === 'resource' && !writesTemplateVariables(node) ? [id] : [],
       );
 
     expect(
@@ -204,7 +204,9 @@ describe('simpleConfig() databases and buckets', () => {
   });
 
   test('refuses an id that cannot be a provision id, and an option it does not have', () => {
-    expect(() => bucket({ id: 'up-loads' })).toThrow(/bucket\(\) `id` "up-loads" can't be used/);
+    expect(() => storageBucket({ id: 'up-loads' })).toThrow(
+      /storageBucket\(\) `id` "up-loads" can't be used/,
+    );
     expect(() => prismaPostgres({ name: 'x' } as never)).toThrow(
       /prismaPostgres\(\) has no option `name`/,
     );
@@ -369,7 +371,7 @@ describe('simpleConfig()', () => {
     );
   });
 
-  test('refuses an entry that is not a service(), prismaPostgres() or bucket()', () => {
+  test('refuses an entry that is not a service(), prismaPostgres() or storageBucket()', () => {
     expect(() => simpleConfig('shop', { web: service(commands), api: commands as never })).toThrow(
       /entry "api" is not a template entry/,
     );

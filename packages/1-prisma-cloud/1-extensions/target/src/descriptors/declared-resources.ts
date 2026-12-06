@@ -1,8 +1,4 @@
-/**
- * The resources of a `raw-postgres` or bucket node, declared once per lowering. The node's own
- * descriptor and the template variables that hold its details (ADR-0069) both ask for them, in
- * whichever order core lowers the nodes, and get the same handles.
- */
+/** A database's and a bucket's resources, declared once per lowering, whichever node asks first. */
 
 import * as Prisma from '@alchemy.run/prisma';
 import type { ProjectRegion } from '@internal/lowering';
@@ -22,10 +18,10 @@ import {
   validatePlatformName,
 } from './shared.ts';
 
-type Declared<A> = WeakMap<CloudApplication, Map<string, A>>;
+export type Declared<A> = WeakMap<CloudApplication, Map<string, A>>;
 
 /** Runs `declare` the first time a lowering asks for `address`, and gives back its handles after that. The application hook runs once per lowering, so its handle keys one lowering. */
-function once<A>(
+export function once<A>(
   declared: Declared<A>,
   application: unknown,
   address: string,
@@ -47,10 +43,8 @@ export interface DeclaredDatabase {
   readonly databaseId: Output.Output<string>;
   /** The direct connection string, once the database has been warmed. */
   readonly url: Output.Output<string>;
-  /** The pooled connection string. A template variable needs one, and the platform may not give one, so this fails only when it is read. */
-  readonly pooledUrl: () => Output.Output<string>;
   /** The pooled connection string, or `undefined` when the platform gives none. */
-  readonly pooledUrlIfAny: Output.Output<string | undefined>;
+  readonly pooledUrl: Output.Output<string | undefined>;
 }
 
 const databases: Declared<DeclaredDatabase> = new WeakMap();
@@ -80,22 +74,12 @@ export function postgresDatabase(input: {
       const warm = yield* PgWarm(resourceId(address, 'warmup'), { url }).pipe(
         fromLegacyId(legacyNodeResourceId(app, address, 'warm')),
       );
-      const pooledUrlIfAny = Output.map(conn.pooledConnectionString, (value) =>
-        value === undefined ? undefined : Redacted.value(value),
-      );
       return {
         databaseId: db.databaseId,
         url: warm.url,
-        pooledUrlIfAny,
-        pooledUrl: () =>
-          Output.map(pooledUrlIfAny, (value) => {
-            if (value === undefined) {
-              throw new Error(
-                `prisma-cloud: connection "${resourceId(address, 'connection')}" returned no pooled connection string.`,
-              );
-            }
-            return value;
-          }),
+        pooledUrl: Output.map(conn.pooledConnectionString, (value) =>
+          value === undefined ? undefined : Redacted.value(value),
+        ),
       };
     }),
   );

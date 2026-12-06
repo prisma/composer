@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { assemble, type CommandsBuildAdapter, runMigration, serve } from '../commands-build.ts';
+import { assemble, type CommandsBuildAdapter, serve } from '../commands-build.ts';
 
 const tmpDirs: string[] = [];
 
@@ -169,52 +169,5 @@ describe('serve a Service under prisma dev', () => {
         address: 'shop.api',
       }),
     ).rejects.toThrow(/"shop\.api" did not build[\s\S]*exited with code 4[\s\S]*broken-dev-build/);
-  });
-});
-
-describe("run a database's migrate command", () => {
-  const connection = {
-    DATABASE_URL: 'postgres://user:direct-secret@db.example/app',
-    DATABASE_URL_POOLED: 'postgres://user:pooled-secret@pool.example/app',
-  };
-
-  test('runs in its folder with the shell environment and the connection strings over it', async () => {
-    const { configDirectory } = makeApp();
-    process.env['MIGRATION_TEST_SHELL'] = 'from-shell';
-    process.env['DATABASE_URL'] = 'postgres://shell/ignored';
-    try {
-      await runMigration({
-        address: 'shop.database',
-        command:
-          'printf "%s\\n%s\\n%s\\n" "$MIGRATION_TEST_SHELL" "$DATABASE_URL" "$DATABASE_URL_POOLED" > seen.txt',
-        dir: 'api',
-        configDirectory,
-        connection,
-      });
-    } finally {
-      delete process.env['MIGRATION_TEST_SHELL'];
-      delete process.env['DATABASE_URL'];
-    }
-
-    expect(fs.readFileSync(path.join(configDirectory, 'api', 'seen.txt'), 'utf8')).toBe(
-      `from-shell\n${connection.DATABASE_URL}\n${connection.DATABASE_URL_POOLED}\n`,
-    );
-  });
-
-  test('a failing command fails with its output, the connection strings hidden, naming the database', async () => {
-    const { configDirectory } = makeApp();
-
-    const failure = runMigration({
-      address: 'shop.database',
-      command: 'echo "cannot reach $DATABASE_URL or $DATABASE_URL_POOLED" >&2; exit 4',
-      dir: '.',
-      configDirectory,
-      connection,
-    });
-
-    await expect(failure).rejects.toThrow(
-      /migration command of the database "shop\.database" failed[\s\S]*exited with code 4[\s\S]*cannot reach <hidden> or <hidden>/,
-    );
-    await expect(failure).rejects.not.toThrow(/secret/);
   });
 });

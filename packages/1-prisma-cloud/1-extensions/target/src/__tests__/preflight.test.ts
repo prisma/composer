@@ -13,7 +13,7 @@ import type { ManagementApiClient } from '@internal/lowering';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type } from 'arktype';
 import { PrismaCloudContainer } from '../container.ts';
-import { bucket, prismaPostgres, service, simpleConfig } from '../control/simple-config.ts';
+import { prismaPostgres, service, simpleConfig, storageBucket } from '../control/simple-config.ts';
 import { compute } from '../exports/index.ts';
 import { generatedParam } from '../param.ts';
 import { variable } from '../platform-variable.ts';
@@ -1389,7 +1389,7 @@ describe("runPreflight — a template database's and bucket's variables", () => 
   const shopGraph = () => {
     const { app } = simpleConfig('shop', {
       database: prismaPostgres(),
-      uploads: bucket(),
+      uploads: storageBucket(),
       api: service({ install: 'npm ci', build: 'npm run build', start: 'node server.js' }),
     });
     if (app === undefined) throw new Error('simpleConfig() returned no app');
