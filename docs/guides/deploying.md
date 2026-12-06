@@ -183,6 +183,8 @@ export default definePrismaConfig({
 
 `simpleConfig(name, services)` writes the whole `composer` section: an app root named `name` with one Service per entry, the `prismaCloud()` extension and `prismaState()`. Each entry's key is its Service's name, so `api` above is `shop.api`, the same address as a Service provisioned in code with `provision(api, { id: 'api' })`. An entry name is letters and digits, starting with a letter: it is the Service's provision id, which takes only letters and digits, and its URL variable must start with a letter. An entry cannot be named after another entry followed by `Url` (`apiUrl` beside `api`), because Composer gives that name to the node that writes the URL variable.
 
+An entry can set its provision id with `id`, as `provision(node, { id })` does in code. The key then names only the URL variable. So `backend: service({ id: 'api', ... })` keeps the Service at `shop.api`, with the same App and URL, and writes `BACKEND_URL`. Renaming a key that sets `id` changes only the variable. Two entries whose Services would have the same provision id are refused when the config loads.
+
 `service()` takes:
 
 | Option | Meaning |
@@ -190,6 +192,7 @@ export default definePrismaConfig({
 | `build` | Required. The command that builds the Service. |
 | `start` | Required. The command that starts the built Service. It runs in a shell, so `$PORT` expands, and it must listen on the port in `PORT`. On Compute the shell is Bun's, and `node` runs Bun. |
 | `install` | Required. The command that installs dependencies before the build, such as `npm ci`. A Service with nothing to install still needs one, such as `bun install`. |
+| `id` | The Service's provision id, letters and digits only. Defaults to the entry's key. |
 | `dir` | The Service folder, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. |
 | `port` | The port the Service listens on. Defaults to 3000. |
 
@@ -201,7 +204,7 @@ Under `prisma dev`, each Service's `build` runs in its folder when the session s
 
 Every Service gets every Service's URL as a project variable named after the entry: the entry in upper case, followed by `_URL`. Above, both Services read `API_URL` and `WEB_URL`. An entry whose variable Prisma Cloud or Composer reserves (`database` would write `DATABASE_URL`), or two entries that would write the same variable, are refused when the config loads. Adding or removing a Service redeploys every Service, because each one receives every URL.
 
-Composer marks each URL variable it writes with a second variable, `COMPOSER__OWNS_<NAME>`. Before it changes anything, the deploy checks that every URL variable it is about to write either does not exist yet or carries that mark. If the project already has an `API_URL` without the mark, the deploy stops, names the variable and prints the command that deletes it. Rename your variable, delete it, or rename the Service. The check runs before the deploy applies, so a variable created in between, or one you set after deleting Composer's while its mark stayed, is overwritten.
+Composer marks each URL variable it writes with a second variable, `COMPOSER__OWNS_<NAME>`. Before it changes anything, the deploy checks that every URL variable it is about to write either does not exist yet or carries that mark. If the project already has an `API_URL` without the mark, the deploy stops, names the variable and prints the command that deletes it. Rename your variable, delete it, or rename the Service's key, with `id` set to the old key so the Service stays the same. The check runs before the deploy applies, so a variable created in between, or one you set after deleting Composer's while its mark stayed, is overwritten.
 
 To move to code later, write the root with `appRoot()` and provision each Service under the same id. The addresses stay the same, so each Service keeps its App and URL. Nothing writes the `_URL` variables any more, so the next deploy deletes them and their marks; read another Service's URL through a typed connection instead. If your code reads one of them as a platform variable, for example `variable({ name: 'API_URL' })`, the deploy stops before it deletes it: deploy once without reading it, then set your own value, or delete both variables and set your own.
 

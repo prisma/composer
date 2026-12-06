@@ -58,6 +58,12 @@ describe('service()', () => {
     expect(() => service({ ...commands, install: '' })).toThrow(/needs `install`/);
   });
 
+  test('refuses an id that cannot be a provision id', () => {
+    expect(() => service({ ...commands, id: 'api-v2' })).toThrow(
+      /service\(\) `id` "api-v2" can't be used\. It is the Service's provision id, which takes only letters and digits/,
+    );
+  });
+
   test('refuses an option it does not have', () => {
     expect(() => service({ ...commands, root: 'api' } as never)).toThrow(
       /service\(\) has no option `root`/,
@@ -114,6 +120,46 @@ describe('simpleConfig()', () => {
     );
   });
 
+  test("an entry's id is its Service's address, and its key still names the URL variable", () => {
+    const graph = loadApp(
+      simpleConfig('shop', { backend: service({ ...commands, id: 'api', port: 8080 }) }),
+    );
+
+    expect(graph.nodes.filter((entry) => entry.node.kind === 'service').map((e) => e.id)).toEqual([
+      'shop.api',
+    ]);
+    expect(graph.params).toEqual([{ serviceAddress: 'shop.api', slot: 'port', binding: 8080 }]);
+    expect(urlVariables(graph)).toEqual([
+      { address: 'shop.backendUrl', name: 'BACKEND_URL', service: 'shop.api' },
+    ]);
+  });
+
+  test('renaming a key that keeps its id keeps the Service and changes only its URL variable', () => {
+    const before = loadApp(simpleConfig('shop', { api: service(commands) }));
+    const after = loadApp(simpleConfig('shop', { backend: service({ ...commands, id: 'api' }) }));
+
+    expect(composeApplicationTopology(after, isUrlVariableNode)).toEqual(
+      composeApplicationTopology(before, isUrlVariableNode),
+    );
+    expect(urlVariables(before)).toEqual([
+      { address: 'shop.apiUrl', name: 'API_URL', service: 'shop.api' },
+    ]);
+    expect(urlVariables(after)).toEqual([
+      { address: 'shop.backendUrl', name: 'BACKEND_URL', service: 'shop.api' },
+    ]);
+  });
+
+  test('refuses two entries whose Services would have the same provision id', () => {
+    expect(() =>
+      simpleConfig('shop', {
+        api: service(commands),
+        backend: service({ ...commands, id: 'api' }),
+      }),
+    ).toThrow(
+      /the Service of entry "api" and the Service of entry "backend" would both have the provision id "api"/,
+    );
+  });
+
   test('a template app sends the application topology of the same app written in code', () => {
     const template = loadApp(
       simpleConfig('shop', { api: service(commands), web: service(commands) }),
@@ -144,7 +190,7 @@ describe('simpleConfig()', () => {
 
   test('refuses an entry name that cannot be a provision id, or that starts with a digit', () => {
     expect(() => simpleConfig('shop', { 'api-v2': service(commands) })).toThrow(
-      /the entry name "api-v2" can't be used\. An entry name is the Service's provision id, which takes only letters and digits/,
+      /the entry name "api-v2" can't be used\. An entry name takes only letters and digits, because it is the Service's provision id unless the entry sets `id`/,
     );
     expect(() => simpleConfig('shop', { '2api': service(commands) })).toThrow(
       /the entry name "2api" can't be used.*its URL variable \(API_URL for api\) must/,
@@ -154,7 +200,17 @@ describe('simpleConfig()', () => {
   test("refuses an entry that takes the name of another entry's URL variable node", () => {
     expect(() =>
       simpleConfig('shop', { api: service(commands), apiUrl: service(commands) }),
-    ).toThrow(/the entry "apiUrl" takes the name Composer gives the URL variable of "api"/);
+    ).toThrow(
+      /the Service of entry "apiUrl" and the node that writes the URL variable of entry "api" would both have the provision id "apiUrl"/,
+    );
+  });
+
+  test("refuses an id that takes the name of an entry's URL variable node", () => {
+    expect(() =>
+      simpleConfig('shop', { api: service(commands), web: service({ ...commands, id: 'apiUrl' }) }),
+    ).toThrow(
+      /the Service of entry "web" and the node that writes the URL variable of entry "api" would both have the provision id "apiUrl"/,
+    );
   });
 
   test('refuses an entry that is not a service()', () => {

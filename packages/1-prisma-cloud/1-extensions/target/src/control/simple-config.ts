@@ -15,6 +15,8 @@ export interface ServiceOptions {
   readonly start: string;
   /** The command that installs the Service's dependencies before the build. */
   readonly install: string;
+  /** The Service's provision id, which makes its address. Defaults to the entry's key. */
+  readonly id?: string;
   /** The Service folder, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. */
   readonly dir?: string;
   /** The port the Service listens on. Defaults to 3000. */
@@ -29,7 +31,14 @@ export interface ServiceTemplate {
   readonly options: ServiceOptions;
 }
 
-const OPTION_NAMES: ReadonlySet<string> = new Set(['build', 'start', 'install', 'dir', 'port']);
+const OPTION_NAMES: ReadonlySet<string> = new Set([
+  'build',
+  'start',
+  'install',
+  'id',
+  'dir',
+  'port',
+]);
 
 const COMMANDS = {
   install: "installs the Service's dependencies",
@@ -45,6 +54,8 @@ function requireCommand(options: ServiceOptions, field: keyof typeof COMMANDS): 
   );
 }
 
+const PROVISION_ID = /^[A-Za-z0-9]+$/;
+
 /** A Service of `simpleConfig()`, built and started by the commands written here. */
 export function service(options: ServiceOptions): ServiceTemplate {
   for (const name of Object.keys(options)) {
@@ -57,6 +68,14 @@ export function service(options: ServiceOptions): ServiceTemplate {
   requireCommand(options, 'build');
   requireCommand(options, 'start');
   requireCommand(options, 'install');
+  if (
+    options.id !== undefined &&
+    (typeof options.id !== 'string' || !PROVISION_ID.test(options.id))
+  ) {
+    throw new Error(
+      `service() \`id\` "${String(options.id)}" can't be used. It is the Service's provision id, which takes only letters and digits.`,
+    );
+  }
   if (options.dir !== undefined && (typeof options.dir !== 'string' || options.dir.length === 0)) {
     throw new Error('service() `dir` must name the Service folder, relative to prisma.config.ts.');
   }
@@ -87,7 +106,7 @@ const ENTRY_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
 /** The provision id of the node that writes an entry's URL variable. */
 const urlNodeId = (entry: string): string => `${entry}Url`;
 
-function templateNode(entry: string, options: ServiceOptions) {
+function templateNode(id: string, options: ServiceOptions) {
   const build: CommandsBuildAdapter = {
     extension: PRISMA_CLOUD_EXTENSION_ID,
     type: COMMANDS_BUILD_TYPE,
@@ -97,13 +116,13 @@ function templateNode(entry: string, options: ServiceOptions) {
     start: options.start,
     ...(options.port !== undefined ? { port: options.port } : {}),
   };
-  return compute({ name: entry, deps: {}, build });
+  return compute({ name: id, deps: {}, build });
 }
 
 /**
  * The `composer` section of an app made of the Services in `entries`, deployed to Prisma Cloud.
- * Each entry's key is its Service's name. Every Service gets every Service's URL as
- * `<NAME>_URL`, for example `API_URL` for `api`.
+ * Each entry's key is its Service's provision id, unless the entry sets `id`. Every Service gets
+ * every Service's URL as `<KEY>_URL`, for example `API_URL` for `api`.
  */
 export function simpleConfig(
   name: string,
@@ -116,6 +135,16 @@ export function simpleConfig(
     );
   }
   const byVariable = new Map<string, string>();
+  const byId = new Map<string, string>();
+  const claim = (id: string, owner: string) => {
+    const taken = byId.get(id);
+    if (taken !== undefined) {
+      throw new Error(
+        `simpleConfig("${name}"): ${taken} and ${owner} would both have the provision id "${id}". Change an entry's key or its \`id\`.`,
+      );
+    }
+    byId.set(id, owner);
+  };
   const nodes = names.map((entry) => {
     const template = entries[entry];
     if (!isServiceTemplate(template)) {
@@ -125,12 +154,7 @@ export function simpleConfig(
     }
     if (!ENTRY_NAME.test(entry)) {
       throw new Error(
-        `simpleConfig("${name}"): the entry name "${entry}" can't be used. An entry name is the Service's provision id, which takes only letters and digits, and it starts with a letter because its URL variable (API_URL for api) must.`,
-      );
-    }
-    if (entries[urlNodeId(entry)] !== undefined) {
-      throw new Error(
-        `simpleConfig("${name}"): the entry "${urlNodeId(entry)}" takes the name Composer gives the URL variable of "${entry}". Rename one of them.`,
+        `simpleConfig("${name}"): the entry name "${entry}" can't be used. An entry name takes only letters and digits, because it is the Service's provision id unless the entry sets \`id\`, and it starts with a letter because its URL variable (API_URL for api) must.`,
       );
     }
     const variable = urlVariableName(entry);
@@ -142,18 +166,24 @@ export function simpleConfig(
       );
     }
     byVariable.set(variable, entry);
+    const id = template.options.id ?? entry;
     return {
       entry,
+      id,
       port: template.options.port,
-      node: templateNode(entry, template.options),
-      url: urlVariable({ id: urlNodeId(entry), name: variable, service: entry }),
+      node: templateNode(id, template.options),
+      url: urlVariable({ id: urlNodeId(entry), name: variable, service: id }),
     };
   });
+  for (const { entry, id } of nodes) claim(id, `the Service of entry "${entry}"`);
+  for (const { entry } of nodes) {
+    claim(urlNodeId(entry), `the node that writes the URL variable of entry "${entry}"`);
+  }
 
   return {
     app: appRoot(name, ({ provision }) => {
-      for (const { entry, port, node, url } of nodes) {
-        provision(node, { id: entry, ...(port !== undefined ? { params: { port } } : {}) });
+      for (const { entry, id, port, node, url } of nodes) {
+        provision(node, { id, ...(port !== undefined ? { params: { port } } : {}) });
         provision(url, { id: urlNodeId(entry) });
       }
     }),
