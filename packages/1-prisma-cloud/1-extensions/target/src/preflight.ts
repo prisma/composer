@@ -26,7 +26,11 @@ import { isPostgresResourceNode, requiredPackHeadOf } from './orm-postgres.ts';
 import { inputVariableNames, unreadVariables } from './preflight-names.ts';
 import { checkPublicUrls } from './public-url.ts';
 import { checkRequirements, type MissingVariables } from './required-variables.ts';
-import { type UrlVariable, urlVariableMarkerKey, urlVariables } from './url-variable.ts';
+import {
+  type TemplateVariable,
+  templateVariableMarkerKey,
+  templateVariables,
+} from './template-variables.ts';
 
 type EnvClass = 'production' | 'preview';
 
@@ -182,20 +186,35 @@ async function pendingEnvKeyClashes(
   return pending;
 }
 
-/** The URL variables that already hold a value Composer did not write: a row with the name and no marker row. */
-async function foreignUrlVariables(
+/** A template variable that already holds a value Composer did not write: a row with its name and no marker row. `platform` when Prisma Cloud wrote it and manages it itself. */
+interface ForeignVariable {
+  readonly variable: TemplateVariable;
+  readonly platform: boolean;
+}
+
+async function foreignTemplateVariables(
   client: ManagementApiClient,
   projectId: string,
   branchId: string | undefined,
-  published: readonly UrlVariable[],
-): Promise<readonly UrlVariable[]> {
-  const found = await mapWithConcurrency(published, LIST_CONCURRENCY, async (url) => {
-    if ((await readPlatformVariable(client, projectId, branchId, url.name)) === undefined) {
-      return false;
-    }
-    return !(await composerRowExists(client, projectId, branchId, urlVariableMarkerKey(url.name)));
-  });
-  return published.filter((_, index) => found[index] === true);
+  published: readonly TemplateVariable[],
+): Promise<readonly ForeignVariable[]> {
+  const found = await mapWithConcurrency(
+    published,
+    LIST_CONCURRENCY,
+    async (variable): Promise<ForeignVariable | undefined> => {
+      const row = await readPlatformVariable(client, projectId, branchId, variable.name);
+      if (row === undefined) return undefined;
+      if (row.managedBySystem) return { variable, platform: true };
+      const marked = await composerRowExists(
+        client,
+        projectId,
+        branchId,
+        templateVariableMarkerKey(variable.name),
+      );
+      return marked ? undefined : { variable, platform: false };
+    },
+  );
+  return found.filter((entry) => entry !== undefined);
 }
 
 /** The preflight input typed against this extension's own client — the concrete form of the framework's erased `PreflightInput<unknown>`. */
@@ -290,27 +309,91 @@ function deleteCommands(
     : [`${remove} --role preview`, `${remove} --branch ${shellQuote(environment)}`];
 }
 
-function urlVariableTakenError(
-  taken: readonly UrlVariable[],
+/** What a template variable holds, for a refusal to name. */
+function heldBy({ name, source, output }: TemplateVariable): string {
+  if (output === 'endpoint-url') return `${name}: the service "${source}" writes its URL there.`;
+  return `${name}: Composer writes the ${output} of "${source}" there.`;
+}
+
+function variableTakenError(
+  taken: readonly TemplateVariable[],
   projectId: string,
   branchId: string | undefined,
   environment: string,
 ): Error {
-  const lines = taken.map(
-    (url) => `  - ${url.name}: the service "${url.service}" writes its URL there.`,
+  const lines = taken.map((variable) => `  - ${heldBy(variable)}`);
+  const commands = taken.flatMap(({ name }) =>
+    deleteCommands(name, projectId, branchId, environment),
   );
-  const commands = taken.flatMap((url) =>
-    deleteCommands(url.name, projectId, branchId, environment),
-  );
+  const placeholder = taken.some(
+    ({ name }) => name === 'DATABASE_URL' || name === 'DATABASE_URL_POOLED',
+  )
+    ? 'Composer releases before this one wrote "-" to DATABASE_URL and DATABASE_URL_POOLED on every project. If that is what yours holds, delete it.\n'
+    : '';
   return new Error(
     'Deploy failed before any resource was created, changed or deleted. ' +
       `The project already has ${taken.length === 1 ? 'a variable' : 'variables'} that Composer did not write, ` +
-      'under a name a service of this app writes its URL to:\n' +
+      'under a name this app writes:\n' +
       `${lines.join('\n')}\n\n` +
+      placeholder +
       'Rename your variable, or delete it, then deploy again. To delete it:\n' +
       `${commands.map((command) => `  - ${command}`).join('\n')}\n` +
-      'Or rename the service in prisma.config.ts: its URL variable is its name in upper case, followed by _URL.',
+      "Or rename the entry's key in prisma.config.ts, whose upper case starts its variables, and set its `id` to the old key so the entry keeps its Service, database or bucket.",
   );
+}
+
+function defaultDatabaseError(): Error {
+  return new Error(
+    'Deploy failed before any resource was created, changed or deleted. ' +
+      'This project has a default database: Prisma Cloud created it with the project, in the Prisma Console or through the Management API. ' +
+      'An app written with simpleConfig() cannot yet list a default database in prisma.config.ts, so it cannot deploy into this project. ' +
+      'Composer will not work around it, because every way to do so would change the URLs of your Services or leave the data in that database behind. ' +
+      "This becomes possible when Prisma Cloud lets a config list a project's default database.",
+  );
+}
+
+interface ProjectDatabase {
+  readonly isDefault: boolean;
+}
+
+interface DatabaseListResult {
+  readonly data?: {
+    readonly data: readonly ProjectDatabase[];
+    readonly pagination: { readonly nextCursor: string | null; readonly hasMore: boolean };
+  };
+  readonly error?: unknown;
+}
+
+/** Whether the project has a default database, the one Prisma Cloud creates with a project made in the Console or through the Management API. */
+async function hasDefaultDatabase(
+  client: ManagementApiClient,
+  projectId: string,
+): Promise<boolean> {
+  let found = false;
+  await drivePagesAsync(
+    `the databases of project "${projectId}"`,
+    async (cursor) => {
+      const res = blindCast<
+        DatabaseListResult,
+        'project the SDK list response to the one field preflight reads'
+      >(
+        await client.GET('/v1/projects/{projectId}/databases', {
+          params: { path: { projectId }, query: cursor === undefined ? {} : { cursor } },
+        }),
+      );
+      if (res.error !== undefined) {
+        throw new Error(
+          `Deploy failed before any resource was created, changed or deleted: listing the databases of project "${projectId}" failed: ${JSON.stringify(res.error)}`,
+        );
+      }
+      return res.data ?? { data: [], pagination: { nextCursor: null, hasMore: false } };
+    },
+    (data) => {
+      found = data.some((database) => database.isDefault);
+      return found;
+    },
+  );
+  return found;
 }
 
 function composerWroteVariableError(
@@ -321,7 +404,7 @@ function composerWroteVariableError(
 ): Error {
   const commands = names.flatMap((name) => [
     ...deleteCommands(name, projectId, branchId, environment),
-    ...deleteCommands(urlVariableMarkerKey(name), projectId, branchId, environment),
+    ...deleteCommands(templateVariableMarkerKey(name), projectId, branchId, environment),
   ]);
   return new Error(
     'Deploy failed before any resource was created, changed or deleted. ' +
@@ -371,7 +454,7 @@ export async function runPreflight(
     ...new Set([...services.flatMap((service) => service.names), ...unread.map((use) => use.name)]),
   ];
   const clashes = findEnvKeyClashes(input.graph);
-  const published = urlVariables(input.graph);
+  const published = templateVariables(input.graph);
   if (names.length === 0 && clashes.length === 0 && published.length === 0) {
     input.report?.({ checked: 0, unset: [] });
     return { updatedAt: new Map() };
@@ -380,8 +463,19 @@ export async function runPreflight(
   const client = composerClientOf(input.credentials) ?? deps?.client ?? (await managementClient());
   const pending = await pendingEnvKeyClashes(client, projectId, branchId, clashes);
   if (pending.length > 0) throw envKeyClashError(pending, projectId, branchId, input.environment);
-  const taken = await foreignUrlVariables(client, projectId, branchId, published);
-  if (taken.length > 0) throw urlVariableTakenError(taken, projectId, branchId, input.environment);
+  if (published.length > 0 && (await hasDefaultDatabase(client, projectId))) {
+    throw defaultDatabaseError();
+  }
+  const foreign = await foreignTemplateVariables(client, projectId, branchId, published);
+  if (foreign.some(({ platform }) => platform)) throw defaultDatabaseError();
+  if (foreign.length > 0) {
+    throw variableTakenError(
+      foreign.map(({ variable }) => variable),
+      projectId,
+      branchId,
+      input.environment,
+    );
+  }
 
   const rows = await mapWithConcurrency(names, LIST_CONCURRENCY, (name) =>
     readPlatformVariable(client, projectId, branchId, name),
@@ -399,12 +493,12 @@ export async function runPreflight(
     if (row.managedBySystem) managedBySystem.push(name);
   });
   if (managedBySystem.length > 0) throw managedBySystemError(managedBySystem);
-  const publishedNames = new Set(published.map((url) => url.name));
+  const publishedNames = new Set(published.map((variable) => variable.name));
   const setByComposer = await mapWithConcurrency(
     names.filter((name) => updatedAt.has(name) && !publishedNames.has(name)),
     LIST_CONCURRENCY,
     async (name) =>
-      (await composerRowExists(client, projectId, branchId, urlVariableMarkerKey(name)))
+      (await composerRowExists(client, projectId, branchId, templateVariableMarkerKey(name)))
         ? [name]
         : [],
   );

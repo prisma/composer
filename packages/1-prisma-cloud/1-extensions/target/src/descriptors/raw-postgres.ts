@@ -3,10 +3,9 @@
 import type { NodeDescriptor } from '@internal/core/config';
 import type { Lowering } from '@internal/core/deploy';
 import * as Effect from 'effect/Effect';
-import { fromLegacyId, legacyNodeResourceId } from '../legacy-resource-ids.ts';
-import { PgWarm } from '../pg-warm-resource.ts';
-import { resourceId } from '../resource-ids.ts';
-import { nodeDatabase, type ResolvedCloudOptions, validatePlatformName } from './shared.ts';
+import { postgresDatabase } from './declared-resources.ts';
+import { databaseMigration } from './migrate-command.ts';
+import type { ResolvedCloudOptions } from './shared.ts';
 
 /**
  * One Database per module-provisioned postgres resource — `id` is the
@@ -14,29 +13,27 @@ import { nodeDatabase, type ResolvedCloudOptions, validatePlatformName } from '.
  * exactly once.
  */
 export function rawPostgresDescriptor(o: () => ResolvedCloudOptions): NodeDescriptor {
-  const lowering: Lowering = ({ id, address, application, graph }) =>
+  const lowering: Lowering = (ctx) =>
     Effect.gen(function* () {
-      const app = graph.root.id;
-      validatePlatformName('Connection', address);
-      const { db, url } = yield* nodeDatabase({
-        id,
+      const { address, application, graph, node } = ctx;
+      const { databaseId, url } = yield* postgresDatabase({
         address,
-        app,
+        app: graph.root.id,
         application,
         region: o().region,
       });
-      // Warm the DB so a consumer's first connect doesn't eat PPG's cold-start
-      // (FT-5226). `warm.url` is the same url, so consumers depend on the warm.
-      const warm = yield* PgWarm(resourceId(address, 'warmup'), { url }).pipe(
-        fromLegacyId(legacyNodeResourceId(app, address, 'warm')),
-      );
+      const migration =
+        node !== undefined && node.kind === 'resource'
+          ? yield* databaseMigration(ctx, o().region, address, node)
+          : undefined;
       // No `url` on the entity: a Postgres connection string is not a public
       // endpoint. `url` on an entity means publicly reachable BECAUSE the
       // descriptor said so — core has no rule that could infer it, and the
       // same key means the opposite thing here as it does on compute.
       return {
-        outputs: { url: warm.url },
-        entities: [{ kind: 'postgres-database', id: db.databaseId }],
+        // A consumer's deployment waits on every output of its producers, so it waits for the migration.
+        outputs: { url, ...(migration !== undefined ? { migration } : {}) },
+        entities: [{ kind: 'postgres-database', id: databaseId }],
       };
     });
   return Object.assign(lowering, { kind: 'resource' as const });

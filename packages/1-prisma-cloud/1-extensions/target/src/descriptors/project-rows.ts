@@ -1,13 +1,18 @@
 import * as Prisma from '@alchemy.run/prisma';
 import type { LowerContext } from '@internal/core/deploy';
+import type { ProjectRegion } from '@internal/lowering';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import { resourceId } from '../resource-ids.ts';
-import { type UrlVariable, urlVariableMarkerKey, urlVariables } from '../url-variable.ts';
+import {
+  type TemplateVariable,
+  templateVariableMarkerKey,
+  templateVariables,
+} from '../template-variables.ts';
+import { type Declared, objectBucket, once, postgresDatabase } from './declared-resources.ts';
+import { databaseMigration } from './migrate-command.ts';
 import {
   asOwnRow,
-  type CloudApplication,
-  cloudApplicationOf,
   type EnvRow,
   endpointDomainOf,
   envValue,
@@ -16,28 +21,36 @@ import {
   variableClassAndBranch,
 } from './shared.ts';
 
-const declared = new WeakMap<CloudApplication, readonly EnvRow[]>();
+/** A template variable's row, and the migration of the database whose connection string it holds. */
+export interface TemplateRow extends EnvRow {
+  readonly migration: Output.Output<unknown> | undefined;
+}
 
 /**
- * The project-wide rows this lowering writes for no single service: the URL variables of template
- * Services (ADR-0069). A project row reaches only the deployments created after it (PRO-211), so
- * every deployment waits for all of them. They are declared from the graph by whichever node asks
- * first, so the order nodes lower in does not matter. The application hook runs once per
- * lowering, so its handle keys the rows of one lowering.
+ * The template variables (ADR-0069): project rows that belong to no single service and reach
+ * every deployment, but only those created after them (PRO-211), so every deployment waits for
+ * them. They are declared once per lowering, by whichever node asks first.
  */
-export function projectRows(ctx: LowerContext): Effect.Effect<readonly EnvRow[], unknown, unknown> {
-  return Effect.gen(function* () {
-    const application = cloudApplicationOf(ctx.application);
-    const known = declared.get(application);
-    if (known !== undefined) return known;
-    const rows: EnvRow[] = [];
-    for (const variable of urlVariables(ctx.graph)) {
-      rows.push(yield* urlVariableRow(ctx, variable));
-    }
-    declared.set(application, rows);
-    return rows;
-  });
+export function projectRows(
+  ctx: LowerContext,
+  region: ProjectRegion | undefined,
+): Effect.Effect<readonly TemplateRow[], unknown, unknown> {
+  return once(
+    declaredRows,
+    ctx.application,
+    'rows',
+    Effect.gen(function* () {
+      const rows: TemplateRow[] = [];
+      for (const variable of templateVariables(ctx.graph)) {
+        const { value, migration } = yield* variableValue(ctx, region, variable);
+        rows.push({ ...(yield* variableRows(ctx, variable, value)), migration });
+      }
+      return rows;
+    }),
+  );
 }
+
+const declaredRows: Declared<readonly TemplateRow[]> = new WeakMap();
 
 /** The platform may report an App's endpoint domain with or without a scheme; a URL variable always holds a full URL, with no trailing slash. */
 export function fullUrl(domain: string): string {
@@ -45,39 +58,74 @@ export function fullUrl(domain: string): string {
   return url.replace(/\/+$/, '');
 }
 
-function urlVariableRow(
-  { application, services }: LowerContext,
-  { address, name, service }: UrlVariable,
+function variableValue(
+  ctx: LowerContext,
+  region: ProjectRegion | undefined,
+  { address, name, source, output }: TemplateVariable,
+): Effect.Effect<
+  { readonly value: Output.Output<string>; readonly migration?: Output.Output<unknown> },
+  unknown,
+  unknown
+> {
+  const { application, graph, services } = ctx;
+  return Effect.gen(function* () {
+    if (output === 'endpoint-url') {
+      const provisioned = services?.get(source);
+      if (provisioned === undefined || !isServiceProvisioned(provisioned)) {
+        throw new Error(
+          `${address}: ${name} holds the URL of "${source}", which is not a compute service of this app.`,
+        );
+      }
+      return { value: Output.map(endpointDomainOf(provisioned, source), fullUrl) };
+    }
+    const node = graph.nodes.find((entry) => entry.id === source)?.node;
+    const type = node?.kind === 'resource' ? node.type : undefined;
+    const app = graph.root.id;
+    if (
+      node?.kind === 'resource' &&
+      type === 'raw-postgres' &&
+      (output === 'url' || output === 'pooledUrl')
+    ) {
+      const database = yield* postgresDatabase({ address: source, app, application, region });
+      const value = output === 'url' ? database.url : database.pooledUrl();
+      const migration = yield* databaseMigration(ctx, region, source, node);
+      return migration === undefined ? { value } : { value, migration };
+    }
+    if (type === 's3' && output !== 'pooledUrl') {
+      const bucket = yield* objectBucket({ address: source, app, application });
+      return { value: output === 'url' ? bucket.endpoint : bucket[output] };
+    }
+    throw new Error(
+      `${address}: ${name} holds the ${output} of "${source}", which is not a database or bucket of this app that has one.`,
+    );
+  });
+}
+
+/** The variable's marker row, then its own row, which exists only once its marker does, so every row Composer wrote has one. */
+function variableRows(
+  { application }: LowerContext,
+  { address, name, source }: TemplateVariable,
+  value: Output.Output<string>,
 ): Effect.Effect<EnvRow, unknown, unknown> {
   return Effect.gen(function* () {
-    const provisioned = services?.get(service);
-    if (provisioned === undefined || !isServiceProvisioned(provisioned)) {
-      throw new Error(
-        `${address}: ${name} holds the URL of "${service}", which is not a compute service of this app.`,
-      );
-    }
     const project = projectIdOf(application);
     const classAndBranch = variableClassAndBranch(application);
-    const markerKey = urlVariableMarkerKey(name);
+    const markerKey = templateVariableMarkerKey(name);
     const marker = yield* Prisma.EnvironmentVariable(resourceId(address, 'env', markerKey), {
       project,
       key: markerKey,
-      value: envValue(service),
+      value: envValue(source),
       ...classAndBranch,
     }).pipe(asOwnRow);
-    // The URL row exists only once its marker does, so every URL row Composer wrote has one.
-    const value = envValue(
-      Output.map(
-        Output.all(endpointDomainOf(provisioned, service), marker.environmentVariableId),
-        ([domain]) => fullUrl(domain),
-      ),
+    const written = envValue(
+      Output.map(Output.all(value, marker.environmentVariableId), ([text]) => text),
     );
     const record = yield* Prisma.EnvironmentVariable(resourceId(address, 'env', name), {
       project,
       key: name,
-      value,
+      value: written,
       ...classAndBranch,
     }).pipe(asOwnRow);
-    return { record, key: name, value };
+    return { record, key: name, value: written };
   });
 }

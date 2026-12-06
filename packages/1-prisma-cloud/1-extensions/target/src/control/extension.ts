@@ -38,10 +38,11 @@ import {
   type ResolvedCloudOptions,
   type ServiceProviderParam,
 } from '../descriptors/shared.ts';
-import { urlVariableDescriptor } from '../descriptors/url-variable.ts';
+import { templateVariablesDescriptor } from '../descriptors/template-variables.ts';
 import { GeneratedParamProvider } from '../generated-param-resource.ts';
 import { checkGraph } from '../graph-check.ts';
 import { fromLegacyId, legacyServiceKeyId, legacyStreamsKeyId } from '../legacy-resource-ids.ts';
+import { MigrateCommandProvider } from '../migrate-command-resource.ts';
 import { SELF_ORIGIN } from '../origin-key.ts';
 import { OrmMigrationProvider } from '../orm-migration-resource.ts';
 import { PgWarmProvider } from '../pg-warm-resource.ts';
@@ -333,6 +334,7 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
           Prisma.providers(credentials),
           PgWarmProvider(),
           OrmMigrationProvider(),
+          MigrateCommandProvider(),
           S3CredentialsProvider(),
           GeneratedParamProvider(),
           Prisma.ServiceKeyProvider(),
@@ -381,7 +383,8 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
       s3: bucketDescriptor(o),
       'public-url': publicUrlDescriptor(),
       'platform-variable': platformVariableDescriptor(),
-      'url-variable': urlVariableDescriptor(),
+      'url-variable': templateVariablesDescriptor(o),
+      'resource-variables': templateVariablesDescriptor(o),
       [Prisma.COMMANDS_BUILD_TYPE]: {
         kind: 'build',
         assemble: (input) => Prisma.assembleCommands(input, TEMPLATE_SERVICE_MODULE),

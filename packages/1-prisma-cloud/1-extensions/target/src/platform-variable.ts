@@ -92,6 +92,19 @@ export function platformVariableNodes(graph: Graph): readonly PlatformVariableNo
   });
 }
 
+/** A platform variable node, as `variable()` or `variable.secret()` returns it. */
+export type PlatformVariableEntry = ValueResourceNode;
+
+/** Whether `value` is a node `variable()` or `variable.secret()` returned. */
+export function isPlatformVariableNode(value: unknown): value is PlatformVariableEntry {
+  return (
+    isValueResource(value) &&
+    value.extension === PRISMA_CLOUD_EXTENSION_ID &&
+    value.type === PLATFORM_VARIABLE_NODE_TYPE &&
+    typeof value.props['name'] === 'string'
+  );
+}
+
 function defaultProvisionId(name: string): string {
   return name
     .split('_')

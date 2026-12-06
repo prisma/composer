@@ -38,6 +38,7 @@ describe('prismaCloud() — constructs with NO environment present (local-dev sp
         'postgres',
         'public-url',
         'raw-postgres',
+        'resource-variables',
         's3',
         's3-store',
         'url-variable',

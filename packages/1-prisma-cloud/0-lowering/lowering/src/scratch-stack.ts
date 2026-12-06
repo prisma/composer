@@ -11,7 +11,8 @@ import * as Layer from 'effect/Layer';
 /**
  * Runs Alchemy's real plan and apply in-process, through `alchemy/Alchemist`,
  * for Composer's own provider tests; not re-exported by any public package.
- * Each scratch stack owns a private in-memory state, exposed as `state`.
+ * Each scratch stack owns a private in-memory state, exposed as `state`, and what
+ * Alchemy wrote to it as `stored`.
  */
 export interface ScratchStackOptions<ROut> {
   readonly providers: Layer.Layer<ROut, never, StackServices>;
@@ -21,7 +22,8 @@ export interface ScratchStackOptions<ROut> {
 const STAGE = 'test';
 
 export const scratchStack = <ROut>(options: ScratchStackOptions<ROut>, name: string) => {
-  const stateLayer: Layer.Layer<State.State> = Layer.succeed(State.State, InMemoryService({}));
+  const stored: Parameters<typeof InMemoryService>[0] = {};
+  const stateLayer: Layer.Layer<State.State> = Layer.succeed(State.State, InMemoryService(stored));
 
   const providers = blindCast<
     Layer.Layer<never, never, StackServices>,
@@ -47,6 +49,8 @@ export const scratchStack = <ROut>(options: ScratchStackOptions<ROut>, name: str
     name,
     stage: STAGE,
     state: stateLayer,
+    /** What Alchemy wrote to the stack's state, by stack, stage and resource. */
+    stored,
     /** Plans and applies `effect` as this stack's program; returns its output. */
     deploy: <A, R extends ROut | StackServices>(effect: Effect.Effect<A, ConfigError, R>) =>
       Effect.scoped(Effect.flatMap(planned(effect), Alchemist.apply)),

@@ -2,6 +2,8 @@
 
 Amended 2026-12-05: a build written in `prisma.config.ts` itself, as a template Service's `commands` build is ([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)), has no authoring module. The same rule applies to it: its paths resolve against the file that writes them, which is `prisma.config.ts`. Core already knows that file, since it reads the `composer` section from it, so it passes its folder to `assemble` and `serve` as `configDirectory`. Such a build carries no `module` and no `entry`, and `BuildAdapter` makes both optional: `module` exists only for a build written in an authoring module, as the anchor and the file the boot wrapper is built from, and `entry` is interpreted by the build type. The rejected "explicit directory parameter at assembly" below is still rejected for builds written in an authoring module: `configDirectory` does not replace their anchor, it anchors only paths written in `prisma.config.ts`.
 
+Amended 2026-12-06 by [ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md): a database's `migrate` folder follows the same rule. `rawPostgres({ name, migrate, dir, module })` in code carries its authoring module, and `dir` resolves against it; a template database's `dir` is written in `prisma.config.ts` and resolves against that file's folder.
+
 ## Decision
 
 Every path a build descriptor carries resolves relative to the module that

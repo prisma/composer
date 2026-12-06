@@ -181,7 +181,7 @@ export default definePrismaConfig({
 });
 ```
 
-`simpleConfig(name, services)` writes the whole `composer` section: an app root named `name` with one Service per entry, the `prismaCloud()` extension and `prismaState()`. Each entry's key is its Service's name, so `api` above is `shop.api`, the same address as a Service provisioned in code with `provision(api, { id: 'api' })`. An entry name is letters and digits, starting with a letter: it is the Service's provision id, which takes only letters and digits, and its URL variable must start with a letter. An entry cannot be named after another entry followed by `Url` (`apiUrl` beside `api`), because Composer gives that name to the node that writes the URL variable.
+`simpleConfig(name, entries)` writes the whole `composer` section: an app root named `name` with one node per entry, the `prismaCloud()` extension and `prismaState()`. Each entry's key is its Service's name, so `api` above is `shop.api`, the same address as a Service provisioned in code with `provision(api, { id: 'api' })`. An entry name is letters and digits, starting with a letter: it is the Service's provision id, which takes only letters and digits, and its URL variable must start with a letter. An entry cannot be named after another entry followed by `Url` (`apiUrl` beside `api`), because Composer gives that name to the node that writes the URL variable.
 
 An entry can set its provision id with `id`, as `provision(node, { id })` does in code. The key then names only the URL variable. So `backend: service({ id: 'api', ... })` keeps the Service at `shop.api`, with the same App and URL, and writes `BACKEND_URL`. Renaming a key that sets `id` changes only the variable. Two entries whose Services would have the same provision id are refused when the config loads.
 
@@ -202,11 +202,84 @@ Under `prisma dev`, each Service's `build` runs in its folder when the session s
 
 `build` runs on your machine with your shell's environment, at deploy and under `prisma dev`. It does not see `API_URL` or the other URL variables; only the running Service does. A front end whose browser code needs another Service's URL must get it from its own server at run time. Two things a front end often wants are not supported yet: serving a static folder, such as Vite's `dist/`, with no server of its own, and a development command different from `start`, such as `vite` for hot reload.
 
-Every Service gets every Service's URL as a project variable named after the entry: the entry in upper case, followed by `_URL`. Above, both Services read `API_URL` and `WEB_URL`. An entry whose variable Prisma Cloud or Composer reserves (`database` would write `DATABASE_URL`), or two entries that would write the same variable, are refused when the config loads. Adding or removing a Service redeploys every Service, because each one receives every URL.
+Every Service gets every Service's URL as a project variable named after the entry: the entry in upper case, followed by `_URL`. Above, both Services read `API_URL` and `WEB_URL`. An entry whose variable Prisma Cloud or Composer reserves (a Service named `database` would write `DATABASE_URL`), or two entries that would write the same variable, are refused when the config loads. Adding or removing a Service redeploys every Service, because each one receives every URL.
 
-Composer marks each URL variable it writes with a second variable, `COMPOSER__OWNS_<NAME>`. Before it changes anything, the deploy checks that every URL variable it is about to write either does not exist yet or carries that mark. If the project already has an `API_URL` without the mark, the deploy stops, names the variable and prints the command that deletes it. Rename your variable, delete it, or rename the Service's key, with `id` set to the old key so the Service stays the same. The check runs before the deploy applies, so a variable created in between, or one you set after deleting Composer's while its mark stayed, is overwritten.
+Composer marks each variable it writes with a second variable, `COMPOSER__OWNS_<NAME>`. Before it changes anything, the deploy checks that every variable it is about to write either does not exist yet or carries that mark. If the project already has an `API_URL` without the mark, the deploy stops, names the variable and prints the command that deletes it. Rename your variable, delete it, or rename the Service's key, with `id` set to the old key so the Service stays the same. The check runs before the deploy applies, so a variable created in between, or one you set after deleting Composer's while its mark stayed, is overwritten.
 
-To move to code later, write the root with `appRoot()` and provision each Service under the same id. The addresses stay the same, so each Service keeps its App and URL. Nothing writes the `_URL` variables any more, so the next deploy deletes them and their marks; read another Service's URL through a typed connection instead. If your code reads one of them as a platform variable, for example `variable({ name: 'API_URL' })`, the deploy stops before it deletes it: deploy once without reading it, then set your own value, or delete both variables and set your own.
+To move to code later, write the root with `appRoot()` and provision each Service under the same id. The addresses stay the same, so each Service keeps its App and URL. Nothing writes the template variables any more, so the next deploy deletes them and their marks; read another Service's URL through a typed connection instead. A database or bucket entry moves the same way: provision `rawPostgres({ name: 'database' })` or `bucket({ name: 'uploads' })` under the entry's provision id, and it keeps the same database or bucket. `rawPostgres()` takes the same `migrate` and `dir`, and runs the command the same way, with `module: import.meta.url` naming the file `dir` is relative to, as for a build; a Service written in code waits for the migration only if it depends on the database. A `variable()` entry moves as it is: provision it in the root and pass its value to the services that read it. If your code reads one of them as a platform variable, for example `variable({ name: 'API_URL' })`, the deploy stops before it deletes it: deploy once without reading it, then set your own value, or delete both variables and set your own.
+
+### Databases and buckets
+
+A template app can also have Prisma Postgres databases and buckets. Add them as entries beside the Services:
+
+```ts
+import { prismaPostgres, service, simpleConfig, storageBucket } from '@prisma/composer-prisma-cloud/control';
+
+simpleConfig('shop', {
+  database: prismaPostgres({ migrate: 'npx prisma db migrate --to production --db "$DATABASE_URL"' }),
+  uploads: storageBucket(),
+  api: service({ dir: './api', install: 'npm ci', build: 'npm run build', start: 'node dist/server.js' }),
+});
+```
+
+Every Service reads each entry's details from project variables named after the entry's key, in upper case:
+
+| Entry | Variables |
+| --- | --- |
+| `prismaPostgres()` | `<KEY>_URL`, the direct connection string, and `<KEY>_URL_POOLED`, the pooled one. |
+| `storageBucket()` | `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`, for any S3 client. |
+
+A database keyed `database` writes `DATABASE_URL` and `DATABASE_URL_POOLED`, the names most code reads. Each environment gets its own database and bucket: a preview environment's start empty. Under `prisma dev` the variables point at the local Postgres and bucket emulators, which have no pooler, so `<KEY>_URL_POOLED` there is the direct string. Both entries take `id`, as `service()` does: `orders: prismaPostgres({ id: 'database' })` keeps the database at `shop.database` and writes `ORDERS_URL`. The bucket entry is `storageBucket()`; `bucket()` from `@prisma/composer-prisma-cloud` is the node an app writes in code.
+
+`prismaPostgres()` takes:
+
+| Option | Meaning |
+| --- | --- |
+| `migrate` | A command that migrates the database, or a value computed with `resolve()` (below). |
+| `dir` | The folder `migrate` runs in, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. |
+| `id` | The database's provision id. Defaults to the entry's key. |
+
+`migrate` runs on your machine, after the database exists and before the new version of any Service that reads the database, on every deploy; a template Service reads every template database. It gets your shell's environment with this database's connection strings over it, as `DATABASE_URL` and `DATABASE_URL_POOLED` whatever the entry's key (under `prisma dev`, both the direct string): a database keyed `orders` gives its Services `ORDERS_URL`, but its migration sees `DATABASE_URL`. It must be safe to run again, and while it runs the previous version still serves, so a migration must work with that version's code too. A failing migration stops the deploy with its whole output, each connection string and the password inside it replaced by `<hidden>`, and the previous version keeps serving. The migration does not write the connection strings to deploy state; the variables Composer writes for the template are kept there until Prisma Cloud can hold a connection on its own. Under `prisma dev` it runs when the session starts and each time `prisma dev` applies a change to `prisma.config.ts`.
+
+With Prisma ORM 8, migrate to the ref of the environment: `prisma db migrate --to production --db "$DATABASE_URL"`. An app written in code can instead use the ORM's `postgres()` node, which runs the same migration through Composer and checks the contract before it does ([ADR-0022](../design/90-decisions/ADR-0022-data-deps-carry-a-prisma-orm-contract.md)). `migrate` runs whatever you write, including commands such as `prisma db push` that change a production database without a migration; Composer does not check it.
+
+### Variables
+
+A template app declares the variables its Services read whose values you set on the platform, such as an API key:
+
+```ts
+import { variable } from '@prisma/composer-prisma-cloud/control';
+
+simpleConfig('shop', {
+  stripe: variable.secret({ name: 'STRIPE_KEY' }),
+  api: service({ /* … */ }),
+});
+```
+
+`variable({ name })` declares a plain variable and `variable.secret({ name })` a secret, the same nodes an app writes in code. Every template Service reads every declared variable, so the deploy stops before any change while one has no value, naming it and the command that sets it; `prisma dev` gives it to each Service from the `config` or `secrets` adapters (by default your shell); and setting a new value on the platform redeploys the Services at the next deploy. A declared name that another entry's variables use, such as `API_URL`, is refused when the config loads.
+
+### Values that depend on the environment
+
+`simpleConfig()` also takes its entries as a function, which receives the environment as an app root's body does. Compute a value from `environment.name` with `resolve()`:
+
+```ts
+import { resolve } from '@prisma/composer';
+
+simpleConfig('shop', ({ environment }) => ({
+  database: prismaPostgres({
+    migrate: resolve([environment.name], ([name]) =>
+      `npx prisma db migrate --to ${name === 'dev' ? '@contract' : name === 'production' ? 'production' : 'preview'} --db "$DATABASE_URL"`,
+    ),
+  }),
+  api: service({ /* … */ }),
+}));
+```
+
+Under `prisma dev` the environment is `dev`, so the example migrates the local database to the contract the commit emits. The entries themselves cannot depend on the environment: every environment has the same Services, databases, buckets and variables.
+
+### A project that already has a database
+
+A project created in the Prisma Console or through the Management API has a default database. A template app cannot list that database in `prisma.config.ts` yet, so the deploy stops before changing anything and says so. There is no way around it that keeps the project's URLs and data, so Composer offers none; it becomes possible when Prisma Cloud lets a config list a project's default database. Apps written in code are not checked and deploy into such projects as before.
 
 ## Environments
 

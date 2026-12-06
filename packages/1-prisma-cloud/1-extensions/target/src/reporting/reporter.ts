@@ -8,7 +8,7 @@
 import type { ReporterDescriptor } from '@internal/core/config';
 import * as Builds from '@internal/lowering/builds';
 import { prismaCloudContainerOf } from '../container.ts';
-import { isUrlVariableNode } from '../url-variable.ts';
+import { writesTemplateVariables } from '../template-variables.ts';
 
 export function prismaCloudReporter(): ReporterDescriptor {
   return Builds.buildReporter({
@@ -20,6 +20,6 @@ export function prismaCloudReporter(): ReporterDescriptor {
     },
     // A URL variable writes project variables, which are not topology nodes (ADR-0057), so a
     // template app sends the topology of the same app written in code.
-    outsideTopology: isUrlVariableNode,
+    outsideTopology: writesTemplateVariables,
   });
 }

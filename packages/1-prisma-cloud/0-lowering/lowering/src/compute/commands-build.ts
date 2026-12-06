@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { BuildAdapter } from '@internal/core';
@@ -6,6 +5,7 @@ import type { AssembleInput, Bundle, DevServer, ServeInput } from '@internal/cor
 import type { NodeBuildAdapter } from '@internal/node';
 import { assemble as assembleNodeBuild } from '@internal/node/control';
 import type { ServiceBuildError } from '@prisma/compute-sdk/service';
+import { runCommand } from '../run-command.ts';
 
 /** The build type of a template Service: built and started by the commands its author wrote. */
 export const COMMANDS_BUILD_TYPE = 'commands';
@@ -117,32 +117,8 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
   return assembleNodeBuild({ ...input, build: builtOutput });
 }
 
-function runBuild(address: string, command: string, cwd: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('sh', ['-c', command], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
-    let output = '';
-    child.stdout.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
-    });
-    child.on('error', reject);
-    child.on('close', (code, signal) => {
-      if (code === 0) {
-        resolve();
-        return;
-      }
-      const ended =
-        signal === null ? `exited with code ${String(code)}` : `was stopped by ${signal}`;
-      reject(
-        new Error(
-          `the Service "${address}" did not build: \`${command}\` in ${cwd} ${ended}.${output.length > 0 ? `\n${output}` : ''}`,
-        ),
-      );
-    });
-  });
-}
+const runBuild = (address: string, command: string, cwd: string): Promise<void> =>
+  runCommand(command, cwd, process.env, `the Service "${address}" did not build`);
 
 /** Under `prisma dev`: runs the build command in the Service folder, then serves the start command, each as written. */
 export async function serve(input: ServeInput): Promise<DevServer> {
