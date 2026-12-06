@@ -14,7 +14,7 @@ export interface ServiceOptions {
   /** The command that starts the built Service. It must listen on the port in `PORT`. */
   readonly start: string;
   /** The command that installs the Service's dependencies before the build. */
-  readonly install?: string;
+  readonly install: string;
   /** The Service folder, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. */
   readonly dir?: string;
   /** The port the Service listens on. Defaults to 3000. */
@@ -31,15 +31,17 @@ export interface ServiceTemplate {
 
 const OPTION_NAMES: ReadonlySet<string> = new Set(['build', 'start', 'install', 'dir', 'port']);
 
-function requireCommand(options: ServiceOptions, field: 'build' | 'start' | 'install'): void {
+const COMMANDS = {
+  install: "installs the Service's dependencies",
+  build: 'builds the Service',
+  start: 'starts the Service',
+} as const;
+
+function requireCommand(options: ServiceOptions, field: keyof typeof COMMANDS): void {
   const value: unknown = options[field];
-  if (value === undefined && field === 'install') return;
   if (typeof value === 'string' && value.trim().length > 0) return;
-  if (field === 'install') {
-    throw new Error('service() `install` is empty: leave it out, or write the command.');
-  }
   throw new Error(
-    `service() needs \`${field}\`: the command that ${field}s the Service, as you would type it in its folder.`,
+    `service() needs \`${field}\`: the command that ${COMMANDS[field]}, as you would type it in its folder.`,
   );
 }
 
@@ -90,9 +92,9 @@ function templateNode(entry: string, options: ServiceOptions) {
     extension: PRISMA_CLOUD_EXTENSION_ID,
     type: COMMANDS_BUILD_TYPE,
     dir: options.dir ?? '.',
+    install: options.install,
     build: options.build,
     start: options.start,
-    ...(options.install !== undefined ? { install: options.install } : {}),
     ...(options.port !== undefined ? { port: options.port } : {}),
   };
   return compute({ name: entry, deps: {}, build });
@@ -110,7 +112,7 @@ export function simpleConfig(
   const names = Object.keys(entries);
   if (names.length === 0) {
     throw new Error(
-      `simpleConfig("${name}") needs at least one Service, such as { api: service({ build, start }) }.`,
+      `simpleConfig("${name}") needs at least one Service, such as { api: service({ install, build, start }) }.`,
     );
   }
   const byVariable = new Map<string, string>();
@@ -118,7 +120,7 @@ export function simpleConfig(
     const template = entries[entry];
     if (!isServiceTemplate(template)) {
       throw new Error(
-        `simpleConfig("${name}"): entry "${entry}" is not a Service. Write it as service({ build, start }).`,
+        `simpleConfig("${name}"): entry "${entry}" is not a Service. Write it as service({ install, build, start }).`,
       );
     }
     if (!ENTRY_NAME.test(entry)) {

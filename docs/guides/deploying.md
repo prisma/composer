@@ -175,8 +175,8 @@ import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
   composer: simpleConfig('shop', {
-    api: service({ dir: './api', build: 'npm run build', start: 'node dist/server.js' }),
-    web: service({ dir: './web', build: 'npm run build', start: 'npm start' }),
+    api: service({ dir: './api', install: 'npm ci', build: 'npm run build', start: 'node dist/server.js' }),
+    web: service({ dir: './web', install: 'npm ci', build: 'npm run build', start: 'npm start' }),
   }),
 });
 ```
@@ -189,11 +189,11 @@ export default definePrismaConfig({
 | --- | --- |
 | `build` | Required. The command that builds the Service. |
 | `start` | Required. The command that starts the built Service. It runs in a shell, so `$PORT` expands, and it must listen on the port in `PORT`. On Compute the shell is Bun's, and `node` runs Bun. |
-| `install` | The command that installs dependencies before the build. Left out, a Service whose `package.json` has dependencies is installed with the package manager named by its `packageManager` field, else the one whose lockfile is present, else npm, frozen to the lockfile when there is one. |
+| `install` | Required. The command that installs dependencies before the build, such as `npm ci`. A Service with nothing to install still needs one, such as `bun install`. |
 | `dir` | The Service folder, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. |
 | `port` | The port the Service listens on. Defaults to 3000. |
 
-`prisma deploy` runs the install, then `build`, in each Service folder, through the Compute SDK the prisma CLI's own deploy uses. `build` and `start` run word for word, and so does `install` when you write it. A failing command stops the deploy with the end of its output. The deploy ships what the build produced, and Compute runs `start` in it. Composer never works out a build or a start command of its own; only the install has a default, described above. The build writes its output to `.prisma/` in each Service folder; add `.prisma/` to your `.gitignore`. `prisma destroy` runs the same install and build before it tears anything down, so the app must build to be destroyed.
+`prisma deploy` runs the install, then `build`, in each Service folder, through the Compute SDK the prisma CLI's own deploy uses. `install`, `build` and `start` run word for word. A failing command stops the deploy with the end of its output. The deploy ships what the build produced, and Compute runs `start` in it. Composer never works out an install, build or start command of its own. The build writes its output to `.prisma/` in each Service folder; add `.prisma/` to your `.gitignore`. `prisma destroy` runs the same install and build before it tears anything down, so the app must build to be destroyed.
 
 Under `prisma dev`, each Service's `build` runs in its folder when the session starts, and `start` is its dev server. The install does not run under `prisma dev`. Nothing watches a template Service's folder: to pick up an edit, stop `prisma dev` and run it again.
 

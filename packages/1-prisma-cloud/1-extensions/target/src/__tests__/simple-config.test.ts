@@ -5,7 +5,7 @@ import { service, simpleConfig } from '../control/simple-config.ts';
 import { compute } from '../exports/index.ts';
 import { isUrlVariableNode, urlVariables } from '../url-variable.ts';
 
-const commands = { build: 'npm run build', start: 'node server.js' };
+const commands = { install: 'npm ci', build: 'npm run build', start: 'node server.js' };
 
 const loadApp = (config: ReturnType<typeof simpleConfig>) => {
   if (config.app === undefined) throw new Error('simpleConfig() returned no app');
@@ -36,23 +36,26 @@ const codeApp = (names: readonly string[]) =>
 
 describe('service()', () => {
   test('refuses a Service without a start command', () => {
-    expect(() => service({ build: 'npm run build' } as never)).toThrow(/service\(\) needs `start`/);
+    expect(() => service({ install: 'npm ci', build: 'npm run build' } as never)).toThrow(
+      /service\(\) needs `start`/,
+    );
   });
 
   test('refuses a Service without a build command', () => {
-    expect(() => service({ start: 'node server.js' } as never)).toThrow(
+    expect(() => service({ install: 'npm ci', start: 'node server.js' } as never)).toThrow(
       /service\(\) needs `build`/,
     );
   });
 
-  test('refuses an empty command', () => {
-    expect(() => service({ build: ' ', start: 'node server.js' })).toThrow(/needs `build`/);
+  test('refuses a Service without an install command, so Composer never chooses one', () => {
+    expect(() => service({ build: 'npm run build', start: 'node server.js' } as never)).toThrow(
+      /service\(\) needs `install`: the command that installs the Service's dependencies/,
+    );
   });
 
-  test('refuses an empty install command, which can be left out instead', () => {
-    expect(() => service({ ...commands, install: '' })).toThrow(
-      /service\(\) `install` is empty: leave it out, or write the command/,
-    );
+  test('refuses an empty command', () => {
+    expect(() => service({ ...commands, build: ' ' })).toThrow(/needs `build`/);
+    expect(() => service({ ...commands, install: '' })).toThrow(/needs `install`/);
   });
 
   test('refuses an option it does not have', () => {

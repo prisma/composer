@@ -51,13 +51,13 @@ import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
   composer: simpleConfig('shop', {
-    api: service({ dir: './api', build: 'npm run build', start: 'node dist/server.js' }),
-    web: service({ dir: './web', build: 'npm run build', start: 'node dist/server.js' }),
+    api: service({ dir: './api', install: 'npm ci', build: 'npm run build', start: 'node dist/server.js' }),
+    web: service({ dir: './web', install: 'npm ci', build: 'npm run build', start: 'node dist/server.js' }),
   }),
 });
 ```
 
-- **Commands.** `prisma deploy` runs `install`, then `build`, on your machine in the Service folder (`dir`, relative to `prisma.config.ts`), and Compute runs `start`. `build` and `start` are required and run as written. Without `install`, a Service whose `package.json` has dependencies is installed with the package manager in `packageManager`, else the one whose lockfile is present, else npm. The build writes `.prisma/` in each Service folder: add it to `.gitignore`. `prisma destroy` builds too, so the app must build to be destroyed.
+- **Commands.** `prisma deploy` runs `install`, then `build`, on your machine in the Service folder (`dir`, relative to `prisma.config.ts`), and Compute runs `start`. `install`, `build` and `start` are required and run as written; Composer never picks a package manager. A Service with nothing to install still writes a command, such as `bun install`. The build writes `.prisma/` in each Service folder: add it to `.gitignore`. `prisma destroy` builds too, so the app must build to be destroyed.
 - **Port and shell.** `start` runs in a shell, so `$PORT` expands. The Service listens on `process.env.PORT` on `0.0.0.0`; `service({ port })` sets the port (default 3000). On Compute the shell is Bun's, and `node` runs Bun.
 - **Other Services' URLs.** Every Service reads every Service's URL from `process.env.<KEY>_URL`, the `simpleConfig()` key in upper case: `api` gives `API_URL`, `adminApi` gives `ADMINAPI_URL`. Keys are letters and digits, starting with a letter. Under `prisma dev` the URLs are `http://localhost:<port>`. Reading `process.env` here is the exception to the first principle (ADR-0069), and it ends when you move to code.
 - **A variable you set yourself.** If the project already has an `API_URL` that Composer did not write, the deploy stops before changing anything and prints the command that deletes it, such as `prisma project env delete API_URL --project <id> --role production` (`--role preview` and `--branch <environment>` for a preview environment). Delete it and deploy again, or rename the Service's key.

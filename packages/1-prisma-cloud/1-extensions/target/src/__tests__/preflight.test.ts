@@ -1277,7 +1277,7 @@ describe("preflight identifies Composer on the caller's client", () => {
 describe('runPreflight — a URL variable a template Service writes', () => {
   const shopGraph = () => {
     const { app } = simpleConfig('shop', {
-      api: service({ build: 'npm run build', start: 'node server.js' }),
+      api: service({ install: 'npm ci', build: 'npm run build', start: 'node server.js' }),
     });
     if (app === undefined) throw new Error('simpleConfig() returned no app');
     return Load(app);
