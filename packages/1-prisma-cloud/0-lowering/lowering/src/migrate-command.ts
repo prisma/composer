@@ -8,19 +8,22 @@ export interface MigrateCommandInput {
   readonly command: string;
   /** The absolute folder the command runs in. */
   readonly cwd: string;
-  /** `DATABASE_URL`, and `DATABASE_URL_POOLED` when the platform gives a pooled string. */
   readonly connection: {
     readonly DATABASE_URL: string;
-    readonly DATABASE_URL_POOLED?: string;
+    readonly DATABASE_URL_POOLED: string;
   };
 }
 
 /** Each connection string, and the password inside it as written and decoded. */
 function secretsOf(connection: MigrateCommandInput['connection']): readonly string[] {
   return Object.values(connection).flatMap((url) => {
-    if (url === undefined) return [];
     const password = URL.canParse(url) ? new URL(url).password : '';
-    return password.length === 0 ? [url] : [url, password, decodeURIComponent(password)];
+    if (password.length === 0) return [url];
+    try {
+      return [url, password, decodeURIComponent(password)];
+    } catch {
+      return [url, password];
+    }
   });
 }
 
@@ -34,11 +37,10 @@ export function runMigrateCommand({
   cwd,
   connection,
 }: MigrateCommandInput): Promise<void> {
-  const { DATABASE_URL_POOLED: _shellPooled, ...shell } = process.env;
   return runCommand(
     command,
     path.resolve(cwd),
-    { ...shell, ...connection },
+    { ...process.env, ...connection },
     `the migrate command of the database "${address}" failed`,
     secretsOf(connection),
   );

@@ -95,6 +95,10 @@ const recorded: {
   appAfter: [],
 };
 
+/** The local emulator's Connection has no pooler; a test sets this to false to lower against one like it. */
+let connectionsHavePooler = true;
+const handedOverConnections: Array<[string, unknown]> = [];
+
 mock.module('alchemy/Output', () => ({
   ...RealOutput,
   map: (output: unknown, fn: (v: unknown) => unknown) => fn(output),
@@ -216,7 +220,9 @@ mock.module('@alchemy.run/prisma', () => ({
       Effect.succeed({
         connectionId: `${id}#cloud-id`,
         directConnectionString: Redacted.make(`postgres://${id}`),
-        pooledConnectionString: Redacted.make(`postgres://pooled.${id}`),
+        pooledConnectionString: connectionsHavePooler
+          ? Redacted.make(`postgres://pooled.${id}`)
+          : undefined,
       }),
     );
   },
@@ -324,6 +330,10 @@ mock.module('../migrate-command-resource.ts', () => ({
     return Effect.succeed({ migrated: id });
   },
   MigrateCommandProvider: () => ({ stub: 'migrate-command-provider' }),
+  handOverConnection: (id: string, connection: unknown) => {
+    handedOverConnections.push([id, connection]);
+    return id;
+  },
 }));
 
 // The emulators hook, with no daemons and no record: it only reports the key it gives each node.
@@ -4644,6 +4654,64 @@ describe("a database's migrate command", () => {
         } as LowerContext),
       ),
     ).toThrow(/not given the folder of prisma.config.ts/);
+  });
+
+  test('a database with no pooler gives the direct string as the pooled one under prisma dev, to the Services and the migration alike', () => {
+    const handle = { ...application(), branchless: true };
+    const graph = {
+      root: { id: 'shop' },
+      nodes: [
+        { id: 'shop.database', node: templateDatabase },
+        {
+          id: 'shop.databaseVariables',
+          node: resourceVariables({
+            id: 'databaseVariables',
+            resource: 'database',
+            variables: { DATABASE_URL_POOLED: 'pooledUrl' },
+          }),
+        },
+      ],
+      edges: [],
+    };
+    const rowsBefore = recorded.envVar.length;
+    const handedBefore = handedOverConnections.length;
+    connectionsHavePooler = false;
+    try {
+      run<LoweredResult>(
+        resourceDescriptorOf(
+          prismaCloud(),
+          'resource-variables',
+        )(lowerContext('shop.databaseVariables', graph.nodes[1]?.node, graph, handle)),
+      );
+    } finally {
+      connectionsHavePooler = true;
+    }
+
+    const direct = 'postgres://shop.database.connection';
+    expect(
+      recorded.envVar
+        .slice(rowsBefore)
+        .find(([id]) => id.endsWith('.env.DATABASE_URL_POOLED'))?.[1],
+    ).toMatchObject({ value: direct });
+    expect(handedOverConnections.slice(handedBefore)).toEqual([
+      ['shop.database.migrate', { DATABASE_URL: direct, DATABASE_URL_POOLED: direct }],
+    ]);
+  });
+
+  test('a hosted database with no pooled string fails the deploy, never writing the direct string in its place', () => {
+    const graph = {
+      root: { id: 'shop' },
+      nodes: [{ id: 'shop.database', node: templateDatabase }],
+      edges: [],
+    };
+    connectionsHavePooler = false;
+    try {
+      expect(() => lowerDatabase(templateDatabase, graph, application())).toThrow(
+        /database "shop.database" has no pooled connection string/,
+      );
+    } finally {
+      connectionsHavePooler = true;
+    }
   });
 
   test('rawPostgres() in code refuses a migrate command without its authoring module', () => {

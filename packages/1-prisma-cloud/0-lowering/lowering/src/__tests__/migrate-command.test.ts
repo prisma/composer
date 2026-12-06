@@ -49,19 +49,18 @@ describe("a database's migrate command", () => {
     );
   });
 
-  test("leaves the shell's DATABASE_URL_POOLED out when the platform gives no pooled string", async () => {
-    const cwd = makeDir();
+  test('a password that cannot be decoded is hidden as written', async () => {
+    const failure = runMigrateCommand({
+      address: 'shop.database',
+      command: 'echo "as 50%off" >&2; exit 1',
+      cwd: makeDir(),
+      connection: {
+        DATABASE_URL: 'postgres://user:50%off@db.example/app',
+        DATABASE_URL_POOLED: 'postgres://user:50%off@pool.example/app',
+      },
+    });
 
-    await withShell({ DATABASE_URL_POOLED: 'postgres://another-database' }, () =>
-      runMigrateCommand({
-        address: 'shop.database',
-        command: 'printf "%s" "${DATABASE_URL_POOLED-unset}" > seen.txt',
-        cwd,
-        connection: { DATABASE_URL: connection.DATABASE_URL },
-      }),
-    );
-
-    expect(fs.readFileSync(path.join(cwd, 'seen.txt'), 'utf8')).toBe('unset');
+    await expect(failure).rejects.toThrow(/as <hidden>/);
   });
 
   test('a failing command fails with its output, the connection strings and passwords hidden', async () => {

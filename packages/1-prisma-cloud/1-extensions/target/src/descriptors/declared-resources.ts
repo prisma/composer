@@ -43,8 +43,8 @@ export interface DeclaredDatabase {
   readonly databaseId: Output.Output<string>;
   /** The direct connection string, once the database has been warmed. */
   readonly url: Output.Output<string>;
-  /** The pooled connection string, or `undefined` when the platform gives none. */
-  readonly pooledUrl: Output.Output<string | undefined>;
+  /** The pooled connection string. Under `prisma dev`, whose emulator has no pooler, the direct one; a hosted database without one fails when this is read. */
+  readonly pooledUrl: () => Output.Output<string>;
 }
 
 const databases: Declared<DeclaredDatabase> = new WeakMap();
@@ -77,9 +77,14 @@ export function postgresDatabase(input: {
       return {
         databaseId: db.databaseId,
         url: warm.url,
-        pooledUrl: Output.map(conn.pooledConnectionString, (value) =>
-          value === undefined ? undefined : Redacted.value(value),
-        ),
+        pooledUrl: () =>
+          Output.map(Output.all(warm.url, conn.pooledConnectionString), ([direct, pooled]) => {
+            if (pooled !== undefined) return Redacted.value(pooled);
+            if (cloudApplicationOf(application).branchless) return direct;
+            throw new Error(
+              `prisma-cloud: the connection "${resourceId(address, 'connection')}" of database "${address}" has no pooled connection string, so DATABASE_URL_POOLED and the template's <KEY>_URL_POOLED have no value. Prisma Postgres gives one for every database; report this to Prisma.`,
+            );
+          }),
       };
     }),
   );

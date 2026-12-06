@@ -25,7 +25,7 @@ export const MigrateCommand = Resource<MigrateCommand>('PrismaCloud.MigrateComma
 
 interface Connection {
   readonly DATABASE_URL: string;
-  readonly DATABASE_URL_POOLED?: string;
+  readonly DATABASE_URL_POOLED: string;
 }
 
 const handedOver = new Map<string, Connection>();

@@ -87,14 +87,7 @@ function variableValue(
       (output === 'url' || output === 'pooledUrl')
     ) {
       const database = yield* postgresDatabase({ address: source, app, application, region });
-      // The emulator has no pooler; Services still read a pooled string.
-      const value =
-        output === 'url'
-          ? database.url
-          : Output.map(
-              Output.all(database.url, database.pooledUrl),
-              ([url, pooled]) => pooled ?? url,
-            );
+      const value = output === 'url' ? database.url : database.pooledUrl();
       const migration = yield* databaseMigration(ctx, region, source, node);
       return migration === undefined ? { value } : { value, migration };
     }

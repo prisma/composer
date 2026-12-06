@@ -60,11 +60,10 @@ export function databaseMigration(
         region,
       });
       const id = resourceId(address, 'migrate');
-      const connection = Output.map(Output.all(database.url, database.pooledUrl), ([url, pooled]) =>
-        handOverConnection(id, {
-          DATABASE_URL: url,
-          ...(pooled !== undefined ? { DATABASE_URL_POOLED: pooled } : {}),
-        }),
+      const connection = Output.map(
+        Output.all(database.url, database.pooledUrl()),
+        ([url, pooled]) =>
+          handOverConnection(id, { DATABASE_URL: url, DATABASE_URL_POOLED: pooled }),
       );
       const migration = yield* MigrateCommand(id, { address, command: migrate, cwd, connection });
       return Output.of(migration);
