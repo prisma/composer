@@ -2,13 +2,14 @@
 /**
  * Finds the example's two Services through the Management API, then checks that each one holds
  * both live URLs in API_URL and WEB_URL, that web reaches api through API_URL, and that api wrote
- * a row through DATABASE_URL, to the table its release command created, and an object through the
- * UPLOADS_ variables.
+ * a row through DATABASE_URL, to the table the database's migration created, wrote an object
+ * through the UPLOADS_ variables, and read the declared variable GREETING.
  *
  * With ENVIRONMENT set to a preview environment, it checks that environment's Services, then that
  * the preview has its own database: the platform lists a separate database for its Branch, and
  * rows api writes in production are not counted in the preview.
- * Requires PRISMA_SERVICE_TOKEN; STACK_NAME overrides the app name.
+ * Requires PRISMA_SERVICE_TOKEN and GREETING, the value set on the platform; STACK_NAME overrides
+ * the app name.
  */
 
 import { createManagementApiClient } from '@prisma/management-api-sdk';
@@ -22,6 +23,11 @@ if (token === undefined || token.length === 0) {
   process.exit(1);
 }
 const stack = process.env['STACK_NAME'] ?? 'services';
+const greeting = process.env['GREETING'];
+if (greeting === undefined || greeting.length === 0) {
+  console.error('GREETING is required');
+  process.exit(1);
+}
 const environment = process.env['ENVIRONMENT'] || 'production';
 
 function fail(message: string): never {
@@ -93,6 +99,7 @@ interface Reply {
   readonly service: string;
   readonly urls: Readonly<Record<string, string | undefined>>;
   readonly api?: Reply;
+  readonly greeting?: string;
   readonly data?: { readonly visits?: unknown; readonly object?: unknown };
   readonly error?: string;
 }
@@ -184,8 +191,11 @@ while (Date.now() < deadline) {
       if (data.object !== 'hello') {
         fail(`api read back ${JSON.stringify(data.object)} from the bucket, expected "hello".`);
       }
+      if (web.api.greeting !== greeting) {
+        fail('api did not read GREETING as the value set on the platform.');
+      }
       console.log(
-        'Both Services hold both URLs, web reached api through API_URL, and api wrote a row and an object.',
+        'Both Services hold both URLs, web reached api through API_URL, api wrote a row and an object, and api read GREETING.',
       );
       if (environment !== 'production') await checkOwnDatabase(data.visits, production);
       process.exit(0);

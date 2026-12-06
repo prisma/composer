@@ -115,6 +115,7 @@ jobs:
           stack-name: services-ci-${{ github.run_id }}
           verify-command: bun scripts/e2e-verify.ts
           preview-environment: ci-preview
+          platform-variables: GREETING
           destroy-label: 'services '
           sweep-prefixes: storefront-auth orm-demo hello canary bucket services
 

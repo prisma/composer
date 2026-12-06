@@ -15,9 +15,9 @@ const s3 = new S3Client({
 });
 const bucket = process.env['UPLOADS_BUCKET'];
 
-/** Writes a row through DATABASE_URL and an object through the UPLOADS_ variables, and reads both back. */
+/** Writes a row through DATABASE_URL, to the table the migration created, and an object through the UPLOADS_ variables, and reads both back. */
 async function roundTrip(): Promise<{ readonly visits: number; readonly object: string }> {
-  await pool.query('INSERT INTO visits DEFAULT VALUES');
+  await pool.query('INSERT INTO visits (id) VALUES (gen_random_uuid()::text)');
   const { rows } = await pool.query<{ count: string }>('SELECT count(*) FROM visits');
   await s3.send(new PutObjectCommand({ Bucket: bucket, Key: 'hello.txt', Body: 'hello' }));
   const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: 'hello.txt' }));
@@ -35,6 +35,7 @@ createServer((_request, response) => {
         JSON.stringify({
           service: 'api',
           urls: { API_URL: process.env['API_URL'], WEB_URL: process.env['WEB_URL'] },
+          greeting: process.env['GREETING'],
           data,
         }),
       ),

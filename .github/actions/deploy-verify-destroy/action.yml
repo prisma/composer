@@ -112,6 +112,17 @@ runs:
         ENVIRONMENT: ${{ inputs.environment }}
       run: bun "$GITHUB_WORKSPACE/scripts/e2e-verify-deploy-list.ts"
 
+    - name: First preview deploy stops at preflight, then set platform variables
+      id: first-preview-deploy
+      if: inputs.preview-environment != '' && inputs.platform-variables != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        STACK_NAME: ${{ inputs.stack-name }}
+        ENVIRONMENT: ${{ inputs.preview-environment }}
+        PLATFORM_VARIABLES: ${{ inputs.platform-variables }}
+      run: bun "$GITHUB_WORKSPACE/scripts/e2e-first-deploy.ts" $PLATFORM_VARIABLES
+
     - name: Deploy a preview
       id: deploy-preview
       if: inputs.preview-environment != ''
@@ -132,7 +143,7 @@ runs:
       run: ${{ inputs.verify-command }}
 
     - name: Destroy the preview
-      if: always() && steps.deploy-preview.outcome != 'skipped'
+      if: always() && (steps.deploy-preview.outcome != 'skipped' || steps.first-preview-deploy.outcome != 'skipped')
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
