@@ -100,6 +100,19 @@ describe('assemble a Service built by its own commands', () => {
     ).rejects.toThrow(/"shop\.api"[\s\S]*did not build \(build_failed\)[\s\S]*broken-build/);
   });
 
+  test('refuses a build with no install command, so the Compute SDK never chooses one', async () => {
+    const { configDirectory, module } = makeApp();
+    const cwd = makeDir('prisma-composer-commands-build-cwd-');
+    const { install: _, ...withoutInstall } = commandsBuild({});
+
+    for (const build of [withoutInstall, commandsBuild({ install: ' ' })]) {
+      await expect(
+        assemble({ configDirectory, build, address: 'shop.api', cwd }, module),
+      ).rejects.toThrow(/non-empty install, build and start commands/);
+    }
+    expect(fs.readdirSync(cwd)).toEqual([]);
+  });
+
   test('a Service folder that holds the deploy directory, reached through a symbolic link, is not copied into itself', async () => {
     const { configDirectory, module } = makeApp();
     const linkParent = makeDir('prisma-composer-commands-build-link-');

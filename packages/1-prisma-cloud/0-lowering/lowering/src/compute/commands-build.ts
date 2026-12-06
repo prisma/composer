@@ -14,7 +14,7 @@ export const COMMANDS_BUILD_TYPE = 'commands';
 export interface CommandsBuildAdapter extends BuildAdapter {
   readonly type: typeof COMMANDS_BUILD_TYPE;
   readonly dir: string;
-  readonly install?: string;
+  readonly install: string;
   readonly build: string;
   readonly start: string;
   /** The command run in the Service folder after the app's databases and buckets exist and before any Deployment changes. The deploy runs it, not the build. */
@@ -22,20 +22,20 @@ export interface CommandsBuildAdapter extends BuildAdapter {
   readonly port?: number;
 }
 
-const optionalString = (value: unknown): boolean =>
-  value === undefined || typeof value === 'string';
+const isCommand = (value: unknown): boolean => typeof value === 'string' && value.trim().length > 0;
 
 export function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdapter {
   return (
     build.type === COMMANDS_BUILD_TYPE &&
     'dir' in build &&
     typeof build.dir === 'string' &&
+    'install' in build &&
+    isCommand(build.install) &&
     'build' in build &&
-    typeof build.build === 'string' &&
+    isCommand(build.build) &&
     'start' in build &&
-    typeof build.start === 'string' &&
-    optionalString('install' in build ? build.install : undefined) &&
-    optionalString('release' in build ? build.release : undefined) &&
+    isCommand(build.start) &&
+    (!('release' in build) || build.release === undefined || isCommand(build.release)) &&
     (!('port' in build) || build.port === undefined || typeof build.port === 'number')
   );
 }
@@ -43,7 +43,7 @@ export function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdap
 function commandsBuildOf(build: BuildAdapter): CommandsBuildAdapter {
   if (!isCommandsBuild(build)) {
     throw new Error(
-      `@prisma/composer-prisma-cloud: expected a "${COMMANDS_BUILD_TYPE}" build adapter, got "${build.type}".`,
+      `@prisma/composer-prisma-cloud: expected a "${COMMANDS_BUILD_TYPE}" build adapter with a dir and non-empty install, build and start commands, got a "${build.type}" build adapter without them.`,
     );
   }
   return build;
@@ -89,7 +89,7 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
   const built = await buildService({
     dir: serviceDir,
     config: {
-      ...(build.install !== undefined ? { install: build.install } : {}),
+      install: build.install,
       build: build.build,
       start: build.start,
       ...(build.port !== undefined ? { port: build.port } : {}),

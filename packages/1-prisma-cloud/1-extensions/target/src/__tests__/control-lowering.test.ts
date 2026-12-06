@@ -4462,6 +4462,7 @@ describe("a template Service's release command", () => {
     extension: PRISMA_CLOUD_EXTENSION_ID,
     type: 'commands',
     dir: './api',
+    install: 'npm ci',
     build: 'npm run build',
     start: 'npm start',
     release: 'npx prisma migrate deploy',

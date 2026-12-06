@@ -17,7 +17,7 @@ export interface ServiceOptions {
   /** The command that starts the built Service. It must listen on the port in `PORT`. */
   readonly start: string;
   /** The command that installs the Service's dependencies before the build. */
-  readonly install?: string;
+  readonly install: string;
   /**
    * A command `prisma deploy` runs on the deploying machine, in the Service folder, after the
    * app's databases and buckets exist and before any Service is deployed, such as
@@ -26,6 +26,8 @@ export interface ServiceOptions {
    * serving. When it fails, the deploy stops and the running version keeps serving.
    */
   readonly release?: string;
+  /** The Service's provision id, which makes its address. Defaults to the entry's key. */
+  readonly id?: string;
   /** The Service folder, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. */
   readonly dir?: string;
   /** The port the Service listens on. Defaults to 3000. */
@@ -45,26 +47,26 @@ const OPTION_NAMES: ReadonlySet<string> = new Set([
   'start',
   'install',
   'release',
+  'id',
   'dir',
   'port',
 ]);
 
-type CommandField = 'build' | 'start' | 'install' | 'release';
+const COMMANDS = {
+  install: "installs the Service's dependencies",
+  build: 'builds the Service',
+  start: 'starts the Service',
+} as const;
 
-const OPTIONAL_COMMANDS: ReadonlySet<CommandField> = new Set(['install', 'release']);
-
-function requireCommand(options: ServiceOptions, field: CommandField): void {
+function requireCommand(options: ServiceOptions, field: keyof typeof COMMANDS): void {
   const value: unknown = options[field];
-  const optional = OPTIONAL_COMMANDS.has(field);
-  if (value === undefined && optional) return;
   if (typeof value === 'string' && value.trim().length > 0) return;
-  if (optional) {
-    throw new Error(`service() \`${field}\` is empty: leave it out, or write the command.`);
-  }
   throw new Error(
-    `service() needs \`${field}\`: the command that ${field}s the Service, as you would type it in its folder.`,
+    `service() needs \`${field}\`: the command that ${COMMANDS[field]}, as you would type it in its folder.`,
   );
 }
+
+const PROVISION_ID = /^[A-Za-z0-9]+$/;
 
 /** A Service of `simpleConfig()`, built and started by the commands written here. */
 export function service(options: ServiceOptions): ServiceTemplate {
@@ -78,7 +80,20 @@ export function service(options: ServiceOptions): ServiceTemplate {
   requireCommand(options, 'build');
   requireCommand(options, 'start');
   requireCommand(options, 'install');
-  requireCommand(options, 'release');
+  if (
+    options.release !== undefined &&
+    (typeof options.release !== 'string' || options.release.trim().length === 0)
+  ) {
+    throw new Error('service() `release` is empty: leave it out, or write the command.');
+  }
+  if (
+    options.id !== undefined &&
+    (typeof options.id !== 'string' || !PROVISION_ID.test(options.id))
+  ) {
+    throw new Error(
+      `service() \`id\` "${String(options.id)}" can't be used. It is the Service's provision id, which takes only letters and digits.`,
+    );
+  }
   if (options.dir !== undefined && (typeof options.dir !== 'string' || options.dir.length === 0)) {
     throw new Error('service() `dir` must name the Service folder, relative to prisma.config.ts.');
   }
@@ -161,26 +176,27 @@ const urlNodeId = (entry: string): string => `${entry}Url`;
 /** The provision id of the node that writes a database's or bucket's variables. */
 const resourceVariablesNodeId = (entry: string): string => `${entry}Variables`;
 
-function templateNode(entry: string, options: ServiceOptions) {
+function templateNode(id: string, options: ServiceOptions) {
   const build: CommandsBuildAdapter = {
     extension: PRISMA_CLOUD_EXTENSION_ID,
     type: COMMANDS_BUILD_TYPE,
     dir: options.dir ?? '.',
+    install: options.install,
     build: options.build,
     start: options.start,
-    ...(options.install !== undefined ? { install: options.install } : {}),
     ...(options.release !== undefined ? { release: options.release } : {}),
     ...(options.port !== undefined ? { port: options.port } : {}),
   };
-  return compute({ name: entry, deps: {}, build });
+  return compute({ name: id, deps: {}, build });
 }
 
 type TemplateEntry = ServiceTemplate | ResourceTemplate;
 
 /**
  * The `composer` section of an app made of the Services, databases and buckets in `entries`,
- * deployed to Prisma Cloud. Each entry's key is its name, and the prefix of the project variables
- * it gives every Service: `API_URL` for a Service `api`, `DATABASE_URL` for a database `database`.
+ * deployed to Prisma Cloud. Each entry's key is its provision id, unless a Service entry sets `id`,
+ * and the prefix of the project variables it gives every Service: `API_URL` for a Service `api`,
+ * `DATABASE_URL` for a database `database`.
  */
 export function simpleConfig(
   name: string,
@@ -189,7 +205,7 @@ export function simpleConfig(
   const names = Object.keys(entries);
   if (!names.some((entry) => isServiceTemplate(entries[entry]))) {
     throw new Error(
-      `simpleConfig("${name}") needs at least one Service, such as { api: service({ build, start }) }.`,
+      `simpleConfig("${name}") needs at least one Service, such as { api: service({ install, build, start }) }.`,
     );
   }
   const byVariable = new Map<string, string>();
@@ -211,45 +227,55 @@ export function simpleConfig(
     }
     byVariable.set(variable, entry);
   };
-  const nodeIdTaken = (entry: string, nodeId: string): void => {
-    if (entries[nodeId] !== undefined) {
+  const byId = new Map<string, string>();
+  const claimId = (id: string, owner: string): void => {
+    const taken = byId.get(id);
+    if (taken !== undefined) {
       throw new Error(
-        `simpleConfig("${name}"): the entry "${nodeId}" takes the name Composer gives the variables of "${entry}". Rename one of them.`,
+        `simpleConfig("${name}"): ${taken} and ${owner} would both have the provision id "${id}". Change an entry's key or its \`id\`.`,
       );
     }
+    byId.set(id, owner);
   };
 
   const planned = names.map((entry) => {
     const template = entries[entry];
     if (!ENTRY_NAME.test(entry)) {
       throw new Error(
-        `simpleConfig("${name}"): the entry name "${entry}" can't be used. An entry name is a provision id, which takes only letters and digits, and it starts with a letter because its variables (API_URL for api) must.`,
+        `simpleConfig("${name}"): the entry name "${entry}" can't be used. An entry name takes only letters and digits, because it is a provision id unless the entry sets \`id\`, and it starts with a letter because its variables (API_URL for api) must.`,
       );
     }
     if (isServiceTemplate(template)) {
-      nodeIdTaken(entry, urlNodeId(entry));
       const variable = urlVariableName(entry);
       claim(variable, entry);
+      const id = template.options.id ?? entry;
       return {
         kind: 'service' as const,
         entry,
+        id,
+        owner: `the Service of entry "${entry}"`,
+        variablesNodeId: urlNodeId(entry),
+        variablesNodeOwner: `the node that writes the URL variable of entry "${entry}"`,
         port: template.options.port,
-        node: templateNode(entry, template.options),
-        url: urlVariable({ id: urlNodeId(entry), name: variable, service: entry }),
+        node: templateNode(id, template.options),
+        url: urlVariable({ id: urlNodeId(entry), name: variable, service: id }),
       };
     }
     const kind = resourceTemplateKind(template);
     if (kind === undefined) {
       throw new Error(
-        `simpleConfig("${name}"): entry "${entry}" is not a template entry. Write it as service({ build, start }), prismaPostgres() or bucket().`,
+        `simpleConfig("${name}"): entry "${entry}" is not a template entry. Write it as service({ install, build, start }), prismaPostgres() or bucket().`,
       );
     }
-    nodeIdTaken(entry, resourceVariablesNodeId(entry));
     const variables = resourceVariableNames(entry, kind);
     for (const variable of Object.keys(variables)) claim(variable, entry, kind === 'database');
     return {
       kind,
       entry,
+      id: entry,
+      owner: `the ${kind} of entry "${entry}"`,
+      variablesNodeId: resourceVariablesNodeId(entry),
+      variablesNodeOwner: `the node that writes the variables of entry "${entry}"`,
       variables: resourceVariables({
         id: resourceVariablesNodeId(entry),
         resource: entry,
@@ -257,6 +283,10 @@ export function simpleConfig(
       }),
     };
   });
+  for (const { id, owner } of planned) claimId(id, owner);
+  for (const { variablesNodeId, variablesNodeOwner } of planned) {
+    claimId(variablesNodeId, variablesNodeOwner);
+  }
 
   return {
     app: appRoot(name, ({ provision }) => {
@@ -265,7 +295,7 @@ export function simpleConfig(
         if (planEntry.kind === 'service') {
           const { port } = planEntry;
           provision(planEntry.node, {
-            id: entry,
+            id: planEntry.id,
             ...(port !== undefined ? { params: { port } } : {}),
           });
           provision(planEntry.url, { id: urlNodeId(entry) });

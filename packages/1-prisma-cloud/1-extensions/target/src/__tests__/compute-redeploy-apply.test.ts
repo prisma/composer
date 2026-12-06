@@ -310,6 +310,7 @@ function commandsBuild(fields: { dir: string; release: string }): CommandsBuildA
   return {
     extension: '@prisma/composer-prisma-cloud',
     type: 'commands',
+    install: 'true',
     build: 'true',
     start: 'true',
     ...fields,
