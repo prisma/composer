@@ -37,13 +37,13 @@ const LEGACY_STATE_DATABASE_NAME = 'prisma-composer-state';
 
 /**
  * Whether a resource on a Branch with no deploy state belongs to a deploy
- * whose state is missing: it carries a `logicalId`, which only a deploy
- * writes, or it is the legacy state database, which marks an environment an
- * older Composer version deployed before `logicalId` existed.
+ * whose state is missing: it carries a `logicalId`, which a deploy sets on
+ * every row it creates, or it is the legacy state database, which marks an
+ * environment an older Composer version deployed before `logicalId` existed.
  *
- * The rule is the same for apps, databases and buckets. Any other resource was
- * created outside a Composer deploy, and a deploy finds its own rows by
- * `logicalId`, so it never reads, changes or deletes such a row.
+ * The rule is the same for apps, databases and buckets, whoever set the
+ * `logicalId`. A deploy finds its own rows by `logicalId`, so it never reads,
+ * changes or deletes a row without one.
  */
 const belongsToADeploy = (resource: LiveResource): boolean =>
   resource.logicalId !== null ||
@@ -59,7 +59,7 @@ const belongsToADeploy = (resource: LiveResource): boolean =>
  * them (ADR-0057), so fail once, up front.
  *
  * A fresh deploy passes: its Branch is empty, or holds only resources that
- * were created outside a deploy. It prints their names, because Composer will
+ * do not belong to a deploy. It prints their names, because Composer will
  * not manage them. Connections are not counted:
  * they are children of databases, which are. Local dev never reaches this: it
  * lowers with `state: devState()`, Alchemy's local file store (execute-dev.ts).

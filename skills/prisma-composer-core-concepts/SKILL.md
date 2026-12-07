@@ -428,8 +428,8 @@ with that `gitName`, created if absent. The default Branch's own name (such as
 `main`) is refused, since it would be production under a second name. A name
 must be a valid git ref name, or the deploy fails with
 `DEPLOY.ENVIRONMENT_INVALID`. A first deploy works in a Project that already
-has an app, database or bucket created outside a deploy, in the Console for
-example, and never reads, changes or deletes it. A database named
+has an app, database or bucket without a `logicalId`, such as one made in the
+Console, and never reads, changes or deletes it. A database named
 `prisma-composer-state` is the exception: the deploy takes it for a legacy
 state database and refuses.
 

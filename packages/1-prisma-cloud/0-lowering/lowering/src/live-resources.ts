@@ -7,7 +7,7 @@ import { collectPages } from './pagination.ts';
 export interface LiveResource {
   readonly kind: 'app' | 'database' | 'bucket';
   readonly name: string;
-  /** Only a deploy writes one. `null` means the row was created outside a deploy, in the Console for example. */
+  /** A deploy sets one on every row it creates; any Management API client can too. `null` on a row made in the Console, for example. */
   readonly logicalId: string | null;
 }
 
