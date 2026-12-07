@@ -429,7 +429,9 @@ with that `gitName`, created if absent. The default Branch's own name (such as
 must be a valid git ref name, or the deploy fails with
 `DEPLOY.ENVIRONMENT_INVALID`. A first deploy works in a Project that already
 has an app, database or bucket created outside a deploy, in the Console for
-example, and never reads, changes or deletes it.
+example, and never reads, changes or deletes it. A database named
+`prisma-composer-state` is the exception: the deploy takes it for a legacy
+state database and refuses.
 
 **Seeing what is deployed.** `prisma deploy list [--environment <name>]` lists every
 node of the topology the last deploy recorded, with its kind, platform ID and,
