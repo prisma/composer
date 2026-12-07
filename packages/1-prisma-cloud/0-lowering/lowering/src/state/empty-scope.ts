@@ -37,21 +37,15 @@ const LEGACY_STATE_DATABASE_NAME = 'prisma-composer-state';
 
 /**
  * Whether a resource on a Branch with no deploy state belongs to a deploy
- * whose state is missing.
+ * whose state is missing: it carries a `logicalId`, which only a deploy
+ * writes, or it is the legacy state database, which marks an environment an
+ * older Composer version deployed before `logicalId` existed.
  *
- * - An app does. Composer deploys apps, and so do the tools that deploy
- *   without it, so an app on the Branch is never unrelated to this one.
- * - A database or bucket does when it carries a `logicalId`: only a deploy
- *   writes one.
- * - The legacy state database does: it marks an environment that an older
- *   Composer version deployed, whose resources predate `logicalId`.
- *
- * Any other database or bucket was created outside a deploy, in the Console
- * for example. A deploy finds its own rows by `logicalId`, so it never reads,
- * changes or deletes such a row.
+ * The rule is the same for apps, databases and buckets. Any other resource was
+ * created outside a Composer deploy, and a deploy finds its own rows by
+ * `logicalId`, so it never reads, changes or deletes such a row.
  */
 const belongsToADeploy = (resource: LiveResource): boolean =>
-  resource.kind === 'app' ||
   resource.logicalId !== null ||
   (resource.kind === 'database' && resource.name === LEGACY_STATE_DATABASE_NAME);
 
@@ -64,8 +58,9 @@ const belongsToADeploy = (resource: LiveResource): boolean =>
  * identified by logicalId, but the rest of the state could not be rebuilt from
  * them (ADR-0057), so fail once, up front.
  *
- * A fresh deploy passes: its Branch is empty, or holds only databases and
- * buckets that were created outside a deploy. Connections are not counted:
+ * A fresh deploy passes: its Branch is empty, or holds only resources that
+ * were created outside a deploy. It prints their names, because Composer will
+ * not manage them. Connections are not counted:
  * they are children of databases, which are. Local dev never reaches this: it
  * lowers with `state: devState()`, Alchemy's local file store (execute-dev.ts).
  */
@@ -76,11 +71,19 @@ export const failOnEmptyScopeWithLiveResources = (
 ): Effect.Effect<void, PrismaApiError, ManagementClient> =>
   Effect.gen(function* () {
     const client = yield* ManagementClient;
-    const resources = (yield* listLiveResources(client, projectId, branchId)).filter(
-      belongsToADeploy,
-    );
-    if (resources.length === 0) return;
-    const names = resources.map((r) => `${r.kind} "${r.name}"`).join(', ');
+    const live = yield* listLiveResources(client, projectId, branchId);
+    const describe = (list: readonly LiveResource[]) =>
+      list.map((r) => `${r.kind} "${r.name}"`).join(', ');
+    const resources = live.filter(belongsToADeploy);
+    if (resources.length === 0) {
+      if (live.length > 0) {
+        yield* Effect.sync(() => {
+          console.log(`Not managed by this deploy: ${describe(live)}.`);
+        });
+      }
+      return;
+    }
+    const names = describe(resources);
     return yield* Effect.fail(
       new PrismaApiError({
         status: 0,

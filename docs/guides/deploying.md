@@ -690,9 +690,9 @@ recreates the instances with full addresses, and deletes their local data.
 
 Older framework versions stored deploy state differently: first in a workspace-level `prisma-composer-state` project, later in a small `prisma-composer-state` database on each environment's Branch. The current version stores state behind the platform's API and never reads either legacy store — there is no automated migration. The cutover is the same for both generations: destroy, upgrade, redeploy.
 
-A database or bucket you created outside a deploy, in the Console for example, does not get in the way: a first deploy into that Project leaves it alone.
+An app, database or bucket created outside a deploy, in the Console or by another deploy tool, does not get in the way: a first deploy into that Project leaves it alone and prints its name.
 
-Deploying over a live legacy environment is refused up front. The deploy finds no API-hosted state but sees resources that belong to a deploy (an app, a database or bucket that a deploy created, or a legacy `prisma-composer-state` database) already on the Branch, and stops with an error saying the environment has no deploy state but its Branch already holds resources — instead of blindly recreating every resource and failing halfway. Cut over per app:
+Deploying over a live legacy environment is refused up front. The deploy finds no API-hosted state but sees resources that belong to a deploy (an app, database or bucket that a deploy created, or a legacy `prisma-composer-state` database) already on the Branch, and stops with an error saying the environment has no deploy state but its Branch already holds resources — instead of blindly recreating every resource and failing halfway. Cut over per app:
 
 1. On the **old** framework version, destroy every environment: each named one, then production. (Equivalent: delete the environment's Branch — or the whole Project, for production — in the Console or via the Management API.)
 2. Upgrade the framework packages.

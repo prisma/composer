@@ -428,7 +428,7 @@ with that `gitName`, created if absent. The default Branch's own name (such as
 `main`) is refused, since it would be production under a second name. A name
 must be a valid git ref name, or the deploy fails with
 `DEPLOY.ENVIRONMENT_INVALID`. A first deploy works in a Project that already
-has a database or bucket created outside a deploy, in the Console for
+has an app, database or bucket created outside a deploy, in the Console for
 example, and never reads, changes or deletes it.
 
 **Seeing what is deployed.** `prisma deploy list [--environment <name>]` lists every

@@ -1,6 +1,6 @@
 # ADR-0045: Deploy state lives behind the platform state API; deploys hold a server-side lease
 
-> Amended 2026-12-04: the empty-scope check counts only rows that belong to a deploy: any app, a database or bucket with a `logicalId`, and the legacy state database `prisma-composer-state`. A database or bucket created outside a deploy, in the Console for example, no longer refuses the first deploy. See [ADR-0057](ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md), Consequences.
+> Amended 2026-12-07: the empty-scope check counts only rows that belong to a deploy: an app, database or bucket with a `logicalId`, and the legacy state database `prisma-composer-state`. A resource created outside a deploy, of any kind, no longer refuses the first deploy. See [ADR-0057](ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md), Consequences.
 
 ## Decision
 
