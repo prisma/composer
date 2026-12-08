@@ -375,7 +375,7 @@ async function superviseRestarts(ctx: DevContext) {
       const child = await ctx.spawn({
         command: process.execPath,
         args: [...process.execArgv, ...process.argv.slice(1)],
-        env: { [DEV_RESTART_FILE]: restartFile },
+        env: { ...process.env, [DEV_RESTART_FILE]: restartFile },
       });
       const asked = fs.existsSync(restartFile) ? fs.readFileSync(restartFile, 'utf8') : undefined;
       fs.rmSync(restartFile, { force: true });
