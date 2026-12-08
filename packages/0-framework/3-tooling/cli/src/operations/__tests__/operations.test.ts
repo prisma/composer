@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Graph, ServiceNode } from '@internal/core';
 import type {
   ContainerDescriptor,
@@ -46,6 +46,7 @@ import { type DestroyEvent, type DestroyInput, destroyWithDeps } from '../destro
 import { type DevEvent, type DevInput, devWithDeps } from '../dev.ts';
 import {
   convergeDevJob,
+  type DevConvergeJob,
   type DevConvergeResult,
   type RunDevConverge,
   thrownResult,
@@ -186,7 +187,7 @@ function makeAppDir(
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-cli-ops-')));
   tmpDirs.push(dir);
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'fixture-app' }));
-  fs.writeFileSync(path.join(dir, 'prisma.config.ts'), 'export default { composer: {} };\n');
+  fs.writeFileSync(path.join(dir, 'prisma.config.ts'), 'export default { deploy: {} };\n');
   const entryPath = path.join(dir, 'service.ts');
   const reading = secretsKey !== undefined;
   fs.writeFileSync(
@@ -245,6 +246,7 @@ function inThisThread(config: PrismaAppConfig, entry: AppConvergeEntry): RunDevC
   return async (job, report, signal) => {
     const crossed = structuredClone(job);
     try {
+      if (crossed.entry === undefined) throw new Error('these tests name an entry');
       const { root, files } = await loadEntry(crossed.entry, crossed.cwd);
       return await convergeDevJob(
         crossed,
@@ -323,6 +325,70 @@ describe('deploy()', () => {
     expect(requests[0]?.stack.stackName).toBe('hello-ops');
     expect(fs.existsSync(path.join(app.dir, '.prisma-composer', 'alchemy.run.ts'))).toBe(false);
     expect(result.value.summary).toBeUndefined();
+  });
+
+  test('a config holding the app deploys the root a native import of the config holds', async () => {
+    const app = makeAppDir('from-config');
+    fs.writeFileSync(
+      path.join(app.dir, 'prisma.config.ts'),
+      "import app from './service.ts';\nexport default { deploy: { app } };\n",
+    );
+    const handed = (await import(pathToFileURL(app.entryPath).href)).default;
+    const requests: ConvergeRequest[] = [];
+
+    const result = await silently(() =>
+      deployWithDeps(
+        {
+          config: {
+            value: { ...fakeConfig(), app: handed },
+            file: path.join(app.dir, 'prisma.config.ts'),
+          },
+          environment: 'ci-7',
+          cwd: app.dir,
+        },
+        {
+          runAssembler: fakeAssembler,
+          appConvergeEntry: appConvergeEntry(recordingConverge(requests)),
+          credentials: { workspaceId: 'ws_handler', client: {} },
+        },
+      ),
+    );
+
+    if (!result.ok) throw result.failure;
+    expect(requests[0]?.stack.stackName).toBe('from-config');
+  });
+
+  test('a section handed in whose root is named differently from the one the config holds is refused, and nothing converges', async () => {
+    const app = makeAppDir('from-config');
+    fs.writeFileSync(
+      path.join(app.dir, 'prisma.config.ts'),
+      "import app from './service.ts';\nexport default { deploy: { app } };\n",
+    );
+    const handed = (await import(pathToFileURL(makeAppDir('handed').entryPath).href)).default;
+    const requests: ConvergeRequest[] = [];
+
+    const result = await silently(() =>
+      deployWithDeps(
+        {
+          config: {
+            value: { ...fakeConfig(), app: handed },
+            file: path.join(app.dir, 'prisma.config.ts'),
+          },
+          environment: 'ci-7',
+          cwd: app.dir,
+        },
+        {
+          runAssembler: fakeAssembler,
+          appConvergeEntry: appConvergeEntry(recordingConverge(requests)),
+          credentials: { workspaceId: 'ws_handler', client: {} },
+        },
+      ),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('unreachable');
+    expect(result.failure.code).toBe('CONFIG.APP_MISMATCH');
+    expect(requests).toEqual([]);
   });
 
   test('an entry built with module() deploys as an appRoot() entry does', async () => {
@@ -443,7 +509,7 @@ describe('deploy()', () => {
     if (result.ok) throw new Error('expected a failure');
     expect(result.failure).toMatchObject({
       code: 'CONFIG.ENTRY_MISSING',
-      fix: "Set `entry: './module.ts'` in the `composer` section of prisma.config.ts, or pass `--entry <path>` (the `entry` input when calling @prisma/composer/control).",
+      fix: "Set `app: appRoot(...)` or `entry: './module.ts'` in the `deploy` section of prisma.config.ts, or pass `--entry <path>` (the `entry` input when calling @prisma/composer/control).",
     });
     expect(ran).toBe(false);
   });
@@ -558,10 +624,10 @@ describe('deploy()', () => {
       return { failure: result.failure, convergeRan };
     }
 
-    test('the whole prisma.config.ts export in place of its composer property', async () => {
+    test('the whole prisma.config.ts export in place of its deploy property', async () => {
       const app = makeAppDir();
       const containerCalls: ContainerCall[] = [];
-      const wholeExport = { $prismaConfig: 1, composer: fakeConfig({}, { calls: containerCalls }) };
+      const wholeExport = { $prismaConfig: 1, deploy: fakeConfig({}, { calls: containerCalls }) };
 
       const { failure, convergeRan } = await deployWith(app, {
         value: wholeExport as unknown as PrismaAppConfig,
@@ -570,7 +636,7 @@ describe('deploy()', () => {
 
       expect(failure).toMatchObject({
         code: 'CONFIG.FIELD_UNKNOWN',
-        fix: 'Pass the `composer` property of the prisma.config.ts export, not the whole export. The section takes only `entry`, `extensions`, `state`, `config` and `secrets`.',
+        fix: 'Pass the `deploy` property of the prisma.config.ts export, not the whole export. The section takes only `app`, `entry`, `extensions`, `state`, `config` and `secrets`.',
         where: { path: path.join(app.dir, 'prisma.config.ts') },
       });
       expect(containerCalls).toEqual([]);
@@ -2701,67 +2767,104 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
   }, 15_000);
 
   /**
-   * The session keeps the config it started with. So an edit is reported, and
-   * rebuilds stop until the user restarts dev, rather than converging a
-   * config that is not the one on disk.
+   * The session keeps the config it started with. When a rebuild's converge
+   * finds the section changed in more than its app, the change is reported and
+   * rebuilds stop until the user restarts dev.
    */
-  test('an edit to prisma.config.ts is reported, and rebuilds stop until dev restarts', async () => {
+  test('a rebuild whose converge finds the section changed is reported once, and rebuilds stop until dev restarts', async () => {
     const app = makeAppDir('hello-dev');
-    const buildOutput = path.join(app.dir, 'built.txt');
-    fs.writeFileSync(buildOutput, 'v1');
-    const attachment: LocalTargetAttachment = {
-      startServices: () => Promise.resolve(),
-      stopApp: () => Promise.resolve(),
-      endpoints: () => Promise.resolve([]),
-      logs: async function* () {},
-    };
+    const configFile = path.join(app.dir, 'prisma.config.ts');
     const events: DevEvent[] = [];
-    let converges = 0;
+    const jobs: DevConvergeJob[] = [];
+    const watchers: { paths: readonly string[]; onChange: () => void }[] = [];
     const until = async (done: () => boolean) => {
-      for (let waited = 0; !done() && waited < 5_000; waited += 50) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
+      for (let waited = 0; !done() && waited < 5_000; waited += 25) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
       }
     };
     const configChanges = () => events.filter((event) => event.kind === 'config-changed');
 
     await silently(async () => {
-      const start = await devInThisThread(
+      const start = await devWithDeps(
         {
-          config: composerConfig(devConfigWith(attachment)),
+          config: composerConfig(devConfigWith(runningAttachment)),
           entry: app.entryPath,
           cwd: app.dir,
           onEvent: (event) => void events.push(event),
         },
         {
-          runAssembler: async (node: ServiceNode) => ({
-            ...(await fakeAssembler(node)),
-            watch: [buildOutput],
-          }),
-          appConvergeEntry: appConvergeEntry(async () => {
-            converges += 1;
-            return APPLIED;
-          }),
+          runAssembler: fakeAssembler,
+          runDevConverge: async (job) => {
+            jobs.push(job);
+            return jobs.length === 1
+              ? { kind: 'outcome', outcome: APPLIED, appFiles: [], sectionFingerprint: 'first' }
+              : { kind: 'config-changed', reason: 'section', appFiles: [] };
+          },
+          watch: (targets, onChange) => {
+            watchers.push({ paths: targets.flatMap((t) => t.paths), onChange });
+            return { ready: Promise.resolve(), stop: () => undefined };
+          },
         },
       );
       if (!start.ok) throw new Error('expected a started session');
+      const configWatcher = watchers.find((w) => w.paths.includes(configFile));
+      if (configWatcher === undefined) throw new Error('expected prisma.config.ts to be watched');
 
-      fs.writeFileSync(path.join(app.dir, 'prisma.config.ts'), 'export default { composer: 1 };\n');
+      configWatcher.onChange();
       await until(() => configChanges().length >= 1);
-
-      fs.writeFileSync(buildOutput, 'v2');
-      await until(() => configChanges().length >= 2);
+      configWatcher.onChange();
+      await new Promise((resolve) => setTimeout(resolve, 200));
 
       await start.value.stop();
       await start.value.closed;
     });
 
-    expect(configChanges()[0]).toEqual({
-      kind: 'config-changed',
-      file: path.join(app.dir, 'prisma.config.ts'),
-    });
-    expect(configChanges()).toHaveLength(2);
-    expect(converges).toBe(1);
+    expect(jobs.map((job) => job.sectionFingerprint)).toEqual([undefined, 'first']);
+    expect(configChanges()).toEqual([
+      { kind: 'config-changed', file: configFile, reason: 'section' },
+    ]);
   }, 20_000);
+
+  test('a failing watcher is reported as a watch-error and dev keeps running', async () => {
+    const app = makeAppDir('hello-dev');
+    const events: DevEvent[] = [];
+    let converges = 0;
+    const onErrors: ((error: unknown) => void)[] = [];
+    const onChanges: (() => void)[] = [];
+
+    await silently(async () => {
+      const start = await devInThisThread(
+        {
+          config: composerConfig(devConfigWith(runningAttachment)),
+          entry: app.entryPath,
+          cwd: app.dir,
+          onEvent: (event) => void events.push(event),
+        },
+        {
+          runAssembler: fakeAssembler,
+          appConvergeEntry: appConvergeEntry(async () => {
+            converges += 1;
+            return APPLIED;
+          }),
+          watch: (_targets, onChange, onError) => {
+            onChanges.push(onChange);
+            if (onError !== undefined) onErrors.push(onError);
+            return { ready: Promise.resolve(), stop: () => undefined };
+          },
+        },
+      );
+      if (!start.ok) throw new Error('expected a started session');
+      for (const onError of onErrors) onError(new Error('EMFILE: too many open files'));
+      for (const onChange of onChanges) onChange();
+      for (let waited = 0; converges < 2 && waited < 5_000; waited += 25) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await start.value.stop();
+    });
+
+    expect(events).toContainEqual({ kind: 'watch-error', message: 'EMFILE: too many open files' });
+    expect(converges).toBe(2);
+  }, 15_000);
 
   /**
    * A rebuild re-assembles every service's artifact directory, and the
@@ -2809,7 +2912,7 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
             return APPLIED;
           }),
           watch: (targets, onChange) => {
-            if (!targets.some((t) => t.paths.includes(path.join(app.dir, 'prisma.config.ts')))) {
+            if (targets.some((t) => t.paths.includes(path.join(app.dir, 'built.txt')))) {
               buildChange = onChange;
             }
             return { ready: Promise.resolve(), stop: () => undefined };
@@ -3185,7 +3288,7 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
     return { result, stops };
   }
 
-  test('a first converge that sees other platform variable reads fails dev naming them, and stops the services', async () => {
+  test('a first converge that sees other platform variable reads fails dev as changed while starting, naming them, and stops the services', async () => {
     const { result, stops } = await devWhoseFirstConverge({
       kind: 'value-reads-changed',
       change: { added: ['hello-dev.smtpPort'], removed: [], changed: [] },
@@ -3194,7 +3297,7 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
 
     if (result.ok) throw new Error('expected a failure');
     expect(result.failure).toMatchObject({
-      code: 'DEV.CONVERGE_FAILED',
+      code: 'DEV.CHANGED_WHILE_STARTING',
       message:
         'The platform variables the app reads changed while dev started: reads of "hello-dev.smtpPort" were added.',
       why: 'An app file was edited after dev loaded it, or a module body builds a different graph each time.',
@@ -3368,120 +3471,6 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
       },
     ]);
   }, 15_000);
-
-  describe('the prisma.config.ts watch', () => {
-    const quietAttachment: LocalTargetAttachment = {
-      startServices: () => Promise.resolve(),
-      stopApp: () => Promise.resolve(),
-      endpoints: () => Promise.resolve([]),
-      logs: async function* () {},
-    };
-
-    const until = async (done: () => boolean) => {
-      for (let waited = 0; !done() && waited < 5_000; waited += 25) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-    };
-
-    /** A dev session whose watchers are handed to the test instead of chokidar. */
-    async function devWithFakeWatchers(app: { dir: string; entryPath: string }) {
-      const events: DevEvent[] = [];
-      const watchers: {
-        paths: readonly string[];
-        onChange: () => void;
-        onError: ((error: unknown) => void) | undefined;
-      }[] = [];
-      let converges = 0;
-      const start = await devInThisThread(
-        {
-          config: composerConfig(devConfigWith(quietAttachment)),
-          entry: app.entryPath,
-          cwd: app.dir,
-          onEvent: (event) => void events.push(event),
-        },
-        {
-          runAssembler: async (node: ServiceNode) => ({
-            ...(await fakeAssembler(node)),
-            watch: [path.join(app.dir, 'built.txt')],
-          }),
-          appConvergeEntry: appConvergeEntry(async () => {
-            converges += 1;
-            return APPLIED;
-          }),
-          watch: (targets, onChange, onError) => {
-            watchers.push({ paths: targets.flatMap((t) => t.paths), onChange, onError });
-            return { ready: Promise.resolve(), stop: () => undefined };
-          },
-        },
-      );
-      if (!start.ok) throw new Error('expected a started session');
-      const configFile = path.join(app.dir, 'prisma.config.ts');
-      const configWatcher = watchers.find((w) => w.paths.includes(configFile));
-      const buildWatcher = watchers.find((w) => !w.paths.includes(configFile));
-      if (configWatcher === undefined || buildWatcher === undefined) {
-        throw new Error('expected a config watcher and a build watcher');
-      }
-      return {
-        session: start.value,
-        events,
-        configWatcher,
-        buildWatcher,
-        converges: () => converges,
-        configFile,
-      };
-    }
-
-    test('a save that leaves prisma.config.ts unchanged is ignored', async () => {
-      const app = makeAppDir('hello-dev');
-      await silently(async () => {
-        const dev = await devWithFakeWatchers(app);
-        fs.writeFileSync(dev.configFile, fs.readFileSync(dev.configFile));
-        dev.configWatcher.onChange();
-        dev.buildWatcher.onChange();
-        await until(() => dev.converges() >= 2);
-
-        expect(dev.events.filter((e) => e.kind === 'config-changed')).toEqual([]);
-        expect(dev.converges()).toBe(2);
-        await dev.session.stop();
-      });
-    }, 15_000);
-
-    test('a failing config watcher is reported as a watch-error and dev keeps running', async () => {
-      const app = makeAppDir('hello-dev');
-      await silently(async () => {
-        const dev = await devWithFakeWatchers(app);
-        dev.configWatcher.onError?.(new Error('EMFILE: too many open files'));
-        dev.buildWatcher.onChange();
-        await until(() => dev.converges() >= 2);
-
-        expect(dev.events).toContainEqual({
-          kind: 'watch-error',
-          message: 'EMFILE: too many open files',
-        });
-        expect(dev.converges()).toBe(2);
-        await dev.session.stop();
-      });
-    }, 15_000);
-
-    /**
-     * A build watch on a directory that contains prisma.config.ts can fire
-     * before the config watcher does. The rebuild must still see the edit.
-     */
-    test('a rebuild that fires before the config watcher still sees the edit and pauses', async () => {
-      const app = makeAppDir('hello-dev');
-      await silently(async () => {
-        const dev = await devWithFakeWatchers(app);
-        fs.writeFileSync(dev.configFile, 'export default { composer: 2 };\n');
-        dev.buildWatcher.onChange();
-
-        expect(dev.events.filter((e) => e.kind === 'config-changed')).toEqual([
-          { kind: 'config-changed', file: dev.configFile },
-        ]);
-        expect(dev.converges()).toBe(1);
-        await dev.session.stop();
-      });
-    }, 15_000);
-  });
 
   test('stop() surfaces a service that refuses to stop as a stop-error event, and still finishes', async () => {
     const app = makeAppDir('hello-dev');

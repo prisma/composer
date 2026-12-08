@@ -72,7 +72,7 @@ beforeEach(() => {
   app = realpathSync(mkdtempSync(join(tmpdir(), 'composer-destroy-')));
   record = join(app, 'record.json');
   write('package.json', '{ "name": "app", "type": "module" }');
-  write('prisma.config.ts', "export default { composer: { marker: 'section' }, orm: {} };\n");
+  write('prisma.config.ts', "export default { deploy: { marker: 'section' }, orm: {} };\n");
   write(
     'node_modules/@prisma/composer/package.json',
     '{ "name": "@prisma/composer", "type": "module", "exports": { "./control": "./control.mjs" } }',
@@ -85,7 +85,7 @@ afterEach(() => {
 });
 
 describe('composer-destroy', () => {
-  it("passes the app's composer section, its file, the entry, the environment and the name to destroy", () => {
+  it("passes the app's deploy section, its file, the entry, the environment and the name to destroy", () => {
     const result = run([
       '--entry',
       'module.ts',
@@ -163,7 +163,7 @@ describe('composer-destroy', () => {
   });
 
   it('reads the config file --config names, relative to the current directory', () => {
-    write('config/prisma.config.ts', "export default { composer: { marker: 'named' } };\n");
+    write('config/prisma.config.ts', "export default { deploy: { marker: 'named' } };\n");
 
     const result = run([
       '--entry',
@@ -196,7 +196,37 @@ describe('composer-destroy', () => {
     );
   });
 
-  it('exits 1 with one line when the config file declares no composer section', () => {
+  it('reads a section under its former name, composer', () => {
+    write('prisma.config.ts', "export default { composer: { marker: 'former' } };\n");
+
+    const result = run(['--entry', 'module.ts', '--environment', 'production']);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(recorded(), {
+      entry: 'module.ts',
+      environment: 'production',
+      cwd: app,
+      file: join(app, 'prisma.config.ts'),
+      section: { marker: 'former' },
+    });
+  });
+
+  it('exits 1 with one line when the config file sets both deploy and composer', () => {
+    write(
+      'prisma.config.ts',
+      "export default { deploy: { marker: 'a' }, composer: { marker: 'b' } };\n",
+    );
+
+    const result = run(['--entry', 'module.ts', '--environment', 'production']);
+
+    assert.equal(result.status, 1);
+    assert.equal(
+      result.stderr.trim(),
+      `${join(app, 'prisma.config.ts')} sets both \`deploy\` and \`composer\`. Keep \`deploy\`.`,
+    );
+  });
+
+  it('exits 1 with one line when the config file declares no deploy section', () => {
     write('prisma.config.ts', 'export default { orm: {} };\n');
 
     const result = run(['--entry', 'module.ts', '--environment', 'production']);
@@ -204,7 +234,7 @@ describe('composer-destroy', () => {
     assert.equal(result.status, 1);
     assert.equal(
       result.stderr.trim(),
-      `${join(app, 'prisma.config.ts')} declares no \`composer\` section.`,
+      `${join(app, 'prisma.config.ts')} declares no \`deploy\` section.`,
     );
   });
 

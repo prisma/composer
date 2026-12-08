@@ -1,4 +1,4 @@
-/** Which app files an entry import loaded, under Bun (this runner) and under Node (a spawned process). */
+/** Which app files an entry or config import loaded, under Bun (this runner) and under Node (a spawned process). */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -6,6 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { recordAppFiles } from '../entry-resolution.ts';
+import { importSection } from '../load-entry.ts';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -33,6 +34,7 @@ function appDir(paths: boolean): { dir: string; entry: string; expected: string[
   write('service.ts', "export const service = 'service';\n");
   write('modules/catalog/module.ts', "export const catalog = 'catalog';\n");
   write('lazy.ts', "export const lazy = 'lazy';\n");
+  write('prisma.config.ts', "import app from './entry.ts';\nexport default { deploy: { app } };\n");
   write(
     'entry.ts',
     [
@@ -90,5 +92,38 @@ describe('recordAppFiles()', () => {
 
     expect(result.stderr).not.toContain('Error');
     expect(JSON.parse(result.stdout).sort()).toEqual(app.expected);
+  });
+
+  test('a config import records the config and every app file it loads, under Bun and under Node', async () => {
+    const underBun = appDir(false);
+    const config = path.join(underBun.dir, 'prisma.config.ts');
+    const { files } = await importSection(config);
+
+    const underNode = appDir(false);
+    const script = path.join(underNode.dir, 'record.mjs');
+    fs.writeFileSync(
+      script,
+      [
+        'const [loader, config] = process.argv.slice(2);',
+        'const { importSection } = await import(loader);',
+        'const { files } = await importSection(config);',
+        'console.log(JSON.stringify(files));',
+      ].join('\n'),
+    );
+    const result = spawnSync(
+      'node',
+      [
+        script,
+        pathToFileURL(path.join(import.meta.dir, '..', 'load-entry.ts')).href,
+        path.join(underNode.dir, 'prisma.config.ts'),
+      ],
+      { encoding: 'utf8' },
+    );
+
+    expect([...files].sort()).toEqual([config, ...underBun.expected].sort());
+    expect(result.stderr).not.toContain('Error');
+    expect(JSON.parse(result.stdout).sort()).toEqual(
+      [path.join(underNode.dir, 'prisma.config.ts'), ...underNode.expected].sort(),
+    );
   });
 });

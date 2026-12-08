@@ -7,17 +7,21 @@
  * engine events, Ctrl-C reaches a running converge through `ctx.signal`, and
  * the session settles on how it actually ended. Every converge runs in this
  * process, so `console`'s stdout methods write to stderr for the whole
- * session, as they do for `deploy`.
+ * session, as they do for `deploy`. When the session no longer matches the
+ * files, the handler stops it and runs this command again in a child process.
  *
  * Windows is refused inside the operation itself (DEV.PLATFORM_UNSUPPORTED),
  * which is why nothing here reads the platform.
  *
  * `dev` is credential-free: everything it starts runs on this machine.
  */
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
-import type { EngineEvent } from '@prisma/cli-engine';
-import { defineSessionCommand, flag } from '@prisma/cli-engine';
+import type { CommandContext, EngineEvent } from '@prisma/cli-engine';
+import { defineSessionCommand, exitWithChildStatus, flag } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
+import type { ComposerConfigSource } from '../../composer-config.ts';
 import { valueReadsChangeText } from '../../dev/value-reads-change-text.ts';
 import type { DevEvent, DevInput, DevStep } from '../../operations/dev.ts';
 import { DEV_ENVIRONMENT, type ServiceEndpoint } from '../../operations/shared.ts';
@@ -29,10 +33,51 @@ import { toEngineError } from '../translate-error.ts';
 
 const STOP_STEP = "Stopping the app's services — emulators and data stay up";
 
+/** Set in the environment of a `prisma dev` this command restarted: the file it creates when it needs restarting again. */
+export const DEV_RESTART_FILE = 'PRISMA_COMPOSER_DEV_RESTART_FILE';
+
+/** What a restarted dev writes to the restart file: it ran, or it found the app changed while it started. */
+const RESTART_RUNNING = 'running';
+const RESTART_STARTING = 'starting';
+
+/** A start-up change this many times in a row, such as a build declaration that differs on each import, waits for an edit instead. */
+const MAX_RESTARTS_WHILE_STARTING = 3;
+
+/**
+ * The `data` of the message that says dev restarts. The restarted process's events reach stderr, not
+ * the framed stdout, so a `--json` consumer learns here that this process's stream ends.
+ */
+const RESTARTING = { restarting: { eventsOn: 'stderr' } } as const;
+
+/** The events after which the running session no longer matches the files, so dev restarts. */
+const RESTARTS: ReadonlySet<DevEvent['kind']> = new Set([
+  'config-changed',
+  'values-changed',
+  'value-reads-changed',
+]);
+
 function valueReadsChangedText(
   change: Extract<DevEvent, { readonly kind: 'value-reads-changed' }>,
 ): string {
-  return `The platform variables the app reads changed since dev started: ${valueReadsChangeText(change)}. Restart dev to apply them; rebuilds are paused until then.`;
+  return `The platform variables the app reads changed since dev started: ${valueReadsChangeText(change)}. Restarting dev.`;
+}
+
+function configChangeText(
+  event: Extract<DevEvent, { readonly kind: 'config-changed' }>,
+  cwd: string,
+): string {
+  switch (event.reason) {
+    case 'file': {
+      const file = event.changed ?? event.file;
+      return `${path.relative(cwd, file) || file} changed.`;
+    }
+    case 'section':
+      return "The `deploy` section's extensions, state store, entry or adapters changed.";
+    case 'nodes':
+      return 'A node was added to or removed from the app.';
+    case 'build':
+      return "A service's build changed.";
+  }
 }
 
 /** Resolves when the run is asked to stop. */
@@ -129,7 +174,8 @@ function reportDevEvent(
         report({
           kind: 'message',
           severity: 'warn',
-          text: `${event.file} changed. Restart dev to apply it; rebuilds are paused until then.`,
+          text: `${configChangeText(event, cwd)} Restarting dev.`,
+          data: RESTARTING,
         });
         return;
 
@@ -137,12 +183,18 @@ function reportDevEvent(
         report({
           kind: 'message',
           severity: 'warn',
-          text: 'The values the config or secrets adapters return changed since dev started. Restart dev to apply them; rebuilds are paused until then.',
+          text: 'The values the config or secrets adapters return changed since dev started. Restarting dev.',
+          data: RESTARTING,
         });
         return;
 
       case 'value-reads-changed':
-        report({ kind: 'message', severity: 'warn', text: valueReadsChangedText(event) });
+        report({
+          kind: 'message',
+          severity: 'warn',
+          text: valueReadsChangedText(event),
+          data: RESTARTING,
+        });
         return;
 
       case 'watch-error':
@@ -227,6 +279,132 @@ async function stopDetachedApp(
   });
 }
 
+type DevContext = CommandContext<ComposerConfigSource>;
+
+/** Never the app's own files: dependencies, dev and deploy state, and version control. */
+const NOT_THE_APP = new Set(['node_modules', '.prisma-composer', '.alchemy', '.git']);
+
+function appDirectories(dir: string): string[] {
+  return [
+    dir,
+    ...fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !NOT_THE_APP.has(entry.name))
+      .flatMap((entry) => appDirectories(path.join(dir, entry.name))),
+  ];
+}
+
+/**
+ * Resolves true when a file in `dir` or a directory under it changes, and false when the run is
+ * asked to stop. A change whose file name the platform does not report counts. If the directories
+ * cannot be watched it watches `configFile` alone, and resolves false if that fails too.
+ */
+function appChanged(
+  dir: string,
+  configFile: string,
+  ctx: Pick<DevContext, 'signal' | 'report'>,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (ctx.signal.aborted) return resolve(false);
+    let watchers: fs.FSWatcher[] = [];
+    let onlyConfig = false;
+    const closeAll = () => {
+      for (const watcher of watchers) watcher.close();
+      watchers = [];
+    };
+    const settle = (changed: boolean) => {
+      closeAll();
+      ctx.signal.removeEventListener('abort', onAbort);
+      resolve(changed);
+    };
+    const onAbort = () => settle(false);
+    const watch = (dirs: readonly string[]) => {
+      try {
+        for (const watched of dirs) {
+          const watcher = fs.watch(watched, (_event, name) => {
+            if (name === null || !NOT_THE_APP.has(name)) settle(true);
+          });
+          watchers.push(watcher.on('error', onError));
+        }
+      } catch (error) {
+        onError(error);
+      }
+    };
+    const onError = (error: unknown) => {
+      closeAll();
+      const reason = error instanceof Error ? error.message : String(error);
+      if (onlyConfig) {
+        ctx.report({
+          kind: 'message',
+          severity: 'warn',
+          text: `dev cannot watch ${configFile} (${reason}). Run dev again.`,
+        });
+        return settle(false);
+      }
+      onlyConfig = true;
+      ctx.report({
+        kind: 'message',
+        severity: 'warn',
+        text: `dev cannot watch the app's files (${reason}). It tries again when ${configFile} changes.`,
+      });
+      watch([configFile]);
+    };
+    ctx.signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      watch(appDirectories(dir));
+    } catch (error) {
+      onError(error);
+    }
+  });
+}
+
+/**
+ * Runs `prisma dev` again in a new process each time the previous one needs a restart. Only a new
+ * process loads prisma.config.ts, the app and the extensions fresh: this one's module cache keeps them.
+ */
+async function superviseRestarts(ctx: DevContext) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-dev-'));
+  const restartFile = path.join(dir, 'restart');
+  const configFile = path.resolve(ctx.cwd, ctx.config.file);
+  const appDir = path.dirname(configFile);
+  let failedStarts = 0;
+  try {
+    for (;;) {
+      if (ctx.signal.aborted) return ok(undefined);
+      // Assumes this process runs the CLI as `<runtime> <bin> dev …`: the engine tells a command nothing of its own invocation.
+      const child = await ctx.spawn({
+        command: process.execPath,
+        args: [...process.execArgv, ...process.argv.slice(1)],
+        env: { ...process.env, [DEV_RESTART_FILE]: restartFile },
+      });
+      const asked = fs.existsSync(restartFile) ? fs.readFileSync(restartFile, 'utf8') : undefined;
+      fs.rmSync(restartFile, { force: true });
+      const interrupted =
+        ctx.signal.aborted ||
+        child.signal !== null ||
+        child.exitCode === 130 ||
+        child.exitCode === 143;
+      if (interrupted || (asked === undefined && child.exitCode === 0)) {
+        return ok(exitWithChildStatus());
+      }
+      failedStarts = asked === RESTART_RUNNING ? 0 : failedStarts + 1;
+      if (asked !== undefined && failedStarts < MAX_RESTARTS_WHILE_STARTING) continue;
+      ctx.report({
+        kind: 'message',
+        severity: 'warn',
+        text:
+          asked === undefined
+            ? 'dev could not restart. It tries again when a file of the app changes.'
+            : 'The app changed each time dev started. It tries again when a file of the app changes.',
+      });
+      failedStarts = 0;
+      if (!(await appChanged(appDir, configFile, ctx))) return ok(exitWithChildStatus());
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 export const createDevCommand = (operations: ComposerOperations) =>
   defineSessionCommand({
     help: {
@@ -236,9 +414,11 @@ export const createDevCommand = (operations: ComposerOperations) =>
       description:
         'Runs credential-free and watches the app for changes, reconverging when a ' +
         "service's build output or an app definition file (the entry module, or any app file " +
-        'it loaded) changes. An edit that adds or removes a node, changes which platform ' +
-        "variables the app reads, or makes the app's root pass on an input field it did not " +
-        'pass on at start, needs a restart of dev, which says so. ' +
+        "it loaded) changes. An edit that makes the app's root pass on an input field it " +
+        'did not pass on at start needs a restart of dev, which says so. ' +
+        'An edit to prisma.config.ts, or one that adds or removes a node, changes its ' +
+        "extensions, adapters, the platform variables the app reads or a service's build, " +
+        'restarts dev by itself, keeping emulators, data and ports. ' +
         "A service whose build adapter declares a dev server (Next.js's `next dev`, or the " +
         '`dev` command written on node()) runs that instead of its build, and its output is ' +
         'shown here, prefixed with its address. ' +
@@ -267,7 +447,7 @@ export const createDevCommand = (operations: ComposerOperations) =>
         entry: flag.string({
           brief:
             "The file whose default export is the app's root, built with appRoot(...). " +
-            'Overrides `entry` in the `composer` section of prisma.config.ts.',
+            'Overrides `entry` in the `deploy` section of prisma.config.ts.',
           placeholder: 'path',
         }),
         name: flag.string({
@@ -297,21 +477,31 @@ export const createDevCommand = (operations: ComposerOperations) =>
       },
     },
     needs: { config: composerSection },
-    handler: (args, ctx) => {
+    maySpawn: true,
+    handler: async (args, ctx) => {
+      const restartFile = ctx.env[DEV_RESTART_FILE];
       const redaction = new SecretRedaction(process.env);
-      return withConsoleOnStderr(
+      const ended = await withConsoleOnStderr(
         (text) => redaction.redact(text),
         async () => {
+          let requestRestart: () => void = () => undefined;
+          const restartRequested = new Promise<'restart'>((resolve) => {
+            requestRestart = () => resolve('restart');
+          });
+          const report = reportDevEvent(ctx.report, ctx.cwd);
           const result = await operations.dev(
             {
               entry: args.flags.entry,
               config: ctx.config,
               name: args.flags.name,
               environment: args.flags.environment,
-              fresh: args.flags.fresh,
+              fresh: args.flags.fresh && restartFile === undefined,
               detach: args.flags.detach,
               cwd: ctx.cwd,
-              onEvent: reportDevEvent(ctx.report, ctx.cwd),
+              onEvent: (event) => {
+                report(event);
+                if (RESTARTS.has(event.kind)) requestRestart();
+              },
               signal: ctx.signal,
             },
             { redaction },
@@ -320,6 +510,15 @@ export const createDevCommand = (operations: ComposerOperations) =>
           // Ctrl-C during the first converge: the engine settles 130 from its
           // own record of the signal, so the interruption is only reported.
           if (!result.ok) {
+            if (result.failure.code === 'DEV.CHANGED_WHILE_STARTING' && !ctx.signal.aborted) {
+              ctx.report({
+                kind: 'message',
+                severity: 'warn',
+                text: `${result.failure.message} Restarting dev.`,
+                data: RESTARTING,
+              });
+              return RESTART_STARTING;
+            }
             if (result.failure.code === 'DEV.INTERRUPTED' && ctx.signal.aborted) {
               ctx.report({
                 kind: 'message',
@@ -346,13 +545,20 @@ export const createDevCommand = (operations: ComposerOperations) =>
             return ok(undefined);
           }
 
-          await stopRequested(ctx.signal);
+          const reason = await Promise.race([
+            stopRequested(ctx.signal).then(() => 'stop' as const),
+            restartRequested,
+          ]);
           await result.value.stop();
           // Ctrl-C settles 130 because the engine records the signal that fired and
           // settles at 128 + it, including for a handler that cleaned up and
           // returned. Reporting the termination is not this handler's to do.
-          return ok(undefined);
+          return reason === 'restart' && !ctx.signal.aborted ? RESTART_RUNNING : ok(undefined);
         },
       );
+      if (typeof ended !== 'string') return ended;
+      if (restartFile === undefined) return superviseRestarts(ctx);
+      fs.writeFileSync(restartFile, ended);
+      return ok(undefined);
     },
   });

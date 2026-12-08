@@ -484,7 +484,7 @@ export async function serve(input: ServeInput): Promise<DevServer | undefined> {
   };
 }
 
-/** The node build extension descriptor — the `composer` section of `prisma.config.ts` lists it under `extensions`. */
+/** The node build extension descriptor — the `deploy` section of `prisma.config.ts` lists it under `extensions`. */
 export const nodeBuild = (): ExtensionDescriptor => ({
   id: '@prisma/composer/node',
   nodes: {

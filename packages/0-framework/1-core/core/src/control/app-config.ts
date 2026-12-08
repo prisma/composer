@@ -1,9 +1,9 @@
-/** The `composer` section of `prisma.config.ts` (ADR-0017): statically imports each extension's node-descriptor registry plus the state store; core defines only the types. */
+/** The `deploy` section of `prisma.config.ts` (ADR-0017): statically imports each extension's node-descriptor registry plus the state store; core defines only the types. */
 import type * as Layer from 'effect/Layer';
 import type { CallerCredentials } from '../caller-credentials.ts';
 import type { ContainerDescriptor, ContainerInstance } from '../container.ts';
 import type { Graph } from '../graph.ts';
-import type { ServiceNode } from '../node.ts';
+import type { AppRootNode, ServiceNode } from '../node.ts';
 import type { PreflightFindings, PreflightPayload } from '../preflight.ts';
 import type {
   AlchemyStateLayer,
@@ -467,14 +467,14 @@ export type NodeDescriptor =
 export interface ConfigAdapterInput {
   /** The environment's name, as `--environment` gave it. */
   readonly environment: string;
-  /** The absolute directory of the prisma.config.ts that declares the `composer` section. A file adapter reads its files relative to it (ADR-0004). */
+  /** The absolute directory of the prisma.config.ts that declares the `deploy` section. A file adapter reads its files relative to it (ADR-0004). */
   readonly configDirectory: string;
 }
 
 /** The values one adapter returns, by name. */
 export type ConfigValues = Readonly<Record<string, unknown>>;
 
-/** A function in the `config` or `secrets` list of the `composer` section (ADR-0062): it receives the environment and returns that environment's values. Only a command's first Load calls it; a later Load, such as the one `lower()` runs, takes what the first one read. */
+/** A function in the `config` or `secrets` list of the `deploy` section (ADR-0062): it receives the environment and returns that environment's values. Only a command's first Load calls it; a later Load, such as the one `lower()` runs, takes what the first one read. */
 export type ConfigAdapter = (input: ConfigAdapterInput) => ConfigValues | Promise<ConfigValues>;
 
 /** The app configuration (ADR-0062): what the `config` adapters return, merged by top-level key, a later adapter winning. It is the root's input, and under `prisma dev` it also holds the text of each plain platform variable. */
@@ -493,6 +493,8 @@ export type NamedSecrets = Readonly<Record<string, string>>;
  * list the adapters the app configuration and the app secrets come from.
  */
 export interface PrismaAppConfig {
+  /** The app's root, written in `prisma.config.ts`. Exclusive with `entry`; `--entry` overrides it. Commands read it from a native import of the file, not from this value. */
+  readonly app?: AppRootNode;
   /** The module whose default export is the app root, relative to `prisma.config.ts`. `--entry` overrides it. */
   readonly entry?: string;
   readonly extensions: ExtensionDescriptor[];
@@ -503,7 +505,7 @@ export interface PrismaAppConfig {
   readonly secrets?: readonly ConfigAdapter[];
 }
 
-/** Typed identity — exists so the `composer` section of `prisma.config.ts` gets checked against PrismaAppConfig where it is written. */
+/** Typed identity — exists so the `deploy` section of `prisma.config.ts` gets checked against PrismaAppConfig where it is written. */
 export function defineConfig(config: PrismaAppConfig): PrismaAppConfig {
   return config;
 }

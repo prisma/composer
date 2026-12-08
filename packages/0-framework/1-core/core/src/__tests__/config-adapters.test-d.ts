@@ -1,5 +1,5 @@
 /**
- * The `config` and `secrets` lists of the `composer` section, and the app configuration and the app secrets preflight receives.
+ * The `config` and `secrets` lists of the `deploy` section, and the app configuration and the app secrets preflight receives.
  * Type-only (vitest `--typecheck`, never executed).
  */
 import { expectTypeOf, test } from 'vitest';

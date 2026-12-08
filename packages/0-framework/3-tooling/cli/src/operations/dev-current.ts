@@ -11,7 +11,7 @@ import type { ComposerConfigSource } from '../composer-config.ts';
 import { executorLoadFailure, type OperationName } from './shared.ts';
 
 export interface DevUrlInput {
-  /** Composer's configuration: the `composer` section of `prisma.config.ts` and that file. It names the extensions whose local targets recorded the app. */
+  /** Composer's configuration: the `deploy` section of `prisma.config.ts` and that file. It names the extensions whose local targets recorded the app. */
   readonly config: ComposerConfigSource;
   /** A node's full dotted address, starting with the app name, such as `shop.gateway`. The app is read from it. */
   readonly address: string;
@@ -35,7 +35,7 @@ export interface DevUrl {
 
 export interface DevStopInput {
   readonly config: ComposerConfigSource;
-  /** The entry module, resolved against `cwd`. Overrides the `entry` in `config`; the app is its root's name. */
+  /** The entry module, resolved against `cwd`. Overrides the `app` or `entry` in `config`; the app is its root's name. */
   readonly entry?: string | undefined;
   /** The app to stop, in place of the entry root's name. */
   readonly name?: string | undefined;

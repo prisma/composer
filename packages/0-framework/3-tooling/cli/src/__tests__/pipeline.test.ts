@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import * as path from 'node:path';
-import { type Graph, GraphCheckError } from '@internal/core';
+import { appRoot, type Graph, GraphCheckError } from '@internal/core';
+import { CliStructuredError } from '@internal/foundation/errors';
 import { resolveAppIdentity, runPipeline } from '../pipeline.ts';
 import { SecretRedaction } from '../redaction.ts';
 import prismaConfig from './fixtures/pipeline/prisma.config.ts';
 import appConfigurationConfig from './fixtures/pipeline-app-configuration/prisma.config.ts';
 import adaptersConfig from './fixtures/pipeline-config-adapters/prisma.config.ts';
+import formerSectionConfig from './fixtures/section-app-former/prisma.config.ts';
+import sectionAppConfig from './fixtures/section-app-identity/prisma.config.ts';
 
 const fixtureDir = path.join(import.meta.dir, 'fixtures', 'pipeline');
 const appConfigurationDir = path.join(import.meta.dir, 'fixtures', 'pipeline-app-configuration');
@@ -14,8 +17,8 @@ const noAssembly = { runAssembler: async () => ({ dir: '', entry: '' }) };
 
 describe('runPipeline()', () => {
   test('passes the environment into Load', async () => {
-    const composer = prismaConfig.composer;
-    if (composer === undefined) throw new Error('the fixture declares a composer section');
+    const composer = prismaConfig.deploy;
+    if (composer === undefined) throw new Error('the fixture declares a deploy section');
 
     const { graph } = await runPipeline(
       undefined,
@@ -30,8 +33,8 @@ describe('runPipeline()', () => {
   });
 
   test('with no config list, runPipeline passes the process environment to Load as the app configuration', async () => {
-    const composer = appConfigurationConfig.composer;
-    if (composer === undefined) throw new Error('the fixture declares a composer section');
+    const composer = appConfigurationConfig.deploy;
+    if (composer === undefined) throw new Error('the fixture declares a deploy section');
     process.env['CONFIG_POOL_PROBE'] = 'probe';
     try {
       const { graph } = await runPipeline(
@@ -50,8 +53,8 @@ describe('runPipeline()', () => {
   });
 
   test('runPipeline passes the app configuration the adapters return to Load', async () => {
-    const composer = adaptersConfig.composer;
-    if (composer === undefined) throw new Error('the fixture declares a composer section');
+    const composer = adaptersConfig.deploy;
+    if (composer === undefined) throw new Error('the fixture declares a deploy section');
     process.env['CONFIG_POOL_PROBE'] = 'shell';
     try {
       const result = await runPipeline(
@@ -71,8 +74,8 @@ describe('runPipeline()', () => {
   });
 
   test('runPipeline reads the app secrets only when asked', async () => {
-    const composer = adaptersConfig.composer;
-    if (composer === undefined) throw new Error('the fixture declares a composer section');
+    const composer = adaptersConfig.deploy;
+    if (composer === undefined) throw new Error('the fixture declares a deploy section');
     let called = 0;
     const source = {
       value: {
@@ -107,8 +110,8 @@ describe('runPipeline()', () => {
   });
 
   test('runPipeline reads the app secrets before the app configuration', async () => {
-    const composer = appConfigurationConfig.composer;
-    if (composer === undefined) throw new Error('the fixture declares a composer section');
+    const composer = appConfigurationConfig.deploy;
+    if (composer === undefined) throw new Error('the fixture declares a deploy section');
     const order: string[] = [];
     const source = {
       value: {
@@ -138,8 +141,8 @@ describe('runPipeline()', () => {
   });
 
   test("runPipeline adds the values under every secret source's secrets key to the known secrets", async () => {
-    const composer = appConfigurationConfig.composer;
-    if (composer === undefined) throw new Error('the fixture declares a composer section');
+    const composer = appConfigurationConfig.deploy;
+    if (composer === undefined) throw new Error('the fixture declares a deploy section');
     const redaction = new SecretRedaction({});
     const source = {
       value: {
@@ -162,8 +165,8 @@ describe('runPipeline()', () => {
 });
 
 describe('an extension graph check', () => {
-  const composer = prismaConfig.composer;
-  if (composer === undefined) throw new Error('the fixture declares a composer section');
+  const composer = prismaConfig.deploy;
+  if (composer === undefined) throw new Error('the fixture declares a deploy section');
   const file = path.join(fixtureDir, 'prisma.config.ts');
   const [fixtureExtension, ...otherExtensions] = composer.extensions;
   if (fixtureExtension === undefined) throw new Error('the fixture declares an extension');
@@ -221,8 +224,8 @@ describe('an extension graph check', () => {
   });
 
   test('a graph check runs with the app secrets already known to redaction', async () => {
-    const appComposer = appConfigurationConfig.composer;
-    if (appComposer === undefined) throw new Error('the fixture declares a composer section');
+    const appComposer = appConfigurationConfig.deploy;
+    if (appComposer === undefined) throw new Error('the fixture declares a deploy section');
     const [appExtension, ...appOthers] = appComposer.extensions;
     if (appExtension === undefined) throw new Error('the fixture declares an extension');
     const redaction = new SecretRedaction({});
@@ -265,5 +268,46 @@ describe('an extension graph check', () => {
     await resolveAppIdentity(undefined, undefined, fixtureDir, source);
 
     expect(called).toBe(false);
+  });
+});
+
+describe('resolveAppIdentity() with the root in the `deploy` section', () => {
+  const sectionAppDir = path.join(import.meta.dir, 'fixtures', 'section-app-identity');
+  const sectionAppFile = path.join(sectionAppDir, 'prisma.config.ts');
+
+  const section = sectionAppConfig.deploy;
+  if (section === undefined) throw new Error('the fixture declares a deploy section');
+
+  test('names the app after the root a native import of the config holds', async () => {
+    const identity = await resolveAppIdentity(undefined, undefined, sectionAppDir, {
+      value: section,
+      file: sectionAppFile,
+    });
+
+    expect(identity.name).toBe('section-app-identity');
+  });
+
+  test('a section handed in whose root differs from the one in the file is CONFIG.APP_MISMATCH', async () => {
+    const error: unknown = await resolveAppIdentity(undefined, undefined, sectionAppDir, {
+      value: { ...section, app: appRoot('other', () => undefined) },
+      file: sectionAppFile,
+    }).catch((e: unknown) => e);
+
+    expect(CliStructuredError.is(error)).toBe(true);
+    if (!CliStructuredError.is(error)) throw new Error('unreachable');
+    expect(error.code).toBe('CONFIG.APP_MISMATCH');
+    expect(error.where?.path).toBe(sectionAppFile);
+  });
+
+  test('reads the root from a config that names the section `composer`, its former name', async () => {
+    const formerDir = path.join(import.meta.dir, 'fixtures', 'section-app-former');
+    const value = formerSectionConfig.composer;
+
+    const identity = await resolveAppIdentity(undefined, undefined, formerDir, {
+      value,
+      file: path.join(formerDir, 'prisma.config.ts'),
+    });
+
+    expect(identity.name).toBe('section-app-former');
   });
 });

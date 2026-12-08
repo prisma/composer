@@ -95,7 +95,7 @@ function cliWith(api: FakeApi, requests: Request[] = []) {
     commandFamilies: [family],
     commands: family.commands,
     groups: HOST_GROUPS,
-    config: { composer: COMPOSER_CONFIG },
+    config: { deploy: COMPOSER_CONFIG },
     credential: {
       token: mintTestJwt({
         sub: 'user_1',

@@ -57,12 +57,9 @@ the services that run a dev server, and **not** that of the others — with
 several services running, streaming them all inline would bury the front door
 and the restart notices. Their logs are their own operation (below).
 
-`dev` reads the `composer` section of `prisma.config.ts` once, when it starts,
-and watches the file. When the file changes, `dev` prints that it changed and
-must be restarted, and it stops rebuilding: until you stop `dev` and start it
-again, a build change only repeats that notice.
+`dev` reads the `deploy` section of `prisma.config.ts` when it starts, and watches the file and every file of yours it imports. When you edit `prisma.config.ts`, including an `app` written in it, `dev` prints that it changed, stops your services and starts again with the new file, as if you had stopped it and run it again; emulators, data and ports are kept, and `--fresh` is not applied again. It restarts the same way when an edit to an imported file changes the section's `extensions`, `state`, `entry`, `config` or `secrets`, or a service's build, such as its `entry` or its dev server, and when what your adapters return or the platform variables your app reads change. When your app is in an `entry`, any edit to a file only `prisma.config.ts` imports, such as a file that exports your `extensions`, restarts `dev` too, since an option inside it cannot be compared. When your app is in `prisma.config.ts`, an edit to a file it imports rebuilds, and a changed extension option in such a file is not picked up until you restart `dev` yourself. Any other edit to an imported file rebuilds like an edit to your app, below. If you edit the app while `dev` is starting, it starts again. If the restarted `dev` cannot start, for example because the file does not load, it says so and tries again when you next save any file of the app. With `--json`, the restarted process's events go to stderr, not stdout. The warning that says `dev` restarts carries `"data": { "restarting": { "eventsOn": "stderr" } }`, and it is the last event on stdout from the session that restarts.
 
-`dev` also watches your app definition files: your entry module and every file of yours it imports, directly or through other files, such as each module's `module.ts`, each `service.ts` and their helpers (files in `node_modules` are not included). When one of them changes, `dev` rebuilds and applies the change: an edit to wiring, an input or a binding takes effect without a restart. An edit that adds or removes a service, a database or another node, or that makes your root pass on an input field it did not pass on before, fails that rebuild with a message that says to restart `dev`; the running app is left as it was. An edit that changes which platform variables your app reads pauses rebuilds, with a message, until you restart `dev`. A file that an edit newly imports is watched from then on. Under Bun, one such import needs a restart: an import of a directory (`./lib`, meaning `lib/index.ts`) that you write before the directory or its `index.ts` exists. `dev` says so when you create the file.
+`dev` also watches your app definition files: your entry module, or the `app` in `prisma.config.ts`, and every file of yours it imports, directly or through other files, such as each module's `module.ts`, each `service.ts` and their helpers (files in `node_modules` are not included). When one of them changes, `dev` rebuilds and applies the change: an edit to wiring, an input or a binding takes effect without a restart. An edit that adds or removes a service, a database or another node, or that changes which platform variables your app reads, restarts `dev` by itself, as an edit to `prisma.config.ts` does. An edit that makes your root pass on an input field it did not pass on before fails that rebuild with a message that says to restart `dev`; the running app is left as it was. A file that an edit newly imports is watched from then on. Under Bun, one such import needs a restart: an import of a directory (`./lib`, meaning `lib/index.ts`) that you write before the directory or its `index.ts` exists. `dev` says so when you create the file.
 
 `Ctrl-C` stops your app's service processes and its local Postgres servers,
 and exits; so does `dev` ending on SIGTERM or a failure. The data stays, and
@@ -120,13 +117,13 @@ deployed artifact does not; Composer's values win over the shell's.
 
 ```ts
 // prisma.config.ts
-import { defineConfig as composer, dotenv, environmentVariables } from '@prisma/composer/config';
+import { defineConfig, dotenv, environmentVariables } from '@prisma/composer/config';
 import { nodeBuild } from '@prisma/composer/node/control';
 import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
 import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
-  composer: composer({
+  deploy: defineConfig({
     entry: './module.ts',
     extensions: [prismaCloud(), nodeBuild()],
     state: prismaState(),
@@ -418,13 +415,13 @@ token, workspace, or network is involved. Five consequences worth knowing:
 
   ```ts
   // prisma.config.ts
-  import { defineConfig as composer, dotenv, environmentVariables } from '@prisma/composer/config';
+  import { defineConfig, dotenv, environmentVariables } from '@prisma/composer/config';
   import { nodeBuild } from '@prisma/composer/node/control';
   import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
   import { definePrismaConfig } from 'prisma/config';
 
   export default definePrismaConfig({
-    composer: composer({
+    deploy: defineConfig({
       entry: './module.ts',
       extensions: [prismaCloud(), nodeBuild()],
       state: prismaState(),
@@ -446,8 +443,8 @@ token, workspace, or network is involved. Five consequences worth knowing:
 
   Each service gets only the platform variables its own input points at. Code that reads `process.env.X` directly, where `X` is bound by another service, gets nothing under `prisma dev`. On Prisma Cloud every service receives every platform variable of its class, so do not rely on this isolation there.
 - **A plain platform variable comes from the `config` adapters.** For each `variable({ name })` node a service reads, `prisma dev` reads the value under the variable's name from what the `config` adapters return, at start. Set it in `.env.dev` or the shell, as you would a root input field. An unset or empty value is left out of the service's input, and the schema decides, as for a secret. A value that is not text, such as a number an adapter returns, stops `prisma dev` before any service starts, naming the variable, the node and the services that read it. A value that holds one of your secrets' values is refused too, because `prisma dev` gives plain values to your services as plain configuration. A variable declared with a `schema` is then decoded and validated, with the same code as at boot: a text that does not decode or fit stops `prisma dev` before any service starts, with the boot error followed by `prisma dev cannot start, because service "shop.mailer" reads it.` ([Building an app § A typed platform variable](building-an-app.md#a-typed-platform-variable)).
-- Changing a value an adapter reads while `prisma dev` runs pauses rebuilds at the next rebuild, with a message; restart `prisma dev` to use the new values.
-- **Changing which platform variables the app reads pauses rebuilds.** `prisma dev` works out each platform variable's value when it starts. If a rebuild's graph adds a read, removes one, moves one to another field, or changes a node (such as renaming its variable or making it a secret), `prisma dev` does not apply it and warns: `The platform variables the app reads changed since dev started: reads of "shop.smtpPort" were added. Restart dev to apply them; rebuilds are paused until then.` Restart `prisma dev`. The check runs against your app as it is on disk, so it sees an edit to `module.ts` and to the modules it imports.
+- **Changing a value an adapter returns restarts `prisma dev`.** At the next rebuild, `prisma dev` says `The values the config or secrets adapters return changed since dev started. Restarting dev.` and restarts itself with the new values.
+- **Changing which platform variables the app reads restarts `prisma dev`.** `prisma dev` works out each platform variable's value when it starts. If a rebuild's graph adds a read, removes one, moves one to another field, or changes a node (such as renaming its variable or making it a secret), `prisma dev` does not apply it in the running session. It says `The platform variables the app reads changed since dev started: reads of "shop.smtpPort" were added. Restarting dev.` and restarts itself, which works the values out again. The check runs against your app as it is on disk, so it sees an edit to `module.ts` and to the modules it imports.
 - **The emulators outlive a session.** They're shared, machine-wide daemons,
   so your data survives `Ctrl-C` and even a reboot until you `--fresh`. That's
   what makes restarts warm.

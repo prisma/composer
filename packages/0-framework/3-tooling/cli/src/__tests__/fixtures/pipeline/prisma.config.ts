@@ -5,7 +5,7 @@ const unused = () => {
 };
 
 export default definePrismaConfig({
-  composer: {
+  deploy: {
     entry: './module.ts',
     extensions: [
       {
