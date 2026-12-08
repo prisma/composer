@@ -36,7 +36,7 @@ function setUp(devEvents: readonly DevEvent[], spawnScript?: ScriptedChildProgra
   const cli = createTestCli({
     commandFamilies: [family],
     ...mountAsHost(family),
-    config: { composer: validComposerSection() },
+    config: { deploy: validComposerSection() },
     ...(spawnScript === undefined ? {} : { spawnScript }),
   });
   return { double, cli };
@@ -185,7 +185,7 @@ describe('dev — restarting itself', () => {
     const cli = createTestCli({
       commandFamilies: [family],
       ...mountAsHost(family),
-      config: { composer: validComposerSection() },
+      config: { deploy: validComposerSection() },
       spawnScript: () => ({ exitCode: 130, signal: null }),
     });
 

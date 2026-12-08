@@ -52,7 +52,7 @@ async function readAdapters(
   // A key such as __proto__ or toString from an adapter is a value like any other, never an inherited property.
   const merged: Record<string, unknown> = Object.create(null);
   for (const [index, adapter] of adapters.entries()) {
-    const field = `composer.${list}[${index}]`;
+    const field = `deploy.${list}[${index}]`;
     let values: unknown;
     try {
       values = await adapter(adapterInput);
@@ -62,7 +62,7 @@ async function readAdapters(
         `\`${field}\` failed to read the values for the environment "${input.environment}".`,
         {
           why: `It threw: ${thrown instanceof Error ? thrown.message : String(thrown)}`,
-          fix: `Fix the adapter, or remove it from \`composer.${list}\` in prisma.config.ts.`,
+          fix: `Fix the adapter, or remove it from \`deploy.${list}\` in prisma.config.ts.`,
           where: { path: input.configFile },
           meta: { field: `${list}[${index}]` },
           cause: thrown,

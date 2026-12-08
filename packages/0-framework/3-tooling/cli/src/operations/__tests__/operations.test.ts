@@ -187,7 +187,7 @@ function makeAppDir(
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-cli-ops-')));
   tmpDirs.push(dir);
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'fixture-app' }));
-  fs.writeFileSync(path.join(dir, 'prisma.config.ts'), 'export default { composer: {} };\n');
+  fs.writeFileSync(path.join(dir, 'prisma.config.ts'), 'export default { deploy: {} };\n');
   const entryPath = path.join(dir, 'service.ts');
   const reading = secretsKey !== undefined;
   fs.writeFileSync(
@@ -331,7 +331,7 @@ describe('deploy()', () => {
     const app = makeAppDir('from-config');
     fs.writeFileSync(
       path.join(app.dir, 'prisma.config.ts'),
-      "import app from './service.ts';\nexport default { composer: { app } };\n",
+      "import app from './service.ts';\nexport default { deploy: { app } };\n",
     );
     const handed = (await import(pathToFileURL(app.entryPath).href)).default;
     const requests: ConvergeRequest[] = [];
@@ -362,7 +362,7 @@ describe('deploy()', () => {
     const app = makeAppDir('from-config');
     fs.writeFileSync(
       path.join(app.dir, 'prisma.config.ts'),
-      "import app from './service.ts';\nexport default { composer: { app } };\n",
+      "import app from './service.ts';\nexport default { deploy: { app } };\n",
     );
     const handed = (await import(pathToFileURL(makeAppDir('handed').entryPath).href)).default;
     const requests: ConvergeRequest[] = [];
@@ -509,7 +509,7 @@ describe('deploy()', () => {
     if (result.ok) throw new Error('expected a failure');
     expect(result.failure).toMatchObject({
       code: 'CONFIG.ENTRY_MISSING',
-      fix: "Set `app: appRoot(...)` or `entry: './module.ts'` in the `composer` section of prisma.config.ts, or pass `--entry <path>` (the `entry` input when calling @prisma/composer/control).",
+      fix: "Set `app: appRoot(...)` or `entry: './module.ts'` in the `deploy` section of prisma.config.ts, or pass `--entry <path>` (the `entry` input when calling @prisma/composer/control).",
     });
     expect(ran).toBe(false);
   });
@@ -624,10 +624,10 @@ describe('deploy()', () => {
       return { failure: result.failure, convergeRan };
     }
 
-    test('the whole prisma.config.ts export in place of its composer property', async () => {
+    test('the whole prisma.config.ts export in place of its deploy property', async () => {
       const app = makeAppDir();
       const containerCalls: ContainerCall[] = [];
-      const wholeExport = { $prismaConfig: 1, composer: fakeConfig({}, { calls: containerCalls }) };
+      const wholeExport = { $prismaConfig: 1, deploy: fakeConfig({}, { calls: containerCalls }) };
 
       const { failure, convergeRan } = await deployWith(app, {
         value: wholeExport as unknown as PrismaAppConfig,
@@ -636,7 +636,7 @@ describe('deploy()', () => {
 
       expect(failure).toMatchObject({
         code: 'CONFIG.FIELD_UNKNOWN',
-        fix: 'Pass the `composer` property of the prisma.config.ts export, not the whole export. The section takes only `app`, `entry`, `extensions`, `state`, `config` and `secrets`.',
+        fix: 'Pass the `deploy` property of the prisma.config.ts export, not the whole export. The section takes only `app`, `entry`, `extensions`, `state`, `config` and `secrets`.',
         where: { path: path.join(app.dir, 'prisma.config.ts') },
       });
       expect(containerCalls).toEqual([]);

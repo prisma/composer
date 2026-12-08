@@ -28,7 +28,7 @@ describe('dev, interrupted', () => {
     const cli = createTestCli({
       commandFamilies: [family],
       ...mountAsHost(family),
-      config: { composer: validComposerSection() },
+      config: { deploy: validComposerSection() },
     });
 
     // The interrupt lands once the session is up, which is the moment a user

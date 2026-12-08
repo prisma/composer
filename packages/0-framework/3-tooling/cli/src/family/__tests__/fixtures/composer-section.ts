@@ -1,7 +1,7 @@
 import type { PrismaAppConfig } from '@internal/core/config';
 import { blindCast } from '@internal/foundation/casts';
 
-/** A `composer` section that passes validation, for harnesses that seed a config file's sections. */
+/** A `deploy` section that passes validation, for harnesses that seed a config file's sections. */
 export function validComposerSection(): PrismaAppConfig {
   return blindCast<
     PrismaAppConfig,

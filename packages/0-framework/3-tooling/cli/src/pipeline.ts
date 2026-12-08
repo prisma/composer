@@ -152,7 +152,7 @@ async function loadApp(
       `The \`composer\` section passed in names the app "${given.name}", but ${source.file} holds "${loaded.root.name}".`,
       {
         why: 'The app is read from a native import of the file, so the section passed in must be the one that file declares.',
-        fix: "Pass the `composer` property of that file's default export, with that file as `file`.",
+        fix: "Pass the `deploy` property of that file's default export, with that file as `file`.",
         where: { path: source.file },
       },
     );

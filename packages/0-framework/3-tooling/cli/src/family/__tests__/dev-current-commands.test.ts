@@ -27,7 +27,7 @@ function cliWith(fixtures: OperationsDoubleFixtures = {}) {
   const cli = createTestCli({
     commandFamilies: [family],
     ...mountAsHost(family),
-    config: { composer: composerConfig() },
+    config: { deploy: composerConfig() },
   });
   return { cli, calls: double.calls };
 }

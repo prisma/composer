@@ -2,7 +2,7 @@ import { definePrismaConfig } from '@prisma/cli-engine';
 import app from './module.ts';
 
 export default definePrismaConfig({
-  composer: {
+  deploy: {
     app,
     extensions: [],
     state: {

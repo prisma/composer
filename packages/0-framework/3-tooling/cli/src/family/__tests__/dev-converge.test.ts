@@ -15,7 +15,7 @@ function cliWith(operations: ComposerOperations) {
   return createTestCli({
     commandFamilies: [family],
     ...mountAsHost(family),
-    config: { composer: validComposerSection() },
+    config: { deploy: validComposerSection() },
   });
 }
 

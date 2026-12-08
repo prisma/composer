@@ -26,7 +26,7 @@ export type DestroyEvent = StepEvent<DestroyStep> | NoLocalDeployStateEvent;
 
 export interface DestroyInput {
   /**
-   * Composer's configuration: the `composer` section of `prisma.config.ts` and that file. The operation does not look for a config file; it refuses a section the CLI would refuse, before any work starts. When the section holds `app`, the root is read from a native import of `file`, and a root whose name differs from `value.app`'s is refused with `CONFIG.APP_MISMATCH`.
+   * Composer's configuration: the `deploy` section of `prisma.config.ts` and that file. The operation does not look for a config file; it refuses a section the CLI would refuse, before any work starts. When the section holds `app`, the root is read from a native import of `file`, and a root whose name differs from `value.app`'s is refused with `CONFIG.APP_MISMATCH`.
    */
   readonly config: ComposerConfigSource;
   /** The entry module, resolved against `cwd`. Overrides the `app` or `entry` in `config`; without any of them the operation fails with `CONFIG.ENTRY_MISSING`. */

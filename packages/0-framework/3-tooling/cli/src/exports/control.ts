@@ -5,7 +5,7 @@
  * each operation. Distinct from an EXTENSION's `/control`
  * entry (ADR-0017's control-plane descriptors, importable only from
  * `prisma.config.ts`): this subpath is for hosts driving the deploy
- * pipeline in-process. Each operation takes the `composer` section of
+ * pipeline in-process. Each operation takes the `deploy` section of
  * `prisma.config.ts` and that file's path as its `config` input.
  *
  * Failures are `CliStructuredError`s on the shared `Result` shape. The

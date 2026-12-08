@@ -6,7 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { recordAppFiles } from '../entry-resolution.ts';
-import { importComposerSection } from '../load-entry.ts';
+import { importSection } from '../load-entry.ts';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -34,10 +34,7 @@ function appDir(paths: boolean): { dir: string; entry: string; expected: string[
   write('service.ts', "export const service = 'service';\n");
   write('modules/catalog/module.ts', "export const catalog = 'catalog';\n");
   write('lazy.ts', "export const lazy = 'lazy';\n");
-  write(
-    'prisma.config.ts',
-    "import app from './entry.ts';\nexport default { composer: { app } };\n",
-  );
+  write('prisma.config.ts', "import app from './entry.ts';\nexport default { deploy: { app } };\n");
   write(
     'entry.ts',
     [
@@ -100,7 +97,7 @@ describe('recordAppFiles()', () => {
   test('a config import records the config and every app file it loads, under Bun and under Node', async () => {
     const underBun = appDir(false);
     const config = path.join(underBun.dir, 'prisma.config.ts');
-    const { files } = await importComposerSection(config);
+    const { files } = await importSection(config);
 
     const underNode = appDir(false);
     const script = path.join(underNode.dir, 'record.mjs');
@@ -108,8 +105,8 @@ describe('recordAppFiles()', () => {
       script,
       [
         'const [loader, config] = process.argv.slice(2);',
-        'const { importComposerSection } = await import(loader);',
-        'const { files } = await importComposerSection(config);',
+        'const { importSection } = await import(loader);',
+        'const { files } = await importSection(config);',
         'console.log(JSON.stringify(files));',
       ].join('\n'),
     );

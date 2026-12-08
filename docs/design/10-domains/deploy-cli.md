@@ -17,7 +17,7 @@ root's name names the application),
 [ADR-0008](../90-decisions/ADR-0008-wrapper-inlines-everything-except-runtime-builtins.md)
 (wrapper inlining), and
 [ADR-0017](../90-decisions/ADR-0017-control-plane-loads-through-the-app-config.md)
-(control plane loads through the app's config, the `composer` section of
+(control plane loads through the app's config, the `deploy` section of
 `prisma.config.ts` per
 [ADR-0049](../90-decisions/ADR-0049-composers-configuration-is-the-composer-section-of-prisma-config.md)),
 and
@@ -35,7 +35,7 @@ covers those three
 
 - **`prisma deploy`** — deploy the application whose root node is the default
   export of the entry module, to an environment (default: `production`). The entry is
-  `entry` in the `composer` section of `prisma.config.ts`, resolved against
+  `entry` in the `deploy` section of `prisma.config.ts`, resolved against
   that file's directory; `--entry <path>` overrides it, resolved against the
   working directory. The section can instead hold the root itself as `app`,
   read from a native import of `prisma.config.ts`; `app` and `entry` are
@@ -104,12 +104,12 @@ bun APIs can only deploy under bun, since loading the graph imports that module
 
 `prisma deploy` is one pass from a module path to a driven Alchemy stack:
 
-1. **Load the config.** The `composer` section of `prisma.config.ts` — loaded
+1. **Load the config.** The `deploy` section of `prisma.config.ts` — loaded
    by the Prisma CLI engine (ADR-0049), never imported by app code — supplies
    the extension registries and the deploy's one state store (ADR-0017).
    Extension factories validate their own environment during config
    evaluation, erroring with the exact variable name — before any slow work.
-2. **Import the entry module, or the config that holds the app.** Its default export must be the app's root: an app root built with `appRoot()`, or a module built with `module()`. The graph reachable from it is what deploys. A service is not independently deployable: the CLI refuses it with `COMPOSE.ROOT_NOT_MODULE`, naming the fix (wrap it: `appRoot('name', ({ provision }) => { provision(...); })`). Anything else is `COMPOSE.ENTRY_EXPORT_INVALID`. Every command that loads the entry, including the ones that only read the app's name from it, runs this check. When the section holds the root as `app` and no `--entry` is given, the command imports `prisma.config.ts` natively instead and takes `composer.app` from that import: a failed import is `COMPOSE.CONFIG_UNLOADABLE`, an import with no `composer` export or whose `app` is not an app root is `COMPOSE.CONFIG_EXPORT_INVALID`, and a root whose name differs from the `app` in the section the command was handed is `CONFIG.APP_MISMATCH` ([ADR-0049](../90-decisions/ADR-0049-composers-configuration-is-the-composer-section-of-prisma-config.md)).
+2. **Import the entry module, or the config that holds the app.** Its default export must be the app's root: an app root built with `appRoot()`, or a module built with `module()`. The graph reachable from it is what deploys. A service is not independently deployable: the CLI refuses it with `COMPOSE.ROOT_NOT_MODULE`, naming the fix (wrap it: `appRoot('name', ({ provision }) => { provision(...); })`). Anything else is `COMPOSE.ENTRY_EXPORT_INVALID`. Every command that loads the entry, including the ones that only read the app's name from it, runs this check. When the section holds the root as `app` and no `--entry` is given, the command imports `prisma.config.ts` natively instead and takes `deploy.app` from that import (or `composer.app`, under the section's former name): a failed import is `COMPOSE.CONFIG_UNLOADABLE`, an import with no `deploy` section or whose `app` is not an app root is `COMPOSE.CONFIG_EXPORT_INVALID`, and a root whose name differs from the `app` in the section the command was handed is `CONFIG.APP_MISMATCH` ([ADR-0049](../90-decisions/ADR-0049-composers-configuration-is-the-composer-section-of-prisma-config.md)).
 3. **Resolve the name.** The root node's name (every node is named — ADR-0006),
    unless `--name` overrides it — CI's per-run ephemeral deploys use this so a
    name never collides with a standing demo. The resolved name is the root's
@@ -226,7 +226,7 @@ current model.
 ## Contracts this introduces
 
 One seam, uniform for every node kind — the **extension seam** (ADR-0017):
-the `composer` section of the app's `prisma.config.ts` statically imports each extension's control
+the `deploy` section of the app's `prisma.config.ts` statically imports each extension's control
 descriptor, and deploy tooling looks up control-plane behavior by the data
 every node already carries:
 
@@ -273,10 +273,10 @@ them:
 | Two nodes take one provision id in one module (`COMPOSE.GRAPH_INVALID`) | both nodes: the one already at the id and the one that takes it too, and to pass `id` to `provision()` |
 | A service's per-key param is bound to a source, such as a platform variable node's value, through a cast (`COMPOSE.GRAPH_INVALID`) | the service, the param and the source, and to bind the value to a field of the service's input instead |
 | A module that is not an `appRoot()` root provisions a platform variable node through a cast (`COMPOSE.GRAPH_INVALID`) | the module and the node, and to provision it in the app root and pass its value down |
-| Missing `composer` section in `prisma.config.ts` | what the section must contain (ADR-0049) |
+| Missing `deploy` section in `prisma.config.ts` | what the section must contain (ADR-0049) |
 | Old `configPath` field in the section (`CONFIG.FIELD_RETIRED`) | to move `extensions` and `state` into the section and delete the old file (ADR-0049) |
 | Old `prisma-composer.config.*` beside `prisma.config.ts` (`CONFIG.FILE_RETIRED`) | the same fix (ADR-0049) |
-| Node `(extension, type)` not covered | the extension to add to the `composer` section |
+| Node `(extension, type)` not covered | the extension to add to the `deploy` section |
 | Missing extension env | the exact variable(s) the extension factory needed |
 | Built output missing | the expected path, and "run your build" |
 | An extension's graph check refuses the graph (`COMPOSE.GRAPH_INVALID`) | the extension's message: for Prisma Cloud, a platform variable declared by two nodes, a name used by both a plain platform variable node and a root input field, or a node bound as a service's whole input, naming the variable and every address involved |

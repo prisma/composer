@@ -2,7 +2,7 @@
  * The local-dev integration fixture's root (S4 proof, local-dev spec § 4/§ 5,
  * plan.md's S4 outcome): compute + postgres + bucket, so a `dev: true`
  * lowering exercises every one of the eight local providers. The package's
- * `prisma.config.ts` carries the `composer` section a real `dev` would read.
+ * `prisma.config.ts` carries the `deploy` section a real `dev` would read.
  *
  * `apiKey` is required, so dev stops when it is unset; `webhookSecret`,
  * `greeting` and `smtpPort` are not, so dev starts without them. `smtpPort` is
