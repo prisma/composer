@@ -33,6 +33,7 @@ export interface FakeApp {
   name: string;
   projectId: string;
   branchId: string;
+  logicalId?: string | null;
 }
 
 const json = (res: http.ServerResponse, status: number, body: unknown): void => {

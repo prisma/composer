@@ -2,7 +2,7 @@ import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import { type ManagementApiClient, ManagementClient } from '../client.ts';
 import { call, PrismaApiError } from '../http.ts';
-import { collectPages } from '../pagination.ts';
+import { type LiveResource, listLiveResources } from '../live-resources.ts';
 import type { DeployLease, LeaseScope } from './lease.ts';
 
 /**
@@ -32,56 +32,37 @@ export const scopeOccupied = (
     ),
   ).pipe(Effect.map((fqns) => fqns.length > 0));
 
-interface NamedResource {
-  readonly id: string;
-  readonly name: string;
-}
+/** The name older Composer versions gave the state database they kept on each environment's Branch. */
+const LEGACY_STATE_DATABASE_NAME = 'prisma-composer-state';
 
-// Bounded (collectPages): these checks run under the deploy lease, so broken
-// pagination must fail loudly, never hang or pass on a partial listing.
-// Connections are deliberately not listed — they are children of databases,
-// so the database listing already covers every Branch that has one.
-const listBranchResources = (
-  client: ManagementApiClient,
-  projectId: string,
-  branchId: string,
-): Effect.Effect<
-  readonly { kind: 'app' | 'database' | 'bucket'; name: string }[],
-  PrismaApiError
-> =>
-  Effect.gen(function* () {
-    const query = (cursor: string | undefined) =>
-      cursor === undefined ? { projectId, branchId } : { projectId, branchId, cursor };
-    const apps: readonly NamedResource[] = yield* collectPages(
-      `apps on branch ${branchId}`,
-      (cursor) => call(() => client.GET('/v1/apps', { params: { query: query(cursor) } })),
-    );
-    const databases: readonly NamedResource[] = yield* collectPages(
-      `databases on branch ${branchId}`,
-      (cursor) => call(() => client.GET('/v1/databases', { params: { query: query(cursor) } })),
-    );
-    const buckets: readonly NamedResource[] = yield* collectPages(
-      `buckets on branch ${branchId}`,
-      (cursor) => call(() => client.GET('/v1/buckets', { params: { query: query(cursor) } })),
-    );
-    return [
-      ...apps.map((r) => ({ kind: 'app' as const, name: r.name })),
-      ...databases.map((r) => ({ kind: 'database' as const, name: r.name })),
-      ...buckets.map((r) => ({ kind: 'bucket' as const, name: r.name })),
-    ];
-  });
+/**
+ * Whether a resource on a Branch with no deploy state belongs to a deploy
+ * whose state is missing: it carries a `logicalId`, which a deploy sets on
+ * every row it creates, or it is the legacy state database, which marks an
+ * environment an older Composer version deployed before `logicalId` existed.
+ *
+ * The rule is the same for apps, databases and buckets, whoever set the
+ * `logicalId`. A deploy finds its own rows by `logicalId`, so it never reads,
+ * changes or deletes a row without one.
+ */
+const belongsToADeploy = (resource: LiveResource): boolean =>
+  resource.logicalId !== null ||
+  (resource.kind === 'database' && resource.name === LEGACY_STATE_DATABASE_NAME);
 
 /**
  * The empty-scope-with-live-resources case: the platform state API holds no
- * resources for (stack, Alchemy stage) while the platform already has Compute apps,
- * databases, or buckets on the target Branch — the environment was deployed by an
- * older Composer version whose state store is never read, or the resources
- * belong to something other than this app. The rows could be identified by
- * logicalId, but the rest of the state could not be rebuilt from them
- * (ADR-0057), so fail once, up front. A genuinely fresh deploy sees an empty
- * Branch and passes. Connections are not counted: they are children of databases, which
- * are. Local dev never reaches this: it lowers with
- * `state: devState()`, Alchemy's local file store (execute-dev.ts).
+ * resources for (stack, Alchemy stage) while the target Branch already has
+ * resources that belong to a deploy ({@link belongsToADeploy}) — the
+ * environment was deployed by an older Composer version whose state store is
+ * never read, or by something other than this app. The rows could be
+ * identified by logicalId, but the rest of the state could not be rebuilt from
+ * them (ADR-0057), so fail once, up front.
+ *
+ * A fresh deploy passes: its Branch is empty, or holds only resources that
+ * do not belong to a deploy. It prints their names, because Composer will
+ * not manage them. Connections are not counted:
+ * they are children of databases, which are. Local dev never reaches this: it
+ * lowers with `state: devState()`, Alchemy's local file store (execute-dev.ts).
  */
 export const failOnEmptyScopeWithLiveResources = (
   projectId: string,
@@ -90,9 +71,19 @@ export const failOnEmptyScopeWithLiveResources = (
 ): Effect.Effect<void, PrismaApiError, ManagementClient> =>
   Effect.gen(function* () {
     const client = yield* ManagementClient;
-    const resources = yield* listBranchResources(client, projectId, branchId);
-    if (resources.length === 0) return;
-    const names = resources.map((r) => `${r.kind} "${r.name}"`).join(', ');
+    const live = yield* listLiveResources(client, projectId, branchId);
+    const describe = (list: readonly LiveResource[]) =>
+      list.map((r) => `${r.kind} "${r.name}"`).join(', ');
+    const resources = live.filter(belongsToADeploy);
+    if (resources.length === 0) {
+      if (live.length > 0) {
+        yield* Effect.sync(() => {
+          console.log(`Not managed by this deploy: ${describe(live)}.`);
+        });
+      }
+      return;
+    }
+    const names = describe(resources);
     return yield* Effect.fail(
       new PrismaApiError({
         status: 0,

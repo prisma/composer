@@ -333,9 +333,12 @@ export const deleteBranch = (
   });
 
 /**
- * Deletes a Project. Tolerates a 404 (already gone). The API refuses with a
- * 400 if the Project still has live dependencies (e.g. another environment's
- * Branch/resources) — that surfaces as a `PrismaApiError`.
+ * Deletes a Project, and with it every Branch, database, bucket and app the
+ * Project still holds. Tolerates a 404 (already gone). The API refuses only a
+ * Project with Delete Protection on, or one that a marketplace integration
+ * owns — that surfaces as a `PrismaApiError`. It does not refuse a Project
+ * that still has resources, so a caller that must keep them checks first
+ * (`listLiveResources`).
  */
 export const deleteProject = (
   projectId: string,
