@@ -51,7 +51,7 @@
       "id": "auth",
       "kind": "extension",
       "targetId": "postgres",
-      "version": "0.41.2"
+      "version": "0.41.3"
     }
   },
   "meta": {},

@@ -1,6 +1,6 @@
 {
   "name": "@prisma/example-store",
-  "version": "0.41.2",
+  "version": "0.41.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,13 +12,13 @@
   },
   "dependencies": {
     "@effect/platform-bun": "catalog:",
-    "@prisma/composer": "workspace:0.41.2",
-    "@prisma/composer-cli": "workspace:0.41.2",
-    "@prisma/composer-prisma-cloud": "workspace:0.41.2",
-    "@store/catalog": "workspace:0.41.2",
-    "@store/orders": "workspace:0.41.2",
-    "@store/promotions": "workspace:0.41.2",
-    "@store/storefront": "workspace:0.41.2",
+    "@prisma/composer": "workspace:0.41.3",
+    "@prisma/composer-cli": "workspace:0.41.3",
+    "@prisma/composer-prisma-cloud": "workspace:0.41.3",
+    "@store/catalog": "workspace:0.41.3",
+    "@store/orders": "workspace:0.41.3",
+    "@store/promotions": "workspace:0.41.3",
+    "@store/storefront": "workspace:0.41.3",
     "alchemy": "catalog:",
     "arktype": "^2.2.3",
     "effect": "catalog:"

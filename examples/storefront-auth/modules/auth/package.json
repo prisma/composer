@@ -1,6 +1,6 @@
 {
   "name": "@storefront-auth/auth",
-  "version": "0.41.2",
+  "version": "0.41.3",
   "private": true,
   "type": "module",
   "exports": {
@@ -18,12 +18,12 @@
     "arktype": "^2.2.3"
   },
   "peerDependencies": {
-    "@prisma/composer": "workspace:0.41.2",
-    "@prisma/composer-prisma-cloud": "workspace:0.41.2"
+    "@prisma/composer": "workspace:0.41.3",
+    "@prisma/composer-prisma-cloud": "workspace:0.41.3"
   },
   "devDependencies": {
-    "@prisma/composer": "workspace:0.41.2",
-    "@prisma/composer-prisma-cloud": "workspace:0.41.2",
+    "@prisma/composer": "workspace:0.41.3",
+    "@prisma/composer-prisma-cloud": "workspace:0.41.3",
     "@types/bun": "^1.3.13",
     "typescript": "^6.0.3"
   }
