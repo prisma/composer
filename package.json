@@ -37,18 +37,18 @@
     "lint:deps": "depcruise --config dependency-cruiser.config.mjs packages examples test website && node scripts/lint-architecture-coverage.mjs && node scripts/lint-publishable-location.mjs && node scripts/lint-framework-vocabulary.mjs && node scripts/lint-orm-pins.mjs && node scripts/lint-contract-snapshots.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.4",
-    "@clack/prompts": "^1.7.0",
+    "@biomejs/biome": "2.6.9",
+    "@clack/prompts": "^1.9.0",
     "@prisma/composer": "workspace:0.42.0",
     "@prisma/composer-cli": "workspace:0.42.0",
     "@prisma/composer-prisma-cloud": "workspace:0.42.0",
     "dependency-cruiser": "^17.4.3",
     "husky": "^9.1.7",
-    "lint-staged": "^17.0.7",
+    "lint-staged": "^17.6.3",
     "pathe": "^2.0.3",
-    "pkg-pr-new": "0.0.78",
-    "skills": "^1.5.17",
-    "turbo": "^2.10.5",
+    "pkg-pr-new": "0.0.95",
+    "skills": "^1.9.1",
+    "turbo": "^2.11.13",
     "typescript": "^6.0.3"
   },
   "pnpm": {
