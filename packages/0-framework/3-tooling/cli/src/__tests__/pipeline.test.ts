@@ -308,6 +308,6 @@ describe('resolveAppIdentity() with the root in the `deploy` section', () => {
       file: path.join(formerDir, 'prisma.config.ts'),
     });
 
-    expect(identity.name).toBe('section-app');
+    expect(identity.name).toBe('section-app-former');
   });
 });

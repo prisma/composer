@@ -1,5 +1,5 @@
 import { definePrismaConfig } from '@prisma/cli-engine';
-import app from '../section-app/module.ts';
+import app from './module.ts';
 
 const section = {
   app,

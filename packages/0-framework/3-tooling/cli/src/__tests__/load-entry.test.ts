@@ -215,7 +215,7 @@ describe('loadSectionApp()', () => {
     const loaded = await loadSectionApp(configFile);
 
     expect(loaded.from).toBe('section');
-    expect(loaded.root.name).toBe('section-app');
+    expect(loaded.root.name).toBe('section-app-former');
   });
 
   test('a config that sets both `deploy` and `composer` is CONFIG.SECTION_TWICE, naming both', async () => {
