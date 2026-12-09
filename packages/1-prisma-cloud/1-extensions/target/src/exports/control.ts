@@ -3,5 +3,5 @@
  * `prisma.config.ts`. Implementation lives in `../control/extension.ts`.
  */
 
-export * from '../control/app.ts';
+export * from '../control/config.ts';
 export * from '../control/extension.ts';

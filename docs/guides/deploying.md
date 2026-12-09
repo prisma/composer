@@ -164,32 +164,32 @@ dependency, and no `node_modules/.bin/alchemy` link is needed on any platform.
 turbo run build && prisma deploy
 ```
 
-The one exception is a template Service, whose commands you wrote with `app()` ([below](#template-services)).
+The one exception is a template Service, whose commands you wrote with `config()` ([below](#template-services)).
 
 Deploy state (what's already provisioned, so re-deploys diff instead of recreate) is stored with the environment it describes, not on your machine — that's the `state: prismaState()` line in the `deploy` section of `prisma.config.ts`. The platform hosts each environment's state behind its API, scoped to that environment's Branch inside the app's Project; nothing extra shows up in the Console. Everyone deploying the app shares it, your laptop and CI see the same world, and two concurrent deploys of the same environment lock each other out instead of corrupting it: while one holds the deploy lease, the second fails immediately with a message naming the holder. If a deploy crashes, its lease expires (about a minute) and the next deploy takes over; a run that outlives its lease has every state operation rejected by the platform, so it can't corrupt the takeover's state. State lives and dies with its environment: deleting an environment's Branch — or the whole Project — removes that environment's state with it (production's state lifetime is spelled out under Destroying below).
 
 ## Template Services
 
-An app made only of Services can skip the root module and the build step. Write each Service's commands in `prisma.config.ts` with `app()`, and `prisma deploy` runs them. A Service written this way is a template Service:
+An app made only of Services can skip the root module and the build step. Write each Service's commands in `prisma.config.ts` with `config()`, and `prisma deploy` runs them. A Service written this way is a template Service:
 
 ```ts
 // prisma.config.ts
-import { app, service } from '@prisma/composer-prisma-cloud/control';
+import { config, service } from '@prisma/composer-prisma-cloud/control';
 import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
-  deploy: app('shop', {
+  deploy: config('shop', {
     api: service({ dir: './api', install: 'npm ci', build: 'npm run build', start: 'node dist/server.js' }),
     web: service({ dir: './web', install: 'npm ci', build: 'npm run build', start: 'npm start' }),
   }),
 });
 ```
 
-`app(name, services)` writes the whole `deploy` section: an app root named `name` with one Service per entry, the `prismaCloud()` extension and `prismaState()`. Each entry's key is its Service's name, so `api` above is `shop.api`, the same address as a Service provisioned in code with `provision(api, { id: 'api' })`. An entry name is letters and digits, starting with a letter: it is the Service's provision id, which takes only letters and digits, and its URL variable must start with a letter. An entry cannot be named after another entry in lower case followed by `Url` (`apiUrl` beside `api` or `Api`), because Composer gives that name to the node that writes the URL variable.
+`config(name, services)` writes the whole `deploy` section: an app root named `name` with one Service per entry, the `prismaCloud()` extension and `prismaState()`. Each entry's key is its Service's name, so `api` above is `shop.api`, the same address as a Service provisioned in code with `provision(api, { id: 'api' })`. An entry name is letters and digits, starting with a letter: it is the Service's provision id, which takes only letters and digits, and its URL variable must start with a letter. An entry cannot be named after another entry in lower case followed by `Url` (`apiUrl` beside `api` or `Api`), because Composer gives that name to the node that writes the URL variable.
 
 An entry can set its provision id with `id`, as `provision(node, { id })` does in code. The key then names only the URL variable. So `backend: service({ id: 'api', ... })` keeps the Service at `shop.api`, with the same App and URL, and writes `BACKEND_URL`. Renaming a key that sets `id` changes only the variable. Two entries whose Services would have the same provision id are refused when the config loads.
 
-This `service()` is not the `service()` that `@prisma/composer` exports: that one declares a Service node and is for extension authors. Import the template one from `@prisma/composer-prisma-cloud/control`. In the same way, `app()` returns the whole `deploy` section; it is not the section's `app` field, which holds an `appRoot()`.
+This `service()` is not the `service()` that `@prisma/composer` exports: that one declares a Service node and is for extension authors. Import the template one from `@prisma/composer-prisma-cloud/control`. In the same way, `config()` returns the whole `deploy` section. It is not the section's `config` field, which lists config adapters.
 
 `service()` takes:
 

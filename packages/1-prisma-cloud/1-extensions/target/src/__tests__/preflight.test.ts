@@ -13,7 +13,7 @@ import type { ManagementApiClient } from '@internal/lowering';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type } from 'arktype';
 import { PrismaCloudContainer } from '../container.ts';
-import { app, service } from '../control/app.ts';
+import { config, service } from '../control/config.ts';
 import { compute } from '../exports/index.ts';
 import { generatedParam } from '../param.ts';
 import { variable } from '../platform-variable.ts';
@@ -1276,10 +1276,10 @@ describe("preflight identifies Composer on the caller's client", () => {
 
 describe('runPreflight — a URL variable a template Service writes', () => {
   const shopGraph = () => {
-    const { app: root } = app('shop', {
+    const { app: root } = config('shop', {
       api: service({ install: 'npm ci', build: 'npm run build', start: 'node server.js' }),
     });
-    if (root === undefined) throw new Error('app() returned no app');
+    if (root === undefined) throw new Error('config() returned no app');
     return Load(root);
   };
   const row = (key: string, branchId: string | null = null): Row => ({

@@ -4,11 +4,11 @@
  * Each Service reads both URLs from `API_URL` and `WEB_URL`.
  */
 
-import { app, service } from '@prisma/composer-prisma-cloud/control';
+import { config, service } from '@prisma/composer-prisma-cloud/control';
 import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
-  deploy: app('services', {
+  deploy: config('services', {
     api: service({
       dir: './api',
       install: 'bun install',

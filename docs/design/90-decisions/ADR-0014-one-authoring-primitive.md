@@ -1,7 +1,5 @@
 # ADR-0014: Modules compose recursively, and the App is the outermost one, built with `appRoot()`
 
-Amended by [ADR-0070](ADR-0070-users-write-one-app-function-from-a-list-to-code.md): users write the `deploy` section with `app()`, which returns the deploy setup of the whole App and builds the root with `appRoot()` for them. The rule below that no constructor is called `app()` applies to node constructors; `app()` is not one.
-
 Amended by [ADR-0063](ADR-0063-a-node-depends-on-an-interface-or-exposes-one.md): the port words Input and Output used below are retired; a node depends on an interface or exposes one.
 
 ## Decision

@@ -51,7 +51,7 @@ or the user's build output: the user's tree under `bundle/`, the wrapper at the
 root.
 
 **A build the author wrote out.** A template Service, declared with
-`service({ install, build, start })` in `app()` (from
+`service({ install, build, start })` in `config()` (from
 `@prisma/composer-prisma-cloud/control`), is built by the deploy. Its `commands`
 build adapter hands the three commands to the Compute SDK's `buildService`,
 which runs `install`, then `build`, in the Service folder, and writes a build
