@@ -25,7 +25,7 @@ export interface ServiceOptions {
 
 const SERVICE_TEMPLATE: unique symbol = Symbol.for('prisma:prisma-cloud-service-template');
 
-/** One entry of `simpleConfig()`: a Service and the commands that build and start it. */
+/** One entry of `app()`: a Service and the commands that build and start it. */
 export interface ServiceTemplate {
   readonly [SERVICE_TEMPLATE]: true;
   readonly options: ServiceOptions;
@@ -56,7 +56,7 @@ function requireCommand(options: ServiceOptions, field: keyof typeof COMMANDS): 
 
 const PROVISION_ID = /^[A-Za-z0-9]+$/;
 
-/** A Service of `simpleConfig()`, built and started by the commands written here. */
+/** A Service of `app()`, built and started by the commands written here. */
 export function service(options: ServiceOptions): ServiceTemplate {
   for (const name of Object.keys(options)) {
     if (!OPTION_NAMES.has(name)) {
@@ -120,18 +120,18 @@ function templateNode(id: string, options: ServiceOptions) {
 }
 
 /**
- * The `composer` section of an app made of the Services in `entries`, deployed to Prisma Cloud.
+ * The `deploy` section of an app made of the Services in `entries`, deployed to Prisma Cloud.
  * Each entry's key is its Service's provision id, unless the entry sets `id`. Every Service gets
  * every Service's URL as `<KEY>_URL`, for example `API_URL` for `api`.
  */
-export function simpleConfig(
+export function app(
   name: string,
   entries: Readonly<Record<string, ServiceTemplate>>,
 ): PrismaAppConfig {
   const names = Object.keys(entries);
   if (names.length === 0) {
     throw new Error(
-      `simpleConfig("${name}") needs at least one Service, such as { api: service({ install, build, start }) }.`,
+      `app("${name}") needs at least one Service, such as { api: service({ install, build, start }) }.`,
     );
   }
   const byVariable = new Map<string, string>();
@@ -140,7 +140,7 @@ export function simpleConfig(
     const taken = byId.get(id);
     if (taken !== undefined) {
       throw new Error(
-        `simpleConfig("${name}"): ${taken} and ${owner} would both have the provision id "${id}". Change an entry's key or its \`id\`.`,
+        `app("${name}"): ${taken} and ${owner} would both have the provision id "${id}". Change an entry's key or its \`id\`.`,
       );
     }
     byId.set(id, owner);
@@ -149,20 +149,20 @@ export function simpleConfig(
     const template = entries[entry];
     if (!isServiceTemplate(template)) {
       throw new Error(
-        `simpleConfig("${name}"): entry "${entry}" is not a Service. Write it as service({ install, build, start }).`,
+        `app("${name}"): entry "${entry}" is not a Service. Write it as service({ install, build, start }).`,
       );
     }
     if (!ENTRY_NAME.test(entry)) {
       throw new Error(
-        `simpleConfig("${name}"): the entry name "${entry}" can't be used. An entry name takes only letters and digits, because it is the Service's provision id unless the entry sets \`id\`, and it starts with a letter because its URL variable (API_URL for api) must.`,
+        `app("${name}"): the entry name "${entry}" can't be used. An entry name takes only letters and digits, because it is the Service's provision id unless the entry sets \`id\`, and it starts with a letter because its URL variable (API_URL for api) must.`,
       );
     }
     const variable = urlVariableName(entry);
-    assertVariableName(variable, `simpleConfig(): the URL variable of "${entry}"`, 'API_URL');
+    assertVariableName(variable, `app(): the URL variable of "${entry}"`, 'API_URL');
     const taken = byVariable.get(variable);
     if (taken !== undefined) {
       throw new Error(
-        `simpleConfig("${name}"): entries "${taken}" and "${entry}" would both write their URL to ${variable}. Rename one of them.`,
+        `app("${name}"): entries "${taken}" and "${entry}" would both write their URL to ${variable}. Rename one of them.`,
       );
     }
     byVariable.set(variable, entry);

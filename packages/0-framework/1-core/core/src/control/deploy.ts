@@ -278,7 +278,7 @@ export interface AssembleInput {
   readonly address: string;
   /** The directory the deploy command was run from. The assembler puts its working directory under it (`<cwd>/.prisma-composer/`), the same place the CLI writes its other generated files. */
   readonly cwd: string;
-  /** The absolute folder of the prisma.config.ts that declares the `composer` section. A build adapter written in that file resolves its paths against it (ADR-0004). */
+  /** The absolute folder of the prisma.config.ts that declares the `deploy` section. A build adapter written in that file resolves its paths against it (ADR-0004). */
   readonly configDirectory: string;
   /** Counts and labels this assemble measured, for the deploy's progress output. Core never reads them. */
   readonly report?: ((data: Readonly<Record<string, string | number>>) => void) | undefined;

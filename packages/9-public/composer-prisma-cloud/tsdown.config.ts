@@ -113,8 +113,8 @@ export default defineConfig([
     plugins,
   },
   {
-    // Re-emitted from @internal/prisma-cloud's dist: the module a `simpleConfig()` Service's boot
-    // wrapper is built from. It ships as a FILE beside control.mjs, because `simpleConfig()`
+    // Re-emitted from @internal/prisma-cloud's dist: the module a `app()` Service's boot
+    // wrapper is built from. It ships as a FILE beside control.mjs, because `app()`
     // resolves `./template-service.mjs` against its own file.
     ...baseConfig,
     dts: false,
