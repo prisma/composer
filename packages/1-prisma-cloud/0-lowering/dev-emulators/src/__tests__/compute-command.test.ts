@@ -293,6 +293,33 @@ describe('stopping a command', () => {
     await waitFor(() => !alive(stubbornPid), 10_000);
     expect(alive(stubbornPid)).toBe(false);
   }, 15_000);
+
+  test('a second stop waits for the first, so a start after both stays running', async () => {
+    const client = await startDaemon();
+    const cwd = commandDir();
+    fs.writeFileSync(
+      path.join(cwd, 'stubborn.sh'),
+      "trap '' TERM; echo $$ > stubborn.pid; while true; do sleep 1; done\n",
+    );
+    const reserved = await client.createInstance({ labels: {} });
+    await client.putDeployment(reserved.id, {
+      command: { cwd, argv: ['sh', '-c', 'sh stubborn.sh & bun server.js'] },
+      env: baseEnv({ PORT: String(reserved.port), ...servingBootstrapEnv('joined') }),
+    });
+    await waitForHttp(`http://127.0.0.1:${String(reserved.port)}`, 3000);
+    await waitFor(() => fs.existsSync(path.join(cwd, 'stubborn.pid')), 3000);
+
+    const firstStop = client.stopInstances([reserved.id]);
+    await waitFor(async () => (await instance(client, reserved.id)).pid === undefined, 3000);
+    await client.stopInstances([reserved.id]);
+    fs.writeFileSync(path.join(cwd, 'stubborn.sh'), 'sleep 300\n');
+    await client.startInstances([reserved.id]);
+    await firstStop;
+
+    const view = await instance(client, reserved.id);
+    expect(view.status).toBe('running');
+    expect(view.pid).toBeDefined();
+  }, 15_000);
 });
 
 function alive(pid: number): boolean {

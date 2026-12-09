@@ -772,6 +772,11 @@ function main(): void {
     rt.start = undefined;
     clearBackoffTimer(rt);
     clearStableTimer(rt);
+    // A second stop joins the first, so a start cannot run until the first stop's state update is done.
+    if (rt.stopping !== undefined) {
+      await stopsFinished(rt);
+      return;
+    }
     const stopping = killChild(rt, TERMINATE_GRACE_MS).then(() => {
       inst.status = finalStatus;
       delete inst.pid;

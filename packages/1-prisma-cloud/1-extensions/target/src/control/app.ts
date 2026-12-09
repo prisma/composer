@@ -103,8 +103,8 @@ export const urlVariableName = (entry: string): string => `${entry.toUpperCase()
 
 const ENTRY_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
 
-/** The provision id of the node that writes an entry's URL variable. */
-const urlNodeId = (entry: string): string => `${entry}Url`;
+/** The provision id of the node that writes an entry's URL variable. Lower case, like the variable ignores case, so a key that changes only its case keeps the node and its rows. */
+const urlNodeId = (entry: string): string => `${entry.toLowerCase()}Url`;
 
 function templateNode(id: string, options: ServiceOptions) {
   const build: CommandsBuildAdapter = {

@@ -147,6 +147,16 @@ describe('app()', () => {
     ]);
   });
 
+  test('a key that changes only its case keeps its URL node, so the deploy keeps its variable', () => {
+    const before = loadApp(app('shop', { api: service(commands) }));
+    const after = loadApp(app('shop', { Api: service({ ...commands, id: 'api' }) }));
+
+    expect(urlVariables(after)).toEqual(urlVariables(before));
+    expect(urlVariables(after)).toEqual([
+      { address: 'shop.apiUrl', name: 'API_URL', service: 'shop.api' },
+    ]);
+  });
+
   test('refuses two entries whose Services would have the same provision id', () => {
     expect(() =>
       app('shop', {

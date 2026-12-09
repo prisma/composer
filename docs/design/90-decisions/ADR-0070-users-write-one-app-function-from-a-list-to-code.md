@@ -5,25 +5,26 @@
 The `deploy` section of `prisma.config.ts` is written with one function, `app(name, …)`, from `@prisma/composer-prisma-cloud/control`, in every form an app takes. The name and the function stay the same as the app grows. Only the second argument changes.
 
 ```ts
-// A list of Services, databases and buckets
+// A list of Services
 deploy: app('shop', {
-  web: service({ build: 'npm run build', start: 'npm start' }),
-  database: prismaPostgres(),
+  web: service({ install: 'npm ci', build: 'npm run build', start: 'npm start' }),
 })
 
-// Composer code: the object becomes a function
+// Planned: Composer code, where the object becomes a function
 deploy: app('shop', ({ provision }) => {
-  const database = provision(prismaPostgres(), { id: 'database' });
-  provision(webService, { id: 'web', deps: { db: database } });
+  const api = provision(apiService, { id: 'api' });
+  provision(webService, { id: 'web', deps: { api } });
 })
 
-// The same code in its own file, with an extension the defaults do not include
+// Planned: the same code in its own file, with an extension the defaults do not include
 // shop.ts
 export default app('shop', ({ provision }) => { … }, { extensions: [authPack] });
 // prisma.config.ts
 import shop from './shop';
 export default definePrismaConfig({ deploy: shop });
 ```
+
+Databases and buckets join the list form in a later change.
 
 `app()` returns the whole `deploy` section. It is not a node. It supplies the Prisma Cloud extension and the hosted state store. When it accepts code, it also supplies the Node and Next.js build adapters, so a user lists only an extension those defaults do not cover. `appRoot()` stays the constructor of the root node ([ADR-0014](ADR-0014-one-authoring-primitive.md)), and `app()` builds that node for the user. `defineConfig()` with `appRoot()` or `entry` stays for apps that set every field themselves.
 

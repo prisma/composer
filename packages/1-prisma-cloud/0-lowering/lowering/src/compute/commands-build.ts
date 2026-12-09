@@ -54,7 +54,10 @@ function buildFailedMessage(address: string, serviceDir: string, error: ServiceB
   return `the Service "${address}" in ${serviceDir} did not build (${error.code}): ${error.message}${output}`;
 }
 
-/** Copies the build output as it is, without the SDK's excluded names or the paths in `skip`. */
+/** The folder each deploy stages its builds in, under its working directory. */
+const COMPOSER_DIR = '.prisma-composer';
+
+/** Copies the build output as it is, without the SDK's excluded names, any staging folder, or the paths in `skip`. */
 async function copyBuildOutput(
   from: string,
   to: string,
@@ -64,7 +67,7 @@ async function copyBuildOutput(
   await fs.promises.mkdir(to, { recursive: true });
   for (const entry of await fs.promises.readdir(from, { withFileTypes: true })) {
     const source = path.join(from, entry.name);
-    if (excluded(entry.name) || skip.has(source)) continue;
+    if (excluded(entry.name) || entry.name === COMPOSER_DIR || skip.has(source)) continue;
     const target = path.join(to, entry.name);
     if (entry.isSymbolicLink()) {
       await fs.promises.symlink(await fs.promises.readlink(source), target);
@@ -97,7 +100,7 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
 
   await fs.promises.mkdir(input.cwd, { recursive: true });
   const cwd = await fs.promises.realpath(input.cwd);
-  const composerDir = path.join(cwd, '.prisma-composer');
+  const composerDir = path.join(cwd, COMPOSER_DIR);
   const outputCopy = path.join(composerDir, 'builds', input.address);
   await fs.promises.rm(outputCopy, { recursive: true, force: true });
   await copyBuildOutput(

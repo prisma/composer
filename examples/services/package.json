@@ -1,6 +1,6 @@
 {
   "name": "@prisma/example-services",
-  "version": "0.41.2",
+  "version": "0.42.0",
   "private": true,
   "type": "module",
   "scripts": {
