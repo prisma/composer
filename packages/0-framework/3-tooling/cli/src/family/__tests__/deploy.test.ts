@@ -63,7 +63,7 @@ function composerCli(
   const cli = createTestCli({
     commandFamilies: [family],
     ...mountAsHost(family),
-    config: { composer: validComposerSection() },
+    config: { deploy: validComposerSection() },
     ...(spec.signedIn === false
       ? {}
       : spec.signedIn === 'session'
@@ -281,7 +281,7 @@ describe('credentials', () => {
       });
       const probe = createTestCli({
         ...mountAsHost(family),
-        config: { composer: validComposerSection() },
+        config: { deploy: validComposerSection() },
         environmentCredential: activeCredential(),
       });
       await probe.run(['deploy', '--entry', 'src/service.ts'], AS_TTY);
@@ -403,7 +403,7 @@ describe('a stored session', () => {
     const cli = createTestCli({
       commandFamilies: [family],
       ...mountAsHost(family),
-      config: { composer: section },
+      config: { deploy: section },
       credential: activeCredential(),
     });
     const saved = {
@@ -501,7 +501,7 @@ describe('Ctrl-C', () => {
     });
     return createTestCli({
       ...mountAsHost(family),
-      config: { composer: validComposerSection() },
+      config: { deploy: validComposerSection() },
       environmentCredential: activeCredential(),
     });
   }

@@ -20,7 +20,7 @@ describe('dev — target warnings', () => {
     const cli = createTestCli({
       commandFamilies: [family],
       ...mountAsHost(family),
-      config: { composer: validComposerSection() },
+      config: { deploy: validComposerSection() },
     });
     const interrupt = new AbortController();
 

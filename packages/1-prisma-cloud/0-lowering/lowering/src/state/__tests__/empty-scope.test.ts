@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import * as Effect from 'effect/Effect';
 import { ManagementClient } from '../../client.ts';
 import { PrismaApiError } from '../../http.ts';
@@ -23,8 +23,20 @@ describe('failOnEmptyScopeWithLiveResources', () => {
   test('live apps on the target branch fail with ONE error naming the empty scope, the branch, and every app', async () => {
     const state = newFakeState({
       apps: [
-        { id: 'app-1', name: 'storefront.web', projectId: PROJECT_ID, branchId },
-        { id: 'app-2', name: 'storefront.worker', projectId: PROJECT_ID, branchId },
+        {
+          id: 'app-1',
+          name: 'storefront.web',
+          projectId: PROJECT_ID,
+          branchId,
+          logicalId: 'storefront.web',
+        },
+        {
+          id: 'app-2',
+          name: 'storefront.worker',
+          projectId: PROJECT_ID,
+          branchId,
+          logicalId: 'storefront.worker',
+        },
       ],
     });
 
@@ -53,9 +65,11 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     expect(message).toContain('has no deploy state');
   });
 
-  test('a bucket-only branch fails too', async () => {
+  test('a bucket that a deploy created fails too — it carries a logicalId', async () => {
     const state = newFakeState({
-      buckets: [{ id: 'bkt-1', name: 'files', projectId: PROJECT_ID, branchId }],
+      buckets: [
+        { id: 'bkt-1', name: 'files', projectId: PROJECT_ID, branchId, logicalId: 'shop.files' },
+      ],
     });
 
     const error: unknown = await check(state).catch((e: unknown) => e);
@@ -64,11 +78,96 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     expect((error as PrismaApiError).message).toContain('bucket "files"');
   });
 
+  test('a database that a deploy created fails too — it carries a logicalId', async () => {
+    const state = newFakeState({
+      databases: [
+        { id: 'db-1', name: 'catalog', projectId: PROJECT_ID, branchId, logicalId: 'shop.catalog' },
+      ],
+    });
+
+    const error: unknown = await check(state).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PrismaApiError);
+    expect((error as PrismaApiError).message).toContain('database "catalog"');
+  });
+
+  test('a database and a bucket created outside a deploy pass — a first deploy goes into a project that already has them', async () => {
+    const state = newFakeState({
+      databases: [{ id: 'db-1', name: 'Development', projectId: PROJECT_ID, branchId }],
+      buckets: [{ id: 'bkt-1', name: 'uploads', projectId: PROJECT_ID, branchId }],
+    });
+
+    await expect(check(state)).resolves.toBeUndefined();
+  });
+
+  test('an app with a logicalId fails, and a database without one is not named', async () => {
+    const state = newFakeState({
+      apps: [
+        {
+          id: 'app-1',
+          name: 'storefront.web',
+          projectId: PROJECT_ID,
+          branchId,
+          logicalId: 'storefront.web',
+        },
+      ],
+      databases: [{ id: 'db-1', name: 'Development', projectId: PROJECT_ID, branchId }],
+    });
+
+    const error: unknown = await check(state).catch((e: unknown) => e);
+
+    const message = (error as PrismaApiError).message;
+    expect(message).toContain('1 resource(s)');
+    expect(message).toContain('app "storefront.web"');
+    expect(message).not.toContain('Development');
+  });
+
+  test('an app without a logicalId passes like a database or bucket without one, and is named as not managed', async () => {
+    const state = newFakeState({
+      apps: [{ id: 'app-1', name: 'api', projectId: PROJECT_ID, branchId }],
+      databases: [{ id: 'db-1', name: 'Development', projectId: PROJECT_ID, branchId }],
+    });
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+
+    try {
+      await expect(check(state)).resolves.toBeUndefined();
+      expect(log).toHaveBeenCalledWith(
+        'Not managed by this deploy: app "api", database "Development".',
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   test('mixed kinds are all named, each with its kind', async () => {
     const state = newFakeState({
-      apps: [{ id: 'app-1', name: 'storefront.web', projectId: PROJECT_ID, branchId }],
-      databases: [{ id: 'db-1', name: 'database', projectId: PROJECT_ID, branchId }],
-      buckets: [{ id: 'bkt-1', name: 'files', projectId: PROJECT_ID, branchId }],
+      apps: [
+        {
+          id: 'app-1',
+          name: 'storefront.web',
+          projectId: PROJECT_ID,
+          branchId,
+          logicalId: 'storefront.web',
+        },
+      ],
+      databases: [
+        {
+          id: 'db-1',
+          name: 'database',
+          projectId: PROJECT_ID,
+          branchId,
+          logicalId: 'storefront.db',
+        },
+      ],
+      buckets: [
+        {
+          id: 'bkt-1',
+          name: 'files',
+          projectId: PROJECT_ID,
+          branchId,
+          logicalId: 'storefront.files',
+        },
+      ],
     });
 
     const error: unknown = await check(state).catch((e: unknown) => e);
@@ -82,7 +181,15 @@ describe('failOnEmptyScopeWithLiveResources', () => {
 
   test('the message names both causes and how to recover', async () => {
     const state = newFakeState({
-      apps: [{ id: 'app-1', name: 'storefront.web', projectId: PROJECT_ID, branchId }],
+      apps: [
+        {
+          id: 'app-1',
+          name: 'storefront.web',
+          projectId: PROJECT_ID,
+          branchId,
+          logicalId: 'storefront.web',
+        },
+      ],
     });
 
     const error: unknown = await check(state).catch((e: unknown) => e);
@@ -101,9 +208,27 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     const state = newFakeState({
       appsPageSize: 1,
       apps: [
-        { id: 'app-1', name: 'storefront.web', projectId: PROJECT_ID, branchId },
-        { id: 'app-2', name: 'storefront.worker', projectId: PROJECT_ID, branchId },
-        { id: 'app-3', name: 'storefront.jobs', projectId: PROJECT_ID, branchId },
+        {
+          id: 'app-1',
+          name: 'storefront.web',
+          projectId: PROJECT_ID,
+          branchId,
+          logicalId: 'storefront.web',
+        },
+        {
+          id: 'app-2',
+          name: 'storefront.worker',
+          projectId: PROJECT_ID,
+          branchId,
+          logicalId: 'storefront.worker',
+        },
+        {
+          id: 'app-3',
+          name: 'storefront.jobs',
+          projectId: PROJECT_ID,
+          branchId,
+          logicalId: 'storefront.jobs',
+        },
       ],
     });
 
@@ -123,7 +248,15 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     const state = newFakeState({
       appsPageSize: 1,
       appsCursorStuck: true,
-      apps: [{ id: 'app-1', name: 'storefront.web', projectId: PROJECT_ID, branchId }],
+      apps: [
+        {
+          id: 'app-1',
+          name: 'storefront.web',
+          projectId: PROJECT_ID,
+          branchId,
+          logicalId: 'storefront.web',
+        },
+      ],
     });
 
     const error: unknown = await check(state).catch((e: unknown) => e);
@@ -145,7 +278,15 @@ describe('failOnEmptyScopeWithLiveResources', () => {
 
   test("resources on a DIFFERENT branch don't count — another environment's resources never block this one", async () => {
     const state = newFakeState({
-      apps: [{ id: 'app-1', name: 'storefront.web', projectId: PROJECT_ID, branchId: 'br-other' }],
+      apps: [
+        {
+          id: 'app-1',
+          name: 'storefront.web',
+          projectId: PROJECT_ID,
+          branchId: 'br-other',
+          logicalId: 'storefront.web',
+        },
+      ],
       databases: [{ id: 'db-1', name: 'database', projectId: PROJECT_ID, branchId: 'br-other' }],
       buckets: [{ id: 'bkt-1', name: 'files', projectId: PROJECT_ID, branchId: 'br-other' }],
     });
@@ -155,7 +296,15 @@ describe('failOnEmptyScopeWithLiveResources', () => {
 
   test("another project's resources don't count", async () => {
     const state = newFakeState({
-      apps: [{ id: 'app-1', name: 'storefront.web', projectId: 'proj-other', branchId }],
+      apps: [
+        {
+          id: 'app-1',
+          name: 'storefront.web',
+          projectId: 'proj-other',
+          branchId,
+          logicalId: 'storefront.web',
+        },
+      ],
       databases: [{ id: 'db-1', name: 'database', projectId: 'proj-other', branchId }],
     });
 

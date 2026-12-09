@@ -57,7 +57,7 @@ the services that run a dev server, and **not** that of the others — with
 several services running, streaming them all inline would bury the front door
 and the restart notices. Their logs are their own operation (below).
 
-`dev` reads the `composer` section of `prisma.config.ts` when it starts, and watches the file and every file of yours it imports. When you edit `prisma.config.ts`, including an `app` written in it, `dev` prints that it changed, stops your services and starts again with the new file, as if you had stopped it and run it again; emulators, data and ports are kept, and `--fresh` is not applied again. It restarts the same way when an edit to an imported file changes the section's `extensions`, `state`, `entry`, `config` or `secrets`, or a service's build, such as its `entry` or its dev server, and when what your adapters return or the platform variables your app reads change. When your app is in an `entry`, any edit to a file only `prisma.config.ts` imports, such as a file that exports your `extensions`, restarts `dev` too, since an option inside it cannot be compared. When your app is in `prisma.config.ts`, an edit to a file it imports rebuilds, and a changed extension option in such a file is not picked up until you restart `dev` yourself. Any other edit to an imported file rebuilds like an edit to your app, below. If you edit the app while `dev` is starting, it starts again. If the restarted `dev` cannot start, for example because the file does not load, it says so and tries again when you next save any file of the app. With `--json`, the restarted process's events go to stderr, not stdout. The warning that says `dev` restarts carries `"data": { "restarting": { "eventsOn": "stderr" } }`, and it is the last event on stdout from the session that restarts.
+`dev` reads the `deploy` section of `prisma.config.ts` when it starts, and watches the file and every file of yours it imports. When you edit `prisma.config.ts`, including an `app` written in it, `dev` prints that it changed, stops your services and starts again with the new file, as if you had stopped it and run it again; emulators, data and ports are kept, and `--fresh` is not applied again. It restarts the same way when an edit to an imported file changes the section's `extensions`, `state`, `entry`, `config` or `secrets`, or a service's build, such as its `entry` or its dev server, and when what your adapters return or the platform variables your app reads change. When your app is in an `entry`, any edit to a file only `prisma.config.ts` imports, such as a file that exports your `extensions`, restarts `dev` too, since an option inside it cannot be compared. When your app is in `prisma.config.ts`, an edit to a file it imports rebuilds, and a changed extension option in such a file is not picked up until you restart `dev` yourself. Any other edit to an imported file rebuilds like an edit to your app, below. If you edit the app while `dev` is starting, it starts again. If the restarted `dev` cannot start, for example because the file does not load, it says so and tries again when you next save any file of the app. With `--json`, the restarted process's events go to stderr, not stdout. The warning that says `dev` restarts carries `"data": { "restarting": { "eventsOn": "stderr" } }`, and it is the last event on stdout from the session that restarts.
 
 `dev` also watches your app definition files: your entry module, or the `app` in `prisma.config.ts`, and every file of yours it imports, directly or through other files, such as each module's `module.ts`, each `service.ts` and their helpers (files in `node_modules` are not included). When one of them changes, `dev` rebuilds and applies the change: an edit to wiring, an input or a binding takes effect without a restart. An edit that adds or removes a service, a database or another node, or that changes which platform variables your app reads, restarts `dev` by itself, as an edit to `prisma.config.ts` does. An edit that makes your root pass on an input field it did not pass on before fails that rebuild with a message that says to restart `dev`; the running app is left as it was. A file that an edit newly imports is watched from then on. Under Bun, one such import needs a restart: an import of a directory (`./lib`, meaning `lib/index.ts`) that you write before the directory or its `index.ts` exists. `dev` says so when you create the file.
 
@@ -118,13 +118,13 @@ deployed artifact does not; Composer's values win over the shell's.
 
 ```ts
 // prisma.config.ts
-import { defineConfig as composer, dotenv, environmentVariables } from '@prisma/composer/config';
+import { defineConfig, dotenv, environmentVariables } from '@prisma/composer/config';
 import { nodeBuild } from '@prisma/composer/node/control';
 import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
 import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
-  composer: composer({
+  deploy: defineConfig({
     entry: './module.ts',
     extensions: [prismaCloud(), nodeBuild()],
     state: prismaState(),
@@ -416,13 +416,13 @@ token, workspace, or network is involved. Five consequences worth knowing:
 
   ```ts
   // prisma.config.ts
-  import { defineConfig as composer, dotenv, environmentVariables } from '@prisma/composer/config';
+  import { defineConfig, dotenv, environmentVariables } from '@prisma/composer/config';
   import { nodeBuild } from '@prisma/composer/node/control';
   import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
   import { definePrismaConfig } from 'prisma/config';
 
   export default definePrismaConfig({
-    composer: composer({
+    deploy: defineConfig({
       entry: './module.ts',
       extensions: [prismaCloud(), nodeBuild()],
       state: prismaState(),

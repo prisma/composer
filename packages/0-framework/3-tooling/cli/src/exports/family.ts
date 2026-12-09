@@ -8,6 +8,7 @@
  * proves it against built output.
  */
 
+export { FORMER_SECTION_NAME, readSection } from '../composer-config.ts';
 export { dataLine } from '../family/data-lines.ts';
 export type { ComposerOperations, CreateComposerFamilyOptions } from '../family/family.ts';
 export { createComposerFamily, realOperations } from '../family/family.ts';

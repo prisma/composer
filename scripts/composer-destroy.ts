@@ -3,7 +3,7 @@
  * Tears down an app deployed from the current directory, for the examples'
  * `destroy` scripts and CI cleanup. The `prisma` CLI has no destroy command,
  * so this calls the programmatic `destroy` from `@prisma/composer/control`,
- * resolved from the app's own dependencies, with the `composer` section of
+ * resolved from the app's own dependencies, with the `deploy` section of
  * the app's `prisma.config.ts`: the one in the current directory, or the file
  * `--config` names. It does not look in parent directories. The entry is the
  * section's `entry`, relative to the config file, or `--entry`, relative to the
@@ -114,10 +114,16 @@ async function loadComposerSection(configFile: string): Promise<ComposerConfigSo
   } catch (error) {
     throw new ScriptFailure(`Could not import ${configFile}: ${messageOf(error)}`);
   }
-  const section =
-    isRecord(config) && isRecord(config['default']) ? config['default']['composer'] : undefined;
+  const exported = isRecord(config) && isRecord(config['default']) ? config['default'] : {};
+  // `composer` is the section's former name.
+  if (exported['deploy'] !== undefined && exported['composer'] !== undefined) {
+    throw new ScriptFailure(
+      `${configFile} sets both \`deploy\` and \`composer\`. Keep \`deploy\`.`,
+    );
+  }
+  const section = exported['deploy'] ?? exported['composer'];
   if (!isSectionObject(section)) {
-    throw new ScriptFailure(`${configFile} declares no \`composer\` section.`);
+    throw new ScriptFailure(`${configFile} declares no \`deploy\` section.`);
   }
   return section;
 }

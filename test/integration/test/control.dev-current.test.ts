@@ -24,7 +24,7 @@ const APP = 'devcurrentfixture';
 const integrationDir = path.resolve(import.meta.dir, '..');
 const ENTRY = path.join(import.meta.dir, 'fixtures', 'local-dev', 'module.ts');
 const config = {
-  value: prismaConfig.composer,
+  value: prismaConfig.deploy,
   file: path.join(integrationDir, 'prisma.config.ts'),
 };
 const SERVING_BOOTSTRAP =

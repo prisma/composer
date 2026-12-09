@@ -1,4 +1,4 @@
-import { defineConfig as composer, dotenv, environmentVariables } from '@prisma/composer/config';
+import { defineConfig, dotenv, environmentVariables } from '@prisma/composer/config';
 import { nodeBuild } from '@prisma/composer/node/control';
 import authPack from '@prisma/composer-prisma-cloud/auth/pack';
 import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
@@ -15,7 +15,7 @@ import { definePrismaConfig } from 'prisma/config';
 export default definePrismaConfig({
   // Composer's control-plane config (ADR-0017), read only by the deploy
   // tooling and never imported by app code.
-  composer: composer({
+  deploy: defineConfig({
     entry: './module.ts',
     extensions: [prismaCloud(), nodeBuild()],
     state: prismaState(),

@@ -34,7 +34,7 @@ function makeAppDir(): { dir: string; entryPath: string } {
   );
   tmpDirs.push(dir);
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'fixture-app' }));
-  fs.writeFileSync(path.join(dir, 'prisma.config.ts'), 'export default { composer: {} };\n');
+  fs.writeFileSync(path.join(dir, 'prisma.config.ts'), 'export default { deploy: {} };\n');
   const entryPath = path.join(dir, 'service.ts');
   fs.writeFileSync(
     entryPath,
@@ -136,7 +136,7 @@ describe.skipIf(process.platform === 'win32')(
       const cli = createTestCli({
         commandFamilies: [family],
         ...mountAsHost(family),
-        config: { composer: configWhoseEmulatorsThrow() },
+        config: { deploy: configWhoseEmulatorsThrow() },
       });
 
       const result = await cli.run(['dev', '--entry', app.entryPath, '--json'], { cwd: app.dir });

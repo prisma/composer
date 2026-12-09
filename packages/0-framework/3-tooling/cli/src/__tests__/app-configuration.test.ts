@@ -118,11 +118,11 @@ describe('readAppConfiguration and readAppSecrets', () => {
 
     expect(error.code).toBe('CONFIG.ADAPTER_FAILED');
     expect(error.message).toBe(
-      '`composer.secrets[1]` failed to read the values for the environment "staging".',
+      '`deploy.secrets[1]` failed to read the values for the environment "staging".',
     );
     expect(error.why).toBe('It threw: vault down');
     expect(error.fix).toBe(
-      'Fix the adapter, or remove it from `composer.secrets` in prisma.config.ts.',
+      'Fix the adapter, or remove it from `deploy.secrets` in prisma.config.ts.',
     );
     expect(error.meta).toEqual({ field: 'secrets[1]' });
     expect(error.where).toEqual({ path: '/app/prisma.config.ts' });
@@ -142,9 +142,7 @@ describe('readAppConfiguration and readAppSecrets', () => {
       const error = await structuredError(() => readAppConfiguration(section({ config }), input));
 
       expect(error.code).toBe('CONFIG.ADAPTER_INVALID');
-      expect(error.message).toBe(
-        `\`composer.config[0]\` returned ${kind}, not an object of values.`,
-      );
+      expect(error.message).toBe(`\`deploy.config[0]\` returned ${kind}, not an object of values.`);
       expect(error.fix).toBe(
         "Return an object whose keys are the names of the values, e.g. `{ EMAIL_FROM: 'shop@example.com' }`.",
       );
@@ -158,9 +156,7 @@ describe('readAppConfiguration and readAppSecrets', () => {
     const error = await structuredError(() => readAppConfiguration(section({ config }), input));
 
     expect(error.code).toBe('CONFIG.ADAPTER_INVALID');
-    expect(error.message).toBe(
-      '`composer.config[0]` returned a function, not an object of values.',
-    );
+    expect(error.message).toBe('`deploy.config[0]` returned a function, not an object of values.');
     expect(error.fix).toBe(
       'An adapter factory was put in the list instead of the adapter it makes: write `dotenv()`, not `dotenv`.',
     );
@@ -173,7 +169,7 @@ describe('readAppConfiguration and readAppSecrets', () => {
 
     expect(error.code).toBe('CONFIG.ADAPTER_INVALID');
     expect(error.message).toBe(
-      '`composer.secrets[0]` returned a number for "TOKEN", but a secret is text.',
+      '`deploy.secrets[0]` returned a number for "TOKEN", but a secret is text.',
     );
     expect(error.fix).toBe('Return the secret as a string. A platform variable holds text.');
     expect(JSON.stringify(error)).not.toContain('918273645');

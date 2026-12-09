@@ -184,7 +184,7 @@ describe.skipIf(process.platform === 'win32')('a dev converge in a worker thread
     const app = workerApp('block');
     const controller = new AbortController();
     const composer: PrismaAppConfig = (await import(pathToFileURL(app.configFile).href)).default
-      .composer;
+      .deploy;
     const root: ModuleNode | AppRootNode = (await import(pathToFileURL(app.entry).href)).default;
     const deployRequest = () => ({
       operation: 'deploy' as const,
@@ -343,7 +343,7 @@ async function devSession(
     readonly realWatch?: boolean;
   } = {},
 ) {
-  const composer = (await import(pathToFileURL(app.configFile).href)).default.composer;
+  const composer = (await import(pathToFileURL(app.configFile).href)).default.deploy;
   const watched = new Map<string, () => void>();
   const start = await devWithDeps(
     {
@@ -599,7 +599,7 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
       app.entry,
       `import { isMainThread } from 'node:worker_threads';\n${entrySource({ passesOn: 'PATH' }).replace('input["PATH"]', 'isMainThread ? undefined : input["PATH"]')}`,
     );
-    const composer = (await import(pathToFileURL(app.configFile).href)).default.composer;
+    const composer = (await import(pathToFileURL(app.configFile).href)).default.deploy;
 
     const start = await devWithDeps(
       { config: { value: composer, file: app.configFile }, entry: app.entry, cwd: app.dir },
@@ -719,7 +719,7 @@ describe.skipIf(process.platform === 'win32')('dev with its converge in a worker
       app.entry,
       `import { isMainThread } from 'node:worker_threads';\n${entrySource().replace("entry: 'dist/server.js'", "entry: isMainThread ? 'dist/server.js' : 'dist/other.js'")}`,
     );
-    const composer = (await import(pathToFileURL(app.configFile).href)).default.composer;
+    const composer = (await import(pathToFileURL(app.configFile).href)).default.deploy;
 
     const start = await devWithDeps(
       { config: { value: composer, file: app.configFile }, entry: app.entry, cwd: app.dir },

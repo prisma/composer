@@ -72,7 +72,7 @@ function configChangeText(
       return `${path.relative(cwd, file) || file} changed.`;
     }
     case 'section':
-      return "The `composer` section's extensions, state store, entry or adapters changed.";
+      return "The `deploy` section's extensions, state store, entry or adapters changed.";
     case 'nodes':
       return 'A node was added to or removed from the app.';
     case 'build':
@@ -375,7 +375,7 @@ async function superviseRestarts(ctx: DevContext) {
       const child = await ctx.spawn({
         command: process.execPath,
         args: [...process.execArgv, ...process.argv.slice(1)],
-        env: { [DEV_RESTART_FILE]: restartFile },
+        env: { ...process.env, [DEV_RESTART_FILE]: restartFile },
       });
       const asked = fs.existsSync(restartFile) ? fs.readFileSync(restartFile, 'utf8') : undefined;
       fs.rmSync(restartFile, { force: true });
@@ -447,7 +447,7 @@ export const createDevCommand = (operations: ComposerOperations) =>
         entry: flag.string({
           brief:
             "The file whose default export is the app's root, built with appRoot(...). " +
-            'Overrides `entry` in the `composer` section of prisma.config.ts.',
+            'Overrides `entry` in the `deploy` section of prisma.config.ts.',
           placeholder: 'path',
         }),
         name: flag.string({

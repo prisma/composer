@@ -6,6 +6,8 @@ export interface FakeBranchResource {
   name: string;
   projectId: string;
   branchId: string;
+  /** Set by a deploy. Unset means the row was created outside one, and the API reports `null`. */
+  logicalId?: string | null;
 }
 
 export interface FakeState {
@@ -43,6 +45,9 @@ type FakeInit = {
  * through the same pagination helper.
  */
 export const fakeClient = (state: FakeState): ManagementApiClient => {
+  // The real API always sends the field, as `null` for a row no deploy created.
+  const withLogicalId = (row: FakeBranchResource) => ({ ...row, logicalId: row.logicalId ?? null });
+
   const singlePage = (rows: FakeBranchResource[], query: Record<string, string>) => {
     const filtered = rows.filter(
       (row) =>
@@ -50,7 +55,7 @@ export const fakeClient = (state: FakeState): ManagementApiClient => {
         (query['branchId'] === undefined || row.branchId === query['branchId']),
     );
     return okResponse({
-      data: filtered,
+      data: filtered.map(withLogicalId),
       pagination: { nextCursor: null, hasMore: false },
     });
   };
@@ -65,7 +70,7 @@ export const fakeClient = (state: FakeState): ManagementApiClient => {
       );
       const offset = query['cursor'] === undefined ? 0 : Number(query['cursor']);
       const pageSize = state.appsPageSize ?? filtered.length;
-      const data = filtered.slice(offset, offset + pageSize);
+      const data = filtered.slice(offset, offset + pageSize).map(withLogicalId);
       if (state.appsCursorStuck === true) {
         return Promise.resolve(
           okResponse({ data, pagination: { nextCursor: String(offset), hasMore: true } }),

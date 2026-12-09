@@ -429,8 +429,14 @@ describe('prismaStateLayer against the platform state API', () => {
     expect(fake.countRequests(/POST .*\/lease/)).toBe(1);
   });
 
-  test('an empty scope with live apps on the branch refuses', async () => {
-    fake.apps.push({ id: 'app-1', name: 'legacy.web', projectId: PROJECT_ID, branchId: BRANCH_ID });
+  test('an empty scope with a deployed app on the branch refuses', async () => {
+    fake.apps.push({
+      id: 'app-1',
+      name: 'legacy.web',
+      projectId: PROJECT_ID,
+      branchId: BRANCH_ID,
+      logicalId: 'legacy.web',
+    });
 
     const error: unknown = await runLayer(() => Effect.void).catch((e: unknown) => e);
 

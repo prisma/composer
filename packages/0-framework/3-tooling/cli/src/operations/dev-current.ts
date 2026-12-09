@@ -11,7 +11,7 @@ import type { ComposerConfigSource } from '../composer-config.ts';
 import { executorLoadFailure, type OperationName } from './shared.ts';
 
 export interface DevUrlInput {
-  /** Composer's configuration: the `composer` section of `prisma.config.ts` and that file. It names the extensions whose local targets recorded the app. */
+  /** Composer's configuration: the `deploy` section of `prisma.config.ts` and that file. It names the extensions whose local targets recorded the app. */
   readonly config: ComposerConfigSource;
   /** A node's full dotted address, starting with the app name, such as `shop.gateway`. The app is read from it. */
   readonly address: string;

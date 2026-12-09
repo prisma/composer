@@ -1,5 +1,5 @@
 export default {
-  composer: {
+  deploy: {
     app: { name: 'not-a-root' },
     extensions: [],
     state: { extension: 'test/pack', create: () => ({}) },

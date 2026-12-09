@@ -16,7 +16,7 @@ function composerCli() {
   const cli = createTestCli({
     commandFamilies: [family],
     ...mountAsHost(family),
-    config: { composer: validComposerSection() },
+    config: { deploy: validComposerSection() },
   });
   return { cli, calls: double.calls };
 }

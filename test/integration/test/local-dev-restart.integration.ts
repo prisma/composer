@@ -35,7 +35,7 @@ let sessionPid: number | undefined;
 function configSource(withWeb: boolean): string {
   const fixtures = '../test/fixtures/local-dev';
   return `import { appRoot } from '@prisma/composer';
-import { defineConfig as composer } from '@prisma/composer/config';
+import { defineConfig } from '@prisma/composer/config';
 import { nodeBuild } from '@prisma/composer/node/control';
 import { bucket, rawPostgres, variable } from '@prisma/composer-prisma-cloud';
 import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
@@ -45,7 +45,7 @@ import bgService from '${fixtures}/bg-service.ts';
 import webService from '${fixtures}/web-service.ts';
 
 export default definePrismaConfig({
-  composer: composer({
+  deploy: defineConfig({
     app: appRoot('${APP}', ({ provision }) => {
       const apiKey = provision(variable.secret({ name: 'LOCALDEV_FIXTURE_API_KEY' }));
       provision(bgService, { input: { apiKey } });

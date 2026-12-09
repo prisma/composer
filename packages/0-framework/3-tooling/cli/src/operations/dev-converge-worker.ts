@@ -10,13 +10,13 @@ import { parentPort, workerData } from 'node:worker_threads';
 import type { PrismaAppConfig } from '@internal/core/config';
 import { CliStructuredError } from '@internal/foundation/errors';
 import { loadAppConvergeEntry } from '../app-converge.ts';
-import { checkComposerConfig, noComposerExportMessage } from '../composer-config.ts';
+import { checkComposerConfig, noSectionMessage } from '../composer-config.ts';
 import {
   appFilesNamedBy,
   namesDirectoryWithIndex,
   registerEntryResolution,
 } from '../entry-resolution.ts';
-import { importComposerSection, loadEntry, sectionAppRoot } from '../load-entry.ts';
+import { importSection, loadEntry, sectionAppRoot } from '../load-entry.ts';
 import {
   contentHash,
   convergeDevJob,
@@ -131,8 +131,8 @@ async function importConfig(
   file: string,
   recorded: Set<string>,
 ): Promise<{ readonly config: PrismaAppConfig; readonly section: unknown }> {
-  const { section } = await importComposerSection(file, recorded);
-  if (section === undefined) throw new Error(noComposerExportMessage(file));
+  const { section } = await importSection(file, recorded);
+  if (section === undefined) throw new Error(noSectionMessage(file));
   const checked = checkComposerConfig(section, file);
   if (!checked.ok) {
     const [finding] = checked.findings;

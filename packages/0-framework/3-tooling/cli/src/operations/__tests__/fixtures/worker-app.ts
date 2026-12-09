@@ -104,7 +104,7 @@ const web = {
 const bundle = { dir: path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist'), entry: 'server.js' };
 
 export default {
-  composer: {
+  deploy: {
     APP_FIELD
     extensions: [
       {
@@ -130,7 +130,7 @@ export default {
 `;
 
 export interface ConfigShape {
-  /** Whether the `composer` section holds the root as `app`, imported from `module.ts`, in place of an entry. */
+  /** Whether the `deploy` section holds the root as `app`, imported from `module.ts`, in place of an entry. */
   readonly appInConfig?: boolean;
   /** Writes the root inline in the config, as `app`, with this label in place of `label.ts`'s. */
   readonly inlineLabel?: string;

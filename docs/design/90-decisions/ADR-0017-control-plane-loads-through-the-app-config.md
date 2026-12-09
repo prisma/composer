@@ -2,7 +2,7 @@
 
 Amended by [ADR-0049](ADR-0049-composers-configuration-is-the-composer-section-of-prisma-config.md): the config is the `composer` section of the app's `prisma.config.ts`, loaded by the Prisma CLI engine; there is no separate `prisma-composer.config.ts`. The firewall and the registry lookup below are unchanged.
 
-Amended 2026-12-05: the `composer` section may hold the app root itself, as `app` ([ADR-0003](ADR-0003-deploy-derives-everything-from-the-root-node.md)), so `prisma.config.ts` may import the app's service modules. The firewall is a one-way rule and still holds: the config imports app code, and app code never imports the config, nor the root the config holds. A service module imports authoring factories only; nothing a service bundle reaches imports `prisma.config.ts`.
+Amended 2026-12-05: the `deploy` section may hold the app root itself, as `app` ([ADR-0003](ADR-0003-deploy-derives-everything-from-the-root-node.md)), so `prisma.config.ts` may import the app's service modules. The firewall is a one-way rule and still holds: the config imports app code, and app code never imports the config, nor the root the config holds. A service module imports authoring factories only; nothing a service bundle reaches imports `prisma.config.ts`.
 
 ## Decision
 

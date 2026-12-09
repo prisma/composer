@@ -248,7 +248,7 @@ describe('prisma dev preflight', () => {
     expect(message).toContain('STRIPE_SECRET_KEY');
     expect(message).toContain('service "app.billing"');
     expect(message).toContain('field "stripeKey"');
-    expect(message).toContain('the `secrets` list of the `composer` section for a secret');
+    expect(message).toContain('the `secrets` list of the `deploy` section for a secret');
     expect(message).toContain('environmentVariables() reads the shell you run `prisma dev` from');
   });
 
@@ -536,7 +536,7 @@ describe('prisma dev preflight', () => {
     const message = await preflightError(tokenGraph());
 
     expect(message).toContain(
-      'Set each missing variable where an adapter in prisma.config.ts reads it: the `secrets` list of the `composer` section for a secret, the `config` list for a plain platform variable. environmentVariables() reads the shell you run `prisma dev` from; dotenv() reads .env, .env.local, .env.dev and .env.dev.local beside prisma.config.ts.',
+      'Set each missing variable where an adapter in prisma.config.ts reads it: the `secrets` list of the `deploy` section for a secret, the `config` list for a plain platform variable. environmentVariables() reads the shell you run `prisma dev` from; dotenv() reads .env, .env.local, .env.dev and .env.dev.local beside prisma.config.ts.',
     );
   });
 

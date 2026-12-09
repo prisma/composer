@@ -282,7 +282,7 @@ const ROOT_INPUT_CHANGED =
   "The app's root now passes on a field of its input that dev did not read when it started, so the field has no value here. Restart `prisma dev` to apply the change.";
 
 const CHANGE_TEXT = {
-  section: "The `composer` section's extensions, state store, entry or adapters changed",
+  section: "The `deploy` section's extensions, state store, entry or adapters changed",
   nodes: 'A node was added to or removed from the app',
   build: "A service's build changed",
 } as const;

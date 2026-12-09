@@ -1,6 +1,7 @@
 /**
- * The `composer` section of `prisma.config.ts` is Composer's whole configuration.
+ * The `deploy` section of `prisma.config.ts` is Composer's whole configuration.
  * The validator returns it together with the file that declared it.
+ * The engine reads a section under one name, so a host that should also accept the former name, `composer`, reads the file's sections with `readSection`.
  */
 import type { ConfigSection, SectionProvenance, SectionValidation } from '@prisma/cli-engine';
 import { defineConfigSection } from '@prisma/cli-engine';
@@ -9,6 +10,7 @@ import {
   type ComposerConfigSource,
   type ConfigFinding,
   checkComposerConfig,
+  SECTION_NAME,
   sectionMissing,
 } from '../composer-config.ts';
 
@@ -46,7 +48,7 @@ function validate(
 
 export const composerSection: ConfigSection<ComposerConfigSource> =
   defineConfigSection<ComposerConfigSource>({
-    name: 'composer',
+    name: SECTION_NAME,
     validate,
     merge: (_parent, child) => child,
   });

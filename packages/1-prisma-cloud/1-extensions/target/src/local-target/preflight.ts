@@ -33,7 +33,7 @@ function howToSet(environment: string): string {
   const encoded = encodeURIComponent(environment);
   return (
     'Set each missing variable where an adapter in prisma.config.ts reads it: the `secrets` list of ' +
-    'the `composer` section for a secret, the `config` list for a plain platform variable. ' +
+    'the `deploy` section for a secret, the `config` list for a plain platform variable. ' +
     'environmentVariables() reads the shell you run `prisma dev` from; dotenv() reads .env, ' +
     `.env.local, .env.${encoded} and .env.${encoded}.local beside prisma.config.ts.`
   );
