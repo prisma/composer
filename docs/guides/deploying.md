@@ -286,7 +286,9 @@ Under `prisma dev` the environment is `dev`, so the example migrates the local d
 
 ### A project that already has a database
 
-A project created in the Prisma Console or through the Management API has a default database. A template app cannot list that database in `prisma.config.ts` yet, so the deploy stops before changing anything and says so. There is no way around it that keeps the project's URLs and data, so Composer offers none; it becomes possible when Prisma Cloud lets a config list a project's default database. Apps written in code are not checked and deploy into such projects as before.
+A template app deploys into a project that already has a database, such as the default database the Prisma Console creates with a project. Composer leaves that database alone: it is not in the config, and a `prismaPostgres()` entry always creates a new database. A config cannot point at a project's existing database yet.
+
+One case stops the deploy before it changes anything. A project whose default database was created through the Management API before December 2026 can hold a `DATABASE_URL` that Prisma Cloud manages itself, and Composer cannot change it. A `database: prismaPostgres()` entry, which writes `DATABASE_URL`, then fails, and the message says so. Use another key, such as `db: prismaPostgres()`, which writes `DB_URL` and `DB_URL_POOLED`, and read that name in your Services.
 
 ## Environments
 

@@ -342,58 +342,15 @@ function variableTakenError(
   );
 }
 
-function defaultDatabaseError(): Error {
+function platformManagedError(taken: readonly TemplateVariable[]): Error {
+  const lines = taken.map((variable) => `  - ${heldBy(variable)}`);
   return new Error(
     'Deploy failed before any resource was created, changed or deleted. ' +
-      'This project has a default database: Prisma Cloud created it with the project, in the Prisma Console or through the Management API. ' +
-      'An app written with config() cannot yet list a default database in prisma.config.ts, so it cannot deploy into this project. ' +
-      'Composer will not work around it, because every way to do so would change the URLs of your Services or leave the data in that database behind. ' +
-      "This becomes possible when Prisma Cloud lets a config list a project's default database.",
+      `Prisma Cloud manages ${taken.length === 1 ? 'a variable' : 'variables'} in this project under a name this app writes:\n` +
+      `${lines.join('\n')}\n\n` +
+      'Prisma Cloud wrote it when the project and its default database were created through the Management API, and Composer cannot change a variable Prisma Cloud manages. ' +
+      "Rename the entry's key in prisma.config.ts, for example `db: prismaPostgres()`, which writes DB_URL and DB_URL_POOLED, and read that name in your Services.",
   );
-}
-
-interface ProjectDatabase {
-  readonly isDefault: boolean;
-}
-
-interface DatabaseListResult {
-  readonly data?: {
-    readonly data: readonly ProjectDatabase[];
-    readonly pagination: { readonly nextCursor: string | null; readonly hasMore: boolean };
-  };
-  readonly error?: unknown;
-}
-
-/** Whether the project has a default database, the one Prisma Cloud creates with a project made in the Console or through the Management API. */
-async function hasDefaultDatabase(
-  client: ManagementApiClient,
-  projectId: string,
-): Promise<boolean> {
-  let found = false;
-  await drivePagesAsync(
-    `the databases of project "${projectId}"`,
-    async (cursor) => {
-      const res = blindCast<
-        DatabaseListResult,
-        'project the SDK list response to the one field preflight reads'
-      >(
-        await client.GET('/v1/projects/{projectId}/databases', {
-          params: { path: { projectId }, query: cursor === undefined ? {} : { cursor } },
-        }),
-      );
-      if (res.error !== undefined) {
-        throw new Error(
-          `Deploy failed before any resource was created, changed or deleted: listing the databases of project "${projectId}" failed: ${JSON.stringify(res.error)}`,
-        );
-      }
-      return res.data ?? { data: [], pagination: { nextCursor: null, hasMore: false } };
-    },
-    (data) => {
-      found = data.some((database) => database.isDefault);
-      return found;
-    },
-  );
-  return found;
 }
 
 function composerWroteVariableError(
@@ -463,11 +420,11 @@ export async function runPreflight(
   const client = composerClientOf(input.credentials) ?? deps?.client ?? (await managementClient());
   const pending = await pendingEnvKeyClashes(client, projectId, branchId, clashes);
   if (pending.length > 0) throw envKeyClashError(pending, projectId, branchId, input.environment);
-  if (published.length > 0 && (await hasDefaultDatabase(client, projectId))) {
-    throw defaultDatabaseError();
-  }
   const foreign = await foreignTemplateVariables(client, projectId, branchId, published);
-  if (foreign.some(({ platform }) => platform)) throw defaultDatabaseError();
+  const managed = foreign.filter(({ platform }) => platform);
+  if (managed.length > 0) {
+    throw platformManagedError(managed.map(({ variable }) => variable));
+  }
   if (foreign.length > 0) {
     throw variableTakenError(
       foreign.map(({ variable }) => variable),
