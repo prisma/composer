@@ -1,4 +1,4 @@
-import { appRoot, type EnvironmentFacts } from '@internal/core';
+import { appRoot, type EnvironmentFacts, type Value } from '@internal/core';
 import type { PrismaAppConfig } from '@internal/core/config';
 import { COMMANDS_BUILD_TYPE, type CommandsBuildAdapter } from '@internal/lowering/compute';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
@@ -6,11 +6,7 @@ import { bucket as bucketResource } from '../bucket.ts';
 import { compute } from '../compute.ts';
 import { PRISMA_CLOUD_EXTENSION_ID } from '../extension-id.ts';
 import { isPlatformVariableNode, type PlatformVariableEntry } from '../platform-variable.ts';
-import {
-  type RawPostgresMigration,
-  rawPostgresMigrationProblem,
-  rawPostgresNode,
-} from '../raw-postgres.ts';
+import { rawPostgresMigrationProblem, rawPostgresNode } from '../raw-postgres.ts';
 import { type ResourceOutput, resourceVariables } from '../template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
 import { assertVariableName } from '../variable-name.ts';
@@ -36,7 +32,7 @@ export interface ServiceOptions {
 
 const SERVICE_TEMPLATE: unique symbol = Symbol.for('prisma:prisma-cloud-service-template');
 
-/** One entry of `simpleConfig()`: a Service and the commands that build and start it. */
+/** One entry of `config()`: a Service and the commands that build and start it. */
 export interface ServiceTemplate {
   readonly [SERVICE_TEMPLATE]: true;
   readonly options: ServiceOptions;
@@ -85,7 +81,7 @@ function refuseUnknownOptions(factory: string, options: object, names: ReadonlyS
   }
 }
 
-/** A Service of `simpleConfig()`, built and started by the commands written here. */
+/** A Service of `config()`, built and started by the commands written here. */
 export function service(options: ServiceOptions): ServiceTemplate {
   refuseUnknownOptions('service()', options, OPTION_NAMES);
   requireCommand(options, 'build');
@@ -116,31 +112,48 @@ function isServiceTemplate(value: unknown): value is ServiceTemplate {
 
 const RESOURCE_TEMPLATE: unique symbol = Symbol.for('prisma:prisma-cloud-resource-template');
 
-/** A Prisma Postgres database of `simpleConfig()`. `dir` is relative to prisma.config.ts. */
-export interface PrismaPostgresOptions extends RawPostgresMigration {
+/** What a value of `config()` that differs per environment receives, as an app body does. */
+export interface TemplateContext {
+  readonly environment: EnvironmentFacts;
+}
+
+/** A Prisma Postgres database of `config()`. `dir` is relative to prisma.config.ts. */
+export interface PrismaPostgresOptions {
+  /** Runs before any Service's new Version, with this database as `DATABASE_URL`; must be safe to repeat. A function computes it per environment with `resolve()`. */
+  readonly migrate?: string | ((context: TemplateContext) => string | Value<string>);
+  /** The folder `migrate` runs in. */
+  readonly dir?: string;
   /** The database's provision id, which makes its address. Defaults to the entry's key. */
   readonly id?: string;
 }
 
-/** An object storage bucket of `simpleConfig()`. */
+/** An object storage bucket of `config()`. */
 export interface BucketOptions {
   /** The bucket's provision id, which makes its address. Defaults to the entry's key. */
   readonly id?: string;
 }
 
-/** One entry of `simpleConfig()`: a Prisma Postgres database or an object storage bucket. */
+/** One entry of `config()`: a Prisma Postgres database or an object storage bucket. */
 export type ResourceTemplate =
   | { readonly [RESOURCE_TEMPLATE]: 'database'; readonly options: PrismaPostgresOptions }
   | { readonly [RESOURCE_TEMPLATE]: 'bucket'; readonly options: BucketOptions };
 
 const DATABASE_OPTION_NAMES: ReadonlySet<string> = new Set(['migrate', 'dir', 'id']);
 
-/** A Prisma Postgres database of `simpleConfig()`; every Service reads `<KEY>_URL` and `<KEY>_URL_POOLED`. */
+/** A Prisma Postgres database of `config()`; every Service reads `<KEY>_URL` and `<KEY>_URL_POOLED`. */
 export function prismaPostgres(options: PrismaPostgresOptions = {}): ResourceTemplate {
   refuseUnknownOptions('prismaPostgres()', options, DATABASE_OPTION_NAMES);
   requireId('prismaPostgres()', options.id, 'database');
-  const problem = rawPostgresMigrationProblem(options);
-  if (problem !== undefined) throw new Error(`prismaPostgres(): ${problem}`);
+  const { migrate, dir } = options;
+  if (typeof migrate !== 'function') {
+    const problem = rawPostgresMigrationProblem({
+      ...(migrate !== undefined ? { migrate } : {}),
+      ...(dir !== undefined ? { dir } : {}),
+    });
+    if (problem !== undefined) {
+      throw new Error(`prismaPostgres(): ${problem}`);
+    }
+  }
   return Object.freeze({
     [RESOURCE_TEMPLATE]: 'database' as const,
     options: Object.freeze({ ...options }),
@@ -149,10 +162,10 @@ export function prismaPostgres(options: PrismaPostgresOptions = {}): ResourceTem
 
 const BUCKET_OPTION_NAMES: ReadonlySet<string> = new Set(['id']);
 
-/** A bucket of `simpleConfig()`; every Service reads `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`. */
-export function storageBucket(options: BucketOptions = {}): ResourceTemplate {
-  refuseUnknownOptions('storageBucket()', options, BUCKET_OPTION_NAMES);
-  requireId('storageBucket()', options.id, 'bucket');
+/** A bucket of `config()`; every Service reads `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`. */
+export function bucket(options: BucketOptions = {}): ResourceTemplate {
+  refuseUnknownOptions('bucket()', options, BUCKET_OPTION_NAMES);
+  requireId('bucket()', options.id, 'bucket');
   return Object.freeze({
     [RESOURCE_TEMPLATE]: 'bucket' as const,
     options: Object.freeze({ ...options }),
@@ -186,11 +199,11 @@ function resourceVariableNames(
 
 const ENTRY_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
 
-/** The provision id of the node that writes a Service's URL variable. */
-const urlNodeId = (entry: string): string => `${entry}Url`;
+/** The provision id of the node that writes a Service's URL variable. Lower case, like the variable ignores case, so a key that changes only its case keeps the node and its rows. */
+const urlNodeId = (entry: string): string => `${entry.toLowerCase()}Url`;
 
-/** The provision id of the node that writes a database's or bucket's variables. */
-const resourceVariablesNodeId = (entry: string): string => `${entry}Variables`;
+/** The provision id of the node that writes a database's or bucket's variables. Lower case for the same reason. */
+const resourceVariablesNodeId = (entry: string): string => `${entry.toLowerCase()}Variables`;
 
 /** Every declared variable, required, so ADR-0064 treats a template Service as a reader of each. */
 function templateInput(names: readonly string[]): StandardSchemaV1<Record<string, unknown>> {
@@ -227,16 +240,11 @@ function templateNode(id: string, options: ServiceOptions, variables: readonly s
     : compute({ name: id, deps: {}, input: templateInput(variables), build });
 }
 
-/** One entry of `simpleConfig()`. */
+/** One entry of `config()`. */
 export type TemplateEntry = ServiceTemplate | ResourceTemplate | PlatformVariableEntry;
 
-/** The entries of `simpleConfig()`, by key. */
+/** The entries of `config()`, by key. */
 export type TemplateEntries = Readonly<Record<string, TemplateEntry>>;
-
-/** What the function form of `simpleConfig()` receives: the facts of the environment, as an app body does. */
-export interface TemplateContext {
-  readonly environment: EnvironmentFacts;
-}
 
 interface PlannedEntry {
   readonly entry: string;
@@ -250,21 +258,18 @@ function planEntries(name: string, entries: TemplateEntries) {
   const keys = Object.keys(entries);
   if (!keys.some((entry) => isServiceTemplate(entries[entry]))) {
     throw new Error(
-      `simpleConfig("${name}") needs at least one Service, such as { api: service({ install, build, start }) }.`,
+      `config("${name}") needs at least one Service, such as { api: service({ install, build, start }) }.`,
     );
   }
   const byVariable = new Map<string, string>();
   const claim = (variable: string, entry: string, database = false): void => {
-    assertVariableName(
-      variable,
-      `simpleConfig(): the variable ${variable} of "${entry}"`,
-      'API_URL',
-      { mayBeDatabaseUrl: database },
-    );
+    assertVariableName(variable, `config(): the variable ${variable} of "${entry}"`, 'API_URL', {
+      mayBeDatabaseUrl: database,
+    });
     const taken = byVariable.get(variable);
     if (taken !== undefined) {
       throw new Error(
-        `simpleConfig("${name}"): entries "${taken}" and "${entry}" would both write ${variable}. Rename one of them.`,
+        `config("${name}"): entries "${taken}" and "${entry}" would both write ${variable}. Rename one of them.`,
       );
     }
     byVariable.set(variable, entry);
@@ -274,7 +279,7 @@ function planEntries(name: string, entries: TemplateEntries) {
     const taken = byId.get(id);
     if (taken !== undefined) {
       throw new Error(
-        `simpleConfig("${name}"): ${taken} and ${owner} would both have the provision id "${id}". Change an entry's key or its \`id\`.`,
+        `config("${name}"): ${taken} and ${owner} would both have the provision id "${id}". Change an entry's key or its \`id\`.`,
       );
     }
     byId.set(id, owner);
@@ -288,7 +293,7 @@ function planEntries(name: string, entries: TemplateEntries) {
     const template = entries[entry];
     if (!ENTRY_NAME.test(entry)) {
       throw new Error(
-        `simpleConfig("${name}"): the entry name "${entry}" can't be used. An entry name takes only letters and digits, because it is a provision id unless the entry sets \`id\`, and it starts with a letter because its variables (API_URL for api) must.`,
+        `config("${name}"): the entry name "${entry}" can't be used. An entry name takes only letters and digits, because it is a provision id unless the entry sets \`id\`, and it starts with a letter because its variables (API_URL for api) must.`,
       );
     }
     if (isServiceTemplate(template)) {
@@ -319,12 +324,12 @@ function planEntries(name: string, entries: TemplateEntries) {
     } else if (isPlatformVariableNode(template)) {
       const variable = template.props['name'];
       if (typeof variable !== 'string') {
-        throw new Error(`simpleConfig("${name}"): the variable of entry "${entry}" has no name.`);
+        throw new Error(`config("${name}"): the variable of entry "${entry}" has no name.`);
       }
       const taken = byVariable.get(variable);
       if (taken !== undefined) {
         throw new Error(
-          `simpleConfig("${name}"): entries "${taken}" and "${entry}" would both write ${variable}. Rename one of them.`,
+          `config("${name}"): entries "${taken}" and "${entry}" would both write ${variable}. Rename one of them.`,
         );
       }
       byVariable.set(variable, entry);
@@ -332,7 +337,7 @@ function planEntries(name: string, entries: TemplateEntries) {
       planned.push({ entry, id: entry, owner: `the variable of entry "${entry}"` });
     } else {
       throw new Error(
-        `simpleConfig("${name}"): entry "${entry}" is not a template entry. Write it as service({ install, build, start }), prismaPostgres(), storageBucket(), variable() or variable.secret().`,
+        `config("${name}"): entry "${entry}" is not a template entry. Write it as service({ install, build, start }), prismaPostgres(), bucket(), variable() or variable.secret().`,
       );
     }
   }
@@ -346,21 +351,16 @@ function planEntries(name: string, entries: TemplateEntries) {
 }
 
 /**
- * The `composer` section of an app made of the Services, databases, buckets and variables in
+ * The `deploy` section of an app made of the Services, databases, buckets and variables in
  * `entries`, deployed to Prisma Cloud. An entry's key is its provision id unless it sets `id`,
  * and the prefix of the project variables it gives every Service: `API_URL` for a Service `api`,
  * `DATABASE_URL` for a database `database`. Every Service also reads every declared variable.
- * `entries` may be a function of the environment, so a value can be computed with `resolve()`.
+ * A database's `migrate` may be a function of the environment, computed with `resolve()`.
  */
-export function simpleConfig(
-  name: string,
-  entries: TemplateEntries | ((context: TemplateContext) => TemplateEntries),
-): PrismaAppConfig {
-  const eager = typeof entries === 'function' ? undefined : planEntries(name, entries);
+export function config(name: string, entries: TemplateEntries): PrismaAppConfig {
+  const plan = planEntries(name, entries);
   return {
     app: appRoot(name, ({ environment, provision }) => {
-      const plan =
-        eager ?? planEntries(name, typeof entries === 'function' ? entries({ environment }) : {});
       const values = Object.fromEntries(
         plan.variables.map(({ entry, node, variable }) => [
           variable,
@@ -370,14 +370,20 @@ export function simpleConfig(
       const declared = Object.keys(values);
       for (const { entry, id, template, names } of plan.resources) {
         if (template[RESOURCE_TEMPLATE] === 'database') {
-          const { migrate, dir } = template.options;
-          provision(
-            rawPostgresNode(id, {
-              ...(migrate !== undefined ? { migrate } : {}),
-              ...(dir !== undefined ? { dir } : {}),
-            }),
-            { id },
-          );
+          const { dir } = template.options;
+          const migrate =
+            typeof template.options.migrate === 'function'
+              ? template.options.migrate({ environment })
+              : template.options.migrate;
+          const migration = {
+            ...(migrate !== undefined ? { migrate } : {}),
+            ...(dir !== undefined ? { dir } : {}),
+          };
+          const problem = rawPostgresMigrationProblem(migration);
+          if (problem !== undefined) {
+            throw new Error(`prismaPostgres() of entry "${entry}": ${problem}`);
+          }
+          provision(rawPostgresNode(id, migration), { id });
         } else {
           provision(bucketResource({ name: id }), { id });
         }

@@ -57,18 +57,18 @@ under Bun, which is why their scripts start with `bun`.
 
 ## Configuration
 
-Composer reads its configuration from the `composer` section of
+Composer reads its configuration from the `deploy` section of
 `prisma.config.ts` and nowhere else:
 
 ```ts
 // prisma.config.ts
-import { defineConfig as composer } from '@prisma/composer/config';
+import { defineConfig } from '@prisma/composer/config';
 import { nodeBuild } from '@prisma/composer/node/control';
 import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
 import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
-  composer: composer({
+  deploy: defineConfig({
     entry: './module.ts',
     extensions: [prismaCloud(), nodeBuild()],
     state: prismaState(),
@@ -78,11 +78,15 @@ export default definePrismaConfig({
 
 The commands look for `prisma.config.ts` in the directory you run them from
 and in its parent directories up to the repository root, and each file may
-declare its own `composer` section. The nearest file that declares one wins,
-and its section is used whole: a `composer` section is never merged key by key
+declare its own `deploy` section. The nearest file that declares one wins,
+and its section is used whole: a `deploy` section is never merged key by key
 with one further up. The deploy imports that file again while it runs, so keep
 the section in the file itself rather than building it somewhere the file
 cannot reach.
+
+The section used to be named `composer`. A config that still names it
+`composer` keeps working. A config that sets both `deploy` and `composer`
+stops with `CONFIG.SECTION_TWICE`; keep `deploy`.
 
 `entry` is the module whose default export is your app's root, built with `appRoot()`. It is relative to `prisma.config.ts`, so `prisma deploy` finds it from any directory below that file. `--entry <path>` on `prisma deploy` or `prisma dev` replaces it for one run, relative to the directory you run the command in.
 
@@ -91,14 +95,14 @@ The section can hold the root itself instead, as `app`:
 ```ts
 // prisma.config.ts
 import { appRoot } from '@prisma/composer';
-import { defineConfig as composer } from '@prisma/composer/config';
+import { defineConfig } from '@prisma/composer/config';
 import { nodeBuild } from '@prisma/composer/node/control';
 import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
 import { definePrismaConfig } from 'prisma/config';
 import api from './api/service.ts';
 
 export default definePrismaConfig({
-  composer: composer({
+  deploy: defineConfig({
     app: appRoot('shop', ({ provision }) => {
       provision(api, { id: 'api' });
     }),
@@ -119,7 +123,7 @@ directory, `prisma dev` starts a second, empty local copy of the app.
 **Upgrading from a version that took the entry as an argument.** `prisma
 deploy module.ts` and `prisma dev module.ts` now fail with
 `CLI.INVALID_ARGUMENTS`: "Too many arguments, expected 0 but encountered
-"module.ts"". Add `entry: './module.ts'` to the `composer` section of
+"module.ts"". Add `entry: './module.ts'` to the `deploy` section of
 `prisma.config.ts` and run `prisma deploy`, or pass `--entry module.ts`.
 
 Before a command runs, the section is checked: `app`, when set, must be an
@@ -133,12 +137,12 @@ longer read, and the commands refuse the old setup rather than ignore it:
 
 | Diagnostic | When |
 | --- | --- |
-| `CONFIG.SECTION_MISSING` | No loaded `prisma.config.ts` declares a `composer` section, including when there is no `prisma.config.ts` at all. |
+| `CONFIG.SECTION_MISSING` | No loaded `prisma.config.ts` declares a `deploy` section, including when there is no `prisma.config.ts` at all. |
 | `CONFIG.FIELD_RETIRED` | The section still has `configPath`, which pointed at the old file. |
 | `CONFIG.FILE_RETIRED` | A `prisma-composer.config.{ts,mts,mjs,js}` sits next to the `prisma.config.ts` that declares the section. |
 
 All three appear under the Prisma CLI's own `CLI.CONFIG_SECTION_INVALID`
-headline. `SECTION_MISSING` is fixed by adding `composer: composer({ ... })` to
+headline. `SECTION_MISSING` is fixed by adding `deploy: defineConfig({ ... })` to
 `prisma.config.ts`. `FIELD_RETIRED` and `FILE_RETIRED` are fixed by moving the
 old file's `extensions` and `state` into that section, then removing
 `configPath` or deleting the old file. Nothing migrates it for you.
@@ -160,30 +164,32 @@ dependency, and no `node_modules/.bin/alchemy` link is needed on any platform.
 turbo run build && prisma deploy
 ```
 
-The one exception is a template Service, whose commands you wrote with `simpleConfig()` ([below](#template-services)).
+The one exception is a template Service, whose commands you wrote with `config()` ([below](#template-services)).
 
-Deploy state (what's already provisioned, so re-deploys diff instead of recreate) is stored with the environment it describes, not on your machine — that's the `state: prismaState()` line in the `composer` section of `prisma.config.ts`. The platform hosts each environment's state behind its API, scoped to that environment's Branch inside the app's Project; nothing extra shows up in the Console. Everyone deploying the app shares it, your laptop and CI see the same world, and two concurrent deploys of the same environment lock each other out instead of corrupting it: while one holds the deploy lease, the second fails immediately with a message naming the holder. If a deploy crashes, its lease expires (about a minute) and the next deploy takes over; a run that outlives its lease has every state operation rejected by the platform, so it can't corrupt the takeover's state. State lives and dies with its environment: deleting an environment's Branch — or the whole Project — removes that environment's state with it (production's state lifetime is spelled out under Destroying below).
+Deploy state (what's already provisioned, so re-deploys diff instead of recreate) is stored with the environment it describes, not on your machine — that's the `state: prismaState()` line in the `deploy` section of `prisma.config.ts`. The platform hosts each environment's state behind its API, scoped to that environment's Branch inside the app's Project; nothing extra shows up in the Console. Everyone deploying the app shares it, your laptop and CI see the same world, and two concurrent deploys of the same environment lock each other out instead of corrupting it: while one holds the deploy lease, the second fails immediately with a message naming the holder. If a deploy crashes, its lease expires (about a minute) and the next deploy takes over; a run that outlives its lease has every state operation rejected by the platform, so it can't corrupt the takeover's state. State lives and dies with its environment: deleting an environment's Branch — or the whole Project — removes that environment's state with it (production's state lifetime is spelled out under Destroying below).
 
 ## Template Services
 
-An app made only of Services can skip the root module and the build step. Write each Service's commands in `prisma.config.ts` with `simpleConfig()`, and `prisma deploy` runs them. A Service written this way is a template Service:
+An app made only of Services can skip the root module and the build step. Write each Service's commands in `prisma.config.ts` with `config()`, and `prisma deploy` runs them. A Service written this way is a template Service:
 
 ```ts
 // prisma.config.ts
-import { service, simpleConfig } from '@prisma/composer-prisma-cloud/control';
+import { config, service } from '@prisma/composer-prisma-cloud/control';
 import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
-  composer: simpleConfig('shop', {
+  deploy: config('shop', {
     api: service({ dir: './api', install: 'npm ci', build: 'npm run build', start: 'node dist/server.js' }),
     web: service({ dir: './web', install: 'npm ci', build: 'npm run build', start: 'npm start' }),
   }),
 });
 ```
 
-`simpleConfig(name, entries)` writes the whole `composer` section: an app root named `name` with one node per entry, the `prismaCloud()` extension and `prismaState()`. Each entry's key is its Service's name, so `api` above is `shop.api`, the same address as a Service provisioned in code with `provision(api, { id: 'api' })`. An entry name is letters and digits, starting with a letter: it is the Service's provision id, which takes only letters and digits, and its URL variable must start with a letter. An entry cannot be named after another entry followed by `Url` (`apiUrl` beside `api`), because Composer gives that name to the node that writes the URL variable.
+`config(name, entries)` writes the whole `deploy` section: an app root named `name` with one node per entry, the `prismaCloud()` extension and `prismaState()`. Each entry's key is its Service's name, so `api` above is `shop.api`, the same address as a Service provisioned in code with `provision(api, { id: 'api' })`. An entry name is letters and digits, starting with a letter: it is the Service's provision id, which takes only letters and digits, and its URL variable must start with a letter. An entry cannot be named after another entry in lower case followed by `Url` (`apiUrl` beside `api` or `Api`), or by `Variables` for a database or bucket, because Composer gives that name to the node that writes the entry's variables.
 
 An entry can set its provision id with `id`, as `provision(node, { id })` does in code. The key then names only the URL variable. So `backend: service({ id: 'api', ... })` keeps the Service at `shop.api`, with the same App and URL, and writes `BACKEND_URL`. Renaming a key that sets `id` changes only the variable. Two entries whose Services would have the same provision id are refused when the config loads.
+
+This `service()` is not the `service()` that `@prisma/composer` exports: that one declares a Service node and is for extension authors. Import the template one from `@prisma/composer-prisma-cloud/control`. In the same way, `config()` returns the whole `deploy` section. It is not the section's `config` field, which lists config adapters.
 
 `service()` takes:
 
@@ -196,7 +202,7 @@ An entry can set its provision id with `id`, as `provision(node, { id })` does i
 | `dir` | The Service folder, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. |
 | `port` | The port the Service listens on. Defaults to 3000. |
 
-`prisma deploy` runs the install, then `build`, in each Service folder, through the Compute SDK the prisma CLI's own deploy uses. `install`, `build` and `start` run word for word. A failing command stops the deploy with the end of its output. The deploy ships what the build produced, and Compute runs `start` in it. Composer never works out an install, build or start command of its own. The build writes its output to `.prisma/` in each Service folder; add `.prisma/` to your `.gitignore`. `prisma destroy` runs the same install and build before it tears anything down, so the app must build to be destroyed.
+`prisma deploy` runs the install, then `build`, in each Service folder, through the Compute SDK the prisma CLI's own deploy uses. `install`, `build` and `start` run word for word. A failing command stops the deploy with the end of its output. The deploy ships what the build produced, and Compute runs `start` in it. Composer never works out an install, build or start command of its own. The build writes its output to `.prisma/` in each Service folder; add `.prisma/` to your `.gitignore`. The `destroy` operation from `@prisma/composer/control` runs the same install and build before it removes anything, so the app must build for it to remove an environment (see [Removing an app or an environment](#removing-an-app-or-an-environment)).
 
 Under `prisma dev`, each Service's `build` runs in its folder when the session starts, and `start` is its dev server. The install does not run under `prisma dev`. Nothing watches a template Service's folder: to pick up an edit, stop `prisma dev` and run it again.
 
@@ -213,11 +219,11 @@ To move to code later, write the root with `appRoot()` and provision each Servic
 A template app can also have Prisma Postgres databases and buckets. Add them as entries beside the Services:
 
 ```ts
-import { prismaPostgres, service, simpleConfig, storageBucket } from '@prisma/composer-prisma-cloud/control';
+import { bucket, config, prismaPostgres, service } from '@prisma/composer-prisma-cloud/control';
 
-simpleConfig('shop', {
+config('shop', {
   database: prismaPostgres({ migrate: 'npx prisma db migrate --to production --db "$DATABASE_URL"' }),
-  uploads: storageBucket(),
+  uploads: bucket(),
   api: service({ dir: './api', install: 'npm ci', build: 'npm run build', start: 'node dist/server.js' }),
 });
 ```
@@ -227,15 +233,15 @@ Every Service reads each entry's details from project variables named after the 
 | Entry | Variables |
 | --- | --- |
 | `prismaPostgres()` | `<KEY>_URL`, the direct connection string, and `<KEY>_URL_POOLED`, the pooled one. |
-| `storageBucket()` | `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`, for any S3 client. |
+| `bucket()` | `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`, for any S3 client. |
 
-A database keyed `database` writes `DATABASE_URL` and `DATABASE_URL_POOLED`, the names most code reads. Each environment gets its own database and bucket: a preview environment's start empty. Under `prisma dev` the variables point at the local Postgres and bucket emulators, which have no pooler, so `<KEY>_URL_POOLED` there is the direct string. Both entries take `id`, as `service()` does: `orders: prismaPostgres({ id: 'database' })` keeps the database at `shop.database` and writes `ORDERS_URL`. The bucket entry is `storageBucket()`; `bucket()` from `@prisma/composer-prisma-cloud` is the node an app writes in code.
+A database keyed `database` writes `DATABASE_URL` and `DATABASE_URL_POOLED`, the names most code reads. Each environment gets its own database and bucket: a preview environment's start empty. Under `prisma dev` the variables point at the local Postgres and bucket emulators, which have no pooler, so `<KEY>_URL_POOLED` there is the direct string. Both entries take `id`, as `service()` does: `orders: prismaPostgres({ id: 'database' })` keeps the database at `shop.database` and writes `ORDERS_URL`. This `bucket()` is not the `bucket()` that `@prisma/composer-prisma-cloud` exports: that one declares a bucket node in code.
 
 `prismaPostgres()` takes:
 
 | Option | Meaning |
 | --- | --- |
-| `migrate` | A command that migrates the database, or a value computed with `resolve()` (below). |
+| `migrate` | A command that migrates the database, or a function that computes the command for each environment (below). |
 | `dir` | The folder `migrate` runs in, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. |
 | `id` | The database's provision id. Defaults to the entry's key. |
 
@@ -250,7 +256,7 @@ A template app declares the variables its Services read whose values you set on 
 ```ts
 import { variable } from '@prisma/composer-prisma-cloud/control';
 
-simpleConfig('shop', {
+config('shop', {
   stripe: variable.secret({ name: 'STRIPE_KEY' }),
   api: service({ /* … */ }),
 });
@@ -260,22 +266,23 @@ simpleConfig('shop', {
 
 ### Values that depend on the environment
 
-`simpleConfig()` also takes its entries as a function, which receives the environment as an app root's body does. Compute a value from `environment.name` with `resolve()`:
+`migrate` can be a function. It receives the environment, as an app root's body does. Compute the command from `environment.name` with `resolve()`:
 
 ```ts
 import { resolve } from '@prisma/composer';
 
-simpleConfig('shop', ({ environment }) => ({
+config('shop', {
   database: prismaPostgres({
-    migrate: resolve([environment.name], ([name]) =>
-      `npx prisma db migrate --to ${name === 'dev' ? '@contract' : name === 'production' ? 'production' : 'preview'} --db "$DATABASE_URL"`,
-    ),
+    migrate: ({ environment }) =>
+      resolve([environment.name], ([name]) =>
+        `npx prisma db migrate --to ${name === 'dev' ? '@contract' : name === 'production' ? 'production' : 'preview'} --db "$DATABASE_URL"`,
+      ),
   }),
   api: service({ /* … */ }),
-}));
+});
 ```
 
-Under `prisma dev` the environment is `dev`, so the example migrates the local database to the contract the commit emits. The entries themselves cannot depend on the environment: every environment has the same Services, databases, buckets and variables.
+Under `prisma dev` the environment is `dev`, so the example migrates the local database to the contract the commit emits. `environment.name` is a placeholder until the deploy runs, so compare it inside `resolve()`, not with `===` in the function. The entries themselves cannot depend on the environment: every environment has the same Services, databases, buckets and variables. For your own variables, set a different value per environment on the platform instead ([Platform variables](#platform-variables)).
 
 ### A project that already has a database
 
@@ -562,7 +569,7 @@ import prismaConfig from './prisma.config.ts';
 const result = await destroy({
   environment: 'staging', // or 'production'
   config: {
-    value: prismaConfig.composer,
+    value: prismaConfig.deploy ?? prismaConfig.composer,
     file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
   },
 });
@@ -577,7 +584,7 @@ example `bun destroy-staging.ts`, or `node destroy-staging.ts` on a supported No
 
 The three teardown shapes differ in what happens to state. Destroying any environment other than production removes its resources, then deletes its Branch — and the Branch takes the environment's deploy state with it. Destroying **production** removes the resources and empties production's deploy state as it goes, but the production Branch survives, so an emptied state scope remains until the Project itself is removed. Deleting the **Project** (below, or from the Console) removes every Branch and all state in one stroke. Destroy never creates: tearing down an environment that was never deployed fails with "nothing deployed" rather than provisioning one first.
 
-Destroying production also removes the app's Project, so hand-run stacks don't pile up as empty Projects in your workspace. If the Project still holds another environment's resources, it's left in place. Removing the Project deletes every variable on the platform set on it, platform variables included, so set them again after the next deploy creates the Project.
+Destroying production also removes the app's Project, so hand-run stacks don't pile up as empty Projects in your workspace. Deleting a Project deletes everything in it, so the Project is left in place when it still holds an app, a database or a bucket: another environment's resources, or something created outside the deploy, such as a database you made in the Console. Removing the Project deletes every variable on the platform set on it, platform variables included, so set them again after the next deploy creates the Project.
 
 ## CI
 
@@ -647,7 +654,7 @@ declares.
 ## When prisma.config.ts fails on an effect version conflict
 
 alchemy, the deploy engine Composer drives, needs the exact `effect` version
-`@prisma/composer` pins. The extensions in your `composer` section import
+`@prisma/composer` pins. The extensions in your `deploy` section import
 alchemy, so when your installed tree gives alchemy a different `effect`,
 evaluating `prisma.config.ts` fails before any command runs:
 
@@ -833,7 +840,9 @@ recreates the instances with full addresses, and deletes their local data.
 
 Older framework versions stored deploy state differently: first in a workspace-level `prisma-composer-state` project, later in a small `prisma-composer-state` database on each environment's Branch. The current version stores state behind the platform's API and never reads either legacy store — there is no automated migration. The cutover is the same for both generations: destroy, upgrade, redeploy.
 
-Deploying over a live legacy environment is refused up front. The deploy finds no API-hosted state but sees resources (apps, databases, or buckets) already on the Branch, and stops with an error saying the environment has no deploy state but its Branch already holds resources — instead of blindly recreating every resource and failing halfway. Cut over per app:
+An app, database or bucket without a `logicalId`, such as one made in the Console or by another deploy tool, does not get in the way: a first deploy into that Project leaves it alone, and prints its name when the deploy goes ahead. The deploy sets a `logicalId` on every row it creates, so any row that has one counts as a deploy's, whoever set it. The one exception is a database named `prisma-composer-state`, which the deploy takes for a legacy state database (below).
+
+Deploying over a live legacy environment is refused up front. The deploy finds no API-hosted state but sees resources that belong to a deploy (an app, database or bucket with a `logicalId`, or a legacy `prisma-composer-state` database) already on the Branch, and stops with an error saying the environment has no deploy state but its Branch already holds resources — instead of blindly recreating every resource and failing halfway. Cut over per app:
 
 1. On the **old** framework version, destroy every environment: each named one, then production. (Equivalent: delete the environment's Branch — or the whole Project, for production — in the Console or via the Management API.)
 2. Upgrade the framework packages.
@@ -930,7 +939,7 @@ A script imports only `@prisma/composer/control`. The extensions' own
 `/control` entries, such as `@prisma/composer/node/control` and
 `@prisma/composer-prisma-cloud/control`, are different: only
 `prisma.config.ts` imports them (ADR-0017), and the script reaches them
-through that file's `composer` section.
+through that file's `deploy` section.
 
 ```ts
 import { fileURLToPath } from 'node:url';
@@ -957,16 +966,16 @@ What to know before embedding it:
 
 - **You pass the config.** Each operation takes a
   required `config: { value, file }` (the `ComposerConfigSource` type): the
-  `composer` section of your `prisma.config.ts` and the path of the file that
+  `deploy` section of your `prisma.config.ts` and the path of the file that
   declares it. A relative `file` resolves against `cwd`, not against your
   script, which is why the example builds an absolute one. The operations do
   not look for a config file themselves, but they refuse a config the CLI
   would refuse, before any work starts: a `value` that fails the section's
-  checks (passing the whole export instead of its `composer` property is a
+  checks (passing the whole export instead of its `deploy` property is a
   `CONFIG.FIELD_UNKNOWN` that says so), a `prisma-composer.config.*` beside
   `file` (`CONFIG.FILE_RETIRED`), or a `file` that does not exist
   (`CONFIG.FILE_MISSING`). The deploy imports `file` again while it runs and
-  uses its `composer` export, so `value` must be that export. `log` reads only
+  uses its `deploy` property, so `value` must be that export. `log` reads only
   `value`.
 - **Inputs mirror the flags, but typed.** A bare `deploy` deploys
   `production`, exactly like the CLI. The entry is the section's `entry`; an `entry` input

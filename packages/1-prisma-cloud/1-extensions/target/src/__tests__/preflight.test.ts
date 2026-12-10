@@ -13,7 +13,7 @@ import type { ManagementApiClient } from '@internal/lowering';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type } from 'arktype';
 import { PrismaCloudContainer } from '../container.ts';
-import { prismaPostgres, service, simpleConfig, storageBucket } from '../control/simple-config.ts';
+import { bucket, config, prismaPostgres, service } from '../control/config.ts';
 import { compute } from '../exports/index.ts';
 import { generatedParam } from '../param.ts';
 import { variable } from '../platform-variable.ts';
@@ -1288,10 +1288,10 @@ describe("preflight identifies Composer on the caller's client", () => {
 
 describe('runPreflight — a URL variable a template Service writes', () => {
   const shopGraph = () => {
-    const { app } = simpleConfig('shop', {
+    const { app } = config('shop', {
       api: service({ install: 'npm ci', build: 'npm run build', start: 'node server.js' }),
     });
-    if (app === undefined) throw new Error('simpleConfig() returned no app');
+    if (app === undefined) throw new Error('config() returned no app');
     return Load(app);
   };
   const row = (key: string, branchId: string | null = null): Row => ({
@@ -1387,12 +1387,12 @@ describe('runPreflight — a URL variable a template Service writes', () => {
 
 describe("runPreflight — a template database's and bucket's variables", () => {
   const shopGraph = () => {
-    const { app } = simpleConfig('shop', {
+    const { app } = config('shop', {
       database: prismaPostgres(),
-      uploads: storageBucket(),
+      uploads: bucket(),
       api: service({ install: 'npm ci', build: 'npm run build', start: 'node server.js' }),
     });
-    if (app === undefined) throw new Error('simpleConfig() returned no app');
+    if (app === undefined) throw new Error('config() returned no app');
     return Load(app);
   };
   const row = (key: string, isManagedBySystem = false): Row => ({

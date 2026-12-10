@@ -1,6 +1,6 @@
 /**
  * Pipeline step 2 (deploy-cli.md § The pipeline): import the app's root with the runtime's own
- * loader, from the entry module or from the `composer` section's `app` in `prisma.config.ts`.
+ * loader, from the entry module or from the `deploy` section's `app` in `prisma.config.ts`.
  */
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,12 +8,12 @@ import type { AppRootNode, ModuleNode } from '@internal/core';
 import { isNode } from '@internal/core';
 import { blindCast } from '@internal/foundation/casts';
 import { CliStructuredError } from '@internal/foundation/errors';
-import { isAppRoot, noComposerExportMessage } from './composer-config.ts';
+import { isAppRoot, noSectionMessage, readSection } from './composer-config.ts';
 import { recordAppFiles, registerEntryResolution } from './entry-resolution.ts';
 import { explainJsxLoadError } from './jsx-load-error.ts';
 
 export interface LoadedApp {
-  /** Where the root came from: an entry module's default export, or the `composer` section's `app`. */
+  /** Where the root came from: an entry module's default export, or the `deploy` section's `app`. */
   readonly from: 'entry' | 'section';
   /** The resolved absolute path to the module the root was read from: the entry, or prisma.config.ts. */
   readonly path: string;
@@ -111,8 +111,8 @@ export async function loadEntry(
   return { from: 'entry', path: resolvedPath, files: [...new Set([resolvedPath, ...files])], root };
 }
 
-/** Imports `configFile` natively and returns its `composer` export, `undefined` when it has none, with the app files the import loaded. */
-export async function importComposerSection(
+/** Imports `configFile` natively and returns its `deploy` section (or `composer`, the former name), `undefined` when it has none, with the app files the import loaded. */
+export async function importSection(
   configFile: string,
   recorded?: Set<string>,
 ): Promise<{ readonly section: unknown; readonly files: readonly string[] }> {
@@ -125,33 +125,33 @@ export async function importComposerSection(
     },
     recorded,
   );
-  const exported = defaultExport(mod);
-  const section =
-    typeof exported === 'object' && exported !== null && 'composer' in exported
-      ? exported.composer
-      : undefined;
-  return { section, files: [...new Set([configFile, ...files])] };
+  const read = readSection(defaultExport(mod), configFile);
+  if (!read.ok) {
+    const { finding } = read;
+    throw new CliStructuredError(finding.code, finding.summary, {
+      ...(finding.why === undefined ? {} : { why: finding.why }),
+      fix: finding.fix,
+      where: { path: configFile },
+    });
+  }
+  return { section: read.section, files: [...new Set([configFile, ...files])] };
 }
 
-/** The app root a `composer` section from a native import of `configFile` holds as `app`. */
+/** The app root a `deploy` section from a native import of `configFile` holds as `app`. */
 export function sectionAppRoot(section: unknown, configFile: string): AppRootNode {
   if (section === undefined) {
-    throw new CliStructuredError(
-      'COMPOSE.CONFIG_EXPORT_INVALID',
-      noComposerExportMessage(configFile),
-      {
-        why: "The app is read from a native import of the file, and that import's default export has no `composer` property, though the Prisma CLI's own load of the file had one.",
-        fix: "Export the section from the file itself, as `export default definePrismaConfig({ composer: ... })`, with nothing that only the Prisma CLI's loader understands.",
-        where: { path: configFile },
-      },
-    );
+    throw new CliStructuredError('COMPOSE.CONFIG_EXPORT_INVALID', noSectionMessage(configFile), {
+      why: "The app is read from a native import of the file, and that import's default export has no `deploy` property, though the Prisma CLI's own load of the file had one.",
+      fix: "Export the section from the file itself, as `export default definePrismaConfig({ deploy: ... })`, with nothing that only the Prisma CLI's loader understands.",
+      where: { path: configFile },
+    });
   }
   const app =
     typeof section === 'object' && section !== null && 'app' in section ? section.app : undefined;
   if (isAppRoot(app)) return app;
   throw new CliStructuredError(
     'COMPOSE.CONFIG_EXPORT_INVALID',
-    `The \`app\` field of the \`composer\` section in "${configFile}" must be the app's root.`,
+    `The \`app\` field of the \`deploy\` section in "${configFile}" must be the app's root.`,
     {
       fix: "Set `app: appRoot('name', ({ provision }) => { ... })`, with appRoot imported from @prisma/composer.",
       where: { path: configFile },
@@ -159,11 +159,11 @@ export function sectionAppRoot(section: unknown, configFile: string): AppRootNod
   );
 }
 
-/** Reads the app root from the `app` field of the `composer` section in a native import of `configFile`. */
+/** Reads the app root from the `app` field of the `deploy` section in a native import of `configFile`. */
 export async function loadSectionApp(
   configFile: string,
   recorded?: Set<string>,
 ): Promise<LoadedApp> {
-  const { section, files } = await importComposerSection(configFile, recorded);
+  const { section, files } = await importSection(configFile, recorded);
   return { from: 'section', path: configFile, files, root: sectionAppRoot(section, configFile) };
 }

@@ -167,7 +167,7 @@ describe('loadEntry()', () => {
 });
 
 describe('loadSectionApp()', () => {
-  test("reads the root from the `composer` section's `app` in a native import of the config, with the app files it loaded", async () => {
+  test("reads the root from the `deploy` section's `app` in a native import of the config, with the app files it loaded", async () => {
     const configFile = fixture(path.join('section-app', 'prisma.config.ts'));
 
     const loaded = await loadSectionApp(configFile);
@@ -190,12 +190,12 @@ describe('loadSectionApp()', () => {
     if (!CliStructuredError.is(error)) throw new Error('unreachable');
     expect(error.code).toBe('COMPOSE.CONFIG_EXPORT_INVALID');
     expect(error.message).toBe(
-      `The \`app\` field of the \`composer\` section in "${configFile}" must be the app's root.`,
+      `The \`app\` field of the \`deploy\` section in "${configFile}" must be the app's root.`,
     );
     expect(error.where?.path).toBe(configFile);
   });
 
-  test('a config whose native import has no `composer` export is COMPOSE.CONFIG_EXPORT_INVALID, saying so', async () => {
+  test('a config whose native import has no `deploy` section is COMPOSE.CONFIG_EXPORT_INVALID, saying so', async () => {
     const configFile = fixture(path.join('section-missing', 'prisma.config.ts'));
 
     const error: unknown = await loadSectionApp(configFile).catch((e: unknown) => e);
@@ -204,7 +204,30 @@ describe('loadSectionApp()', () => {
     if (!CliStructuredError.is(error)) throw new Error('unreachable');
     expect(error.code).toBe('COMPOSE.CONFIG_EXPORT_INVALID');
     expect(error.message).toBe(
-      `${configFile} declares no \`composer\` section. Pass the prisma.config.ts that declares it.`,
+      `${configFile} declares no \`deploy\` section. Pass the prisma.config.ts that declares it.`,
+    );
+    expect(error.where?.path).toBe(configFile);
+  });
+
+  test('reads the root from a section under its former name, `composer`', async () => {
+    const configFile = fixture(path.join('section-app-former', 'prisma.config.ts'));
+
+    const loaded = await loadSectionApp(configFile);
+
+    expect(loaded.from).toBe('section');
+    expect(loaded.root.name).toBe('section-app-former');
+  });
+
+  test('a config that sets both `deploy` and `composer` is CONFIG.SECTION_TWICE, naming both', async () => {
+    const configFile = fixture(path.join('section-twice', 'prisma.config.ts'));
+
+    const error: unknown = await loadSectionApp(configFile).catch((e: unknown) => e);
+
+    expect(CliStructuredError.is(error)).toBe(true);
+    if (!CliStructuredError.is(error)) throw new Error('unreachable');
+    expect(error.code).toBe('CONFIG.SECTION_TWICE');
+    expect(error.message).toBe(
+      `${configFile} sets both \`deploy\` and \`composer\`, so it declares Composer's section twice.`,
     );
     expect(error.where?.path).toBe(configFile);
   });

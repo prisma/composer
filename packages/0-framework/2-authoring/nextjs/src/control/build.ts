@@ -401,7 +401,7 @@ export async function serve(input: ServeInput): Promise<DevServer> {
   };
 }
 
-/** The nextjs build extension descriptor — the `composer` section of `prisma.config.ts` lists it under `extensions`. */
+/** The nextjs build extension descriptor — the `deploy` section of `prisma.config.ts` lists it under `extensions`. */
 export const nextjsBuild = (): ExtensionDescriptor => ({
   id: '@prisma/composer/nextjs',
   nodes: {

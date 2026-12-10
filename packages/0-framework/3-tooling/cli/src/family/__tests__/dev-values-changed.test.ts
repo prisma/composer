@@ -16,7 +16,7 @@ async function warningsFor(event: DevEvent, expected: string) {
   const cli = createTestCli({
     commandFamilies: [family],
     ...mountAsHost(family),
-    config: { composer: validComposerSection() },
+    config: { deploy: validComposerSection() },
   });
   const interrupt = new AbortController();
   const result = await cli.run(['dev', '--entry', 'src/service.ts'], {
@@ -47,7 +47,7 @@ describe('dev — changed adapter values', () => {
     const cli = createTestCli({
       commandFamilies: [family],
       ...mountAsHost(family),
-      config: { composer: validComposerSection() },
+      config: { deploy: validComposerSection() },
     });
     const interrupt = new AbortController();
 

@@ -2,25 +2,26 @@
 
 import { resolve } from '@prisma/composer';
 import {
+  bucket,
+  config,
   prismaPostgres,
   service,
-  simpleConfig,
-  storageBucket,
   variable,
 } from '@prisma/composer-prisma-cloud/control';
 import { defineConfig as orm, postgres17, postgresDriver } from '@prisma/orm-postgres/config';
 import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
-  composer: simpleConfig('services', ({ environment }) => ({
+  deploy: config('services', {
     database: prismaPostgres({
-      migrate: resolve(
-        [environment.name],
-        ([name]) =>
-          `bunx prisma db migrate --to ${name === 'dev' ? '@contract' : name === 'production' ? 'production' : 'preview'} --db "$DATABASE_URL"`,
-      ),
+      migrate: ({ environment }) =>
+        resolve(
+          [environment.name],
+          ([name]) =>
+            `bunx prisma db migrate --to ${name === 'dev' ? '@contract' : name === 'production' ? 'production' : 'preview'} --db "$DATABASE_URL"`,
+        ),
     }),
-    uploads: storageBucket(),
+    uploads: bucket(),
     greeting: variable({ name: 'GREETING' }),
     api: service({
       dir: './api',
@@ -34,7 +35,7 @@ export default definePrismaConfig({
       build: 'bun build src/server.ts --target=node --outdir dist',
       start: 'node dist/server.js',
     }),
-  })),
+  }),
   orm: orm({
     contract: {
       path: './contract.prisma',

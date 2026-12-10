@@ -33,9 +33,9 @@ import {
 
 /** Everything a dev converge needs from the session, as data a worker thread can receive. */
 export interface DevConvergeJob {
-  /** The `prisma.config.ts` that declares the `composer` section. Absolute. */
+  /** The `prisma.config.ts` that declares the `deploy` section. Absolute. */
   readonly configFile: string;
-  /** The entry module. Absolute. `undefined` when the root is the `app` field of the `composer` section. */
+  /** The entry module. Absolute. `undefined` when the root is the `app` field of the `deploy` section. */
   readonly entry: string | undefined;
   /** Where the app's own `@prisma/composer` resolves from. */
   readonly appDir: string;
@@ -75,7 +75,7 @@ export interface DevConvergeReport {
  * `error`: a structured error stopped it before it began, as its envelope.
  * `value-reads-changed`: the app now reads other platform variables than the session prepared
  * for, so nothing was converged.
- * `config-changed`: the `composer` section, the set of nodes or a service's build changed since the first converge, so nothing was converged.
+ * `config-changed`: the `deploy` section, the set of nodes or a service's build changed since the first converge, so nothing was converged.
  */
 export type ConfigChange = 'section' | 'nodes' | 'build';
 

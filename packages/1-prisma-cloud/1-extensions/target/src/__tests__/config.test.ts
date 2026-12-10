@@ -1,22 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { appRoot, Load, resolve } from '@internal/core';
 import { composeApplicationTopology } from '@internal/lowering/builds';
-import {
-  prismaPostgres,
-  service,
-  simpleConfig,
-  storageBucket,
-  variable,
-} from '../control/simple-config.ts';
+import { bucket, config, prismaPostgres, service, variable } from '../control/config.ts';
 import { bucket as codeBucket, compute, rawPostgres } from '../exports/index.ts';
 import { templateVariables, writesTemplateVariables } from '../template-variables.ts';
 import { isUrlVariableNode, urlVariables } from '../url-variable.ts';
 
 const commands = { install: 'npm ci', build: 'npm run build', start: 'node server.js' };
 
-const loadApp = (config: ReturnType<typeof simpleConfig>) => {
-  if (config.app === undefined) throw new Error('simpleConfig() returned no app');
-  return Load(config.app);
+const loadApp = (section: ReturnType<typeof config>) => {
+  if (section.app === undefined) throw new Error('config() returned no app');
+  return Load(section.app);
 };
 
 /** The app `shop` written in code, with one node-built Service per name. */
@@ -82,12 +76,12 @@ describe('service()', () => {
   });
 });
 
-describe('simpleConfig() databases and buckets', () => {
+describe('config() databases and buckets', () => {
   const app = () =>
     loadApp(
-      simpleConfig('shop', {
+      config('shop', {
         database: prismaPostgres(),
-        uploads: storageBucket(),
+        uploads: bucket(),
         api: service({ ...commands, dir: 'api' }),
       }),
     );
@@ -123,7 +117,7 @@ describe('simpleConfig() databases and buckets', () => {
 
   test("keeps the database's migrate command and folder in its props, as rawPostgres() does in code", () => {
     const graph = loadApp(
-      simpleConfig('shop', {
+      config('shop', {
         database: prismaPostgres({ migrate: 'prisma db migrate --to production', dir: './api' }),
         api: service(commands),
       }),
@@ -136,18 +130,19 @@ describe('simpleConfig() databases and buckets', () => {
     });
   });
 
-  test('resolves a migrate command computed from the environment, given the entries as a function', () => {
-    const config = simpleConfig('shop', ({ environment }) => ({
+  test('resolves a migrate command computed per environment by a function', () => {
+    const section = config('shop', {
       database: prismaPostgres({
-        migrate: resolve([environment.name], ([name]) =>
-          name === 'dev' ? 'migrate --to @contract' : `migrate --to ${name}`,
-        ),
+        migrate: ({ environment }) =>
+          resolve([environment.name], ([name]) =>
+            name === 'dev' ? 'migrate --to @contract' : `migrate --to ${name}`,
+          ),
       }),
       api: service(commands),
-    }));
+    });
     const migrateIn = (environment: string) => {
-      if (config.app === undefined) throw new Error('simpleConfig() returned no app');
-      const database = Load(config.app, { environment: { name: environment } }).nodes.find(
+      if (section.app === undefined) throw new Error('config() returned no app');
+      const database = Load(section.app, { environment: { name: environment } }).nodes.find(
         ({ id }) => id === 'shop.database',
       )?.node;
       return database?.kind === 'resource' ? database.props['migrate'] : undefined;
@@ -164,9 +159,9 @@ describe('simpleConfig() databases and buckets', () => {
 
   test("an entry's id is its resource's address; its key still names the variables", () => {
     const graph = loadApp(
-      simpleConfig('shop', {
+      config('shop', {
         orders: prismaPostgres({ id: 'database' }),
-        files: storageBucket({ id: 'uploads' }),
+        files: bucket({ id: 'uploads' }),
         api: service(commands),
       }),
     );
@@ -186,27 +181,23 @@ describe('simpleConfig() databases and buckets', () => {
   });
 
   test('renaming a resource entry that keeps its id keeps the resource', () => {
-    const resources = (config: ReturnType<typeof simpleConfig>) =>
-      loadApp(config).nodes.flatMap(({ id, node }) =>
+    const resources = (section: ReturnType<typeof config>) =>
+      loadApp(section).nodes.flatMap(({ id, node }) =>
         node.kind === 'resource' && !writesTemplateVariables(node) ? [id] : [],
       );
 
     expect(
       resources(
-        simpleConfig('shop', {
+        config('shop', {
           orders: prismaPostgres({ id: 'database' }),
           api: service(commands),
         }),
       ),
-    ).toEqual(
-      resources(simpleConfig('shop', { database: prismaPostgres(), api: service(commands) })),
-    );
+    ).toEqual(resources(config('shop', { database: prismaPostgres(), api: service(commands) })));
   });
 
   test('refuses an id that cannot be a provision id, and an option it does not have', () => {
-    expect(() => storageBucket({ id: 'up-loads' })).toThrow(
-      /storageBucket\(\) `id` "up-loads" can't be used/,
-    );
+    expect(() => bucket({ id: 'up-loads' })).toThrow(/bucket\(\) `id` "up-loads" can't be used/);
     expect(() => prismaPostgres({ name: 'x' } as never)).toThrow(
       /prismaPostgres\(\) has no option `name`/,
     );
@@ -214,31 +205,31 @@ describe('simpleConfig() databases and buckets', () => {
 
   test('refuses an entry that would write a variable another entry writes', () => {
     expect(() =>
-      simpleConfig('shop', { database: prismaPostgres(), databaseVariables: service(commands) }),
+      config('shop', { database: prismaPostgres(), databaseVariables: service(commands) }),
     ).toThrow(
       /the Service of entry "databaseVariables" and the node that writes the variables of entry "database" would both have the provision id "databaseVariables"/,
     );
   });
 
   test('still refuses a Service whose URL would be DATABASE_URL', () => {
-    expect(() => simpleConfig('shop', { database: service(commands) })).toThrow(
+    expect(() => config('shop', { database: service(commands) })).toThrow(
       /"DATABASE_URL" is reserved/,
     );
   });
 
   test('refuses an app with only databases and buckets', () => {
-    expect(() => simpleConfig('shop', { database: prismaPostgres() })).toThrow(
+    expect(() => config('shop', { database: prismaPostgres() })).toThrow(
       /needs at least one Service/,
     );
   });
 });
 
-describe('simpleConfig()', () => {
+describe('config()', () => {
   test('keeps the commands as written in the build of each Service', () => {
-    const config = simpleConfig('shop', {
+    const section = config('shop', {
       api: service({ ...commands, install: 'pnpm install --frozen-lockfile', dir: 'api' }),
     });
-    const [api] = loadApp(config).nodes.flatMap(({ node }) =>
+    const [api] = loadApp(section).nodes.flatMap(({ node }) =>
       node.kind === 'service' ? [node] : [],
     );
 
@@ -252,13 +243,13 @@ describe('simpleConfig()', () => {
   });
 
   test('binds a written port to the Service, so Compute routes to the port it listens on', () => {
-    const graph = loadApp(simpleConfig('shop', { api: service({ ...commands, port: 8080 }) }));
+    const graph = loadApp(config('shop', { api: service({ ...commands, port: 8080 }) }));
 
     expect(graph.params).toEqual([{ serviceAddress: 'shop.api', slot: 'port', binding: 8080 }]);
   });
 
   test("writes each Service's URL to its entry's variable", () => {
-    const graph = loadApp(simpleConfig('shop', { api: service(commands), web: service(commands) }));
+    const graph = loadApp(config('shop', { api: service(commands), web: service(commands) }));
 
     expect(urlVariables(graph)).toEqual([
       { address: 'shop.apiUrl', name: 'API_URL', service: 'shop.api' },
@@ -270,17 +261,15 @@ describe('simpleConfig()', () => {
     const services = (graph: ReturnType<typeof Load>) =>
       graph.nodes.filter((entry) => entry.node.kind === 'service').map((entry) => entry.id);
 
-    expect(services(loadApp(simpleConfig('shop', { api: service(commands) })))).toEqual([
-      'shop.api',
-    ]);
-    expect(services(loadApp(simpleConfig('shop', { api: service(commands) })))).toEqual(
+    expect(services(loadApp(config('shop', { api: service(commands) })))).toEqual(['shop.api']);
+    expect(services(loadApp(config('shop', { api: service(commands) })))).toEqual(
       services(codeApp(['api'])),
     );
   });
 
   test("an entry's id is its Service's address, and its key still names the URL variable", () => {
     const graph = loadApp(
-      simpleConfig('shop', { backend: service({ ...commands, id: 'api', port: 8080 }) }),
+      config('shop', { backend: service({ ...commands, id: 'api', port: 8080 }) }),
     );
 
     expect(graph.nodes.filter((entry) => entry.node.kind === 'service').map((e) => e.id)).toEqual([
@@ -293,8 +282,8 @@ describe('simpleConfig()', () => {
   });
 
   test('renaming a key that keeps its id keeps the Service and changes only its URL variable', () => {
-    const before = loadApp(simpleConfig('shop', { api: service(commands) }));
-    const after = loadApp(simpleConfig('shop', { backend: service({ ...commands, id: 'api' }) }));
+    const before = loadApp(config('shop', { api: service(commands) }));
+    const after = loadApp(config('shop', { backend: service({ ...commands, id: 'api' }) }));
 
     expect(composeApplicationTopology(after, isUrlVariableNode)).toEqual(
       composeApplicationTopology(before, isUrlVariableNode),
@@ -307,9 +296,19 @@ describe('simpleConfig()', () => {
     ]);
   });
 
+  test('a key that changes only its case keeps its URL node, so the deploy keeps its variable', () => {
+    const before = loadApp(config('shop', { api: service(commands) }));
+    const after = loadApp(config('shop', { Api: service({ ...commands, id: 'api' }) }));
+
+    expect(urlVariables(after)).toEqual(urlVariables(before));
+    expect(urlVariables(after)).toEqual([
+      { address: 'shop.apiUrl', name: 'API_URL', service: 'shop.api' },
+    ]);
+  });
+
   test('refuses two entries whose Services would have the same provision id', () => {
     expect(() =>
-      simpleConfig('shop', {
+      config('shop', {
         api: service(commands),
         backend: service({ ...commands, id: 'api' }),
       }),
@@ -319,9 +318,7 @@ describe('simpleConfig()', () => {
   });
 
   test('a template app sends the application topology of the same app written in code', () => {
-    const template = loadApp(
-      simpleConfig('shop', { api: service(commands), web: service(commands) }),
-    );
+    const template = loadApp(config('shop', { api: service(commands), web: service(commands) }));
 
     expect(composeApplicationTopology(template, isUrlVariableNode)).toEqual(
       composeApplicationTopology(codeApp(['api', 'web'])),
@@ -329,63 +326,61 @@ describe('simpleConfig()', () => {
   });
 
   test('refuses an entry whose URL variable Prisma Cloud reserves', () => {
-    expect(() => simpleConfig('shop', { database: service(commands) })).toThrow(
+    expect(() => config('shop', { database: service(commands) })).toThrow(
       /"DATABASE_URL" is reserved/,
     );
   });
 
   test('refuses an entry whose URL variable starts with COMPOSER_', () => {
-    expect(() => simpleConfig('shop', { composer: service(commands) })).toThrow(
+    expect(() => config('shop', { composer: service(commands) })).toThrow(
       /names starting with COMPOSER_ are Composer's own/,
     );
   });
 
   test('refuses two entries that would write the same URL variable', () => {
-    expect(() => simpleConfig('shop', { api: service(commands), Api: service(commands) })).toThrow(
+    expect(() => config('shop', { api: service(commands), Api: service(commands) })).toThrow(
       /entries "api" and "Api" would both write API_URL/,
     );
   });
 
   test('refuses an entry name that cannot be a provision id, or that starts with a digit', () => {
-    expect(() => simpleConfig('shop', { 'api-v2': service(commands) })).toThrow(
+    expect(() => config('shop', { 'api-v2': service(commands) })).toThrow(
       /the entry name "api-v2" can't be used\. An entry name takes only letters and digits, because it is a provision id unless the entry sets `id`/,
     );
-    expect(() => simpleConfig('shop', { '2api': service(commands) })).toThrow(
+    expect(() => config('shop', { '2api': service(commands) })).toThrow(
       /the entry name "2api" can't be used.*its variables \(API_URL for api\) must/,
     );
   });
 
   test("refuses an entry that takes the name of another entry's URL variable node", () => {
-    expect(() =>
-      simpleConfig('shop', { api: service(commands), apiUrl: service(commands) }),
-    ).toThrow(
+    expect(() => config('shop', { api: service(commands), apiUrl: service(commands) })).toThrow(
       /the Service of entry "apiUrl" and the node that writes the URL variable of entry "api" would both have the provision id "apiUrl"/,
     );
   });
 
   test("refuses an id that takes the name of an entry's URL variable node", () => {
     expect(() =>
-      simpleConfig('shop', { api: service(commands), web: service({ ...commands, id: 'apiUrl' }) }),
+      config('shop', { api: service(commands), web: service({ ...commands, id: 'apiUrl' }) }),
     ).toThrow(
       /the Service of entry "web" and the node that writes the URL variable of entry "api" would both have the provision id "apiUrl"/,
     );
   });
 
-  test('refuses an entry that is not a service(), prismaPostgres() or storageBucket()', () => {
-    expect(() => simpleConfig('shop', { web: service(commands), api: commands as never })).toThrow(
+  test('refuses an entry that is not a service(), prismaPostgres() or bucket()', () => {
+    expect(() => config('shop', { web: service(commands), api: commands as never })).toThrow(
       /entry "api" is not a template entry/,
     );
   });
 
   test('refuses an app with no Services', () => {
-    expect(() => simpleConfig('shop', {})).toThrow(/needs at least one Service/);
+    expect(() => config('shop', {})).toThrow(/needs at least one Service/);
   });
 });
 
-describe('simpleConfig() variables', () => {
+describe('config() variables', () => {
   const app = () =>
     loadApp(
-      simpleConfig('shop', {
+      config('shop', {
         stripe: variable.secret({ name: 'STRIPE_KEY' }),
         from: variable({ name: 'EMAIL_FROM' }),
         api: service(commands),
@@ -420,7 +415,7 @@ describe('simpleConfig() variables', () => {
   });
 
   test('a Service of an app with no variables has no input, as in code', () => {
-    const api = loadApp(simpleConfig('shop', { api: service(commands) })).nodes.find(
+    const api = loadApp(config('shop', { api: service(commands) })).nodes.find(
       ({ id }) => id === 'shop.api',
     )?.node;
 
@@ -429,7 +424,7 @@ describe('simpleConfig() variables', () => {
 
   test("refuses a variable whose name an entry's own variables use", () => {
     expect(() =>
-      simpleConfig('shop', {
+      config('shop', {
         api: service(commands),
         apiUrl2: variable({ name: 'API_URL' }),
       }),

@@ -1,5 +1,5 @@
 /**
- * The `composer` section's validator. It checks only the fields that identify
+ * The `deploy` section's validator. It checks only the fields that identify
  * extension and state descriptors and hands every descriptor to the command
  * as the config file's own object. It must never throw: the engine turns a
  * throwing validator into an internal error, which would report a user's
@@ -11,6 +11,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { appRoot, module, service } from '@internal/core';
 import type { SectionProvenance, SectionValidation } from '@prisma/cli-engine';
+import { readSection } from '../../composer-config.ts';
 import { composerSection } from '../section.ts';
 
 const DECLARING_FILE = path.resolve(path.sep, 'repo', 'prisma.config.ts');
@@ -50,7 +51,7 @@ function validate(
 }
 
 const SECTION_FIX =
-  "Write `composer: composer({ entry: './module.ts', extensions: [...], state: ... })` in prisma.config.ts, with `import { defineConfig as composer } from '@prisma/composer/config'`.";
+  "Write `deploy: defineConfig({ entry: './module.ts', extensions: [...], state: ... })` in prisma.config.ts, with `import { defineConfig } from '@prisma/composer/config'`.";
 
 describe('composerSection.validate() on a well-formed section', () => {
   test('returns extensions and state together with the file that declared them', () => {
@@ -95,8 +96,8 @@ describe('composerSection.validate() on an absent section', () => {
         {
           code: 'CONFIG.SECTION_MISSING',
           severity: 'error',
-          summary: 'No loaded prisma.config.ts declares a `composer` section.',
-          why: 'Composer reads its configuration only from the `composer` section of prisma.config.ts. A prisma-composer.config.ts file is no longer read.',
+          summary: 'No loaded prisma.config.ts declares a `deploy` section.',
+          why: 'Composer reads its configuration only from the `deploy` section of prisma.config.ts. A prisma-composer.config.ts file is no longer read.',
           nextActions: [
             {
               kind: 'edit-file',
@@ -118,8 +119,8 @@ describe('composerSection.validate() on the retired configPath field', () => {
           code: 'CONFIG.FIELD_RETIRED',
           severity: 'error',
           summary:
-            '`composer.configPath` is no longer supported: prisma-composer.config.ts is no longer read.',
-          why: 'Composer reads its configuration only from the `composer` section of prisma.config.ts.',
+            '`deploy.configPath` is no longer supported: prisma-composer.config.ts is no longer read.',
+          why: 'Composer reads its configuration only from the `deploy` section of prisma.config.ts.',
           nextActions: [
             {
               kind: 'edit-file',
@@ -149,7 +150,7 @@ describe('composerSection.validate() on unknown fields', () => {
         {
           code: 'CONFIG.FIELD_UNKNOWN',
           severity: 'error',
-          summary: 'The `composer` section has no field `environment`.',
+          summary: 'The `deploy` section has no field `environment`.',
           nextActions: [
             {
               kind: 'edit-file',
@@ -194,7 +195,7 @@ describe('composerSection.validate() on `app`', () => {
       expect(result.diagnostics).toEqual([
         expect.objectContaining({
           code: 'CONFIG.FIELD_INVALID',
-          summary: "`composer.app` must be the app's root, built with appRoot().",
+          summary: "`deploy.app` must be the app's root, built with appRoot().",
           meta: { field: 'app' },
         }),
       ]);
@@ -208,7 +209,7 @@ describe('composerSection.validate() on `app`', () => {
     expect(result.diagnostics).toEqual([
       expect.objectContaining({
         code: 'CONFIG.APP_AND_ENTRY',
-        summary: 'The `composer` section sets both `app` and `entry`, so it names two app roots.',
+        summary: 'The `deploy` section sets both `app` and `entry`, so it names two app roots.',
       }),
     ]);
   });
@@ -223,7 +224,7 @@ describe('composerSection.validate() on the section itself', () => {
           {
             code: 'CONFIG.FIELD_INVALID',
             severity: 'error',
-            summary: 'The `composer` section of prisma.config.ts must be an object.',
+            summary: 'The `deploy` section of prisma.config.ts must be an object.',
             nextActions: [{ kind: 'edit-file', label: SECTION_FIX }],
             where: { path: DECLARING_FILE },
           },
@@ -247,7 +248,7 @@ describe('composerSection.validate() on the section itself', () => {
         {
           code: 'CONFIG.FIELD_INVALID',
           severity: 'error',
-          summary: 'The `composer` section of prisma.config.ts could not be read.',
+          summary: 'The `deploy` section of prisma.config.ts could not be read.',
           why: 'Reading it threw: ownKeys trap',
           nextActions: [{ kind: 'edit-file', label: SECTION_FIX }],
           where: { path: DECLARING_FILE },
@@ -268,7 +269,7 @@ describe('composerSection.validate() on the section itself', () => {
     expect(result.diagnostics).toEqual([
       expect.objectContaining({
         code: 'CONFIG.FIELD_INVALID',
-        summary: 'The `composer` section of prisma.config.ts could not be read.',
+        summary: 'The `deploy` section of prisma.config.ts could not be read.',
       }),
     ]);
   });
@@ -316,7 +317,7 @@ describe('composerSection.validate() on extensions', () => {
           {
             code: 'CONFIG.FIELD_INVALID',
             severity: 'error',
-            summary: '`composer.extensions` must be an array of extension descriptors.',
+            summary: '`deploy.extensions` must be an array of extension descriptors.',
             nextActions: [
               {
                 kind: 'edit-file',
@@ -340,7 +341,7 @@ describe('composerSection.validate() on extensions', () => {
           {
             code: 'CONFIG.FIELD_INVALID',
             severity: 'error',
-            summary: '`composer.extensions[0]` must be an extension descriptor object.',
+            summary: '`deploy.extensions[0]` must be an extension descriptor object.',
             nextActions: [
               {
                 kind: 'edit-file',
@@ -366,7 +367,7 @@ describe('composerSection.validate() on extensions', () => {
             code: 'CONFIG.FIELD_INVALID',
             severity: 'error',
             summary:
-              '`composer.extensions[0].id` must be a non-empty string (the extension package name).',
+              '`deploy.extensions[0].id` must be a non-empty string (the extension package name).',
             nextActions: [
               {
                 kind: 'edit-file',
@@ -392,7 +393,7 @@ describe('composerSection.validate() on extensions', () => {
             code: 'CONFIG.FIELD_INVALID',
             severity: 'error',
             summary:
-              '`composer.extensions[0].nodes` must be an object (the node-ID → control registry).',
+              '`deploy.extensions[0].nodes` must be an object (the node-ID → control registry).',
             nextActions: [
               {
                 kind: 'edit-file',
@@ -419,7 +420,7 @@ describe('composerSection.validate() on extensions', () => {
         {
           code: 'CONFIG.EXTENSION_DUPLICATE',
           severity: 'error',
-          summary: 'Extension "ext-a" is listed more than once in `composer.extensions`.',
+          summary: 'Extension "ext-a" is listed more than once in `deploy.extensions`.',
           nextActions: [
             { kind: 'edit-file', label: 'Remove the repeated "ext-a" entry from `extensions`.' },
           ],
@@ -455,7 +456,7 @@ describe('composerSection.validate() on config and secrets', () => {
             {
               code: 'CONFIG.FIELD_INVALID',
               severity: 'error',
-              summary: `\`composer.${list}\` must be an array of adapters.`,
+              summary: `\`deploy.${list}\` must be an array of adapters.`,
               nextActions: [
                 {
                   kind: 'edit-file',
@@ -480,7 +481,7 @@ describe('composerSection.validate() on config and secrets', () => {
             {
               code: 'CONFIG.FIELD_INVALID',
               severity: 'error',
-              summary: `\`composer.${list}[1]\` must be an adapter: a function that receives the environment and returns its values.`,
+              summary: `\`deploy.${list}[1]\` must be an adapter: a function that receives the environment and returns its values.`,
               nextActions: [{ kind: 'edit-file', label: 'Put an adapter here, e.g. `dotenv()`.' }],
               where: { path: DECLARING_FILE },
               meta: { field: `${list}[1]` },
@@ -518,7 +519,7 @@ describe('composerSection.validate() on state', () => {
             code: 'CONFIG.FIELD_INVALID',
             severity: 'error',
             summary:
-              '`composer.state` must be a state descriptor with a string `extension` and a `create` function.',
+              '`deploy.state` must be a state descriptor with a string `extension` and a `create` function.',
             nextActions: [
               {
                 kind: 'edit-file',
@@ -561,8 +562,42 @@ describe('composerSection.merge', () => {
   });
 });
 
-test('the section is named `composer`', () => {
-  expect(composerSection.name).toBe('composer');
+test('the section is named `deploy`', () => {
+  expect(composerSection.name).toBe('deploy');
+});
+
+describe('readSection()', () => {
+  test('reads the section under `deploy`', () => {
+    const section = validSection();
+    expect(readSection({ deploy: section, other: {} }, DECLARING_FILE)).toEqual({
+      ok: true,
+      section,
+    });
+  });
+
+  test('reads the section under its former name, `composer`', () => {
+    const section = validSection();
+    expect(readSection({ composer: section }, DECLARING_FILE)).toEqual({ ok: true, section });
+  });
+
+  test('a file that declares neither has no section', () => {
+    expect(readSection({ service: {} }, DECLARING_FILE)).toEqual({ ok: true, section: undefined });
+    expect(readSection(undefined, DECLARING_FILE)).toEqual({ ok: true, section: undefined });
+  });
+
+  test('a file that sets both is refused with CONFIG.SECTION_TWICE, naming both and the file', () => {
+    const read = readSection({ deploy: validSection(), composer: validSection() }, DECLARING_FILE);
+    expect(read).toEqual({
+      ok: false,
+      finding: {
+        code: 'CONFIG.SECTION_TWICE',
+        summary: `${DECLARING_FILE} sets both \`deploy\` and \`composer\`, so it declares Composer's section twice.`,
+        why: '`composer` is the former name of the `deploy` section.',
+        fix: 'Keep `deploy` and delete `composer`.',
+        where: DECLARING_FILE,
+      },
+    });
+  });
 });
 
 describe('composerSection.validate() on a retired config file', () => {
@@ -595,7 +630,7 @@ describe('composerSection.validate() on a retired config file', () => {
             code: 'CONFIG.FILE_RETIRED',
             severity: 'error',
             summary: `${retired} is no longer read.`,
-            why: 'Composer reads its configuration only from the `composer` section of prisma.config.ts.',
+            why: 'Composer reads its configuration only from the `deploy` section of prisma.config.ts.',
             nextActions: [
               {
                 kind: 'edit-file',

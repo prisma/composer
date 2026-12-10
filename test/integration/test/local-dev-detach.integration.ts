@@ -47,7 +47,7 @@ const logDir = path.join(integrationDir, '.local-dev-detach-logs');
 const CLI_BIN = path.join(prismaBinDir(integrationDir), 'prisma');
 const EXIT_TIMEOUT_MS = 120_000;
 const config = {
-  value: prismaConfig.composer,
+  value: prismaConfig.deploy,
   file: path.join(integrationDir, 'prisma.config.ts'),
 };
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'local-dev-detach-'));

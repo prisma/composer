@@ -40,7 +40,7 @@ distinct type, with composition behaviours a Service doesn't have.
 
 ### App root
 
-The **root** is a position: the outermost module, the one the entry default-exports, or the `composer` section of `prisma.config.ts` holds as `app`, and nothing provisions. The **root module** and the **root node** are other names for that position. A node built with `module()` can hold it: an entry that default-exports one is still accepted as the root. The section's `app` accepts only an app root.
+The **root** is a position: the outermost module, the one the entry default-exports, or the `deploy` section of `prisma.config.ts` holds as `app`, and nothing provisions. The **root module** and the **root node** are other names for that position. A node built with `module()` can hold it: an entry that default-exports one is still accepted as the root. The section's `app` accepts only an app root.
 
 The **app root** is a type: `AppRootNode`, built with `appRoot()`. It is the only node this repository's guidance puts in the root position. It takes what `module()` takes minus `deps` and `expose`, because nothing provisions it, so nothing can wire into it or consume from it. Its body receives `input`, `environment` and `provision`. Its `provision()` is the only one that accepts a [value resource](#value-resource): in a `module()` body, provisioning one fails to compile with an error that names `appRoot()`. `provision()` refuses an app root, at compile time and at Load, so it is never nested. In code: `appRoot()`, `AppRootNode`, `AppRootContext`, and `isRoot()` on every module node, which answers `true` only for an app root, even when a `module()` node holds the root position.
 
@@ -55,12 +55,12 @@ another target's equivalent (Alchemy calls it a Platform).
 
 ### Template Service
 
-A Service written as commands in `prisma.config.ts`: `service({ install, build, start })` inside `simpleConfig()`, from `@prisma/composer-prisma-cloud/control`. "Simple" contrasts with a configuration that names an entry or an `appRoot()`, with Services written in code as `compute()` nodes. `service()` returns the template entry, not a Service node; `simpleConfig()` turns each entry into a `compute()` node with a `commands` build and the same address the Service would have in code: its provision id is the entry's key, or the entry's `id` when it sets one. The key always names its URL variable. A template Service is the user's own unmodified app: the deploy builds it from its commands, and it reads its peers' URLs from `<ENTRY>_URL` environment variables, the details of the template's `prismaPostgres()` and `bucket()` entries from template variables named after those entries' keys, and every variable the template declares with `variable()` or `variable.secret()`. A `prismaPostgres({ migrate })` entry's command migrates its database on every deploy ([ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md)). Moving it to code means writing the root with `appRoot()` under the same ids. In code: `ServiceTemplate`, `ResourceTemplate`, `simpleConfig()`, `COMMANDS_BUILD_TYPE`, and the `url-variable` and `resource-variables` node kinds.
+A Service written as commands in `prisma.config.ts`: `service({ install, build, start })` inside `config()`, from `@prisma/composer-prisma-cloud/control`. It contrasts with a configuration that names an entry or an `appRoot()`, with Services written in code as `compute()` nodes. `service()` returns the template entry, not a Service node; `config()` turns each entry into a `compute()` node with a `commands` build and the same address the Service would have in code: its provision id is the entry's key, or the entry's `id` when it sets one. The key always names its URL variable. A template Service is the user's own unmodified app: the deploy builds it from its commands, and it reads its peers' URLs from `<ENTRY>_URL` environment variables, the details of the template's `prismaPostgres()` and `bucket()` entries from template variables named after those entries' keys, and every variable the template declares with `variable()` or `variable.secret()`. A `prismaPostgres({ migrate })` entry's command migrates its database on every deploy ([ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md)). Moving it to code means writing the root with `appRoot()` under the same ids. In code: `ServiceTemplate`, `ResourceTemplate`, `config()`, `COMMANDS_BUILD_TYPE`, and the `url-variable` and `resource-variables` node kinds.
 
 
 ### Template variable
 
-A project variable that a template app (`simpleConfig()`) writes for its Services to read: a Service's `<KEY>_URL`, a database's `<KEY>_URL` and `<KEY>_URL_POOLED`, and a bucket's `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`, named after the entry's key. Each has a marker row, `COMPOSER__OWNS_<NAME>`, that proves Composer wrote it. A `url-variable` or `resource-variables` node writes them. A declared variable (`variable()`) is not one: its value is set on the platform. See [ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md). In code: `TemplateVariable`, `templateVariables()`, `writesTemplateVariables()`.
+A project variable that a template app (`config()`) writes for its Services to read: a Service's `<KEY>_URL`, a database's `<KEY>_URL` and `<KEY>_URL_POOLED`, and a bucket's `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`, named after the entry's key. Each has a marker row, `COMPOSER__OWNS_<NAME>`, that proves Composer wrote it. A `url-variable` or `resource-variables` node writes them. A declared variable (`variable()`) is not one: its value is set on the platform. See [ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md). In code: `TemplateVariable`, `templateVariables()`, `writesTemplateVariables()`.
 ### Resource
 
 A **node that is not the app's own code**: either something a provider manages for the app, which the framework can create, update and delete, or a [value resource](#value-resource), which names a value the platform holds and which the framework lists and never creates, such as a platform variable node. Most managed Resources hold **state**, such as a database, a bucket or a cache. Surfaced as a typed **capability** (via an Alchemy Layer): the Resource exposes it as an interface, a Module depends on one, and the wire is valid iff the exposed interface satisfies the dependency. A Resource may expose nothing: a public URL offers a hostname to the internet, which is outside the graph, so no node can depend on it.
@@ -234,11 +234,11 @@ The values one command knows are secrets: the value under each secrets key of th
 
 ### Config adapter
 
-A function in the `config` list of the `composer` section. It receives the environment's name and the directory of `prisma.config.ts`, and returns that environment's values, which merge into the app configuration. `environmentVariables()` and `dotenv()` ship with Composer; `dotenv()` reads `.env` files through `dotenv-flow`. An adapter is a mechanism, not a setting: the values stay wherever it reads them ([ADR-0062](../90-decisions/ADR-0062-environment-values-come-from-resolve-and-config-adapters.md)).
+A function in the `config` list of the `deploy` section. It receives the environment's name and the directory of `prisma.config.ts`, and returns that environment's values, which merge into the app configuration. `environmentVariables()` and `dotenv()` ship with Composer; `dotenv()` reads `.env` files through `dotenv-flow`. An adapter is a mechanism, not a setting: the values stay wherever it reads them ([ADR-0062](../90-decisions/ADR-0062-environment-values-come-from-resolve-and-config-adapters.md)).
 
 ### Secrets adapter
 
-A function in the `secrets` list of the `composer` section, with the same shape as a config adapter. Both lists use the `ConfigAdapter` type. What the secrets adapters return merges into the app secrets; every value must be text. Composer reads only the values under the secrets keys the graph names, and redacts those.
+A function in the `secrets` list of the `deploy` section, with the same shape as a config adapter. Both lists use the `ConfigAdapter` type. What the secrets adapters return merges into the app secrets; every value must be text. Composer reads only the values under the secrets keys the graph names, and redacts those.
 
 ### Topology
 
@@ -451,7 +451,7 @@ manifest): inspectable (the control plane reads its dependencies and exposed int
 invokes it), but importing runs nothing. The Service body is opaque to the framework (a
 **black box**); the framework sees only its boundary.
 
-Not to be confused with `service()` from `@prisma/composer-prisma-cloud/control`, which declares a [template Service](#template-service) entry for `simpleConfig()` and returns no Service node.
+Not to be confused with `service()` from `@prisma/composer-prisma-cloud/control`, which declares a [template Service](#template-service) entry for `config()` and returns no Service node.
 
 ### module
 

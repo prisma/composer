@@ -30,7 +30,7 @@ export const createDevStopCommand = (operations: ComposerOperations) =>
         entry: flag.string({
           brief:
             "The file whose default export is the app's root, built with appRoot(...). " +
-            'Overrides `entry` in the `composer` section of prisma.config.ts.',
+            'Overrides `entry` in the `deploy` section of prisma.config.ts.',
           placeholder: 'path',
         }),
         name: flag.string({

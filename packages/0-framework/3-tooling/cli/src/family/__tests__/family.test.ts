@@ -1,5 +1,5 @@
 /**
- * The family the `prisma` host mounts, and its `composer` section driven
+ * The family the `prisma` host mounts, and its `deploy` section driven
  * through the engine's own config machinery on a probe command, the wiring
  * `deploy` and `dev` depend on for `ctx.config`.
  */
@@ -8,11 +8,12 @@ import * as path from 'node:path';
 import { defineCommand, defineCommandFamily } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
 import { createTestCli } from '@prisma/cli-engine/testing';
+import { FORMER_SECTION_NAME, readSection } from '../../composer-config.ts';
 import { createComposerFamily, realOperations } from '../family.ts';
 import { composerSection } from '../section.ts';
 
 describe('createComposerFamily()', () => {
-  test('the family carries the composer section token', () => {
+  test('the family carries the deploy section token', () => {
     expect(createComposerFamily().configSection).toBe(composerSection);
   });
 
@@ -95,7 +96,7 @@ describe('createComposerFamily()', () => {
  * command declaring `needs.config` would receive nothing.
  */
 const probe = defineCommand({
-  help: { summary: 'Report the validated composer section.' },
+  help: { summary: 'Report the validated deploy section.' },
   needs: { config: composerSection },
   handler: async (_args, ctx) =>
     ok(
@@ -131,10 +132,10 @@ function resultEvent(result: { json: readonly unknown[] }) {
   return result.json.at(-1);
 }
 
-describe('the composer section through the engine', () => {
+describe('the deploy section through the engine', () => {
   test('a valid section reaches the handler as the config file’s own descriptors', async () => {
     const composer = composerConfig();
-    const result = await probeCli({ composer }).run(['probe', '--json']);
+    const result = await probeCli({ deploy: composer }).run(['probe', '--json']);
     expect(result.exitCode).toBe(0);
     expect(result.presented?.data).toEqual({
       value: composer,
@@ -160,13 +161,13 @@ describe('the composer section through the engine', () => {
         ok: false,
         error: {
           code: 'CLI.CONFIG_SECTION_INVALID',
-          summary: "The 'composer' section is missing: no loaded config file declares it.",
+          summary: "The 'deploy' section is missing: no loaded config file declares it.",
         },
         diagnostics: [
           {
             code: 'CONFIG.SECTION_MISSING',
             severity: 'error',
-            summary: 'No loaded prisma.config.ts declares a `composer` section.',
+            summary: 'No loaded prisma.config.ts declares a `deploy` section.',
           },
         ],
       },
@@ -175,7 +176,7 @@ describe('the composer section through the engine', () => {
 
   test('a configPath section fails before the handler, naming the retired field', async () => {
     const result = await probeCli({
-      composer: { configPath: './prisma-composer.config.ts' },
+      deploy: { configPath: './prisma-composer.config.ts' },
     }).run(['probe', '--json']);
     expect(result.exitCode).not.toBe(0);
     expect(result.presented).toBeUndefined();
@@ -216,8 +217,8 @@ describe('the composer section through the engine', () => {
       loadConfig: () =>
         Promise.resolve({
           files: [
-            { path: path.join(appDir, 'prisma.config.ts'), sections: { composer: nearer } },
-            { path: path.join(repo, 'prisma.config.ts'), sections: { composer: root } },
+            { path: path.join(appDir, 'prisma.config.ts'), sections: { deploy: nearer } },
+            { path: path.join(repo, 'prisma.config.ts'), sections: { deploy: root } },
           ],
           diagnostics: [],
         }),
@@ -254,7 +255,7 @@ describe('the composer section through the engine', () => {
         Promise.resolve({
           files: [
             { path: path.join(appDir, 'prisma.config.ts'), sections: {} },
-            { path: path.join(repo, 'prisma.config.ts'), sections: { composer: root } },
+            { path: path.join(repo, 'prisma.config.ts'), sections: { deploy: root } },
           ],
           diagnostics: [],
         }),
@@ -270,8 +271,75 @@ describe('the composer section through the engine', () => {
   });
 
   test('a truly unknown section still fails the run', async () => {
-    const result = await probeCli({ composer: composerConfig(), tpyo: {} }).run(['probe']);
+    const result = await probeCli({ deploy: composerConfig(), tpyo: {} }).run(['probe']);
     expect(result.exitCode).not.toBe(0);
     expect(result.presented).toBeUndefined();
+  });
+
+  test('the engine reads the section only as `deploy`: `composer` alone is an unknown section until the host maps it', async () => {
+    const result = await probeCli({ composer: composerConfig() }).run(['probe']);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.presented).toBeUndefined();
+  });
+});
+
+/** What a host does so a config that still names the section `composer` keeps working: it reads each file's sections with readSection. */
+function hostMappedCli(sections: Record<string, unknown>) {
+  const file = path.resolve(path.sep, 'prisma.config.ts');
+  return createTestCli({
+    commandFamilies: [defineCommandFamily({ configSection: composerSection, commands: { probe } })],
+    commands: { probe },
+    loadConfig: async () => {
+      const read = readSection(sections, file);
+      if (!read.ok) {
+        const { code, summary, fix } = read.finding;
+        return {
+          files: [],
+          diagnostics: [
+            {
+              section: null,
+              diagnostic: {
+                code,
+                severity: 'error',
+                summary,
+                nextActions: [{ kind: 'edit-file', label: fix }],
+              },
+            },
+          ],
+        };
+      }
+      const { [FORMER_SECTION_NAME]: _former, ...rest } = sections;
+      return {
+        files: [
+          {
+            path: file,
+            sections: read.section === undefined ? rest : { ...rest, deploy: read.section },
+          },
+        ],
+        diagnostics: [],
+      };
+    },
+  });
+}
+
+describe('the former section name through a host that maps it', () => {
+  test('a config that names the section `composer` reaches the handler as one that names it `deploy`', async () => {
+    const composer = composerConfig();
+    const result = await hostMappedCli({ composer }).run(['probe', '--json']);
+    expect(result.exitCode).toBe(0);
+    expect(result.presented?.data).toEqual({
+      value: composer,
+      file: path.resolve(path.sep, 'prisma.config.ts'),
+    });
+  });
+
+  test('a config that sets both `deploy` and `composer` fails before the handler with CONFIG.SECTION_TWICE', async () => {
+    const result = await hostMappedCli({
+      deploy: composerConfig(),
+      composer: composerConfig(),
+    }).run(['probe', '--json']);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.presented).toBeUndefined();
+    expect(JSON.stringify(resultEvent(result))).toContain('CONFIG.SECTION_TWICE');
   });
 });

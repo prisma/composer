@@ -137,6 +137,24 @@ describe('assemble a Service built by its own commands', () => {
     expect(files).toContain('marker.txt');
     expect(files.some((file) => file.startsWith('.prisma-composer'))).toBe(false);
   });
+
+  test("an earlier deploy's staging folder anywhere in the Service folder is not copied", async () => {
+    const { configDirectory, module } = makeApp();
+    const serviceDir = path.join(configDirectory, 'api');
+    for (const staged of ['.prisma-composer', path.join('lib', '.prisma-composer')]) {
+      fs.mkdirSync(path.join(serviceDir, staged, 'builds'), { recursive: true });
+      fs.writeFileSync(path.join(serviceDir, staged, 'builds', 'old.txt'), 'old\n');
+    }
+
+    const bundle = await assemble(
+      { configDirectory, build: commandsBuild({}), address: 'shop.api', cwd: configDirectory },
+      module,
+    );
+
+    const files = filesUnder(path.join(bundle.dir, 'bundle'));
+    expect(files).toContain('server.js');
+    expect(files.some((file) => file.includes('.prisma-composer'))).toBe(false);
+  });
 });
 
 describe('serve a Service under prisma dev', () => {

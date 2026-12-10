@@ -2,11 +2,10 @@
 
 Superseded in part by [ADR-0047](ADR-0047-compute-assembly-preserves-safe-runtime-topology.md): assembly may trace the declared entry's runtime files and preserve symlinks whose targets remain inside the final bundle; it still never dereferences a link or guesses an entry.
 
-Amended on 2026-12-05 by [A build the author wrote out](#amendment-a-build-the-author-wrote-out): the framework runs a build when, and only when, the author wrote its commands in `prisma.config.ts`.
-
 ## Decision
 
-The framework never initiates or configures a user's build. The contract is:
+The framework never initiates or configures a user's build, except the commands
+an author writes for a template Service (below). The contract is:
 built output exists before `prisma-composer deploy` runs, produced by the user's
 own tooling. Downstream of that boundary, the deploy artifact is the
 framework's to manufacture however it likes: per-adapter-kind **assembly**
@@ -50,6 +49,29 @@ Everything lands in a deploy-owned working dir keyed by the node's **graph
 address** (`.prisma-composer/artifacts/<address>/`), never inside `node_modules`
 or the user's build output: the user's tree under `bundle/`, the wrapper at the
 root.
+
+**A build the author wrote out.** A template Service, declared with
+`service({ install, build, start })` in `config()` (from
+`@prisma/composer-prisma-cloud/control`), is built by the deploy. Its `commands`
+build adapter hands the three commands to the Compute SDK's `buildService`,
+which runs `install`, then `build`, in the Service folder, and writes a build
+output whose launcher runs `start`. All three are required and run word for
+word, so neither the framework nor the Compute SDK ever chooses an install, a
+build or a start; a Service with nothing to install still writes a command,
+such as `bun install`. Assembly treats that output as it treats
+`node({ dir, entry })`'s built directory and copies it into deploy-owned
+staging. Under `prisma dev`, the adapter's `serve` runs `build`, and the dev
+server is `start`. The Service folder (`dir`) is relative to `prisma.config.ts`
+([ADR-0004](ADR-0004-paths-resolve-relative-to-the-authoring-file.md)); build
+adapters receive it as `configDirectory`. Such a Service reads its peers' URLs
+from environment variables
+([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)).
+
+A database's `migrate` command
+([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md))
+is the second command the framework runs for the author, as written: in a
+template (`prismaPostgres({ migrate })`) or in code (`rawPostgres({ migrate })`).
+The framework works out no part of it either.
 
 ## Reasoning
 
@@ -103,9 +125,9 @@ declared location fails loudly — an error naming the resolved path and saying
 
 ## Consequences
 
-- `prisma-composer deploy` has no build invocation: no build-command convention, no
-  skip flags, no build-script discovery. That machinery only becomes a
-  question if a separate build command ever exists.
+- `prisma-composer deploy` runs no build except a template Service's own
+  commands: no build-command convention, no skip flags, no build-script
+  discovery. Apps that build their own output deploy as before.
 - Missing outputs are detected; *stale* ones are not. Deploying a forgotten
   old build is possible; freshness checking would be an additive layer on the
   same contract.
@@ -117,7 +139,9 @@ declared location fails loudly — an error naming the resolved path and saying
   it fails only when a link's resolved target lands outside the bundle or is
   missing.)*
 - Deploy never writes into `node_modules` or the user's build output; staging is
-  deploy-owned, keyed by graph address.
+  deploy-owned, keyed by graph address. The one exception is a template
+  Service's build, which writes into its own folder: the Compute SDK's `.prisma/`
+  and whatever the author's `build` writes.
 - The wrapper bundle resolves the user's own dependencies (the service module
   imports their client factories), so assembly's bundler invocation resolves
   from the authoring module's directory — an internal burden accepted to keep
@@ -128,8 +152,11 @@ declared location fails loudly — an error naming the resolved path and saying
 - **The framework invokes the user's build** (e.g. running the package's
   `build` script by convention, with an override) — rejected: consuming
   outputs is strictly simpler, and monorepo tools already own orchestration,
-  ordering, and caching. Nothing in the contract prevents adding an opt-in
-  invocation later; the boundary would not move.
+  ordering, and caching. The commands an author writes for a template Service
+  are an opt-in invocation, not a convention, so the boundary does not move.
+- **Never run a build, even one the author wrote out** (this record's earlier
+  position) — rejected for template Services: the author chose the commands in
+  `prisma.config.ts`, and the deploy runs them word for word.
 - **The framework does *no* tree completion; the user's build produces a fully
   flat bundle and the adapter only wraps it** (a mid-design over-correction) —
   rejected: it pushes Next's documented `cp` into every app as a hand-maintained
@@ -150,22 +177,6 @@ declared location fails loudly — an error naming the resolved path and saying
   env-to-stash step without the service module) — rejected: `run`/`load`
   live on the node, and booting requires the node; the wrapper is the boot
   protocol, not an artifact of packaging.
-
-## Amendment: a build the author wrote out
-
-A template Service, declared with `service({ install, build, start })` in `simpleConfig()` (from `@prisma/composer-prisma-cloud/control`), is built by the deploy. Its build adapter, of type `commands`, hands the commands to the Compute SDK's `buildService`, which the prisma CLI's zero-configuration deploy also uses: it runs `install`, then `build`, in the Service folder, and writes a build output whose launcher runs `start`. Assembly then treats that output as it treats `node({ dir, entry })`'s built directory. Under `prisma dev` the adapter's `serve` runs `build` in the Service folder, and the dev server is `start`.
-
-The build writes into the Service folder: the Compute SDK puts its output and launcher in `.prisma/` there, and the author's `build` writes wherever it writes. That changes the consequence above that deploy never writes into the user's build output, for these Services only: it is the build the author wrote, run by the deploy. Assembly then copies the output into deploy-owned staging, as before.
-
-This is the opt-in invocation the first alternative below left open, and the boundary has not moved: the framework never works out a build or a start command. It runs `install`, `build` and `start` word for word, and all three are required, so the Compute SDK never chooses a package manager or an install command for a template Service. Choosing one belongs to the prisma CLI, before Composer is involved. A Service with nothing to install still writes a command, such as `bun install`.
-
-The Service folder (`dir`) is relative to `prisma.config.ts`, the file the author wrote it in. That is ADR-0004's rule applied to a file with no authoring module; ADR-0004 is amended to say so, and build adapters receive the folder as `configDirectory` on `AssembleInput` and `ServeInput`.
-
-Such a Service reads its peers' URLs from environment variables, a scoped exception to the principle that user code never touches the environment: see [ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md).
-
-What changes in the consequences above: `prisma deploy` has a build invocation for these Services only, with no convention, discovery or skip flag. Apps that build their own output deploy exactly as before.
-
-A database's `migrate` command ([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)) is the second command the framework runs for the author, as written: in a template (`prismaPostgres({ migrate })`) or in code (`rawPostgres({ migrate })`). The framework works out no part of it either.
 
 ## Related
 

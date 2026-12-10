@@ -156,7 +156,7 @@ const streamsApiKeyValue: ProviderParam['value'] = (refs) => {
   });
 };
 
-/** The user-facing state descriptor: `state: prismaState()` in the `composer` section of `prisma.config.ts` (ADR-0017). */
+/** The user-facing state descriptor: `state: prismaState()` in the `deploy` section of `prisma.config.ts` (ADR-0017). */
 export const prismaState = (): StateDescriptor => ({
   extension: PRISMA_CLOUD_EXTENSION_ID,
   create: (container, credentials?: CallerCredentials<Prisma.ManagementApiClient>) => {
@@ -317,7 +317,7 @@ function lazyOptions(opts: PrismaCloudOptions): () => ResolvedCloudOptions {
 /** The module every template Service's boot wrapper is built from, emitted beside this file. */
 const TEMPLATE_SERVICE_MODULE = new URL('./template-service.mjs', import.meta.url).href;
 
-/** The Prisma Cloud extension descriptor — the `composer` section of `prisma.config.ts` lists it under `extensions`. */
+/** The Prisma Cloud extension descriptor — the `deploy` section of `prisma.config.ts` lists it under `extensions`. */
 export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor => {
   const o = lazyOptions(opts);
 

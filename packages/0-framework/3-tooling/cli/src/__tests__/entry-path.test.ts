@@ -41,7 +41,7 @@ describe('resolveEntryPath', () => {
     expect(() => resolveEntryPath(undefined, source(undefined), path.resolve('work'))).toThrow(
       expect.objectContaining({
         code: 'CONFIG.ENTRY_MISSING',
-        fix: "Set `app: appRoot(...)` or `entry: './module.ts'` in the `composer` section of prisma.config.ts, or pass `--entry <path>` (the `entry` input when calling @prisma/composer/control).",
+        fix: "Set `app: appRoot(...)` or `entry: './module.ts'` in the `deploy` section of prisma.config.ts, or pass `--entry <path>` (the `entry` input when calling @prisma/composer/control).",
       }),
     );
   });

@@ -1,4 +1,4 @@
-import { defineConfig as composer } from '@prisma/composer/config';
+import { defineConfig } from '@prisma/composer/config';
 import { nodeBuild } from '@prisma/composer/node/control';
 import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
 import { defineConfig as orm, postgres17, postgresDriver } from '@prisma/orm-postgres/config';
@@ -13,7 +13,7 @@ import { definePrismaConfig } from 'prisma/config';
 export default definePrismaConfig({
   // Composer's control-plane config (ADR-0017), read only by the deploy
   // tooling and never imported by app code.
-  composer: composer({
+  deploy: defineConfig({
     entry: './module.ts',
     extensions: [prismaCloud(), nodeBuild()],
     // ONE state store per deploy — the workspace-hosted ledger (reads

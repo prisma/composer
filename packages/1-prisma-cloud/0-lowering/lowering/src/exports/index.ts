@@ -16,6 +16,7 @@ export {
 } from '../client.ts';
 export * from '../container.ts';
 export * from '../credentials.ts';
+export * from '../live-resources.ts';
 export * from '../migrate-command.ts';
 export * from '../pagination.ts';
 export * from '../providers.ts';

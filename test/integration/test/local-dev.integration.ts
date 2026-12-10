@@ -206,8 +206,8 @@ async function converge(
   fs.mkdirSync(logDir, { recursive: true });
   const logFile = path.join(logDir, `converge-${convergeCount}.log`);
   const lines: string[] = [];
-  const config = prismaConfig.composer;
-  if (config === undefined) throw new Error('the fixture prisma.config.ts has no composer section');
+  const config = prismaConfig.deploy;
+  if (config === undefined) throw new Error('the fixture prisma.config.ts has no deploy section');
   const resolved = await resolveLocalTargets(config);
   const stack = lower(appModule, config, {
     name: APP_NAME,

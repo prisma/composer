@@ -280,7 +280,7 @@ export interface AssembleInput {
   readonly address: string;
   /** The directory the deploy command was run from. The assembler puts its working directory under it (`<cwd>/.prisma-composer/`), the same place the CLI writes its other generated files. */
   readonly cwd: string;
-  /** The absolute folder of the prisma.config.ts that declares the `composer` section. A build adapter written in that file resolves its paths against it (ADR-0004). */
+  /** The absolute folder of the prisma.config.ts that declares the `deploy` section. A build adapter written in that file resolves its paths against it (ADR-0004). */
   readonly configDirectory: string;
   /** Counts and labels this assemble measured, for the deploy's progress output. Core never reads them. */
   readonly report?: ((data: Readonly<Record<string, string | number>>) => void) | undefined;
@@ -566,7 +566,7 @@ function extensionsById(
 function unknownExtensionError(extension: string, id: NodeId): LowerError {
   return new LowerError(
     `No extension "${extension}" is configured (needed by node "${id}") — add it to ` +
-      '`extensions` in the `composer` section of prisma.config.ts (import its /control entry and list its descriptor).',
+      '`extensions` in the `deploy` section of prisma.config.ts (import its /control entry and list its descriptor).',
   );
 }
 

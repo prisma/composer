@@ -24,7 +24,7 @@ function lookup(
       `No extension "${extension}" is configured (needed by ${what}).`,
       {
         fix:
-          'Add it to `extensions` in the `composer` section of prisma.config.ts ' +
+          'Add it to `extensions` in the `deploy` section of prisma.config.ts ' +
           '(import its /control entry and list its descriptor).',
         meta: { extension, type },
       },

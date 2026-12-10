@@ -122,10 +122,12 @@ jobs:
   cold-connect-canary:
     name: Cold-connect canary (FT-5226)
     runs-on: ubuntu-latest
-    # Runs after both deploys so it never holds a database concurrently with
-    # them (workspace DB-quota headroom). Fails when PPg no longer rejects a
-    # database's first connection — the signal to remove withConnectionRetry.
-    needs: deploy-bucket
+    # Runs after the deploys so it never holds a database concurrently with
+    # them (workspace DB-quota headroom), and so the cold-start canary's sweep
+    # after it never deletes the services project while that job runs. Fails
+    # when PPg no longer rejects a database's first connection — the signal to
+    # remove withConnectionRetry.
+    needs: [deploy-bucket, deploy-services]
     # Samples are spaced 60s apart so each one meets a genuinely cold database
     # (see SAMPLE_INTERVAL_MS in the script for why back-to-back sampling
     # produced a false bug-gone verdict). Most runs still finish in a couple of

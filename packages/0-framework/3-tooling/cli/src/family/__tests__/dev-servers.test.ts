@@ -33,7 +33,7 @@ describe('dev — dev servers', () => {
     const cli = createTestCli({
       commandFamilies: [family],
       ...mountAsHost(family),
-      config: { composer: validComposerSection() },
+      config: { deploy: validComposerSection() },
     });
     const interrupt = new AbortController();
 

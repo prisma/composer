@@ -33,7 +33,7 @@ export interface LogDeps {
 
 export interface LogInput {
   /**
-   * Composer's configuration: the `composer` section of `prisma.config.ts` and that file. The operation does not look for a config file; it refuses a section the CLI would refuse, before any work starts. When the section holds `app`, the root is read from a native import of `file`, and a root whose name differs from `value.app`'s is refused with `CONFIG.APP_MISMATCH`.
+   * Composer's configuration: the `deploy` section of `prisma.config.ts` and that file. The operation does not look for a config file; it refuses a section the CLI would refuse, before any work starts. When the section holds `app`, the root is read from a native import of `file`, and a root whose name differs from `value.app`'s is refused with `CONFIG.APP_MISMATCH`.
    * `log` reads only the section, and `file` when the section holds `app`; it takes the same input as the other operations so a host builds it once.
    */
   readonly config: ComposerConfigSource;

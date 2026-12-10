@@ -37,7 +37,7 @@ export function resourceVariables(opts: {
   });
 }
 
-/** A node that writes template variables: the project rows of `simpleConfig()`, which are not part of the application topology. */
+/** A node that writes template variables: the project rows of `config()`, which are not part of the application topology. */
 export function writesTemplateVariables(node: ResourceNode): boolean {
   return (
     isUrlVariableNode(node) ||

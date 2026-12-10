@@ -7,12 +7,12 @@ import { validateRegistryCoverage } from '../validate-coverage.ts';
 import fixtureRoot from './fixtures/valid-root.ts';
 
 describe('validateRegistryCoverage()', () => {
-  test('a missing extension names the composer section of prisma.config.ts as the fix', () => {
+  test('a missing extension names the deploy section of prisma.config.ts as the fix', () => {
     const config = { extensions: [], state: {} } as unknown as PrismaAppConfig;
     expect(() => validateRegistryCoverage(Load(fixtureRoot), config)).toThrow(
       expect.objectContaining({
         code: 'CONFIG.EXTENSION_MISSING',
-        fix: 'Add it to `extensions` in the `composer` section of prisma.config.ts (import its /control entry and list its descriptor).',
+        fix: 'Add it to `extensions` in the `deploy` section of prisma.config.ts (import its /control entry and list its descriptor).',
       }),
     );
   });

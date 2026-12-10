@@ -346,7 +346,7 @@ function defaultDatabaseError(): Error {
   return new Error(
     'Deploy failed before any resource was created, changed or deleted. ' +
       'This project has a default database: Prisma Cloud created it with the project, in the Prisma Console or through the Management API. ' +
-      'An app written with simpleConfig() cannot yet list a default database in prisma.config.ts, so it cannot deploy into this project. ' +
+      'An app written with config() cannot yet list a default database in prisma.config.ts, so it cannot deploy into this project. ' +
       'Composer will not work around it, because every way to do so would change the URLs of your Services or leave the data in that database behind. ' +
       "This becomes possible when Prisma Cloud lets a config list a project's default database.",
   );
