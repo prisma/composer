@@ -53,12 +53,13 @@ export function migrateCommandProviderService(): Provider.ProviderService<Migrat
     diff: () => Effect.succeed({ action: 'update' as const }),
     reconcile: ({ news }) =>
       Effect.tryPromise({
-        try: () =>
+        try: (signal) =>
           runMigrateCommand({
             address: news.address,
             command: news.command,
             cwd: news.cwd,
             connection: connectionFor(news.connection, news.address),
+            signal,
           }),
         catch: toProviderError,
       }).pipe(Effect.as({})),

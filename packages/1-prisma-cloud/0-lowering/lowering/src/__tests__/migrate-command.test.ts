@@ -110,3 +110,82 @@ describe('hiding connection strings that share a password', () => {
     await expect(failure).rejects.not.toThrow(/same|example/);
   });
 });
+
+async function readPid(file: string): Promise<number> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : '';
+    if (text.length > 0) return Number(text);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`${file} was not written`);
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe('a cancelled migrate command', () => {
+  test.skipIf(process.platform === 'win32')(
+    'stops with every process it started, and fails',
+    async () => {
+      const cwd = makeDir();
+      const controller = new AbortController();
+      const run = runMigrateCommand({
+        address: 'shop.database',
+        command: 'sleep 30 & echo $! > child.pid; wait',
+        cwd,
+        connection,
+        signal: controller.signal,
+      });
+      const child = await readPid(path.join(cwd, 'child.pid'));
+
+      controller.abort();
+
+      await expect(run).rejects.toThrow(/was stopped because the update was cancelled/);
+      expect(isRunning(child)).toBe(false);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'is killed when it ignores SIGTERM',
+    async () => {
+      const cwd = makeDir();
+      const controller = new AbortController();
+      const run = runMigrateCommand({
+        address: 'shop.database',
+        command: "trap '' TERM; sleep 30 & echo $! > child.pid; wait",
+        cwd,
+        connection,
+        signal: controller.signal,
+      });
+      const child = await readPid(path.join(cwd, 'child.pid'));
+
+      controller.abort();
+
+      await expect(run).rejects.toThrow(/was stopped because the update was cancelled/);
+      expect(isRunning(child)).toBe(false);
+    },
+    10_000,
+  );
+
+  test('does not start when the update was already cancelled', async () => {
+    const cwd = makeDir();
+
+    const run = runMigrateCommand({
+      address: 'shop.database',
+      command: 'touch started',
+      cwd,
+      connection,
+      signal: AbortSignal.abort(),
+    });
+
+    await expect(run).rejects.toThrow(/was stopped because the update was cancelled/);
+    expect(fs.existsSync(path.join(cwd, 'started'))).toBe(false);
+  });
+});

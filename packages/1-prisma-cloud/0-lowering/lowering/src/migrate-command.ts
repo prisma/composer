@@ -35,6 +35,8 @@ export interface MigrateCommandInput {
     readonly DATABASE_URL: string;
     readonly DATABASE_URL_POOLED: string;
   };
+  /** Stops the command and every process it started when it aborts. */
+  readonly signal?: AbortSignal;
 }
 
 /** Each connection string, and the password inside it as written and decoded. */
@@ -59,6 +61,7 @@ export function runMigrateCommand({
   command,
   cwd,
   connection,
+  signal,
 }: MigrateCommandInput): Promise<void> {
   return runCommand(
     command,
@@ -66,5 +69,6 @@ export function runMigrateCommand({
     { ...process.env, ...connection },
     `the migrate command of the database "${address}" failed`,
     secretsOf(connection),
+    signal,
   );
 }
