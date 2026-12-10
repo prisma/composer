@@ -158,8 +158,10 @@ async function checkOwnDatabase(previewVisits: number, production: number): Prom
   if (previewDatabase === productionDatabase) {
     fail(`The ${environment} and production Branches share the database ${previewDatabase}.`);
   }
-  // Each call to production writes exactly one row, so any other row came from the preview.
-  const productionAfter = await productionVisits();
+  // Each call to production writes one row, and a failed call may have written it, so none is retried.
+  const productionAfter = await productionVisits().catch((error: unknown) =>
+    fail(`production's web did not answer after the ${environment} checks: ${String(error)}`),
+  );
   if (productionAfter !== production + 1) {
     fail(
       `production counted ${productionAfter} rows after the ${environment} checks, expected ${production + 1}: the api in ${environment} wrote to production's database.`,
@@ -199,7 +201,7 @@ while (Date.now() < deadline) {
       if (environment !== 'production') await checkOwnDatabase(data.visits, production);
       process.exit(0);
     }
-    lastError = `GET ${expected.WEB_URL} returned ${res.status}`;
+    lastError = `GET ${expected.WEB_URL} returned ${res.status}: ${(await res.text()).slice(0, 2000)}`;
   } catch (err) {
     lastError = err instanceof Error ? err.message : String(err);
   }
