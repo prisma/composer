@@ -738,6 +738,27 @@ describe("prismaCloud().nodes['raw-postgres'] — the resource descriptor", () =
       ['shop.data4', { project: 'local', name: 'shop.data4', region: 'inherit' }],
     ]);
   });
+
+  test('refuses a migrate command that resolved to blank text', async () => {
+    const target = prismaCloud({ workspaceId: 'ws_1' });
+    const ctx = {
+      id: 'shop.data5',
+      address: 'shop.data5',
+      graph: { root: { id: 'shop' } },
+      node: { kind: 'resource', props: { migrate: '  ' } },
+      application: {
+        projectId: 'shop-project#cloud-id',
+        branchId: undefined,
+        defaultBranchId: 'br_default',
+        branchless: false,
+      },
+      opts: {},
+    } as unknown as LowerContext;
+
+    expect(() => run<Outputs>(resourceDescriptorOf(target, 'raw-postgres')(ctx))).toThrow(
+      /shop\.data5: its migrate command resolved to blank text/,
+    );
+  });
 });
 
 describe("prismaCloud().nodes['postgres'] — the resource descriptor", () => {

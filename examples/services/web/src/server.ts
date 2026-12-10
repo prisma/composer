@@ -5,13 +5,21 @@ createServer(async (_request, response) => {
   response.setHeader('content-type', 'application/json');
   let api: unknown;
   if (apiUrl !== undefined) {
+    let status: number;
     try {
-      api = await (await fetch(apiUrl)).json();
+      const reply = await fetch(apiUrl);
+      status = reply.status;
+      api = await reply.json();
     } catch (error) {
       response.statusCode = 502;
       response.end(
         JSON.stringify({ service: 'web', error: `API_URL did not answer: ${String(error)}` }),
       );
+      return;
+    }
+    if (status >= 400) {
+      response.statusCode = 502;
+      response.end(JSON.stringify({ service: 'web', error: `API_URL answered ${status}`, api }));
       return;
     }
   }

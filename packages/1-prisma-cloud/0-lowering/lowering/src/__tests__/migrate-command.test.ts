@@ -78,3 +78,35 @@ describe("a database's migrate command", () => {
     await expect(failure).rejects.not.toThrow(/p@ss|p%40ss|pooled-secret/);
   });
 });
+
+describe('hiding connection strings that share a password', () => {
+  test('a pooled password that starts with the direct one is hidden whole, with its URL', async () => {
+    const failure = runMigrateCommand({
+      address: 'shop.database',
+      command: 'echo "cannot reach $DATABASE_URL_POOLED as shared-long" >&2; exit 1',
+      cwd: makeDir(),
+      connection: {
+        DATABASE_URL: 'postgres://user:shared@db.example/app',
+        DATABASE_URL_POOLED: 'postgres://user:shared-long@pool.example/app',
+      },
+    });
+
+    await expect(failure).rejects.toThrow(/cannot reach <hidden> as <hidden>/);
+    await expect(failure).rejects.not.toThrow(/shared|-long|pool\.example/);
+  });
+
+  test('two connection strings with the same password are both hidden', async () => {
+    const failure = runMigrateCommand({
+      address: 'shop.database',
+      command: 'echo "cannot reach $DATABASE_URL or $DATABASE_URL_POOLED" >&2; exit 1',
+      cwd: makeDir(),
+      connection: {
+        DATABASE_URL: 'postgres://user:same@db.example/app',
+        DATABASE_URL_POOLED: 'postgres://user:same@pool.example/app',
+      },
+    });
+
+    await expect(failure).rejects.toThrow(/cannot reach <hidden> or <hidden>/);
+    await expect(failure).rejects.not.toThrow(/same|example/);
+  });
+});

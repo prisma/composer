@@ -158,21 +158,20 @@ async function checkOwnDatabase(previewVisits: number, production: number): Prom
   if (previewDatabase === productionDatabase) {
     fail(`The ${environment} and production Branches share the database ${previewDatabase}.`);
   }
-  if (previewVisits >= production) {
+  // Each call to production writes exactly one row, so any other row came from the preview.
+  const productionAfter = await productionVisits();
+  if (productionAfter !== production + 1) {
     fail(
-      `api in ${environment} counted ${previewVisits} rows, and production had ${production}: its DATABASE_URL reaches production's database.`,
+      `production counted ${productionAfter} rows after the ${environment} checks, expected ${production + 1}: the api in ${environment} wrote to production's database.`,
     );
   }
   console.log(
-    `${environment} has its own database (${previewDatabase}, production's is ${productionDatabase}), and its api counted ${previewVisits} rows to production's ${production}.`,
+    `${environment} has its own database (${previewDatabase}, production's is ${productionDatabase}): its api counted ${previewVisits} rows, and production gained none of them.`,
   );
 }
 
-// Production's count, raised first so a preview reading production's database would count more.
-let production = 0;
-if (environment !== 'production') {
-  for (let i = 0; i < 5; i++) production = await productionVisits();
-}
+// Production's count before the preview's checks.
+const production = environment === 'production' ? 0 : await productionVisits();
 
 const deadline = Date.now() + POLL_DEADLINE_MS;
 let lastError = '';

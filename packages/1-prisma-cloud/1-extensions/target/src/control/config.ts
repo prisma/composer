@@ -337,7 +337,7 @@ function planEntries(name: string, entries: TemplateEntries) {
       planned.push({ entry, id: entry, owner: `the variable of entry "${entry}"` });
     } else {
       throw new Error(
-        `config("${name}"): entry "${entry}" is not a template entry. Write it as service({ install, build, start }), prismaPostgres(), bucket(), variable() or variable.secret().`,
+        `config("${name}"): entry "${entry}" is not a template entry. Write it as service({ install, build, start }), prismaPostgres(), bucket(), variable() or variable.secret(), imported from @prisma/composer-prisma-cloud/control. The functions of the same name that @prisma/composer and @prisma/composer-prisma-cloud export declare nodes in code.`,
       );
     }
   }

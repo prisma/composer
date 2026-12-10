@@ -28,6 +28,11 @@ export function databaseMigration(
       if (typeof migrate !== 'string') {
         throw new Error(`${address}: its migrate command must be text after Load.`);
       }
+      if (migrate.trim().length === 0) {
+        throw new Error(
+          `${address}: its migrate command resolved to blank text. Return the command that migrates the database.`,
+        );
+      }
       const cwd = migrateCommandFolder(address, node.props, opts?.configDirectory);
       const database = yield* postgresDatabase({
         address,

@@ -372,6 +372,15 @@ describe('config()', () => {
     );
   });
 
+  test('refuses the bucket() written in code, and names the import of the template entry', () => {
+    expect(() =>
+      config('shop', {
+        web: service(commands),
+        uploads: codeBucket({ name: 'uploads' }) as never,
+      }),
+    ).toThrow(/imported from @prisma\/composer-prisma-cloud\/control/);
+  });
+
   test('refuses an app with no Services', () => {
     expect(() => config('shop', {})).toThrow(/needs at least one Service/);
   });

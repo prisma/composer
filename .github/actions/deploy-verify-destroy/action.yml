@@ -94,7 +94,8 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         STACK_NAME: ${{ inputs.stack-name }}
-      run: ${{ inputs.verify-command }}
+        VERIFY_COMMAND: ${{ inputs.verify-command }}
+      run: eval "$VERIFY_COMMAND"
 
     - name: Verify platform identities
       shell: bash
@@ -140,7 +141,8 @@ runs:
       env:
         STACK_NAME: ${{ inputs.stack-name }}
         ENVIRONMENT: ${{ inputs.preview-environment }}
-      run: ${{ inputs.verify-command }}
+        VERIFY_COMMAND: ${{ inputs.verify-command }}
+      run: eval "$VERIFY_COMMAND"
 
     - name: Destroy the preview
       if: always() && (steps.deploy-preview.outcome != 'skipped' || steps.first-preview-deploy.outcome != 'skipped')
