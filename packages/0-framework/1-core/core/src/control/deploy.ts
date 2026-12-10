@@ -278,16 +278,20 @@ export interface AssembleInput {
   readonly address: string;
   /** The directory the deploy command was run from. The assembler puts its working directory under it (`<cwd>/.prisma-composer/`), the same place the CLI writes its other generated files. */
   readonly cwd: string;
+  /** The absolute folder of the prisma.config.ts that declares the `deploy` section. A build adapter written in that file resolves its paths against it (ADR-0004). */
+  readonly configDirectory: string;
   /** Counts and labels this assemble measured, for the deploy's progress output. Core never reads them. */
   readonly report?: ((data: Readonly<Record<string, string | number>>) => void) | undefined;
 }
 
 /** Input to a build descriptor's `serve` step (ADR-0056). */
 export interface ServeInput {
-  /** The service's build adapter declaration, as `assemble` receives it: paths relative to `dirname(build.module)`. */
+  /** The service's build adapter declaration, as `assemble` receives it. */
   readonly build: BuildAdapter;
   /** The service's graph address, as `assemble` receives it. */
   readonly address: string;
+  /** The directory of the declaring prisma.config.ts, as `assemble` receives it. */
+  readonly configDirectory: string;
 }
 
 /** How a service runs in development: what its build adapter's `serve` step returns (ADR-0056). */

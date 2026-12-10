@@ -14,6 +14,8 @@ the environment. The framework propagates data to user code only through
 dependency injection. See
 [the authoring surface](../03-domain-model/authoring-surface.md).
 
+A template Service, written with `service({ install, build, start })` in `config()`, is the exception: it is the user's own unmodified app code, configured through environment variables such as `API_URL`. The principle applies once the user moves it to code, where typed clients replace the variables. See [ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md).
+
 ## Wiring precedes execution — Load, then Hydrate
 
 A Service or Module is *wired* and then *run*; it never runs itself. Executing its
@@ -50,7 +52,7 @@ a symlink is **never** dereferenced. A symlink survives packaging as a symlink
 only after assembly resolves its real target and proves that target stays inside
 the bundle; a link that escapes the bundle or dangles is a hard error naming the
 link. Runtime files enter the bundle only by tracing the entry the author
-declared — never by discovering one. See
+declared — never by discovering one. The author of a template Service in `config()` writes its `install`, `build` and `start` commands, and all three are required; the deploy runs them word for word and never works out an install, a build or a start of its own. See
 [ADR-0005](../90-decisions/ADR-0005-users-build-the-framework-assembles.md) and
 [ADR-0047](../90-decisions/ADR-0047-compute-assembly-preserves-safe-runtime-topology.md);
 every guessing/laundering violation has produced a real deploy failure. Do not

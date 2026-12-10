@@ -13,6 +13,7 @@ import type { ManagementApiClient } from '@internal/lowering';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type } from 'arktype';
 import { PrismaCloudContainer } from '../container.ts';
+import { config, service } from '../control/config.ts';
 import { compute } from '../exports/index.ts';
 import { generatedParam } from '../param.ts';
 import { variable } from '../platform-variable.ts';
@@ -286,6 +287,7 @@ describe('the deploy check reads which variables exist and sets none', () => {
 
     expect(state.gets).toEqual([
       { projectId: 'proj', class: 'production', key: 'STRIPE_SECRET_KEY' },
+      { projectId: 'proj', class: 'production', key: 'COMPOSER__OWNS_STRIPE_SECRET_KEY' },
     ]);
   });
 
@@ -477,7 +479,7 @@ describe('the deploy check reads which variables exist and sets none', () => {
 
     await preflightWith({ graph: requiredSecretGraph(), ...production }, { client });
 
-    expect(call).toBe(2);
+    expect(queries.filter((query) => query['key'] === 'STRIPE_SECRET_KEY')).toHaveLength(2);
     expect(queries[1]?.['cursor']).toBe('c1');
   });
 
@@ -756,7 +758,7 @@ describe('the deploy check reads which variables exist and sets none', () => {
         { client: fakeClient(state) },
       );
 
-      expect(state.gets).toHaveLength(2);
+      expect(state.gets.filter((get) => get['key'] === 'STRIPE_SECRET_KEY')).toHaveLength(2);
     });
 
     test('a non-advancing cursor fails as broken pagination instead of looping', async () => {
@@ -1269,5 +1271,104 @@ describe("preflight identifies Composer on the caller's client", () => {
         'x-prisma-client-version': expect.stringMatching(/^\d+\.\d+\.\d+/),
       });
     }
+  });
+});
+
+describe('runPreflight — a URL variable a template Service writes', () => {
+  const shopGraph = () => {
+    const { app: root } = config('shop', {
+      api: service({ install: 'npm ci', build: 'npm run build', start: 'node server.js' }),
+    });
+    if (root === undefined) throw new Error('config() returned no app');
+    return Load(root);
+  };
+  const row = (key: string, branchId: string | null = null): Row => ({
+    projectId: 'proj',
+    class: branchId === null ? 'production' : 'preview',
+    key,
+    branchId,
+  });
+  let state: FakeState;
+
+  beforeEach(() => {
+    state = { gets: [], posts: [], rows: [] };
+  });
+
+  test("stops the deploy before any change when the user's own API_URL exists", async () => {
+    state.rows = [row('API_URL')];
+
+    const error = await preflightWith(
+      { graph: shopGraph(), ...production },
+      { client: fakeClient(state) },
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).toContain(
+      'Deploy failed before any resource was created, changed or deleted.',
+    );
+    expect(String(error)).toContain('API_URL: the service "shop.api" writes its URL there.');
+    expect(String(error)).toContain(
+      "prisma project env delete 'API_URL' --project 'proj' --role production",
+    );
+    expect(state.posts).toEqual([]);
+  });
+
+  test('names both scopes for a preview environment', async () => {
+    state.rows = [row('API_URL', 'br-1')];
+
+    const error = await preflightWith(
+      { graph: shopGraph(), ...preview },
+      { client: fakeClient(state) },
+    ).catch((e: unknown) => e);
+
+    expect(String(error)).toContain(
+      "prisma project env delete 'API_URL' --project 'proj' --role preview",
+    );
+    expect(String(error)).toContain(
+      "prisma project env delete 'API_URL' --project 'proj' --branch 'pr-1'",
+    );
+  });
+
+  test('passes when Composer wrote API_URL: its marker row is beside it', async () => {
+    state.rows = [row('API_URL'), row('COMPOSER__OWNS_API_URL')];
+
+    await preflightWith({ graph: shopGraph(), ...production }, { client: fakeClient(state) });
+  });
+
+  test('passes on a first deploy, with no API_URL yet', async () => {
+    await preflightWith({ graph: shopGraph(), ...production }, { client: fakeClient(state) });
+  });
+
+  const codeGraph = () =>
+    Load(
+      appRoot('shop', ({ provision }) => {
+        const apiUrl = provision(variable({ name: 'API_URL' }));
+        provision(compute({ name: 'web', deps: {}, input: anySchema, build }), {
+          input: { apiUrl },
+        });
+      }),
+    );
+
+  test('after moving to code, stops a deploy that reads API_URL while Composer still owns it', async () => {
+    state.rows = [row('API_URL'), row('COMPOSER__OWNS_API_URL')];
+
+    const error = await preflightWith(
+      { graph: codeGraph(), ...production },
+      { client: fakeClient(state) },
+    ).catch((e: unknown) => e);
+
+    expect(String(error)).toContain(
+      'This app reads API_URL as a platform variable, but Composer wrote that variable for a template Service that this app no longer has',
+    );
+    expect(String(error)).toContain(
+      "prisma project env delete 'COMPOSER__OWNS_API_URL' --project 'proj' --role production",
+    );
+    expect(state.posts).toEqual([]);
+  });
+
+  test("after moving to code, passes once API_URL is the user's own", async () => {
+    state.rows = [row('API_URL')];
+
+    await preflightWith({ graph: codeGraph(), ...production }, { client: fakeClient(state) });
   });
 });

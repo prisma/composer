@@ -4,7 +4,8 @@ Superseded in part by [ADR-0047](ADR-0047-compute-assembly-preserves-safe-runtim
 
 ## Decision
 
-The framework never initiates or configures a user's build. The contract is:
+The framework never initiates or configures a user's build, except the commands
+an author writes for a template Service (below). The contract is:
 built output exists before `prisma-composer deploy` runs, produced by the user's
 own tooling. Downstream of that boundary, the deploy artifact is the
 framework's to manufacture however it likes: per-adapter-kind **assembly**
@@ -48,6 +49,23 @@ Everything lands in a deploy-owned working dir keyed by the node's **graph
 address** (`.prisma-composer/artifacts/<address>/`), never inside `node_modules`
 or the user's build output: the user's tree under `bundle/`, the wrapper at the
 root.
+
+**A build the author wrote out.** A template Service, declared with
+`service({ install, build, start })` in `config()` (from
+`@prisma/composer-prisma-cloud/control`), is built by the deploy. Its `commands`
+build adapter hands the three commands to the Compute SDK's `buildService`,
+which runs `install`, then `build`, in the Service folder, and writes a build
+output whose launcher runs `start`. All three are required and run word for
+word, so neither the framework nor the Compute SDK ever chooses an install, a
+build or a start; a Service with nothing to install still writes a command,
+such as `bun install`. Assembly treats that output as it treats
+`node({ dir, entry })`'s built directory and copies it into deploy-owned
+staging. Under `prisma dev`, the adapter's `serve` runs `build`, and the dev
+server is `start`. The Service folder (`dir`) is relative to `prisma.config.ts`
+([ADR-0004](ADR-0004-paths-resolve-relative-to-the-authoring-file.md)); build
+adapters receive it as `configDirectory`. Such a Service reads its peers' URLs
+from environment variables
+([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)).
 
 ## Reasoning
 
@@ -101,9 +119,9 @@ declared location fails loudly — an error naming the resolved path and saying
 
 ## Consequences
 
-- `prisma-composer deploy` has no build invocation: no build-command convention, no
-  skip flags, no build-script discovery. That machinery only becomes a
-  question if a separate build command ever exists.
+- `prisma-composer deploy` runs no build except a template Service's own
+  commands: no build-command convention, no skip flags, no build-script
+  discovery. Apps that build their own output deploy as before.
 - Missing outputs are detected; *stale* ones are not. Deploying a forgotten
   old build is possible; freshness checking would be an additive layer on the
   same contract.
@@ -115,7 +133,9 @@ declared location fails loudly — an error naming the resolved path and saying
   it fails only when a link's resolved target lands outside the bundle or is
   missing.)*
 - Deploy never writes into `node_modules` or the user's build output; staging is
-  deploy-owned, keyed by graph address.
+  deploy-owned, keyed by graph address. The one exception is a template
+  Service's build, which writes into its own folder: the Compute SDK's `.prisma/`
+  and whatever the author's `build` writes.
 - The wrapper bundle resolves the user's own dependencies (the service module
   imports their client factories), so assembly's bundler invocation resolves
   from the authoring module's directory — an internal burden accepted to keep
@@ -126,8 +146,11 @@ declared location fails loudly — an error naming the resolved path and saying
 - **The framework invokes the user's build** (e.g. running the package's
   `build` script by convention, with an override) — rejected: consuming
   outputs is strictly simpler, and monorepo tools already own orchestration,
-  ordering, and caching. Nothing in the contract prevents adding an opt-in
-  invocation later; the boundary would not move.
+  ordering, and caching. The commands an author writes for a template Service
+  are an opt-in invocation, not a convention, so the boundary does not move.
+- **Never run a build, even one the author wrote out** (this record's earlier
+  position) — rejected for template Services: the author chose the commands in
+  `prisma.config.ts`, and the deploy runs them word for word.
 - **The framework does *no* tree completion; the user's build produces a fully
   flat bundle and the adapter only wraps it** (a mid-design over-correction) —
   rejected: it pushes Next's documented `cp` into every app as a hand-maintained

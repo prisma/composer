@@ -27,9 +27,13 @@
  */
 import type { BuildAdapter } from '@internal/core';
 
-/** The node build adapter's descriptor. `dir` is the directory form's own extra path input (the built tree to copy verbatim), beyond the shared `{ extension, type, module, entry }`; absent, `entry` is the whole built runnable. */
+/** The node build adapter's descriptor. `dir` is the directory form's own extra path input (the built tree to copy verbatim); absent, `entry` is the whole built runnable. */
 export interface NodeBuildAdapter extends BuildAdapter {
   readonly type: 'node';
+  /** The authoring module's `import.meta.url`: the boot wrapper is built from it, and `entry` and `dir` resolve against `dirname(module)`. */
+  readonly module: string;
+  /** The app's built runnable, relative to `dirname(module)` (or inside `dir`). */
+  readonly entry: string;
   readonly dir?: string;
   /** Whether the build inlined its packages (`'bundled'`, the default) or left them for deploy to stage from `node_modules` (`'external'`). */
   readonly dependencies?: NodeDependencies;

@@ -24,6 +24,8 @@
     "@internal/bundle-paths": "workspace:0.42.0",
     "@internal/core": "workspace:0.42.0",
     "@internal/foundation": "workspace:0.42.0",
+    "@internal/node": "workspace:0.42.0",
+    "@prisma/compute-sdk": "0.47.0",
     "@prisma/management-api-sdk": "^1.101.0",
     "alchemy": "catalog:",
     "effect": "catalog:"

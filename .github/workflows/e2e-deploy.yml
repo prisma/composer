@@ -1,6 +1,6 @@
 name: E2E deploy
 
-# Deploys examples/storefront-auth and examples/orm-demo to real Prisma
+# Deploys examples/storefront-auth, orm-demo, bucket and services to real Prisma
 # Cloud, verifies each round trip, then destroys them. Requires repo secret
 # PRISMA_SERVICE_TOKEN and repo variable PRISMA_WORKSPACE_ID.
 
@@ -68,7 +68,7 @@ jobs:
           stack-name: orm-demo-ci-${{ github.run_id }}
           verify-command: bun scripts/e2e-verify.ts
           destroy-label: 'orm-demo '
-          sweep-prefixes: storefront-auth orm-demo hello canary bucket
+          sweep-prefixes: storefront-auth orm-demo hello canary bucket services
 
   deploy-bucket:
     name: Deploy, verify, destroy (bucket)
@@ -91,15 +91,41 @@ jobs:
           stack-name: bucket-ci-${{ github.run_id }}
           verify-command: bun scripts/e2e-verify.ts
           destroy-label: 'bucket '
-          sweep-prefixes: storefront-auth orm-demo hello canary bucket
+          sweep-prefixes: storefront-auth orm-demo hello canary bucket services
+
+  deploy-services:
+    name: Deploy, verify, destroy (services)
+    runs-on: ubuntu-latest
+    needs: deploy-bucket
+    # Two Service builds on deploy and again on destroy, plus a verify that polls for up to 3 minutes.
+    timeout-minutes: 10
+    # Secrets aren't available on forked-PR runs; skip rather than fail loudly.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      PRISMA_SERVICE_TOKEN: ${{ secrets.PRISMA_SERVICE_TOKEN }}
+      PRISMA_WORKSPACE_ID: ${{ vars.PRISMA_WORKSPACE_ID }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/deploy-verify-destroy
+        with:
+          working-directory: examples/services
+          build-filter: '@prisma/example-services...'
+          stack-name: services-ci-${{ github.run_id }}
+          verify-command: bun scripts/e2e-verify.ts
+          destroy-label: 'services '
+          sweep-prefixes: storefront-auth orm-demo hello canary bucket services
 
   cold-connect-canary:
     name: Cold-connect canary (FT-5226)
     runs-on: ubuntu-latest
-    # Runs after both deploys so it never holds a database concurrently with
-    # them (workspace DB-quota headroom). Fails when PPg no longer rejects a
-    # database's first connection — the signal to remove withConnectionRetry.
-    needs: deploy-bucket
+    # Runs after the deploys so it never holds a database concurrently with
+    # them (workspace DB-quota headroom), and so the cold-start canary's sweep
+    # after it never deletes the services project while that job runs. Fails
+    # when PPg no longer rejects a database's first connection — the signal to
+    # remove withConnectionRetry.
+    needs: [deploy-bucket, deploy-services]
     # Samples are spaced 60s apart so each one meets a genuinely cold database
     # (see SAMPLE_INTERVAL_MS in the script for why back-to-back sampling
     # produced a false bug-gone verdict). Most runs still finish in a couple of
@@ -160,7 +186,7 @@ jobs:
           stack-name: streams-canary-ci-${{ github.run_id }}
           verify-command: bun "${{ github.workspace }}/scripts/cold-start-canary.ts"
           destroy-label: 'streams-canary '
-          sweep-prefixes: storefront-auth orm-demo hello canary streams-canary bucket resolver
+          sweep-prefixes: storefront-auth orm-demo hello canary streams-canary bucket resolver services
 
   logical-id-resolution:
     name: Logical-id resolution

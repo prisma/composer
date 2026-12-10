@@ -50,6 +50,10 @@ export type { AssembleInput, Bundle } from '@internal/core/deploy';
 function isNodeBuild(descriptor: BuildAdapter): descriptor is NodeBuildAdapter {
   return (
     descriptor.type === 'node' &&
+    'module' in descriptor &&
+    typeof descriptor.module === 'string' &&
+    'entry' in descriptor &&
+    typeof descriptor.entry === 'string' &&
     (!('dir' in descriptor) || typeof descriptor.dir === 'string') &&
     (!('dependencies' in descriptor) ||
       descriptor.dependencies === 'bundled' ||

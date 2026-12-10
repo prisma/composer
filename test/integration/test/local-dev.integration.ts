@@ -162,11 +162,13 @@ async function assembleFixture(): Promise<Record<string, FixtureBundle>> {
     build: webService.build,
     address: WEB,
     cwd: fixtureDir,
+    configDirectory: fixtureDir,
   });
   const bkg = await buildDescriptor.assemble({
     build: bgService.build,
     address: BKG,
     cwd: fixtureDir,
+    configDirectory: fixtureDir,
   });
   return { [WEB]: web, [BKG]: bkg };
 }

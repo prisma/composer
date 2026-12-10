@@ -241,6 +241,7 @@ export async function runPipeline(
   let assembled: AssembledServices;
   try {
     assembled = await assembleServices(graph, config, cwd, deps.runAssembler, deps.onEvent, {
+      configDirectory: path.dirname(configSource.file),
       devServers: deps.devServers === true,
     });
   } catch (error) {
