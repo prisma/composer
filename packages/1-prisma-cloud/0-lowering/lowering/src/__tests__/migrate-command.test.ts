@@ -189,3 +189,31 @@ describe('a cancelled migrate command', () => {
     expect(fs.existsSync(path.join(cwd, 'started'))).toBe(false);
   });
 });
+
+describe('a migrate command whose update is never cancelled', () => {
+  test('succeeds when it exits with code 0', async () => {
+    const cwd = makeDir();
+
+    await runMigrateCommand({
+      address: 'shop.database',
+      command: 'touch started',
+      cwd,
+      connection,
+      signal: new AbortController().signal,
+    });
+
+    expect(fs.existsSync(path.join(cwd, 'started'))).toBe(true);
+  });
+
+  test('fails with its output when it exits with another code', async () => {
+    const run = runMigrateCommand({
+      address: 'shop.database',
+      command: 'echo "no such table" >&2; exit 3',
+      cwd: makeDir(),
+      connection,
+      signal: new AbortController().signal,
+    });
+
+    await expect(run).rejects.toThrow(/exited with code 3[\s\S]*no such table/);
+  });
+});
