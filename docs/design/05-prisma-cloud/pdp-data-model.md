@@ -81,7 +81,7 @@ This is the timing model Prisma Composer's graph must respect:
 
 | Moment | What happens | Source |
 | --- | --- | --- |
-| default DB provisioned | the platform **writes** `DATABASE_URL` and `DATABASE_URL_POOLED` as ordinary project-level production-class ConfigVariable **templates** (user-set values win) | `compute-config/wireDefaultDatabaseUrl.ts` |
+| default DB provisioned | nothing since December 2026; before, the Management API **wrote** `DATABASE_URL` and `DATABASE_URL_POOLED` as system-managed project-level production-class ConfigVariable **templates** (user-set values won), and older projects keep them | (removed) |
 | any time | ConfigVariable rows are created/updated/deleted via the environment-variables API — **rows only; no effect on any existing version** | `routes/v1/environment-variables.ts` |
 | **version create** | `materializeBranchEnvVars(app.branchId)` resolves the complete map — production branch → production templates; preview branch → preview templates merged with that branch's overrides (override wins) — decrypts it, and hands the **plain map to Foundry with the version**. The env is **frozen into the version** | `routes/v1/versions.ts` → `resolveDeployEnvVars.ts` → `compute-config/materializeBranchEnvVars.ts` |
 | version start | boots the version; **no env re-resolution** | `routes/v1/version-handlers.ts` |
@@ -101,7 +101,7 @@ Consequences Prisma Composer designs around:
    the deployment, so the change reaches the running service (see the
    change-propagation note in
    [alchemy-lowering.md](alchemy-lowering.md#the-lowering-graphs)).
-3. **`DATABASE_URL` is not a separate mechanism.** It is a platform-written template flowing through the same materialization as user variables — a convenience for hand-provisioned single services. The platform owns it (system-managed) and writes it only for a project's default database. Prisma Composer refuses to bind or manage the name and creates no default database (see [alchemy-lowering.md](alchemy-lowering.md#database_url-is-forbidden--and-left-to-the-platform)); every database URL a service consumes is an explicit, service-named variable.
+3. **`DATABASE_URL` is not a separate mechanism.** Where it exists it flows through the same materialization as user variables. The platform wrote it, system-managed, for a project's default database until December 2026; older projects keep it, and new ones do not get it. Prisma Composer refuses to bind or manage the name and creates no default database (see [alchemy-lowering.md](alchemy-lowering.md#database_url-is-forbidden--and-left-to-the-platform)); every database URL a service consumes is an explicit, service-named variable.
 4. **Branch + class is the platform's environments model** (production
    templates vs preview templates + per-branch overrides) — the substrate
    [an environment as a Branch](../10-domains/deploy-cli.md#environments-and-containers) is

@@ -64,24 +64,12 @@ interface FakeState {
   cursorRunaway?: boolean;
   /** When set, the listing reports hasMore but returns no nextCursor — more pages that cannot be fetched. */
   cursorMissing?: boolean;
-  /** The project's databases, as the database list returns them. */
-  databases?: { isDefault: boolean }[];
 }
 
 /** A stubbed Management API client — test file, exempt from the no-bare-cast rule. */
 const fakeClient = (state: FakeState): ManagementApiClient =>
   ({
-    GET: async (path: string, init: { params: { query: Record<string, string> } }) => {
-      if (path === '/v1/projects/{projectId}/databases') {
-        return {
-          data: {
-            data: state.databases ?? [],
-            pagination: { nextCursor: null, hasMore: false },
-          },
-          error: undefined,
-          response: new Response(null, { status: 200 }),
-        };
-      }
+    GET: async (_path: string, init: { params: { query: Record<string, string> } }) => {
       const q = init.params.query;
       state.gets.push(q);
       const rows = state.rows.filter(
@@ -1416,30 +1404,29 @@ describe("runPreflight — a template database's and bucket's variables", () => 
       ).catch((e: unknown) => e),
     );
 
-  test('stops the deploy before any change when the project has a default database, and offers no fix that loses it', async () => {
-    state.databases = [{ isDefault: false }, { isDefault: true }];
-
-    const error = await failure();
-
-    expect(error).toContain('Deploy failed before any resource was created, changed or deleted.');
-    expect(error).toContain('This project has a default database');
-    expect(error).not.toContain('prisma project env delete');
-    expect(state.posts).toEqual([]);
-  });
-
-  test('a variable the platform manages itself is refused the same way, never deleted', async () => {
+  test('stops the deploy when Prisma Cloud manages a variable this app writes, and names the key to change', async () => {
     state.rows = [row('DATABASE_URL', true)];
 
     const error = await failure();
 
-    expect(error).toContain('This project has a default database');
+    expect(error).toContain('Deploy failed before any resource was created, changed or deleted.');
+    expect(error).toContain(
+      'Prisma Cloud manages a variable in this project under a name this app writes',
+    );
+    expect(error).toContain('DATABASE_URL: Composer writes the url of "shop.database" there.');
+    expect(error).toContain('db: prismaPostgres()');
     expect(error).not.toContain('prisma project env delete');
+    expect(state.posts).toEqual([]);
   });
 
-  test('a project whose databases are none of them default deploys', async () => {
-    state.databases = [{ isDefault: false }];
+  test('a variable Prisma Cloud manages under a name the app does not write does not stop the deploy', async () => {
+    state.rows = [row('DATABASE_URL', true), row('DATABASE_URL_POOLED', true)];
+    const { app } = config('shop', {
+      api: service({ install: 'npm ci', build: 'npm run build', start: 'node server.js' }),
+    });
+    if (app === undefined) throw new Error('config() returned no app');
 
-    await preflightWith({ graph: shopGraph(), ...production }, { client: fakeClient(state) });
+    await preflightWith({ graph: Load(app), ...production }, { client: fakeClient(state) });
   });
 
   test("stops the deploy when DATABASE_URL holds a value Composer did not write, such as an older release's placeholder", async () => {

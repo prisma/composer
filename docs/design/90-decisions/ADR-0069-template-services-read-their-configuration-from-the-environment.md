@@ -39,7 +39,9 @@ The database is a `raw-postgres` node and the bucket an `s3` node at the entry's
 
 ### A project with a default database
 
-A project created in the Console or through the Management API has a default database (`isDefault` in the Management API's list of the project's databases), and the platform's own `DATABASE_URL` for it. A config cannot list that database yet. So the preflight of a template app, one with template variables, reads the project's databases and stops before any change when one is the default, and treats a system-managed row under a template variable name the same way. The message says why and offers no fix: deploying under a new app name, or deleting the platform's variables, would change the Services' URLs or leave the data behind. Apps written in code are not checked; they deploy into such projects as before and leave the platform's `DATABASE_URL` alone ([ADR-0048](ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md)).
+A project created in the Console or through the Management API has a default database. A config cannot list that database yet, so a template app deploys beside it and leaves it alone, as an app written in code does: the database has no `logicalId`, so it does not belong to the deploy. A `prismaPostgres()` entry creates a new database.
+
+The Management API used to write the platform's own `DATABASE_URL` and `DATABASE_URL_POOLED` for a default database, marked as managed by the system, and Composer's provider refuses to change such a row ([ADR-0048](ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md)). It no longer writes them, but older projects keep them. So the preflight stops before any change when a template variable's name is a system-managed row, which in practice means an entry keyed `database` in such a project. The message names the variable and says to use another key. A project's default database by itself stops no deploy.
 
 ### The migration command
 
@@ -61,7 +63,7 @@ An ORM 8 app can migrate with `prisma db migrate --to <ref> --db "$DATABASE_URL"
 
 - The framework writes the template variables (`<KEY>_URL` for Services, and the database and bucket variables) only for template apps, never for an app written in code.
 - A template database writes `DATABASE_URL` when its entry is keyed `database`. That is the one case where Composer writes that name (ADR-0048).
-- A template app does not deploy into a project with a default database.
+- A template app deploys into a project with a default database and leaves that database alone. It stops only when it would write a variable Prisma Cloud manages itself.
 - A database's migration sees `DATABASE_URL` whatever the entry's key, and only the Services that consume the database wait for it; every template Service consumes every template database.
 - Moving to code keeps every address and every migration; the variables stop being written and the next deploy deletes them, unless the code reads one as a platform variable, which the preflight refuses.
 - Composer refuses to write over a template variable it did not write, within the limits above.
