@@ -222,6 +222,7 @@ export async function convergeDevJob(
       unassembled: job.unassembled,
       containers,
       preflightPayloads: new Map(Object.entries(job.preflightPayloads)),
+      configDirectory: job.appDir,
       providers: app.entry.localTargetProviders(
         resolved,
         containers,

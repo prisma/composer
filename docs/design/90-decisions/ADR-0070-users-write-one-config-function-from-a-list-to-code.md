@@ -5,8 +5,10 @@
 The `deploy` section of `prisma.config.ts` is written with one function, `config(name, …)`, from `@prisma/composer-prisma-cloud/control`, at every stage of an app. The name and the function stay the same as the app grows. Only the second argument changes.
 
 ```ts
-// A list of Services: Composer runs the commands written here
+// A list of Services, databases and buckets: Composer runs the commands written here
 deploy: config('shop', {
+  database: prismaPostgres({ migrate: 'npx prisma db migrate --to production --db "$DATABASE_URL"' }),
+  uploads: bucket(),
   api: service({ install: 'npm ci', build: 'npm run build', start: 'node dist/server.js' }),
   web: service({ install: 'npm ci', build: 'npm run build', start: 'npm start' }),
 })
@@ -18,7 +20,7 @@ deploy: config('shop', ({ provision }) => {
 })
 ```
 
-Databases and buckets join the list in a later change.
+In a list, a value that differs per environment is a function on that value, not on the whole list: `migrate: ({ environment }) => resolve([environment.name], …)`. The function receives `environment` as an app body does ([ADR-0062](ADR-0062-environment-values-come-from-resolve-and-config-adapters.md)). So when the second argument of `config()` is a function, it is always the connected-Services form, which calls `provision()`.
 
 `config()` returns the whole `deploy` section. It supplies the Prisma Cloud extension and the hosted state store, and builds the root node with `appRoot()` ([ADR-0014](ADR-0014-one-authoring-primitive.md)). When it accepts a function, it takes an options object too, so a user can list an extension the defaults do not include, such as a third-party module's. `defineConfig()` with `appRoot()` or `entry` stays for apps that set every field themselves.
 

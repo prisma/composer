@@ -5,6 +5,8 @@ const DATABASE_URL_REASON =
 const SHELL_REASON =
   'under prisma dev the local target sets PATH and HOME from your shell, so a value on the platform would never be seen locally.';
 
+const DATABASE_NAMES: ReadonlySet<string> = new Set(['DATABASE_URL', 'DATABASE_URL_POOLED']);
+
 const RESERVED_NAMES: ReadonlyMap<string, string> = new Map([
   ['DATABASE_URL', DATABASE_URL_REASON],
   ['DATABASE_URL_POOLED', DATABASE_URL_REASON],
@@ -13,7 +15,13 @@ const RESERVED_NAMES: ReadonlyMap<string, string> = new Map([
   ['HOME', SHELL_REASON],
 ]);
 
-export function assertVariableName(name: string, factory: string, example: string): void {
+/** Checks that `name` can be a platform variable an app declares; with `mayBeDatabaseUrl`, also DATABASE_URL or DATABASE_URL_POOLED, which a template database writes (ADR-0069). */
+export function assertVariableName(
+  name: string,
+  factory: string,
+  example: string,
+  { mayBeDatabaseUrl = false }: { readonly mayBeDatabaseUrl?: boolean } = {},
+): void {
   if (typeof name !== 'string' || name.length === 0) {
     throw new Error(
       `${factory}() requires a non-empty platform variable name, for example ${example}.`,
@@ -29,6 +37,7 @@ export function assertVariableName(name: string, factory: string, example: strin
       `${factory} name "${name}" is reserved: names starting with COMPOSER_ are Composer's own variables on the platform.`,
     );
   }
+  if (mayBeDatabaseUrl && DATABASE_NAMES.has(name)) return;
   const reason = RESERVED_NAMES.get(name);
   if (reason !== undefined) {
     throw new Error(`${factory} name "${name}" is reserved: ${reason}`);

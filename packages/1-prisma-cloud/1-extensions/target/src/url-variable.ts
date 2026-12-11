@@ -47,9 +47,3 @@ export function urlVariables(graph: Graph): readonly UrlVariable[] {
     return [{ address: id, name, service: publishedServiceAddress(id, service) }];
   });
 }
-
-/**
- * The row that marks the variable `name` as written by Composer. The double underscore keeps it
- * apart from every key `composerKey` derives, whose segments never start with one.
- */
-export const urlVariableMarkerKey = (name: string): string => `COMPOSER__OWNS_${name}`;

@@ -1,14 +1,28 @@
-/**
- * Two Services written as commands, with no root module and no build step of the app's own.
- * `prisma deploy` runs each Service's `install` and `build` in its folder and Compute runs its `start`.
- * Each Service reads both URLs from `API_URL` and `WEB_URL`.
- */
+/** Two Services, a database migrated by Prisma ORM 8, a bucket and a declared variable, deployed with no build step of the app's own. */
 
-import { config, service } from '@prisma/composer-prisma-cloud/control';
+import { resolve } from '@prisma/composer';
+import {
+  bucket,
+  config,
+  prismaPostgres,
+  service,
+  variable,
+} from '@prisma/composer-prisma-cloud/control';
+import { defineConfig as orm, postgres17, postgresDriver } from '@prisma/orm-postgres/config';
 import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
   deploy: config('services', {
+    database: prismaPostgres({
+      migrate: ({ environment }) =>
+        resolve(
+          [environment.name],
+          ([name]) =>
+            `bunx prisma db migrate --to ${name === 'dev' ? '@contract' : name === 'production' ? 'production' : 'preview'} --db "$DATABASE_URL"`,
+        ),
+    }),
+    uploads: bucket(),
+    greeting: variable({ name: 'GREETING' }),
     api: service({
       dir: './api',
       install: 'bun install',
@@ -21,5 +35,11 @@ export default definePrismaConfig({
       build: 'bun build src/server.ts --target=node --outdir dist',
       start: 'node dist/server.js',
     }),
+  }),
+  orm: orm({
+    contract: {
+      path: './contract.prisma',
+      requiredCapabilities: [...postgres17, ...postgresDriver],
+    },
   }),
 });

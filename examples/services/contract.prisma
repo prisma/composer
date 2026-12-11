@@ -1,0 +1,11 @@
+// use prisma-8
+//
+// The api's data contract. Each request to the api records one Visit.
+// Regenerate contract.json and contract.d.ts: prisma contract emit
+
+model Visit {
+  id String @id @onCreate(uuid(4))
+  at DateTime @default(now())
+
+  @@map("visits")
+}

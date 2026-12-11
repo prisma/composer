@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { appRoot, Load } from '@internal/core';
+import { appRoot, Load, resolve } from '@internal/core';
 import { composeApplicationTopology } from '@internal/lowering/builds';
-import { config, service } from '../control/config.ts';
-import { compute } from '../exports/index.ts';
+import { bucket, config, prismaPostgres, service, variable } from '../control/config.ts';
+import { bucket as codeBucket, compute, rawPostgres } from '../exports/index.ts';
+import { templateVariables, writesTemplateVariables } from '../template-variables.ts';
 import { isUrlVariableNode, urlVariables } from '../url-variable.ts';
 
 const commands = { install: 'npm ci', build: 'npm run build', start: 'node server.js' };
@@ -72,6 +73,154 @@ describe('service()', () => {
 
   test('refuses a port outside 1 to 65535', () => {
     expect(() => service({ ...commands, port: 70000 })).toThrow(/whole number from 1 to 65535/);
+  });
+});
+
+describe('config() databases and buckets', () => {
+  const app = () =>
+    loadApp(
+      config('shop', {
+        database: prismaPostgres(),
+        uploads: bucket(),
+        api: service({ ...commands, dir: 'api' }),
+      }),
+    );
+
+  test("gives every Service each database's and bucket's details, under the entry's name", () => {
+    expect(
+      templateVariables(app()).map(({ name, source, output }) => [name, source, output]),
+    ).toEqual([
+      ['API_URL', 'shop.api', 'endpoint-url'],
+      ['DATABASE_URL', 'shop.database', 'url'],
+      ['DATABASE_URL_POOLED', 'shop.database', 'pooledUrl'],
+      ['UPLOADS_ENDPOINT', 'shop.uploads', 'url'],
+      ['UPLOADS_BUCKET', 'shop.uploads', 'bucket'],
+      ['UPLOADS_ACCESS_KEY_ID', 'shop.uploads', 'accessKeyId'],
+      ['UPLOADS_SECRET_ACCESS_KEY', 'shop.uploads', 'secretAccessKey'],
+    ]);
+  });
+
+  test('a template database and bucket are the nodes the same app writes in code', () => {
+    const code = Load(
+      appRoot('shop', ({ provision }) => {
+        provision(rawPostgres({ name: 'database' }), { id: 'database' });
+        provision(codeBucket({ name: 'uploads' }), { id: 'uploads' });
+      }),
+    );
+    const resources = (graph: ReturnType<typeof Load>) =>
+      graph.nodes.flatMap(({ id, node }) =>
+        node.kind === 'resource' && !writesTemplateVariables(node) ? [[id, node.type]] : [],
+      );
+
+    expect(resources(app())).toEqual(resources(code));
+  });
+
+  test("keeps the database's migrate command and folder in its props, as rawPostgres() does in code", () => {
+    const graph = loadApp(
+      config('shop', {
+        database: prismaPostgres({ migrate: 'prisma db migrate --to production', dir: './api' }),
+        api: service(commands),
+      }),
+    );
+    const database = graph.nodes.find(({ id }) => id === 'shop.database')?.node;
+
+    expect(database?.kind === 'resource' ? database.props : undefined).toEqual({
+      migrate: 'prisma db migrate --to production',
+      dir: './api',
+    });
+  });
+
+  test('resolves a migrate command computed per environment by a function', () => {
+    const section = config('shop', {
+      database: prismaPostgres({
+        migrate: ({ environment }) =>
+          resolve([environment.name], ([name]) =>
+            name === 'dev' ? 'migrate --to @contract' : `migrate --to ${name}`,
+          ),
+      }),
+      api: service(commands),
+    });
+    const migrateIn = (environment: string) => {
+      if (section.app === undefined) throw new Error('config() returned no app');
+      const database = Load(section.app, { environment: { name: environment } }).nodes.find(
+        ({ id }) => id === 'shop.database',
+      )?.node;
+      return database?.kind === 'resource' ? database.props['migrate'] : undefined;
+    };
+
+    expect(migrateIn('production')).toBe('migrate --to production');
+    expect(migrateIn('dev')).toBe('migrate --to @contract');
+  });
+
+  test('refuses an empty migrate command, and a folder with no command', () => {
+    expect(() => prismaPostgres({ migrate: ' ' })).toThrow(/`migrate` must be the command/);
+    expect(() => prismaPostgres({ dir: './api' })).toThrow(/there is no `migrate`/);
+  });
+
+  test("an entry's id is its resource's address; its key still names the variables", () => {
+    const graph = loadApp(
+      config('shop', {
+        orders: prismaPostgres({ id: 'database' }),
+        files: bucket({ id: 'uploads' }),
+        api: service(commands),
+      }),
+    );
+
+    expect(
+      templateVariables(graph)
+        .filter(({ output }) => output !== 'endpoint-url')
+        .map(({ name, source }) => [name, source]),
+    ).toEqual([
+      ['ORDERS_URL', 'shop.database'],
+      ['ORDERS_URL_POOLED', 'shop.database'],
+      ['FILES_ENDPOINT', 'shop.uploads'],
+      ['FILES_BUCKET', 'shop.uploads'],
+      ['FILES_ACCESS_KEY_ID', 'shop.uploads'],
+      ['FILES_SECRET_ACCESS_KEY', 'shop.uploads'],
+    ]);
+  });
+
+  test('renaming a resource entry that keeps its id keeps the resource', () => {
+    const resources = (section: ReturnType<typeof config>) =>
+      loadApp(section).nodes.flatMap(({ id, node }) =>
+        node.kind === 'resource' && !writesTemplateVariables(node) ? [id] : [],
+      );
+
+    expect(
+      resources(
+        config('shop', {
+          orders: prismaPostgres({ id: 'database' }),
+          api: service(commands),
+        }),
+      ),
+    ).toEqual(resources(config('shop', { database: prismaPostgres(), api: service(commands) })));
+  });
+
+  test('refuses an id that cannot be a provision id, and an option it does not have', () => {
+    expect(() => bucket({ id: 'up-loads' })).toThrow(/bucket\(\) `id` "up-loads" can't be used/);
+    expect(() => prismaPostgres({ name: 'x' } as never)).toThrow(
+      /prismaPostgres\(\) has no option `name`/,
+    );
+  });
+
+  test('refuses an entry that would write a variable another entry writes', () => {
+    expect(() =>
+      config('shop', { database: prismaPostgres(), databaseVariables: service(commands) }),
+    ).toThrow(
+      /the Service of entry "databaseVariables" and the node that writes the variables of entry "database" would both have the provision id "databaseVariables"/,
+    );
+  });
+
+  test('still refuses a Service whose URL would be DATABASE_URL', () => {
+    expect(() => config('shop', { database: service(commands) })).toThrow(
+      /"DATABASE_URL" is reserved/,
+    );
+  });
+
+  test('refuses an app with only databases and buckets', () => {
+    expect(() => config('shop', { database: prismaPostgres() })).toThrow(
+      /needs at least one Service/,
+    );
   });
 });
 
@@ -190,16 +339,16 @@ describe('config()', () => {
 
   test('refuses two entries that would write the same URL variable', () => {
     expect(() => config('shop', { api: service(commands), Api: service(commands) })).toThrow(
-      /entries "api" and "Api" would both write their URL to API_URL/,
+      /entries "api" and "Api" would both write API_URL/,
     );
   });
 
   test('refuses an entry name that cannot be a provision id, or that starts with a digit', () => {
     expect(() => config('shop', { 'api-v2': service(commands) })).toThrow(
-      /the entry name "api-v2" can't be used\. An entry name takes only letters and digits, because it is the Service's provision id unless the entry sets `id`/,
+      /the entry name "api-v2" can't be used\. An entry name takes only letters and digits, because it is a provision id unless the entry sets `id`/,
     );
     expect(() => config('shop', { '2api': service(commands) })).toThrow(
-      /the entry name "2api" can't be used.*its URL variable \(API_URL for api\) must/,
+      /the entry name "2api" can't be used.*its variables \(API_URL for api\) must/,
     );
   });
 
@@ -217,13 +366,77 @@ describe('config()', () => {
     );
   });
 
-  test('refuses an entry that is not a service()', () => {
-    expect(() => config('shop', { api: commands as never })).toThrow(
-      /entry "api" is not a Service/,
+  test('refuses an entry that is not a service(), prismaPostgres() or bucket()', () => {
+    expect(() => config('shop', { web: service(commands), api: commands as never })).toThrow(
+      /entry "api" is not a template entry/,
     );
+  });
+
+  test('refuses the bucket() written in code, and names the import of the template entry', () => {
+    expect(() =>
+      config('shop', {
+        web: service(commands),
+        uploads: codeBucket({ name: 'uploads' }) as never,
+      }),
+    ).toThrow(/imported from @prisma\/composer-prisma-cloud\/control/);
   });
 
   test('refuses an app with no Services', () => {
     expect(() => config('shop', {})).toThrow(/needs at least one Service/);
+  });
+});
+
+describe('config() variables', () => {
+  const app = () =>
+    loadApp(
+      config('shop', {
+        stripe: variable.secret({ name: 'STRIPE_KEY' }),
+        from: variable({ name: 'EMAIL_FROM' }),
+        api: service(commands),
+        web: service(commands),
+      }),
+    );
+
+  test('every template Service reads every declared variable, so the deploy treats them as it treats any read', () => {
+    expect(
+      app()
+        .valueReads.map(({ reader, resource }) => [reader, resource])
+        .sort(),
+    ).toEqual([
+      ['shop.api', 'shop.from'],
+      ['shop.api', 'shop.stripe'],
+      ['shop.web', 'shop.from'],
+      ['shop.web', 'shop.stripe'],
+    ]);
+  });
+
+  test("a template Service's input requires every declared variable", async () => {
+    const api = app().nodes.find(({ id }) => id === 'shop.api')?.node;
+    const schema = api?.kind === 'service' ? api.inputSchema : undefined;
+    if (schema === undefined) throw new Error('the template Service has no input schema');
+
+    expect(await schema['~standard'].validate({ STRIPE_KEY: 'x', EMAIL_FROM: 'y' })).toEqual({
+      value: { STRIPE_KEY: 'x', EMAIL_FROM: 'y' },
+    });
+    expect(await schema['~standard'].validate({ EMAIL_FROM: 'y' })).toEqual({
+      issues: [{ message: 'STRIPE_KEY must be present', path: ['STRIPE_KEY'] }],
+    });
+  });
+
+  test('a Service of an app with no variables has no input, as in code', () => {
+    const api = loadApp(config('shop', { api: service(commands) })).nodes.find(
+      ({ id }) => id === 'shop.api',
+    )?.node;
+
+    expect(api?.kind === 'service' ? api.inputSchema : 'not a service').toBeUndefined();
+  });
+
+  test("refuses a variable whose name an entry's own variables use", () => {
+    expect(() =>
+      config('shop', {
+        api: service(commands),
+        apiUrl2: variable({ name: 'API_URL' }),
+      }),
+    ).toThrow(/entries "api" and "apiUrl2" would both write API_URL/);
   });
 });

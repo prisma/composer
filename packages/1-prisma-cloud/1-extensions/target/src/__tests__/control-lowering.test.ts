@@ -2,6 +2,7 @@ import { afterAll, describe, expect, mock, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as RealAlchemyPrisma from '@alchemy.run/prisma';
 import type { Contract } from '@internal/core';
 import type { ContainerInstance, NodeDescriptor } from '@internal/core/config';
@@ -40,9 +41,11 @@ import {
   type ResolvedCloudOptions,
 } from '../descriptors/shared.ts';
 import * as RealGeneratedParam from '../generated-param-resource.ts';
+import * as RealMigrateCommand from '../migrate-command-resource.ts';
 import * as RealOrmMigration from '../orm-migration-resource.ts';
 import * as RealPgWarm from '../pg-warm-resource.ts';
 import * as RealS3Credentials from '../s3-credentials-resource.ts';
+import { resourceVariables } from '../template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
 import { scopedFakes } from './scoped-fakes.ts';
 
@@ -67,9 +70,10 @@ const recorded: {
   customDomain: Array<[string, unknown]>;
   generated: Array<[string, unknown]>;
   pnMigrate: Array<[string, unknown]>;
+  migration: Array<[string, unknown]>;
   adoptPolicy: Array<[string, boolean | undefined]>;
   renamePolicy: Array<[string, readonly FormerId[] | undefined]>;
-  appAfter: Array<[unknown, readonly unknown[]]>;
+  appAfter: Array<[unknown, readonly unknown[], readonly unknown[]]>;
 } = {
   envVar: [],
   envVarProps: [],
@@ -86,10 +90,15 @@ const recorded: {
   customDomain: [],
   generated: [],
   pnMigrate: [],
+  migration: [],
   adoptPolicy: [],
   renamePolicy: [],
   appAfter: [],
 };
+
+/** The local emulator's Connection has no pooler; a test sets this to false to lower against one like it. */
+let connectionsHavePooler = true;
+const handedOverConnections: Array<[string, unknown]> = [];
 
 mock.module('alchemy/Output', () => ({
   ...RealOutput,
@@ -212,6 +221,9 @@ mock.module('@alchemy.run/prisma', () => ({
       Effect.succeed({
         connectionId: `${id}#cloud-id`,
         directConnectionString: Redacted.make(`postgres://${id}`),
+        pooledConnectionString: connectionsHavePooler
+          ? Redacted.make(`postgres://pooled.${id}`)
+          : undefined,
       }),
     );
   },
@@ -233,7 +245,7 @@ mock.module('@internal/lowering', () => ({
     return recordingRenamePolicy(`ServiceKey ${id}`, Effect.succeed({ value: `key-for-${id}` }));
   },
   appAfter: (...args: Parameters<typeof RealPrismaAlchemy.appAfter>) => {
-    recorded.appAfter.push([args[0], args[1]]);
+    recorded.appAfter.push([args[0], args[1], args[2] ?? []]);
     return realAppAfter(...args);
   },
   packageComputeArtifact: (opts: { id: string }) => {
@@ -311,6 +323,20 @@ mock.module('../orm-migration-resource.ts', () => ({
   OrmMigrationProvider: () => ({ stub: 'pn-migration-provider' }),
 }));
 
+// A real Alchemy Resource (needs the Stack service); stubbed so the lowering runs purely.
+mock.module('../migrate-command-resource.ts', () => ({
+  ...RealMigrateCommand,
+  MigrateCommand: (id: string, props: unknown) => {
+    recorded.migration.push([id, props]);
+    return Effect.succeed({ migrated: id });
+  },
+  MigrateCommandProvider: () => ({ stub: 'migrate-command-provider' }),
+  handOverConnection: (id: string, connection: unknown) => {
+    handedOverConnections.push([id, connection]);
+    return id;
+  },
+}));
+
 // The emulators hook, with no daemons and no record: it only reports the key it gives each node.
 const fake = scopedFakes();
 const ensuredNodes: Array<{ address: string; kind: string }> = [];
@@ -347,6 +373,7 @@ const {
 const { appRoot, dependency, Load, module, provisionNeed, resolve, string } = await import(
   '@internal/core'
 );
+const { rawPostgresNode } = await import('../raw-postgres.ts');
 const { rawHttpContract } = await import('@internal/http');
 const { composeApplicationTopology } = await import('@internal/lowering/builds');
 const { lowering } = await import('@internal/core/deploy');
@@ -710,6 +737,27 @@ describe("prismaCloud().nodes['raw-postgres'] — the resource descriptor", () =
     expect(recorded.db.slice(before)).toEqual([
       ['shop.data4', { project: 'local', name: 'shop.data4', region: 'inherit' }],
     ]);
+  });
+
+  test('refuses a migrate command that resolved to blank text', async () => {
+    const target = prismaCloud({ workspaceId: 'ws_1' });
+    const ctx = {
+      id: 'shop.data5',
+      address: 'shop.data5',
+      graph: { root: { id: 'shop' } },
+      node: { kind: 'resource', props: { migrate: '  ' } },
+      application: {
+        projectId: 'shop-project#cloud-id',
+        branchId: undefined,
+        defaultBranchId: 'br_default',
+        branchless: false,
+      },
+      opts: {},
+    } as unknown as LowerContext;
+
+    expect(() => run<Outputs>(resourceDescriptorOf(target, 'raw-postgres')(ctx))).toThrow(
+      /shop\.data5: its migrate command resolved to blank text/,
+    );
   });
 });
 
@@ -3696,12 +3744,12 @@ describe('local dev: the emulators hook keys each node by its main resource ID',
 });
 
 afterAll(() => {
-  // Every resource declared anywhere in this file named exactly one former ID, except a
-  // template Service's URL rows, which no earlier release wrote.
-  const urlRows = /^EnvironmentVariable \S+\.env\.(API_URL|COMPOSER__OWNS_API_URL)$/;
+  // Every resource declared anywhere in this file named exactly one former ID, except the
+  // template variables' rows, which no earlier release wrote.
+  const templateRows = /^EnvironmentVariable \S+\.env\.(COMPOSER__OWNS_\w+|(?!COMPOSER_)\w+)$/;
   expect(
     recorded.renamePolicy.filter(
-      ([resource, former]) => former?.length !== 1 && !urlRows.test(resource),
+      ([resource, former]) => former?.length !== 1 && !templateRows.test(resource),
     ),
   ).toEqual([]);
   const declared = recorded.adoptPolicy.filter(([resource]) => !resource.startsWith('Connection '));
@@ -3717,7 +3765,19 @@ afterAll(() => {
     new Set(
       variables.filter((resource) => !/^EnvironmentVariable \S+\.env\.COMPOSER_/.test(resource)),
     ),
-  ).toEqual(new Set(['EnvironmentVariable shop.apiUrl.env.API_URL']));
+  ).toEqual(
+    new Set(
+      [
+        'apiUrl.env.API_URL',
+        'databaseVariables.env.DATABASE_URL',
+        'databaseVariables.env.DATABASE_URL_POOLED',
+        'uploadsVariables.env.UPLOADS_ENDPOINT',
+        'uploadsVariables.env.UPLOADS_BUCKET',
+        'uploadsVariables.env.UPLOADS_ACCESS_KEY_ID',
+        'uploadsVariables.env.UPLOADS_SECRET_ACCESS_KEY',
+      ].map((id) => `EnvironmentVariable shop.${id}`),
+    ),
+  );
   expect(declared.filter(([, adopt]) => adopt !== true)).toEqual([]);
 });
 
@@ -4310,6 +4370,7 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL in a 
       [
         'web#cloud-id',
         [{ environmentVariableId: 'shop.apiUrl.env.API_URL#cloud-id', key: 'API_URL' }],
+        [],
       ],
     ]);
   });
@@ -4326,5 +4387,363 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL in a 
       'shop.apiUrl.env.COMPOSER__OWNS_API_URL',
       'shop.apiUrl.env.API_URL',
     ]);
+  });
+});
+
+describe("prismaCloud().nodes['resource-variables'] — a template database's or bucket's details in project variables", () => {
+  const application = () => ({
+    projectId: 'shop-project#cloud-id',
+    branchId: undefined,
+    defaultBranchId: 'main#cloud-id',
+    branchless: false,
+  });
+  const graph = {
+    root: { id: 'shop' },
+    nodes: [
+      { id: 'shop.database', node: rawPostgres({ name: 'database' }) },
+      {
+        id: 'shop.databaseVariables',
+        node: resourceVariables({
+          id: 'databaseVariables',
+          resource: 'database',
+          variables: { DATABASE_URL: 'url', DATABASE_URL_POOLED: 'pooledUrl' },
+        }),
+      },
+      { id: 'shop.uploads', node: bucket({ name: 'uploads' }) },
+      {
+        id: 'shop.uploadsVariables',
+        node: resourceVariables({
+          id: 'uploadsVariables',
+          resource: 'uploads',
+          variables: {
+            UPLOADS_ENDPOINT: 'url',
+            UPLOADS_BUCKET: 'bucket',
+            UPLOADS_ACCESS_KEY_ID: 'accessKeyId',
+            UPLOADS_SECRET_ACCESS_KEY: 'secretAccessKey',
+          },
+        }),
+      },
+    ],
+    edges: [],
+  };
+  const ctxAt = (address: string, handle: unknown) =>
+    ({
+      id: address,
+      address,
+      node: graph.nodes.find((entry) => entry.id === address)?.node,
+      graph,
+      application: handle,
+      services: new Map(),
+      opts: {},
+    }) as unknown as LowerContext;
+
+  test('writes each variable after its marker, from the database and bucket of its entry', () => {
+    const before = recorded.envVar.length;
+
+    run<LoweredResult>(
+      resourceDescriptorOf(
+        prismaCloud(),
+        'resource-variables',
+      )(ctxAt('shop.databaseVariables', application())),
+    );
+
+    expect(
+      recorded.envVar.slice(before).map(([id, props]) => [id, (props as { value: unknown }).value]),
+    ).toEqual([
+      ['shop.databaseVariables.env.COMPOSER__OWNS_DATABASE_URL', 'shop.database'],
+      ['shop.databaseVariables.env.DATABASE_URL', 'postgres://shop.database.connection'],
+      ['shop.databaseVariables.env.COMPOSER__OWNS_DATABASE_URL_POOLED', 'shop.database'],
+      [
+        'shop.databaseVariables.env.DATABASE_URL_POOLED',
+        'postgres://pooled.shop.database.connection',
+      ],
+      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_ENDPOINT', 'shop.uploads'],
+      ['shop.uploadsVariables.env.UPLOADS_ENDPOINT', 'https://t3.storage.dev'],
+      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_BUCKET', 'shop.uploads'],
+      ['shop.uploadsVariables.env.UPLOADS_BUCKET', 'user-bucket-stub'],
+      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_ACCESS_KEY_ID', 'shop.uploads'],
+      ['shop.uploadsVariables.env.UPLOADS_ACCESS_KEY_ID', 'AKIA-BUCKET-STUB'],
+      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_SECRET_ACCESS_KEY', 'shop.uploads'],
+      ['shop.uploadsVariables.env.UPLOADS_SECRET_ACCESS_KEY', 'bucket-secret-stub'],
+    ]);
+  });
+
+  test('the database and bucket are declared once, whether their own nodes or the variables lower first', () => {
+    const handle = application();
+    const dbBefore = recorded.db.length;
+    const bucketBefore = recorded.bucket.length;
+
+    run<LoweredResult>(
+      resourceDescriptorOf(
+        prismaCloud(),
+        'resource-variables',
+      )(ctxAt('shop.uploadsVariables', handle)),
+    );
+    const database = run<LoweredResult>(
+      resourceDescriptorOf(prismaCloud(), 'raw-postgres')(ctxAt('shop.database', handle)),
+    );
+    run<LoweredResult>(resourceDescriptorOf(prismaCloud(), 's3')(ctxAt('shop.uploads', handle)));
+
+    expect(recorded.db.slice(dbBefore).map(([id]) => id)).toEqual(['shop.database']);
+    expect(recorded.bucket.slice(bucketBefore).map(([id]) => id)).toEqual(['shop.uploads']);
+    expect(database.outputs['url']).toBe('postgres://shop.database.connection');
+  });
+});
+
+describe("a database's migrate command", () => {
+  const application = () => ({
+    projectId: 'shop-project#cloud-id',
+    branchId: undefined,
+    defaultBranchId: 'main#cloud-id',
+    branchless: false,
+  });
+  const configDirectory = path.resolve('/app');
+  const codeModuleFolder = path.resolve('/repo/src');
+  const codeModule = pathToFileURL(path.join(codeModuleFolder, 'module.ts')).href;
+  const templateDatabase = rawPostgresNode('database', {
+    migrate: 'prisma db migrate --to production',
+    dir: './api',
+  });
+  const codeDatabase = rawPostgres({
+    name: 'database',
+    migrate: 'prisma db migrate --to production',
+    dir: 'db',
+    module: codeModule,
+  });
+  const web = compute({
+    name: 'web',
+    deps: { database: rawPostgres() },
+    build: {
+      extension: '@prisma/composer/node',
+      type: 'node',
+      module: 'file:///test/service.ts',
+      entry: 'server.js',
+    },
+  });
+  const lowerContext = (
+    address: string,
+    node: unknown,
+    graph: unknown,
+    handle: unknown,
+    lowered = new Map<string, Readonly<Record<string, unknown>>>(),
+  ) =>
+    ({
+      id: address,
+      address,
+      node,
+      graph,
+      application: handle,
+      services: new Map([
+        [
+          'shop.web',
+          { serviceId: 'web#cloud-id', projectId: 'p', endpointDomain: 'https://web.example' },
+        ],
+      ]),
+      lowered,
+      opts: { configDirectory },
+    }) as unknown as LowerContext;
+  const lowerDatabase = (node: unknown, graph: unknown, handle: unknown) =>
+    run<LoweredResult>(
+      resourceDescriptorOf(
+        prismaCloud(),
+        'raw-postgres',
+      )(lowerContext('shop.database', node, graph, handle)),
+    );
+  const deployWeb = (
+    graph: unknown,
+    handle: unknown,
+    lowered?: Map<string, Readonly<Record<string, unknown>>>,
+  ) => {
+    const before = recorded.appAfter.length;
+    run<LoweredResult>(
+      serviceDescriptorOf(prismaCloud(), 'compute').deploy(
+        lowerContext('shop.web', web, graph, handle, lowered),
+        { serviceId: 'web#cloud-id', projectId: 'p', endpointDomain: 'https://web.example' },
+        { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
+        { environment: [], triggers: {}, platformVariables: [], port: 3000 },
+      ),
+    );
+    const [[, rows, after]] = recorded.appAfter.slice(before) as [
+      [unknown, readonly { key: string }[], readonly unknown[]],
+    ];
+    return { rows: rows.map(({ key }) => key), after };
+  };
+
+  test('a template database runs its command in its folder under prisma.config.ts, the connection strings handed over in the process, not in its props', () => {
+    const before = recorded.migration.length;
+    const graph = {
+      root: { id: 'shop' },
+      nodes: [{ id: 'shop.database', node: templateDatabase }],
+      edges: [],
+    };
+
+    lowerDatabase(templateDatabase, graph, application());
+
+    expect(recorded.migration.slice(before)).toEqual([
+      [
+        'shop.database.migrate',
+        {
+          address: 'shop.database',
+          command: 'prisma db migrate --to production',
+          cwd: path.join(configDirectory, 'api'),
+          connection: 'shop.database.migrate',
+        },
+      ],
+    ]);
+  });
+
+  test('a database written in code runs its command in a folder under its authoring module', () => {
+    const before = recorded.migration.length;
+    const graph = {
+      root: { id: 'shop' },
+      nodes: [{ id: 'shop.database', node: codeDatabase }],
+      edges: [],
+    };
+
+    lowerDatabase(codeDatabase, graph, application());
+
+    expect(recorded.migration.slice(before)[0]?.[1]).toMatchObject({
+      cwd: path.join(codeModuleFolder, 'db'),
+    });
+  });
+
+  test("a template app's Deployment waits for the migration of the database whose variables it reads", () => {
+    const handle = application();
+    const graph = {
+      root: { id: 'shop' },
+      nodes: [
+        { id: 'shop.database', node: templateDatabase },
+        {
+          id: 'shop.databaseVariables',
+          node: resourceVariables({
+            id: 'databaseVariables',
+            resource: 'database',
+            variables: { DATABASE_URL: 'url', DATABASE_URL_POOLED: 'pooledUrl' },
+          }),
+        },
+      ],
+      edges: [],
+    };
+
+    const { rows, after } = deployWeb(graph, handle);
+    const { outputs } = lowerDatabase(templateDatabase, graph, handle);
+
+    expect(rows).toEqual(['DATABASE_URL', 'DATABASE_URL_POOLED']);
+    expect(after).toContain(outputs['migration']);
+  });
+
+  test('a Service written in code waits for the migration of a database it consumes, and only then', () => {
+    const handle = application();
+    const graph = {
+      root: { id: 'shop' },
+      nodes: [{ id: 'shop.database', node: codeDatabase }],
+      edges: [{ from: 'shop.database', to: 'shop.web', input: 'database', kind: 'dependency' }],
+    };
+    const { outputs } = lowerDatabase(codeDatabase, graph, handle);
+
+    const consumer = deployWeb(graph, handle, new Map([['shop.database', outputs]]));
+    const unrelated = deployWeb({ ...graph, edges: [] }, application());
+
+    expect(consumer.after).toContain(outputs['migration']);
+    expect(unrelated.after).toEqual([]);
+  });
+
+  test('a database with no migrate command declares no migration', () => {
+    const plain = rawPostgres({ name: 'database' });
+    const before = recorded.migration.length;
+    const graph = {
+      root: { id: 'shop' },
+      nodes: [{ id: 'shop.database', node: plain }],
+      edges: [],
+    };
+
+    const { outputs } = lowerDatabase(plain, graph, application());
+
+    expect(recorded.migration.slice(before)).toEqual([]);
+    expect(outputs['migration']).toBeUndefined();
+  });
+
+  test('a template database is refused when the deploy was not given the folder of prisma.config.ts', () => {
+    const graph = {
+      root: { id: 'shop' },
+      nodes: [{ id: 'shop.database', node: templateDatabase }],
+      edges: [],
+    };
+
+    expect(() =>
+      run<LoweredResult>(
+        resourceDescriptorOf(
+          prismaCloud(),
+          'raw-postgres',
+        )({
+          ...lowerContext('shop.database', templateDatabase, graph, application()),
+          opts: {},
+        } as LowerContext),
+      ),
+    ).toThrow(/not given the folder of prisma.config.ts/);
+  });
+
+  test('a database with no pooler gives the direct string as the pooled one under prisma dev, to the Services and the migration alike', () => {
+    const handle = { ...application(), branchless: true };
+    const graph = {
+      root: { id: 'shop' },
+      nodes: [
+        { id: 'shop.database', node: templateDatabase },
+        {
+          id: 'shop.databaseVariables',
+          node: resourceVariables({
+            id: 'databaseVariables',
+            resource: 'database',
+            variables: { DATABASE_URL_POOLED: 'pooledUrl' },
+          }),
+        },
+      ],
+      edges: [],
+    };
+    const rowsBefore = recorded.envVar.length;
+    const handedBefore = handedOverConnections.length;
+    connectionsHavePooler = false;
+    try {
+      run<LoweredResult>(
+        resourceDescriptorOf(
+          prismaCloud(),
+          'resource-variables',
+        )(lowerContext('shop.databaseVariables', graph.nodes[1]?.node, graph, handle)),
+      );
+    } finally {
+      connectionsHavePooler = true;
+    }
+
+    const direct = 'postgres://shop.database.connection';
+    expect(
+      recorded.envVar
+        .slice(rowsBefore)
+        .find(([id]) => id.endsWith('.env.DATABASE_URL_POOLED'))?.[1],
+    ).toMatchObject({ value: direct });
+    expect(handedOverConnections.slice(handedBefore)).toEqual([
+      ['shop.database.migrate', { DATABASE_URL: direct, DATABASE_URL_POOLED: direct }],
+    ]);
+  });
+
+  test('a hosted database with no pooled string fails the deploy, never writing the direct string in its place', () => {
+    const graph = {
+      root: { id: 'shop' },
+      nodes: [{ id: 'shop.database', node: templateDatabase }],
+      edges: [],
+    };
+    connectionsHavePooler = false;
+    try {
+      expect(() => lowerDatabase(templateDatabase, graph, application())).toThrow(
+        /database "shop.database" has no pooled connection string/,
+      );
+    } finally {
+      connectionsHavePooler = true;
+    }
+  });
+
+  test('rawPostgres() in code refuses a migrate command without its authoring module', () => {
+    expect(() => rawPostgres({ name: 'database', migrate: 'x' } as never)).toThrow(
+      /`migrate` needs `module: import.meta.url`/,
+    );
   });
 });

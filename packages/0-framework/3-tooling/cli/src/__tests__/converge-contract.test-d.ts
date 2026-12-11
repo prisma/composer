@@ -78,6 +78,7 @@ interface LowerOptionsAt2 {
   readonly preflightPayloads: ReadonlyMap<string, string>;
   readonly findings?: PreflightFindingsAt2;
   readonly credentials?: CallerCredentials | undefined;
+  readonly configDirectory?: string;
 }
 
 interface ConvergeRequestAt2 {

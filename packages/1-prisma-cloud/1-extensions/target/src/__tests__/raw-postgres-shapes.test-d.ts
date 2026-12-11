@@ -11,13 +11,15 @@
 import type { DependencyEnd, Hydrated, ResourceNode } from '@internal/core';
 import { expectTypeOf, test } from 'vitest';
 import { rawPostgres, type rawPostgresContract } from '../exports/index.ts';
-import type { RawPostgresConfig } from '../raw-postgres.ts';
+import type { RawPostgresConfig, RawPostgresProps } from '../raw-postgres.ts';
 
 const identity = rawPostgres({ name: 'db' });
 const dep = rawPostgres();
 
 test('{ name } yields the resource identity providing rawPostgresContract', () => {
-  expectTypeOf(identity).toEqualTypeOf<ResourceNode<typeof rawPostgresContract>>();
+  expectTypeOf(identity).toEqualTypeOf<
+    ResourceNode<typeof rawPostgresContract, Record<never, never>, RawPostgresProps>
+  >();
 });
 
 test('rawPostgres() yields the dependency requiring rawPostgresContract; its binding is RawPostgresConfig', () => {

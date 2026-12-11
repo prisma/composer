@@ -18,7 +18,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { compute } from '../compute.ts';
 import { computeDescriptor } from '../descriptors/compute.ts';
-import { urlVariableDescriptor } from '../descriptors/url-variable.ts';
+import { templateVariablesDescriptor } from '../descriptors/template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
 
 const PROJECT_ID = 'proj_1';
@@ -272,7 +272,8 @@ const web = compute({
   build,
 });
 
-const descriptor = computeDescriptor(() => ({ workspaceId: 'ws_1', providerParams: new Map() }));
+const options = () => ({ workspaceId: 'ws_1', providerParams: new Map() });
+const descriptor = computeDescriptor(options);
 const graph = {
   root: { id: 'shop' },
   inputBindings: [],
@@ -290,7 +291,7 @@ const changedArtifact = { path: path.join(import.meta.dir, '..', 'compute.ts'), 
 
 const authUrl = urlVariable({ id: 'authUrl', name: 'AUTH_URL', service: 'auth' });
 const urlDescriptor = (() => {
-  const descriptor = urlVariableDescriptor();
+  const descriptor = templateVariablesDescriptor(options);
   if (descriptor.kind !== 'resource') throw new Error('url-variable is a resource descriptor');
   return descriptor;
 })();

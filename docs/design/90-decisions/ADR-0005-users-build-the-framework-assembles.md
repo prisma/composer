@@ -67,6 +67,12 @@ adapters receive it as `configDirectory`. Such a Service reads its peers' URLs
 from environment variables
 ([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)).
 
+A database's `migrate` command
+([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md))
+is the second command the framework runs for the author, as written: in a
+template (`prismaPostgres({ migrate })`) or in code (`rawPostgres({ migrate })`).
+The framework works out no part of it either.
+
 ## Reasoning
 
 The framework plays no part in that build step — not the bundler options, not the
