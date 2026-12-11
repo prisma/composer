@@ -42,7 +42,7 @@
     "@prisma/composer": "workspace:0.43.0",
     "@prisma/composer-cli": "workspace:0.43.0",
     "@prisma/composer-prisma-cloud": "workspace:0.43.0",
-    "dependency-cruiser": "^17.4.3",
+    "dependency-cruiser": "^18.7.2",
     "husky": "^9.1.7",
     "lint-staged": "^17.0.7",
     "pathe": "^2.0.3",
