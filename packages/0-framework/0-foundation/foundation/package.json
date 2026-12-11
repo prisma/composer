@@ -23,7 +23,7 @@
   },
   "peerDependencies": {
     "arktype": "^2.2.3",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "peerDependenciesMeta": {
     "arktype": {
@@ -38,6 +38,6 @@
     "tsdown": "^0.22.7",
     "@internal/tsdown-config": "workspace:0.43.0",
     "arktype": "^2.2.3",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   }
 }
