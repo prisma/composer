@@ -124,9 +124,9 @@ async function readPid(file: string): Promise<number> {
 
 /** Whether `pid` can still run. A zombie, which has ended but is not reaped yet, cannot. */
 function isRunning(pid: number): boolean {
-  const state = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], {
-    encoding: 'utf8',
-  }).stdout.trim();
+  const result = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+  if (result.error !== undefined) throw result.error;
+  const state = result.stdout.trim();
   return state.length > 0 && !state.startsWith('Z');
 }
 
