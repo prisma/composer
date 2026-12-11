@@ -127,7 +127,10 @@ function isRunning(pid: number): boolean {
   const result = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
   if (result.error !== undefined) throw result.error;
   const state = result.stdout.trim();
-  return state.length > 0 && !state.startsWith('Z');
+  if (state.length > 0) return !state.startsWith('Z');
+  // `ps -p` exits with 1 and prints nothing when no process has the id.
+  if (result.status === 1 && result.stderr.trim() === '') return false;
+  throw new Error(`ps could not read process ${pid} (exit ${result.status}): ${result.stderr}`);
 }
 
 /** Whether `pid` stops running within `ms`, since the system can take a moment to observe its exit. */
