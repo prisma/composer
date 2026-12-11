@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -108,5 +109,124 @@ describe('hiding connection strings that share a password', () => {
 
     await expect(failure).rejects.toThrow(/cannot reach <hidden> or <hidden>/);
     await expect(failure).rejects.not.toThrow(/same|example/);
+  });
+});
+
+async function readPid(file: string): Promise<number> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : '';
+    if (text.length > 0) return Number(text);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`${file} was not written`);
+}
+
+/** Whether `pid` can still run. A zombie, which has ended but is not reaped yet, cannot. */
+function isRunning(pid: number): boolean {
+  const result = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+  if (result.error !== undefined) throw result.error;
+  const state = result.stdout.trim();
+  if (state.length > 0) return !state.startsWith('Z');
+  // `ps -p` exits with 1 and prints nothing when no process has the id.
+  if (result.status === 1 && result.stderr.trim() === '') return false;
+  throw new Error(`ps could not read process ${pid} (exit ${result.status}): ${result.stderr}`);
+}
+
+/** Whether `pid` stops running within `ms`, since the system can take a moment to observe its exit. */
+async function stopsRunning(pid: number, ms = 2000): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (isRunning(pid)) {
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return true;
+}
+
+describe('a cancelled migrate command', () => {
+  test.skipIf(process.platform === 'win32')(
+    'stops with every process it started, and fails',
+    async () => {
+      const cwd = makeDir();
+      const controller = new AbortController();
+      const run = runMigrateCommand({
+        address: 'shop.database',
+        command: 'sleep 30 & echo $! > child.pid; wait',
+        cwd,
+        connection,
+        signal: controller.signal,
+      });
+      const child = await readPid(path.join(cwd, 'child.pid'));
+
+      controller.abort();
+
+      await expect(run).rejects.toThrow(/was stopped because the update was cancelled/);
+      expect(await stopsRunning(child)).toBe(true);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'is killed when it ignores SIGTERM',
+    async () => {
+      const cwd = makeDir();
+      const controller = new AbortController();
+      const run = runMigrateCommand({
+        address: 'shop.database',
+        command: "trap '' TERM; sleep 30 & echo $! > child.pid; wait",
+        cwd,
+        connection,
+        signal: controller.signal,
+      });
+      const child = await readPid(path.join(cwd, 'child.pid'));
+
+      controller.abort();
+
+      await expect(run).rejects.toThrow(/was stopped because the update was cancelled/);
+      expect(await stopsRunning(child)).toBe(true);
+    },
+    10_000,
+  );
+
+  test('does not start when the update was already cancelled', async () => {
+    const cwd = makeDir();
+
+    const run = runMigrateCommand({
+      address: 'shop.database',
+      command: 'touch started',
+      cwd,
+      connection,
+      signal: AbortSignal.abort(),
+    });
+
+    await expect(run).rejects.toThrow(/was stopped because the update was cancelled/);
+    expect(fs.existsSync(path.join(cwd, 'started'))).toBe(false);
+  });
+});
+
+describe('a migrate command whose update is never cancelled', () => {
+  test('succeeds when it exits with code 0', async () => {
+    const cwd = makeDir();
+
+    await runMigrateCommand({
+      address: 'shop.database',
+      command: 'touch started',
+      cwd,
+      connection,
+      signal: new AbortController().signal,
+    });
+
+    expect(fs.existsSync(path.join(cwd, 'started'))).toBe(true);
+  });
+
+  test('fails with its output when it exits with another code', async () => {
+    const run = runMigrateCommand({
+      address: 'shop.database',
+      command: 'echo "no such table" >&2; exit 3',
+      cwd: makeDir(),
+      connection,
+      signal: new AbortController().signal,
+    });
+
+    await expect(run).rejects.toThrow(/exited with code 3[\s\S]*no such table/);
   });
 });

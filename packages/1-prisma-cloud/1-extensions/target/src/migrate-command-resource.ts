@@ -52,16 +52,24 @@ export function migrateCommandProviderService(): Provider.ProviderService<Migrat
     // Always an update: only the command can tell whether anything is pending.
     diff: () => Effect.succeed({ action: 'update' as const }),
     reconcile: ({ news }) =>
-      Effect.tryPromise({
-        try: () =>
-          runMigrateCommand({
-            address: news.address,
-            command: news.command,
-            cwd: news.cwd,
-            connection: connectionFor(news.connection, news.address),
-          }),
-        catch: toProviderError,
-      }).pipe(Effect.as({})),
+      Effect.callback<Record<never, never>, Provider.ProviderError>((resume, signal) => {
+        const run = Promise.resolve()
+          .then(() =>
+            runMigrateCommand({
+              address: news.address,
+              command: news.command,
+              cwd: news.cwd,
+              connection: connectionFor(news.connection, news.address),
+              signal,
+            }),
+          )
+          .then(
+            () => resume(Effect.succeed({})),
+            (error: unknown) => resume(Effect.suspend(() => Effect.fail(toProviderError(error)))),
+          );
+        // A cancelled update waits for the command's processes to end, so the deploy lease outlives them.
+        return Effect.promise(() => run);
+      }),
     delete: () => Effect.void,
   };
 }
