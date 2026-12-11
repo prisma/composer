@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -121,13 +122,22 @@ async function readPid(file: string): Promise<number> {
   throw new Error(`${file} was not written`);
 }
 
+/** Whether `pid` can still run. A zombie, which has ended but is not reaped yet, cannot. */
 function isRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
+  const state = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], {
+    encoding: 'utf8',
+  }).stdout.trim();
+  return state.length > 0 && !state.startsWith('Z');
+}
+
+/** Whether `pid` stops running within `ms`, since the system can take a moment to observe its exit. */
+async function stopsRunning(pid: number, ms = 2000): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (isRunning(pid)) {
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
+  return true;
 }
 
 describe('a cancelled migrate command', () => {
@@ -148,7 +158,7 @@ describe('a cancelled migrate command', () => {
       controller.abort();
 
       await expect(run).rejects.toThrow(/was stopped because the update was cancelled/);
-      expect(isRunning(child)).toBe(false);
+      expect(await stopsRunning(child)).toBe(true);
     },
   );
 
@@ -169,7 +179,7 @@ describe('a cancelled migrate command', () => {
       controller.abort();
 
       await expect(run).rejects.toThrow(/was stopped because the update was cancelled/);
-      expect(isRunning(child)).toBe(false);
+      expect(await stopsRunning(child)).toBe(true);
     },
     10_000,
   );

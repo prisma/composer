@@ -51,8 +51,9 @@ async function drainGroup(pid: number, graceMs: number): Promise<void> {
 /**
  * Runs `command` with `sh -c` in `cwd`, and fails with its output unless it exits with code 0.
  * `failure` names what did not happen, such as "did not build". Each text in `hidden` is replaced
- * by `<hidden>` in the error. When `signal` aborts, the command and every process it started get
- * SIGTERM, then SIGKILL after a few seconds, and the run fails once they have ended.
+ * by `<hidden>` in the error. When `signal` aborts, every process in the command's process group
+ * gets SIGTERM, then SIGKILL after a few seconds, and the run fails once they have ended. A process
+ * that moves to another group, such as with `setsid`, is not stopped.
  */
 export function runCommand(
   command: string,
