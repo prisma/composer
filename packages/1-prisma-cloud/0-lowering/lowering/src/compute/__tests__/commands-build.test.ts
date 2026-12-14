@@ -83,6 +83,29 @@ describe('assemble a Service built by its own commands', () => {
     expect(JSON.stringify(plan)).toContain('node server.js');
   });
 
+  test('ships the server and the packages it loads, not the whole node_modules', async () => {
+    const { configDirectory, module } = makeApp();
+    const cwd = makeDir('prisma-composer-commands-build-cwd-');
+    const serviceDir = path.join(configDirectory, 'api');
+    for (const name of ['used', 'unused']) {
+      const packageDir = path.join(serviceDir, 'node_modules', name);
+      fs.mkdirSync(packageDir, { recursive: true });
+      fs.writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name }));
+      fs.writeFileSync(path.join(packageDir, 'index.js'), `module.exports = '${name}';\n`);
+    }
+    fs.writeFileSync(path.join(serviceDir, 'server.js'), 'console.log(require("used"));\n');
+
+    const bundle = await assemble(
+      { configDirectory, build: commandsBuild({}), address: 'shop.api', cwd },
+      module,
+    );
+
+    const files = filesUnder(path.join(bundle.dir, 'bundle'));
+    expect(files).toContain('server.js');
+    expect(files).toContain(path.join('node_modules', 'used', 'index.js'));
+    expect(files.some((file) => file.startsWith(path.join('node_modules', 'unused')))).toBe(false);
+  });
+
   test('a failing build command stops the deploy with its output and names the Service', async () => {
     const { configDirectory, module } = makeApp();
     const cwd = makeDir('prisma-composer-commands-build-cwd-');
