@@ -55,13 +55,15 @@ root.
 `@prisma/composer-prisma-cloud/control`), is built by the deploy. Its `commands`
 build adapter hands the three commands to the Compute SDK's `buildService`,
 which runs `install`, then `build`, in the Service folder, and writes a build
-output whose launcher runs `start`. All three are required and run word for
-word, so neither the framework nor the Compute SDK ever chooses an install, a
-build or a start; a Service with nothing to install still writes a command,
-such as `bun install`. Assembly treats that output as it treats
+output whose launcher runs `start`. The commands run word for word, so
+neither the framework nor the Compute SDK ever chooses an install, a build or a
+start; a Service with nothing to install still writes a command, such as
+`bun install`. Two statements stand in for a command: `build: null` says the
+Service has no build step, and `static: '<dir>'` in place of `start` names a
+folder of static files, which the Compute SDK's launcher serves. Assembly treats that output as it treats
 `node({ dir, entry })`'s built directory and copies it into deploy-owned
 staging. Under `prisma dev`, the adapter's `serve` runs `build`, and the dev
-server is `start`. The Service folder (`dir`) is relative to `prisma.config.ts`
+server is `start`; a static Service has no dev server and is assembled. The Service folder (`dir`) is relative to `prisma.config.ts`
 ([ADR-0004](ADR-0004-paths-resolve-relative-to-the-authoring-file.md)); build
 adapters receive it as `configDirectory`. Such a Service reads its peers' URLs
 from environment variables

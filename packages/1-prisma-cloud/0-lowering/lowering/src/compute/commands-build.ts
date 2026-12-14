@@ -15,8 +15,12 @@ export interface CommandsBuildAdapter extends BuildAdapter {
   readonly type: typeof COMMANDS_BUILD_TYPE;
   readonly dir: string;
   readonly install: string;
-  readonly build: string;
-  readonly start: string;
+  /** `null` when the Service has no build step. */
+  readonly build: string | null;
+  /** The command that starts the Service. A Service has this or `static`. */
+  readonly start?: string;
+  /** A folder of static files to serve, relative to the Service folder. A Service has this or `start`. */
+  readonly static?: string;
   readonly port?: number;
 }
 
@@ -30,9 +34,9 @@ function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdapter {
     'install' in build &&
     isCommand(build.install) &&
     'build' in build &&
-    isCommand(build.build) &&
-    'start' in build &&
-    isCommand(build.start) &&
+    (build.build === null || isCommand(build.build)) &&
+    ('start' in build && isCommand(build.start)) !==
+      ('static' in build && isCommand(build.static)) &&
     (!('port' in build) || build.port === undefined || typeof build.port === 'number')
   );
 }
@@ -40,7 +44,7 @@ function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdapter {
 function commandsBuildOf(build: BuildAdapter): CommandsBuildAdapter {
   if (!isCommandsBuild(build)) {
     throw new Error(
-      `@prisma/composer-prisma-cloud: expected a "${COMMANDS_BUILD_TYPE}" build adapter with a dir and non-empty install, build and start commands, got a "${build.type}" build adapter without them.`,
+      `@prisma/composer-prisma-cloud: expected a "${COMMANDS_BUILD_TYPE}" build adapter with a dir, a non-empty install command, a non-empty or null build command, and either a non-empty start command or a static folder, got a "${build.type}" build adapter without them.`,
     );
   }
   return build;
@@ -91,7 +95,8 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
     config: {
       install: build.install,
       build: build.build,
-      start: build.start,
+      ...(build.start !== undefined ? { start: build.start } : {}),
+      ...(build.static !== undefined ? { static: build.static } : {}),
       ...(build.port !== undefined ? { port: build.port } : {}),
     },
   });
@@ -123,11 +128,16 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
 const runBuild = (address: string, command: string, cwd: string): Promise<void> =>
   runCommand(command, cwd, process.env, `the Service "${address}" did not build`);
 
-/** Under `prisma dev`: runs the build command in the Service folder, then serves the start command, each as written. */
-export async function serve(input: ServeInput): Promise<DevServer> {
+/**
+ * Under `prisma dev`: runs the build command in the Service folder, then serves the start command, each as written.
+ * A static site has no dev server: it is assembled as a deploy assembles it, so the SDK's launcher serves its folder.
+ */
+export async function serve(input: ServeInput): Promise<DevServer | undefined> {
   const build = commandsBuildOf(input.build);
+  const { start } = build;
+  if (start === undefined) return undefined;
   const cwd = serviceDirOf(build, input.configDirectory);
-  await runBuild(input.address, build.build, cwd);
-  const argv = ['sh', '-c', build.start];
-  return { cwd, argv: () => argv, display: build.start };
+  if (build.build !== null) await runBuild(input.address, build.build, cwd);
+  const argv = ['sh', '-c', start];
+  return { cwd, argv: () => argv, display: start };
 }

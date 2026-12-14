@@ -16,11 +16,23 @@ import { prismaCloud, prismaState } from './extension.ts';
 export { variable } from '../platform-variable.ts';
 
 /** How one Service is built and started. Commands run in the Service folder, as written. */
-export interface ServiceOptions {
-  /** The command that builds the Service. */
-  readonly build: string;
-  /** The command that starts the built Service. It must listen on the port in `PORT`. */
-  readonly start: string;
+export type ServiceOptions = ServiceCommonOptions &
+  (
+    | {
+        /** The command that starts the built Service. It must listen on the port in `PORT`. */
+        readonly start: string;
+        readonly static?: never;
+      }
+    | {
+        /** A folder of static files to serve, relative to the Service folder, such as the build's output folder. */
+        readonly static: string;
+        readonly start?: never;
+      }
+  );
+
+interface ServiceCommonOptions {
+  /** The command that builds the Service, or `null` when the Service has no build step. */
+  readonly build: string | null;
   /** The command that installs the Service's dependencies before the build. */
   readonly install: string;
   /** The Service's provision id, which makes its address. Defaults to the entry's key. */
@@ -42,6 +54,7 @@ export interface ServiceTemplate {
 const OPTION_NAMES: ReadonlySet<string> = new Set([
   'build',
   'start',
+  'static',
   'install',
   'id',
   'dir',
@@ -54,11 +67,17 @@ const COMMANDS = {
   start: 'starts the Service',
 } as const;
 
+const OTHERWISE = {
+  install: '',
+  build: ' Write `build: null` when the Service has no build step.',
+  start: ' For a static site, write `static` instead: the folder of static files to serve.',
+} as const;
+
 function requireCommand(options: ServiceOptions, field: keyof typeof COMMANDS): void {
   const value: unknown = options[field];
   if (typeof value === 'string' && value.trim().length > 0) return;
   throw new Error(
-    `service() needs \`${field}\`: the command that ${COMMANDS[field]}, as you would type it in its folder.`,
+    `service() needs \`${field}\`: the command that ${COMMANDS[field]}, as you would type it in its folder.${OTHERWISE[field]}`,
   );
 }
 
@@ -85,8 +104,19 @@ function refuseUnknownOptions(factory: string, options: object, names: ReadonlyS
 /** A Service of `config()`, built and started by the commands written here. */
 export function service(options: ServiceOptions): ServiceTemplate {
   refuseUnknownOptions('service()', options, OPTION_NAMES);
-  requireCommand(options, 'build');
-  requireCommand(options, 'start');
+  if (options.build !== null) requireCommand(options, 'build');
+  if (options.start !== undefined && options.static !== undefined) {
+    throw new Error(
+      'service() takes `start` or `static`, not both: `start` runs a server, `static` serves a folder of static files.',
+    );
+  }
+  if (options.static === undefined) {
+    requireCommand(options, 'start');
+  } else if (typeof options.static !== 'string' || options.static.trim().length === 0) {
+    throw new Error(
+      'service() `static` must name the folder of static files to serve, relative to the Service folder.',
+    );
+  }
   requireCommand(options, 'install');
   requireId('service()', options.id, 'Service');
   if (options.dir !== undefined && (typeof options.dir !== 'string' || options.dir.length === 0)) {
@@ -233,7 +263,8 @@ function templateNode(id: string, options: ServiceOptions, variables: readonly s
     dir: options.dir ?? '.',
     install: options.install,
     build: options.build,
-    start: options.start,
+    ...(options.start !== undefined ? { start: options.start } : {}),
+    ...(options.static !== undefined ? { static: options.static } : {}),
     ...(options.port !== undefined ? { port: options.port } : {}),
   };
   return variables.length === 0

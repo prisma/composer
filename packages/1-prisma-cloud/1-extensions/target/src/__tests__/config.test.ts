@@ -75,6 +75,40 @@ describe('service()', () => {
   test('refuses a port outside 1 to 65535', () => {
     expect(() => service({ ...commands, port: 70000 })).toThrow(/whole number from 1 to 65535/);
   });
+
+  test('takes build: null for a Service with no build step', () => {
+    expect(service({ ...commands, build: null }).options.build).toBeNull();
+  });
+
+  test('takes static in place of start for a static site', () => {
+    const { start: _, ...withoutStart } = commands;
+
+    expect(service({ ...withoutStart, static: 'dist' }).options).toEqual({
+      install: 'npm ci',
+      build: 'npm run build',
+      static: 'dist',
+    });
+  });
+
+  test('refuses both start and static', () => {
+    expect(() => service({ ...commands, static: 'dist' } as never)).toThrow(
+      /service\(\) takes `start` or `static`, not both/,
+    );
+  });
+
+  test('refuses a Service with neither start nor static, and names both', () => {
+    expect(() => service({ install: 'npm ci', build: 'npm run build' } as never)).toThrow(
+      /service\(\) needs `start`[\s\S]*write `static` instead/,
+    );
+  });
+
+  test('refuses an empty static folder', () => {
+    const { start: _, ...withoutStart } = commands;
+
+    expect(() => service({ ...withoutStart, static: ' ' })).toThrow(
+      /service\(\) `static` must name the folder of static files to serve/,
+    );
+  });
 });
 
 describe('config() databases and buckets', () => {
@@ -241,6 +275,18 @@ describe('config()', () => {
       build: 'npm run build',
       start: 'node server.js',
     });
+  });
+
+  test('keeps a static folder and a null build in the build of a Service', () => {
+    const section = config('shop', {
+      web: service({ install: 'npm ci', build: null, static: 'public' }),
+    });
+    const [web] = loadApp(section).nodes.flatMap(({ node }) =>
+      node.kind === 'service' ? [node] : [],
+    );
+
+    expect(web?.build).toMatchObject({ type: 'commands', build: null, static: 'public' });
+    expect(web?.build).not.toHaveProperty('start');
   });
 
   test('binds a written port to the Service, so Compute routes to the port it listens on', () => {
