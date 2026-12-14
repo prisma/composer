@@ -367,8 +367,9 @@ export interface ConfigOptions {
 export function config(name: string, entries: TemplateEntries): PrismaAppConfig;
 /**
  * The `deploy` section of an app whose root is `body`, which provisions Services and resources
- * in code and connects them, deployed to Prisma Cloud. Provisioning a former entry under its key
- * keeps its address, so its Service, database or bucket stays the same.
+ * in code and connects them, deployed to Prisma Cloud. Provisioning a former entry under its provision id
+ * (its `id`, or its key when it sets none) keeps its address, so its Service, database or bucket
+ * stays the same.
  */
 export function config(
   name: string,
