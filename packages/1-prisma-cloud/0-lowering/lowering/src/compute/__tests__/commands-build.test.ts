@@ -131,7 +131,90 @@ describe('assemble a Service built by its own commands', () => {
     for (const build of [withoutInstall, commandsBuild({ install: ' ' })]) {
       await expect(
         assemble({ configDirectory, build, address: 'shop.api', cwd }, module),
-      ).rejects.toThrow(/non-empty install, build and start commands/);
+      ).rejects.toThrow(/a non-empty or null install command/);
+    }
+    expect(fs.readdirSync(cwd)).toEqual([]);
+  });
+
+  test('runs no install step when install is null and the Service has no dependencies', async () => {
+    const { configDirectory, module } = makeApp();
+    const cwd = makeDir('prisma-composer-commands-build-cwd-');
+
+    const bundle = await assemble(
+      { configDirectory, build: commandsBuild({ install: null }), address: 'shop.api', cwd },
+      module,
+    );
+
+    expect(filesUnder(path.join(bundle.dir, 'bundle'))).toContain('server.js');
+  });
+
+  test('refuses install: null for a Service with dependencies, so the Compute SDK never chooses an install', async () => {
+    const { configDirectory, module } = makeApp();
+    const cwd = makeDir('prisma-composer-commands-build-cwd-');
+    fs.writeFileSync(
+      path.join(configDirectory, 'api', 'package.json'),
+      JSON.stringify({ name: 'api', private: true, dependencies: { hono: '^4.0.0' } }),
+    );
+
+    await expect(
+      assemble(
+        { configDirectory, build: commandsBuild({ install: null }), address: 'shop.api', cwd },
+        module,
+      ),
+    ).rejects.toThrow(/"shop\.api" sets `install: null`[\s\S]*such as `npm install`/);
+    expect(fs.existsSync(path.join(configDirectory, 'api', 'out'))).toBe(false);
+    expect(fs.readdirSync(cwd)).toEqual([]);
+  });
+
+  test('serves the static folder the build wrote, with the Compute SDK launcher', async () => {
+    const { configDirectory, module } = makeApp();
+    const cwd = makeDir('prisma-composer-commands-build-cwd-');
+    const { start: _, ...build } = commandsBuild({
+      build: 'mkdir -p site && echo "<h1>shop</h1>" > site/index.html',
+      static: 'site',
+    });
+
+    const bundle = await assemble({ configDirectory, build, address: 'shop.web', cwd }, module);
+
+    expect(filesUnder(path.join(bundle.dir, 'bundle'))).toEqual([
+      path.join('.prisma', 'launcher.mjs'),
+      path.join('.prisma', 'plan.json'),
+      'index.html',
+    ]);
+    expect(bundle.entry).toBe('bundle/.prisma/launcher.mjs');
+    const plan: unknown = JSON.parse(
+      fs.readFileSync(path.join(bundle.dir, 'bundle', '.prisma', 'plan.json'), 'utf8'),
+    );
+    expect(plan).toEqual({ kind: 'static', dir: '.', port: null });
+  });
+
+  test('runs no build step when build is null', async () => {
+    const { configDirectory, module } = makeApp();
+    const cwd = makeDir('prisma-composer-commands-build-cwd-');
+
+    const bundle = await assemble(
+      { configDirectory, build: commandsBuild({ build: null }), address: 'shop.api', cwd },
+      module,
+    );
+
+    expect(fs.existsSync(path.join(configDirectory, 'api', 'out'))).toBe(false);
+    expect(filesUnder(path.join(bundle.dir, 'bundle'))).toContain('server.js');
+  });
+
+  test('refuses a build with both a start command and a static folder, or neither', async () => {
+    const { configDirectory, module } = makeApp();
+    const cwd = makeDir('prisma-composer-commands-build-cwd-');
+    const { start: _, ...neither } = commandsBuild({});
+
+    for (const build of [
+      commandsBuild({ static: 'site' }),
+      neither,
+      commandsBuild({ start: '', static: 'site' }),
+      commandsBuild({ start: 'node server.js', static: '' }),
+    ]) {
+      await expect(
+        assemble({ configDirectory, build, address: 'shop.api', cwd }, module),
+      ).rejects.toThrow(/either a non-empty start command or a static folder/);
     }
     expect(fs.readdirSync(cwd)).toEqual([]);
   });
@@ -192,12 +275,44 @@ describe('serve a Service under prisma dev', () => {
     expect(fs.readFileSync(path.join(configDirectory, 'api', 'out', 'marker.txt'), 'utf8')).toBe(
       'built\n',
     );
-    expect(server.cwd).toBe(path.join(configDirectory, 'api'));
-    expect(server.argv({ port: 4000, host: '127.0.0.1' })).toEqual([
+    expect(server?.cwd).toBe(path.join(configDirectory, 'api'));
+    expect(server?.argv({ port: 4000, host: '127.0.0.1' })).toEqual([
       'sh',
       '-c',
       'node dist/server.js',
     ]);
+  });
+
+  test('runs no build step when build is null', async () => {
+    const { configDirectory } = makeApp();
+    const server = await serve({
+      configDirectory,
+      build: commandsBuild({ build: null }),
+      address: 'shop.api',
+    });
+
+    expect(fs.existsSync(path.join(configDirectory, 'api', 'out'))).toBe(false);
+    expect(server?.argv({ port: 4000, host: '127.0.0.1' })).toEqual(['sh', '-c', 'node server.js']);
+  });
+
+  test('builds and serves a Service whose install is null', async () => {
+    const { configDirectory } = makeApp();
+    const server = await serve({
+      configDirectory,
+      build: commandsBuild({ install: null }),
+      address: 'shop.api',
+    });
+
+    expect(fs.existsSync(path.join(configDirectory, 'api', 'out', 'marker.txt'))).toBe(true);
+    expect(server?.argv({ port: 4000, host: '127.0.0.1' })).toEqual(['sh', '-c', 'node server.js']);
+  });
+
+  test('a static site has no dev server, so prisma dev assembles it as a deploy does', async () => {
+    const { configDirectory } = makeApp();
+    const { start: _, ...build } = commandsBuild({ static: 'site' });
+
+    expect(await serve({ configDirectory, build, address: 'shop.web' })).toBeUndefined();
+    expect(fs.existsSync(path.join(configDirectory, 'api', 'out'))).toBe(false);
   });
 
   test('a failing build command fails serve with its output and names the Service', async () => {
