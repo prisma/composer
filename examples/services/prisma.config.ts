@@ -22,7 +22,7 @@ export default definePrismaConfig({
         ),
     }),
     uploads: bucket(),
-    greeting: variable({ name: 'GREETING' }),
+    greeting: variable(),
     api: service({
       dir: './api',
       install: 'bun install',

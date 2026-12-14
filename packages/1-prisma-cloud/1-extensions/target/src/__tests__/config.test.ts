@@ -3,6 +3,7 @@ import { appRoot, Load, resolve } from '@internal/core';
 import { composeApplicationTopology } from '@internal/lowering/builds';
 import { bucket, config, prismaPostgres, service, variable } from '../control/config.ts';
 import { bucket as codeBucket, compute, rawPostgres } from '../exports/index.ts';
+import { platformVariableNodes } from '../platform-variable.ts';
 import { templateVariables, writesTemplateVariables } from '../template-variables.ts';
 import { isUrlVariableNode, urlVariables } from '../url-variable.ts';
 
@@ -438,5 +439,36 @@ describe('config() variables', () => {
         apiUrl2: variable({ name: 'API_URL' }),
       }),
     ).toThrow(/entries "api" and "apiUrl2" would both write API_URL/);
+  });
+
+  test("a variable without a name takes its key's name in upper case", () => {
+    const graph = loadApp(
+      config('shop', {
+        greeting: variable(),
+        stripe: variable.secret(),
+        api: service(commands),
+      }),
+    );
+
+    expect(platformVariableNodes(graph)).toEqual([
+      { address: 'shop.greeting', name: 'GREETING', secret: false },
+      { address: 'shop.stripe', name: 'STRIPE', secret: true },
+    ]);
+  });
+
+  test('a variable without a name and one with the same name are refused together', () => {
+    expect(() =>
+      config('shop', {
+        greeting: variable(),
+        hello: variable({ name: 'GREETING' }),
+        api: service(commands),
+      }),
+    ).toThrow(/entries "greeting" and "hello" would both write GREETING/);
+  });
+
+  test('refuses a variable without a name whose key gives a reserved name', () => {
+    expect(() => config('shop', { port: variable(), api: service(commands) })).toThrow(
+      /the variable PORT of "port" name "PORT" is reserved/,
+    );
   });
 });

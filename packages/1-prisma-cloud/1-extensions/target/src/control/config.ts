@@ -1,18 +1,72 @@
-import { appRoot, type EnvironmentFacts, type Value } from '@internal/core';
+import { appRoot, type EnvironmentFacts, type Value, type ValueResourceNode } from '@internal/core';
 import type { PrismaAppConfig } from '@internal/core/config';
 import { COMMANDS_BUILD_TYPE, type CommandsBuildAdapter } from '@internal/lowering/compute';
-import type { StandardSchemaV1 } from '@standard-schema/spec';
+import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
 import { bucket as bucketResource } from '../bucket.ts';
 import { compute } from '../compute.ts';
 import { PRISMA_CLOUD_EXTENSION_ID } from '../extension-id.ts';
-import { isPlatformVariableNode, type PlatformVariableEntry } from '../platform-variable.ts';
+import {
+  isPlatformVariableNode,
+  type PlainVariableValue,
+  type PlatformVariableEntry,
+  variable as platformVariable,
+  type SecretVariableValue,
+} from '../platform-variable.ts';
 import { rawPostgresMigrationProblem, rawPostgresNode } from '../raw-postgres.ts';
 import { type ResourceOutput, resourceVariables } from '../template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
 import { assertVariableName } from '../variable-name.ts';
 import { prismaCloud, prismaState } from './extension.ts';
 
-export { variable } from '../platform-variable.ts';
+const VARIABLE_TEMPLATE: unique symbol = Symbol.for('prisma:prisma-cloud-variable-template');
+
+/** A variable entry of `config()` without a name. It declares the variable named after its key. */
+export interface VariableTemplate {
+  readonly [VARIABLE_TEMPLATE]: (name: string) => PlatformVariableEntry;
+}
+
+function isVariableTemplate(value: unknown): value is VariableTemplate {
+  return typeof value === 'object' && value !== null && VARIABLE_TEMPLATE in value;
+}
+
+function plainVariable(): VariableTemplate;
+function plainVariable(options: {
+  readonly name: string;
+}): ValueResourceNode<PlainVariableValue<string>>;
+function plainVariable<S extends StandardJSONSchemaV1>(options: {
+  readonly name: string;
+  readonly schema: S;
+}): ValueResourceNode<PlainVariableValue<StandardJSONSchemaV1.InferOutput<S>>>;
+function plainVariable(options?: {
+  readonly name: string;
+  readonly schema?: StandardJSONSchemaV1;
+}): VariableTemplate | PlatformVariableEntry {
+  if (options === undefined) {
+    return Object.freeze({ [VARIABLE_TEMPLATE]: (name: string) => platformVariable({ name }) });
+  }
+  return platformVariable(options);
+}
+
+function secretVariable(): VariableTemplate;
+function secretVariable(options: { readonly name: string }): ValueResourceNode<SecretVariableValue>;
+function secretVariable(options?: {
+  readonly name: string;
+}): VariableTemplate | PlatformVariableEntry {
+  if (options === undefined) {
+    return Object.freeze({
+      [VARIABLE_TEMPLATE]: (name: string) => platformVariable.secret({ name }),
+    });
+  }
+  return platformVariable.secret(options);
+}
+
+/**
+ * Declares a variable whose value is set on the platform. Without `name`, it is an entry of
+ * `config()` and its name is the entry's key in upper case: `greeting` → `GREETING`. With `name`,
+ * it is the platform variable node an `appRoot()` body provisions, and `config()` takes it too.
+ */
+export const variable: typeof plainVariable & { readonly secret: typeof secretVariable } =
+  Object.assign(plainVariable, { secret: secretVariable });
 
 /** How one Service is built and started. Commands run in the Service folder, as written. */
 export interface ServiceOptions {
@@ -241,7 +295,11 @@ function templateNode(id: string, options: ServiceOptions, variables: readonly s
 }
 
 /** One entry of `config()`. */
-export type TemplateEntry = ServiceTemplate | ResourceTemplate | PlatformVariableEntry;
+export type TemplateEntry =
+  | ServiceTemplate
+  | ResourceTemplate
+  | VariableTemplate
+  | PlatformVariableEntry;
 
 /** The entries of `config()`, by key. */
 export type TemplateEntries = Readonly<Record<string, TemplateEntry>>;
@@ -321,19 +379,14 @@ function planEntries(name: string, entries: TemplateEntries) {
         variablesNodeId: resourceVariablesNodeId(entry),
         variablesNodeOwner: `the node that writes the variables of entry "${entry}"`,
       });
-    } else if (isPlatformVariableNode(template)) {
-      const variable = template.props['name'];
+    } else if (isVariableTemplate(template) || isPlatformVariableNode(template)) {
+      const variable = isVariableTemplate(template) ? entry.toUpperCase() : template.props['name'];
       if (typeof variable !== 'string') {
         throw new Error(`config("${name}"): the variable of entry "${entry}" has no name.`);
       }
-      const taken = byVariable.get(variable);
-      if (taken !== undefined) {
-        throw new Error(
-          `config("${name}"): entries "${taken}" and "${entry}" would both write ${variable}. Rename one of them.`,
-        );
-      }
-      byVariable.set(variable, entry);
-      variables.push({ entry, node: template, variable });
+      claim(variable, entry);
+      const node = isVariableTemplate(template) ? template[VARIABLE_TEMPLATE](variable) : template;
+      variables.push({ entry, node, variable });
       planned.push({ entry, id: entry, owner: `the variable of entry "${entry}"` });
     } else {
       throw new Error(
