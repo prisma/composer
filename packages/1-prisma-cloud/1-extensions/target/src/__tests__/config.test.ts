@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { appRoot, Load, resolve } from '@internal/core';
 import { composeApplicationTopology } from '@internal/lowering/builds';
 import { bucket, config, prismaPostgres, service, variable } from '../control/config.ts';
+import { prismaCloud, prismaState } from '../control/extension.ts';
 import { bucket as codeBucket, compute, rawPostgres } from '../exports/index.ts';
 import { templateVariables, writesTemplateVariables } from '../template-variables.ts';
 import { isUrlVariableNode, urlVariables } from '../url-variable.ts';
@@ -383,6 +384,75 @@ describe('config()', () => {
 
   test('refuses an app with no Services', () => {
     expect(() => config('shop', {})).toThrow(/needs at least one Service/);
+  });
+});
+
+describe('config() with a function', () => {
+  test('builds the root from the function, with the Prisma Cloud and Node build extensions and the hosted state', () => {
+    const section = config('shop', ({ provision }) => {
+      provision(rawPostgres({ name: 'database' }), { id: 'database' });
+    });
+
+    expect(section.app?.name).toBe('shop');
+    expect(section.extensions.map(({ id }) => id)).toEqual([
+      '@prisma/composer-prisma-cloud',
+      '@prisma/composer/node',
+    ]);
+    expect(section.state.extension).toBe(prismaState().extension);
+    expect(loadApp(section).nodes.map(({ id }) => id)).toContain('shop.database');
+  });
+
+  test('adds the extensions it is given, and one with the id of a default replaces that default', () => {
+    const extra = { id: 'third-party-module', nodes: {} };
+    const ownCloud = prismaCloud({ workspaceId: 'ws' });
+    const extensionsWith = (options: Parameters<typeof config>[2]) =>
+      config('shop', () => {}, options).extensions;
+
+    expect(extensionsWith({ extensions: [extra] }).map(({ id }) => id)).toEqual([
+      '@prisma/composer-prisma-cloud',
+      '@prisma/composer/node',
+      'third-party-module',
+    ]);
+    expect(extensionsWith({ extensions: [ownCloud] })).toEqual([
+      expect.objectContaining({ id: '@prisma/composer/node' }),
+      ownCloud,
+    ]);
+  });
+
+  test('provisioning each former entry under its key keeps every address', () => {
+    const addresses = (section: ReturnType<typeof config>) =>
+      loadApp(section)
+        .nodes.filter(
+          ({ node }) =>
+            node.kind === 'service' || (node.kind === 'resource' && !writesTemplateVariables(node)),
+        )
+        .map(({ id }) => id)
+        .sort();
+    const list = config('shop', {
+      database: prismaPostgres(),
+      uploads: bucket(),
+      api: service(commands),
+    });
+    const code = config('shop', ({ provision }) => {
+      provision(rawPostgres({ name: 'database' }), { id: 'database' });
+      provision(codeBucket({ name: 'uploads' }), { id: 'uploads' });
+      provision(
+        compute({
+          name: 'api',
+          deps: {},
+          build: {
+            extension: '@prisma/composer/node',
+            type: 'node',
+            module: 'file:///app/api/service.ts',
+            entry: 'server.js',
+          },
+        }),
+        { id: 'api' },
+      );
+    });
+
+    expect(addresses(code)).toEqual(addresses(list));
+    expect(addresses(code)).toEqual(['shop.api', 'shop.database', 'shop.uploads']);
   });
 });
 

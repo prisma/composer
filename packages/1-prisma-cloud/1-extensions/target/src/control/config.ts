@@ -1,6 +1,7 @@
-import { appRoot, type EnvironmentFacts, type Value } from '@internal/core';
-import type { PrismaAppConfig } from '@internal/core/config';
+import { type AppRootContext, appRoot, type EnvironmentFacts, type Value } from '@internal/core';
+import type { ExtensionDescriptor, PrismaAppConfig } from '@internal/core/config';
 import { COMMANDS_BUILD_TYPE, type CommandsBuildAdapter } from '@internal/lowering/compute';
+import { nodeBuild } from '@internal/node/control';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { bucket as bucketResource } from '../bucket.ts';
 import { compute } from '../compute.ts';
@@ -350,6 +351,12 @@ function planEntries(name: string, entries: TemplateEntries) {
   return { services, resources, variables };
 }
 
+/** What `config()` takes after the function of an app's root. */
+export interface ConfigOptions {
+  /** Extensions to load besides Prisma Cloud and the Node build, such as a third-party module's. One with the id of a default replaces that default. */
+  readonly extensions?: readonly ExtensionDescriptor[];
+}
+
 /**
  * The `deploy` section of an app made of the Services, databases, buckets and variables in
  * `entries`, deployed to Prisma Cloud. An entry's key is its provision id unless it sets `id`,
@@ -357,8 +364,34 @@ function planEntries(name: string, entries: TemplateEntries) {
  * `DATABASE_URL` for a database `database`. Every Service also reads every declared variable.
  * A database's `migrate` may be a function of the environment, computed with `resolve()`.
  */
-export function config(name: string, entries: TemplateEntries): PrismaAppConfig {
-  const plan = planEntries(name, entries);
+export function config(name: string, entries: TemplateEntries): PrismaAppConfig;
+/**
+ * The `deploy` section of an app whose root is `body`, which provisions Services and resources
+ * in code and connects them, deployed to Prisma Cloud. Provisioning a former entry under its key
+ * keeps its address, so its Service, database or bucket stays the same.
+ */
+export function config(
+  name: string,
+  body: (context: AppRootContext<undefined>) => void,
+  options?: ConfigOptions,
+): PrismaAppConfig;
+export function config(
+  name: string,
+  entriesOrBody: TemplateEntries | ((context: AppRootContext<undefined>) => void),
+  options: ConfigOptions = {},
+): PrismaAppConfig {
+  if (typeof entriesOrBody === 'function') {
+    const listed = options.extensions ?? [];
+    const defaults = [prismaCloud(), nodeBuild()].filter(
+      (descriptor) => !listed.some(({ id }) => id === descriptor.id),
+    );
+    return {
+      app: appRoot(name, entriesOrBody),
+      extensions: [...defaults, ...listed],
+      state: prismaState(),
+    };
+  }
+  const plan = planEntries(name, entriesOrBody);
   return {
     app: appRoot(name, ({ environment, provision }) => {
       const values = Object.fromEntries(

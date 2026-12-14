@@ -13,7 +13,7 @@ deploy: config('shop', {
   web: service({ install: 'npm ci', build: 'npm run build', start: 'npm start' }),
 })
 
-// Planned: connected Services. The object becomes a function that provisions each part
+// Connected Services. The object becomes a function that provisions each part
 deploy: config('shop', ({ provision }) => {
   const api = provision(apiService, { id: 'api' });
   provision(webService, { id: 'web', deps: { orders: api.rpc } });
@@ -22,7 +22,7 @@ deploy: config('shop', ({ provision }) => {
 
 In a list, a value that differs per environment is a function on that value, not on the whole list: `migrate: ({ environment }) => resolve([environment.name], …)`. The function receives `environment` as an app body does ([ADR-0062](ADR-0062-environment-values-come-from-resolve-and-config-adapters.md)). So when the second argument of `config()` is a function, it is always the connected-Services form, which calls `provision()`.
 
-`config()` returns the whole `deploy` section. It supplies the Prisma Cloud extension and the hosted state store, and builds the root node with `appRoot()` ([ADR-0014](ADR-0014-one-authoring-primitive.md)). When it accepts a function, it takes an options object too, so a user can list an extension the defaults do not include, such as a third-party module's. `defineConfig()` with `appRoot()` or `entry` stays for apps that set every field themselves.
+`config()` returns the whole `deploy` section. It supplies the Prisma Cloud extension and the hosted state store, and builds the root node with `appRoot()` ([ADR-0014](ADR-0014-one-authoring-primitive.md)). With a function, it also loads the Node build extension, which Services written in code use, and it takes an options object, so a user can list an extension the defaults do not include, such as a third-party module's. An extension the user lists replaces the default with the same id. `defineConfig()` with `appRoot()` or `entry` stays for apps that set every field themselves.
 
 ## Reasoning
 
@@ -42,7 +42,7 @@ The defaults follow [ADR-0011](ADR-0011-targets-supply-the-deploy-state-layer.md
 
 - The onramp, the guides and the examples show `config()` and never `appRoot()` or `defineConfig()`.
 - `config()` takes an object of entries. Accepting a function and an options object for extensions are additions to the same signature, so no list breaks.
-- Until `config()` accepts a function, connected Services are written with `defineConfig()` and `appRoot()` or `entry`.
+- Connected Services are written with `config(name, function)`. Before it accepted a function, they were written with `defineConfig()` and `appRoot()` or `entry`, which still work.
 - `defineConfig()`, `entry` and `appRoot()` keep working, so existing Composer apps need no change.
 - `config()` and the section's `config` field, which lists config adapters, share a word. The guide says which is which. A list user never writes the field.
 
