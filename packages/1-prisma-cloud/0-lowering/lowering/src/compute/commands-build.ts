@@ -14,7 +14,8 @@ export const COMMANDS_BUILD_TYPE = 'commands';
 export interface CommandsBuildAdapter extends BuildAdapter {
   readonly type: typeof COMMANDS_BUILD_TYPE;
   readonly dir: string;
-  readonly install: string;
+  /** `null` when the Service has nothing to install. */
+  readonly install: string | null;
   /** `null` when the Service has no build step. */
   readonly build: string | null;
   /** The command that starts the Service. A Service has this or `static`. */
@@ -32,7 +33,7 @@ function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdapter {
     'dir' in build &&
     typeof build.dir === 'string' &&
     'install' in build &&
-    isCommand(build.install) &&
+    (build.install === null || isCommand(build.install)) &&
     'build' in build &&
     (build.build === null || isCommand(build.build)) &&
     ('start' in build && isCommand(build.start)) !==
@@ -44,7 +45,7 @@ function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdapter {
 function commandsBuildOf(build: BuildAdapter): CommandsBuildAdapter {
   if (!isCommandsBuild(build)) {
     throw new Error(
-      `@prisma/composer-prisma-cloud: expected a "${COMMANDS_BUILD_TYPE}" build adapter with a dir, a non-empty install command, a non-empty or null build command, and either a non-empty start command or a static folder, got a "${build.type}" build adapter without them.`,
+      `@prisma/composer-prisma-cloud: expected a "${COMMANDS_BUILD_TYPE}" build adapter with a dir, a non-empty or null install command, a non-empty or null build command, and either a non-empty start command or a static folder, got a "${build.type}" build adapter without them.`,
     );
   }
   return build;
@@ -89,17 +90,30 @@ async function copyBuildOutput(
 export async function assemble(input: AssembleInput, wrapperModule: string): Promise<Bundle> {
   const build = commandsBuildOf(input.build);
   const serviceDir = serviceDirOf(build, input.configDirectory);
-  const { buildService, excludedFromArtifact } = await import('@prisma/compute-sdk/service');
-  const built = await buildService({
-    dir: serviceDir,
-    config: {
-      install: build.install,
-      build: build.build,
-      ...(build.start !== undefined ? { start: build.start } : {}),
-      ...(build.static !== undefined ? { static: build.static } : {}),
-      ...(build.port !== undefined ? { port: build.port } : {}),
-    },
-  });
+  const { buildService, excludedFromArtifact, resolveServiceBuildSettings } = await import(
+    '@prisma/compute-sdk/service'
+  );
+  const config = {
+    ...(build.install !== null ? { install: build.install } : {}),
+    build: build.build,
+    ...(build.start !== undefined ? { start: build.start } : {}),
+    ...(build.static !== undefined ? { static: build.static } : {}),
+    ...(build.port !== undefined ? { port: build.port } : {}),
+  };
+  if (build.install === null) {
+    // The Compute SDK has no `install: null`: without an install it picks one whenever there are dependencies.
+    const read = (file: string): string | null => {
+      const filePath = path.join(serviceDir, file);
+      return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
+    };
+    const { install } = await resolveServiceBuildSettings(read, config);
+    if (install.value !== null) {
+      throw new Error(
+        `the Service "${input.address}" sets \`install: null\`, but ${path.join(serviceDir, 'package.json')} has dependencies to install. Write the command that installs them, such as \`${install.value}\`.`,
+      );
+    }
+  }
+  const built = await buildService({ dir: serviceDir, config });
   if (built.isErr()) throw new Error(buildFailedMessage(input.address, serviceDir, built.error));
   const { artifact } = built.value;
 

@@ -198,7 +198,7 @@ This `service()` is not the `service()` that `@prisma/composer` exports: that on
 | `build` | Required. The command that builds the Service, or `null` when the Service has no build step. |
 | `start` | The command that starts the built Service. It runs in a shell, so `$PORT` expands, and it must listen on the port in `PORT`. On Compute the shell is Bun's, and `node` runs Bun. A Service sets `start` or `static`, not both. |
 | `static` | A folder of static files to serve, relative to the Service folder, such as Vite's `dist`. Use it in place of `start` for a site with no server of its own. |
-| `install` | Required. The command that installs dependencies before the build, such as `npm ci`. A Service with nothing to install still needs one, such as `bun install`. |
+| `install` | Required. The command that installs dependencies before the build, such as `npm ci`, or `null` when the Service has nothing to install. With `null`, a Service folder whose `package.json` lists dependencies is refused at deploy. |
 | `id` | The Service's provision id, letters and digits only. Defaults to the entry's key. |
 | `dir` | The Service folder, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. |
 | `port` | The port the Service listens on. Defaults to 3000. |

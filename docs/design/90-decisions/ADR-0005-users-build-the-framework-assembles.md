@@ -57,10 +57,13 @@ build adapter hands the three commands to the Compute SDK's `buildService`,
 which runs `install`, then `build`, in the Service folder, and writes a build
 output whose launcher runs `start`. The commands run word for word, so
 neither the framework nor the Compute SDK ever chooses an install, a build or a
-start; a Service with nothing to install still writes a command, such as
-`bun install`. Two statements stand in for a command: `build: null` says the
-Service has no build step, and `static: '<dir>'` in place of `start` names a
-folder of static files, which the Compute SDK's launcher serves. Assembly treats that output as it treats
+start. Three statements stand in for a command: `install: null` says the
+Service has nothing to install, `build: null` says it has no build step, and
+`static: '<dir>'` in place of `start` names a folder of static files, which the
+Compute SDK's launcher serves. The Compute SDK has no `install: null`: given no
+install, it chooses one when the Service folder has dependencies. So
+`install: null` passes no install, and the deploy first refuses a Service folder
+for which the SDK would choose one. Assembly treats that output as it treats
 `node({ dir, entry })`'s built directory and copies it into deploy-owned
 staging. Under `prisma dev`, the adapter's `serve` runs `build`, and the dev
 server is `start`; a static Service has no dev server and is assembled. The Service folder (`dir`) is relative to `prisma.config.ts`

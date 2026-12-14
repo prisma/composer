@@ -80,6 +80,10 @@ describe('service()', () => {
     expect(service({ ...commands, build: null }).options.build).toBeNull();
   });
 
+  test('takes install: null for a Service with nothing to install', () => {
+    expect(service({ ...commands, install: null }).options.install).toBeNull();
+  });
+
   test('takes static in place of start for a static site', () => {
     const { start: _, ...withoutStart } = commands;
 
@@ -277,15 +281,20 @@ describe('config()', () => {
     });
   });
 
-  test('keeps a static folder and a null build in the build of a Service', () => {
+  test('keeps a static folder, a null install and a null build in the build of a Service', () => {
     const section = config('shop', {
-      web: service({ install: 'npm ci', build: null, static: 'public' }),
+      web: service({ install: null, build: null, static: 'public' }),
     });
     const [web] = loadApp(section).nodes.flatMap(({ node }) =>
       node.kind === 'service' ? [node] : [],
     );
 
-    expect(web?.build).toMatchObject({ type: 'commands', build: null, static: 'public' });
+    expect(web?.build).toMatchObject({
+      type: 'commands',
+      install: null,
+      build: null,
+      static: 'public',
+    });
     expect(web?.build).not.toHaveProperty('start');
   });
 

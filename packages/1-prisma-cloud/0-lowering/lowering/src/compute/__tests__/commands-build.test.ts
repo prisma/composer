@@ -108,8 +108,38 @@ describe('assemble a Service built by its own commands', () => {
     for (const build of [withoutInstall, commandsBuild({ install: ' ' })]) {
       await expect(
         assemble({ configDirectory, build, address: 'shop.api', cwd }, module),
-      ).rejects.toThrow(/a non-empty install command/);
+      ).rejects.toThrow(/a non-empty or null install command/);
     }
+    expect(fs.readdirSync(cwd)).toEqual([]);
+  });
+
+  test('runs no install step when install is null and the Service has no dependencies', async () => {
+    const { configDirectory, module } = makeApp();
+    const cwd = makeDir('prisma-composer-commands-build-cwd-');
+
+    const bundle = await assemble(
+      { configDirectory, build: commandsBuild({ install: null }), address: 'shop.api', cwd },
+      module,
+    );
+
+    expect(filesUnder(path.join(bundle.dir, 'bundle'))).toContain('server.js');
+  });
+
+  test('refuses install: null for a Service with dependencies, so the Compute SDK never chooses an install', async () => {
+    const { configDirectory, module } = makeApp();
+    const cwd = makeDir('prisma-composer-commands-build-cwd-');
+    fs.writeFileSync(
+      path.join(configDirectory, 'api', 'package.json'),
+      JSON.stringify({ name: 'api', private: true, dependencies: { hono: '^4.0.0' } }),
+    );
+
+    await expect(
+      assemble(
+        { configDirectory, build: commandsBuild({ install: null }), address: 'shop.api', cwd },
+        module,
+      ),
+    ).rejects.toThrow(/"shop\.api" sets `install: null`[\s\S]*such as `npm install`/);
+    expect(fs.existsSync(path.join(configDirectory, 'api', 'out'))).toBe(false);
     expect(fs.readdirSync(cwd)).toEqual([]);
   });
 
@@ -234,6 +264,18 @@ describe('serve a Service under prisma dev', () => {
     });
 
     expect(fs.existsSync(path.join(configDirectory, 'api', 'out'))).toBe(false);
+    expect(server?.argv({ port: 4000, host: '127.0.0.1' })).toEqual(['sh', '-c', 'node server.js']);
+  });
+
+  test('builds and serves a Service whose install is null', async () => {
+    const { configDirectory } = makeApp();
+    const server = await serve({
+      configDirectory,
+      build: commandsBuild({ install: null }),
+      address: 'shop.api',
+    });
+
+    expect(fs.existsSync(path.join(configDirectory, 'api', 'out', 'marker.txt'))).toBe(true);
     expect(server?.argv({ port: 4000, host: '127.0.0.1' })).toEqual(['sh', '-c', 'node server.js']);
   });
 

@@ -33,8 +33,8 @@ export type ServiceOptions = ServiceCommonOptions &
 interface ServiceCommonOptions {
   /** The command that builds the Service, or `null` when the Service has no build step. */
   readonly build: string | null;
-  /** The command that installs the Service's dependencies before the build. */
-  readonly install: string;
+  /** The command that installs the Service's dependencies before the build, or `null` when the Service has nothing to install. */
+  readonly install: string | null;
   /** The Service's provision id, which makes its address. Defaults to the entry's key. */
   readonly id?: string;
   /** The Service folder, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. */
@@ -68,7 +68,7 @@ const COMMANDS = {
 } as const;
 
 const OTHERWISE = {
-  install: '',
+  install: ' Write `install: null` when the Service has nothing to install.',
   build: ' Write `build: null` when the Service has no build step.',
   start: ' For a static site, write `static` instead: the folder of static files to serve.',
 } as const;
@@ -117,7 +117,7 @@ export function service(options: ServiceOptions): ServiceTemplate {
       'service() `static` must name the folder of static files to serve, relative to the Service folder.',
     );
   }
-  requireCommand(options, 'install');
+  if (options.install !== null) requireCommand(options, 'install');
   requireId('service()', options.id, 'Service');
   if (options.dir !== undefined && (typeof options.dir !== 'string' || options.dir.length === 0)) {
     throw new Error('service() `dir` must name the Service folder, relative to prisma.config.ts.');

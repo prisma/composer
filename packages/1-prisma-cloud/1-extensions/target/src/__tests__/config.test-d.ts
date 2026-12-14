@@ -15,3 +15,9 @@ test('service() takes build: null for a Service with no build step, but never le
   // @ts-expect-error build is always written, as a command or null
   service({ install: 'npm ci', start: 'node server.js' });
 });
+
+test('service() takes install: null for a Service with nothing to install, but never leaves install out', () => {
+  service({ install: null, build: null, static: '.' });
+  // @ts-expect-error install is always written, as a command or null
+  service({ build: null, start: 'node server.js' });
+});
