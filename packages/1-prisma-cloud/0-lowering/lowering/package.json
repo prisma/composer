@@ -25,7 +25,7 @@
     "@internal/core": "workspace:0.43.0",
     "@internal/foundation": "workspace:0.43.0",
     "@internal/node": "workspace:0.43.0",
-    "@prisma/compute-sdk": "0.47.0",
+    "@prisma/compute-sdk": "0.52.0",
     "@prisma/management-api-sdk": "^1.101.0",
     "alchemy": "catalog:",
     "effect": "catalog:"
@@ -34,7 +34,7 @@
     "@internal/tsdown-config": "workspace:0.43.0",
     "@types/bun": "^1.3.13",
     "@types/node": "^26.0.1",
-    "tsdown": "^0.22.7",
+    "tsdown": "^0.23.8",
     "typescript": "^6.0.3"
   },
   "license": "Apache-2.0",
