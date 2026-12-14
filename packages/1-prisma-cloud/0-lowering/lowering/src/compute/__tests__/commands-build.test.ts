@@ -183,7 +183,12 @@ describe('assemble a Service built by its own commands', () => {
     const cwd = makeDir('prisma-composer-commands-build-cwd-');
     const { start: _, ...neither } = commandsBuild({});
 
-    for (const build of [commandsBuild({ static: 'site' }), neither]) {
+    for (const build of [
+      commandsBuild({ static: 'site' }),
+      neither,
+      commandsBuild({ start: '', static: 'site' }),
+      commandsBuild({ start: 'node server.js', static: '' }),
+    ]) {
       await expect(
         assemble({ configDirectory, build, address: 'shop.api', cwd }, module),
       ).rejects.toThrow(/either a non-empty start command or a static folder/);

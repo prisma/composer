@@ -36,8 +36,9 @@ function isCommandsBuild(build: BuildAdapter): build is CommandsBuildAdapter {
     (build.install === null || isCommand(build.install)) &&
     'build' in build &&
     (build.build === null || isCommand(build.build)) &&
-    ('start' in build && isCommand(build.start)) !==
-      ('static' in build && isCommand(build.static)) &&
+    'start' in build !== 'static' in build &&
+    (!('start' in build) || isCommand(build.start)) &&
+    (!('static' in build) || isCommand(build.static)) &&
     (!('port' in build) || build.port === undefined || typeof build.port === 'number')
   );
 }
