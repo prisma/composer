@@ -50,7 +50,7 @@ const serviceDirOf = (build: CommandsBuildAdapter, configDirectory: string): str
   path.resolve(configDirectory, build.dir);
 
 function buildFailedMessage(address: string, serviceDir: string, error: ServiceBuildError): string {
-  const output = error.output === undefined ? '' : `\n${error.output}`;
+  const output = error.commandOutput === undefined ? '' : `\n${error.commandOutput}`;
   return `the Service "${address}" in ${serviceDir} did not build (${error.code}): ${error.message}${output}`;
 }
 
@@ -85,7 +85,7 @@ async function copyBuildOutput(
 export async function assemble(input: AssembleInput, wrapperModule: string): Promise<Bundle> {
   const build = commandsBuildOf(input.build);
   const serviceDir = serviceDirOf(build, input.configDirectory);
-  const { buildService, excludedFromArtifact } = await import('@prisma/compute-sdk/service');
+  const { buildService, excludedFromBuildOutput } = await import('@prisma/compute-sdk/service');
   const built = await buildService({
     dir: serviceDir,
     config: {
@@ -96,7 +96,7 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
     },
   });
   if (built.isErr()) throw new Error(buildFailedMessage(input.address, serviceDir, built.error));
-  const { artifact } = built.value;
+  const { output } = built.value;
 
   await fs.promises.mkdir(input.cwd, { recursive: true });
   const cwd = await fs.promises.realpath(input.cwd);
@@ -104,10 +104,10 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
   const outputCopy = path.join(composerDir, 'builds', input.address);
   await fs.promises.rm(outputCopy, { recursive: true, force: true });
   await copyBuildOutput(
-    await fs.promises.realpath(artifact.dir),
+    output.dir,
     outputCopy,
     new Set([composerDir, path.join(cwd, '.alchemy')]),
-    excludedFromArtifact,
+    excludedFromBuildOutput,
   );
 
   const builtOutput: NodeBuildAdapter = {
@@ -115,7 +115,7 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
     type: 'node',
     module: wrapperModule,
     dir: outputCopy,
-    entry: artifact.entrypoint,
+    entry: output.entrypoint,
   };
   return assembleNodeBuild({ ...input, build: builtOutput });
 }
