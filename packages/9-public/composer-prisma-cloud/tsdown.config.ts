@@ -85,6 +85,8 @@ export default defineConfig([
     exports: false,
     clean: true,
     skipNodeModulesBundle: false,
+    // The control entry loads this package's own `./local-target` on demand.
+    external: [/^@prisma\/composer-prisma-cloud(\/|$)/],
     noExternal: [/^@internal\//, ...inputDocumentRuntimeDependencies],
     plugins,
   },

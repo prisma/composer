@@ -6,10 +6,8 @@
 // deliberately NOT a real package.json dependency here (that would be a
 // genuine build-order cycle: composer-prisma-cloud already depends on this
 // package's dist). This shadow exists solely so `tsc` can typecheck the
-// dynamic import within this package's own build — the bundler ignores it
-// and, finding no real dependency to resolve the specifier against,
-// correctly leaves the dynamic import as a genuine external reference
-// rather than inlining anything.
+// dynamic import within this package's own build. `tsdown.config.ts` marks
+// the specifier external, so the bundler never inlines it.
 declare module '@prisma/composer-prisma-cloud/local-target' {
   import type { LocalTargetDescriptor } from '@internal/core/config';
 
