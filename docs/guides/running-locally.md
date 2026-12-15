@@ -195,7 +195,7 @@ separate service processes on separate ports, with separate databases and
 separate buckets: a rebuild in one never restarts the other's services, and
 a row or an object written in one is not seen by the other. `dev` records
 which local instance backs each node in
-`.prisma-composer/dev/emulator-instances.json`.
+`.prisma-composer/dev/<environment>/emulator-instances.json`.
 
 A service or a database keeps its port in its directory from one `dev` to the
 next, even while it is stopped. If a local instance is gone, for example
@@ -237,8 +237,7 @@ prisma dev stop --environment test
 
 `--fresh` wipes only the environment it runs in. Everything local to one copy
 lives in `.prisma-composer/dev/<environment>/`: the record of its instances,
-its environment variable values, the key `prisma dev` hashes secret values with, the generated stack
-file, the unpacked artifacts and the bucket objects. The deploy engine keeps
+its environment variable values, the key `prisma dev` hashes secret values with, the unpacked artifacts and the bucket objects. The deploy engine keeps
 each copy's state in `.alchemy/state/<app>/<environment>`.
 
 Environment names are case-sensitive, but on a case-insensitive filesystem,
@@ -307,7 +306,7 @@ a code a script can branch on:
 
 `prisma dev stop` stops the app's service processes and database servers in one environment, as `Ctrl-C` does. It finds the app as `prisma dev` does, from your entry file or `--name`, and stops the environment `dev` unless you pass `--environment`. If that app never ran in that environment here, it fails with `DEV.NOT_STARTED_HERE`. Use it to stop an app started with `--detach`, or when `prisma dev` was killed without the chance to stop it. Data and ports are kept, so the next `prisma dev` is still a warm start. It lists what it stopped; when nothing of the app was running, it says so and still succeeds. Piped, it writes one line per node it stopped with two tab-separated fields: the node's address and its kind.
 
-`prisma emulator list` shows every local emulator on the machine, whether it is running, and every instance on it, with the directory, app and address it belongs to. It works from any directory. Piped, it writes one line per instance with six tab-separated fields: the emulator's kind (`service`, `database` or `bucket`), the instance id, its URL, its state, the address of the node it runs, the absolute path of the directory `prisma dev` ran from and the environment. The last three are empty for an instance Composer did not label, and the environment is also empty for an instance created before each environment had its own copy. An emulator that is running but does not answer, or answers with an error, is shown with that error, and the others are still listed. `prisma emulator start` and `prisma emulator stop` are planned.
+`prisma emulator list` shows every local emulator on the machine, whether it is running, and every instance on it, with the directory, app and address it belongs to. It works from any directory. Piped, it writes one line per instance with seven tab-separated fields: the emulator's kind (`service`, `database` or `bucket`), the instance id, its URL, its state, the address of the node it runs, the absolute path of the directory `prisma dev` ran from and the environment. The last three are empty for an instance Composer did not label, and the environment is also empty for an instance created before each environment had its own copy. An emulator that is running but does not answer, or answers with an error, is shown with that error, and the others are still listed. `prisma emulator start` and `prisma emulator stop` are planned.
 
 Each command's piped lines are listed in [Piped output](#piped-output).
 
@@ -442,7 +441,7 @@ token, workspace, or network is involved. Five consequences worth knowing:
 
   `prisma dev` treats as secrets only the values under the names of the graph's platform secrets, and redacts those values in what it prints. The other values in `.env` and the shell are not secrets to it, and print as they are, apart from values that look like credentials, such as a long value under a name containing `TOKEN` or `KEY`.
 
-  Each service gets only the platform variables its own input points at. Code that reads `process.env.X` directly, where `X` is bound by another service, gets nothing under `prisma dev`. On Prisma Cloud every service receives every platform variable of its class, so do not rely on this isolation there.
+  Each service that runs its built artifact gets only the platform variables its own input points at. A dev server also gets everything in your shell. In a service that runs its artifact, code that reads `process.env.X` directly, where `X` is bound by another service, gets nothing under `prisma dev`. On Prisma Cloud every service receives every platform variable of its class, so do not rely on this isolation there.
 - **A plain platform variable comes from the `config` adapters.** For each `variable({ name })` node a service reads, `prisma dev` reads the value under the variable's name from what the `config` adapters return, at start. Set it in `.env.dev` or the shell, as you would a root input field. An unset or empty value is left out of the service's input, and the schema decides, as for a secret. A value that is not text, such as a number an adapter returns, stops `prisma dev` before any service starts, naming the variable, the node and the services that read it. A value that holds one of your secrets' values is refused too, because `prisma dev` gives plain values to your services as plain configuration. A variable declared with a `schema` is then decoded and validated, with the same code as at boot: a text that does not decode or fit stops `prisma dev` before any service starts, with the boot error followed by `prisma dev cannot start, because service "shop.mailer" reads it.` ([Building an app § A typed platform variable](building-an-app.md#a-typed-platform-variable)).
 - **Changing a value an adapter returns restarts `prisma dev`.** At the next rebuild, `prisma dev` says `The values the config or secrets adapters return changed since dev started. Restarting dev.` and restarts itself with the new values.
 - **Changing which platform variables the app reads restarts `prisma dev`.** `prisma dev` works out each platform variable's value when it starts. If a rebuild's graph adds a read, removes one, moves one to another field, or changes a node (such as renaming its variable or making it a secret), `prisma dev` does not apply it in the running session. It says `The platform variables the app reads changed since dev started: reads of "shop.smtpPort" were added. Restarting dev.` and restarts itself, which works the values out again. The check runs against your app as it is on disk, so it sees an edit to `module.ts` and to the modules it imports.

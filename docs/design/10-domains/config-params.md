@@ -152,5 +152,5 @@ Three lines the model holds everywhere:
 - [ADR-0042](../90-decisions/ADR-0042-service-input-is-one-standard-schema.md): service input, where every other value goes.
 - [ADR-0029](../90-decisions/ADR-0029-a-secret-is-an-environment-sourced-value-the-framework-never-stores.md): the secrets model § Secrets summarizes.
 - [ADR-0064](../90-decisions/ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md): platform variables.
-- [`core-model.md`](core-model.md): where params sit in the node → graph → Config model.
+- [`core-model.md`](core-model.md): how core and an extension pass a service's configuration from the deploy to the running service.
 - [`connection-contracts.md`](connection-contracts.md): the RPC contract whose caller-schema / target-owned-wire split params mirror.

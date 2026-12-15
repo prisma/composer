@@ -96,7 +96,7 @@ COMPOSER_API_URL=http://localhost:3000       # written by run() at boot: the sta
 COMPOSER_INPUT={"...":"..."}                 # what load() and input() read
 ```
 
-A plain `next dev` has no bootstrap in front of it, so nothing writes the stash, and `service.input()` throws `env COMPOSER_INPUT is unset`. What is missing is the host shim for a process Composer did not start from an artifact. [core-model.md](../10-domains/core-model.md) anticipates this: "local dev supplies the stash through a dev harness". This ADR is that harness, and it puts the framework-specific half of it, which command to run, in the one place Composer already keeps framework-specific knowledge.
+A plain `next dev` has no bootstrap in front of it, so nothing writes the stash, and `service.input()` throws `env COMPOSER_INPUT is unset`. What is missing is the host shim for a process Composer did not start from an artifact. This ADR provides it, and puts the framework-specific half of it, which command to run, in the one place Composer already keeps framework-specific knowledge.
 
 ### The build adapter declares the dev server
 
@@ -407,6 +407,6 @@ Both new codes are registered under ADR-0044's `DEV` namespace. A dev server tha
 - [ADR-0050](ADR-0050-composer-runs-as-prisma-deploy-and-prisma-dev.md) — the `prisma dev` command.
 - [ADR-0044](ADR-0044-errors-are-structural-envelopes-with-dotted-namespace-codes.md) — where the error codes are registered.
 - [local-dev.md](../10-domains/local-dev.md) — the mechanics of `prisma dev`.
-- [core-model.md](../10-domains/core-model.md) — `run()`, `load()` and the stash.
+- [core-model.md](../10-domains/core-model.md) — how `run()` passes a service's configuration to `load()` and `input()`.
 - [ADR-0065](ADR-0065-a-compute-services-input-document-travels-in-its-artifact.md) — the input document travels in the artifact, and `reserve` writes it as a variable for a dev server.
 - [Architectural principles](../01-principles/architectural-principles.md) — no globals; no bundling and no guessing; code over configuration.

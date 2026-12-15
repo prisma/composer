@@ -310,7 +310,7 @@ const auth = provision("auth", fakeAuthService);   // same contract, no database
 ## Related
 
 - [`ADR-0016`](../90-decisions/ADR-0016-a-module-has-the-same-boundary-as-a-service.md)
-- [`core-model.md`](core-model.md) — the node types and wiring machinery this
-  extends (`Expose`, `ProvisionedRef`, `Wiring`).
+- [`core-model.md`](core-model.md) — how the graph that modules produce is
+  checked and deployed.
 - [`deploy-cli.md`](deploy-cli.md) — the pipeline that consumes the flattened
   graph.

@@ -13,8 +13,7 @@ service-to-service kinds ship:
   framework does not generate. It checks only that the provider declared an HTTP
   port. See [Raw HTTP](#raw-http--the-untyped-tier) below.
 
-Service RPC replaced the untyped `http()` Connection that
-[core-model.md](core-model.md) first described. That slot hydrated to a
+Service RPC replaced an earlier untyped `http()` Connection. That slot hydrated to a
 URL-anchored `fetch` wrapper, accepted any provisioned reference, and checked
 nothing about the provider. It is removed
 ([ADR-0054](../90-decisions/ADR-0054-raw-http-is-the-untyped-tier-of-service-connections.md));
@@ -343,8 +342,7 @@ type Handlers<E> = {
 The contract lives once, on the definition; the implementation is *handed* that
 definition and cannot compile unless it satisfies it. The import points
 definition-ward only (`server.ts` → `service.ts`, never the reverse), so bundling
-`service.ts` into the runtime wrapper never pulls in the entry's app code — the
-acyclic bundle shape from core-model.md is preserved.
+`service.ts` into the runtime wrapper never pulls in the entry's app code.
 
 The type system forces `serve(...)` to be complete and correct, but cannot force the
 entry to *call* `serve` at all. `serve` is strictly the easier path (fill handlers,
@@ -433,8 +431,8 @@ typed tier that describes routes.
 
 ## Related
 
-- [`core-model.md`](core-model.md) — the Connection primitive (`DependencyEnd`,
-  the Module) this types.
+- [`core-model.md`](core-model.md) — how a dependency is wired and checked
+  when an app is loaded.
 - [`../90-decisions/ADR-0054-raw-http-is-the-untyped-tier-of-service-connections.md`](../90-decisions/ADR-0054-raw-http-is-the-untyped-tier-of-service-connections.md) — raw HTTP and contract styles.
 - [`../03-domain-model/authoring-surface.md`](../03-domain-model/authoring-surface.md) — ports, direction-from-position.
 - [`../90-decisions/ADR-0030-rpc-callers-verified-with-an-auto-provisioned-service-key.md`](../90-decisions/ADR-0030-rpc-callers-verified-with-an-auto-provisioned-service-key.md) — the per-binding service key the network binding carries.

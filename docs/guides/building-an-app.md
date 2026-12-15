@@ -1231,8 +1231,8 @@ config's `extensions`. And remember: any page or action that calls
 
 The design record explains *why* the model is shaped this way:
 
-- [`core-model.md`](../design/10-domains/core-model.md) — the complete
-  type-level design.
+- [`core-model.md`](../design/10-domains/core-model.md) — how an
+  app is checked, deployed and started.
 - [`connection-contracts.md`](../design/10-domains/connection-contracts.md) —
   contracts in depth.
 - [`module-composition.md`](../design/10-domains/module-composition.md) —
