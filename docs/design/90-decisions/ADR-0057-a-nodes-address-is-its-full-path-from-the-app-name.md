@@ -79,7 +79,7 @@ One node lowers to several Alchemy resources: a postgres resource becomes a Data
 
 Every role is a noun naming the piece. Changing a role later would need another rename declaration.
 
-A piece that a node has several of, such as an environment variable row or a generated value, adds a segment that says which one. An RPC service key is minted per calling service and input, so it is named under the calling service; a stream key is minted per providing service, so it is named under the provider. The exact roles are listed in [alchemy-lowering.md](../05-prisma-cloud/alchemy-lowering.md#platform-identity-logicalid).
+A piece that a node has several of, such as an environment variable row or a generated value, adds a segment that says which one. An RPC service key is minted per calling service and input, so it is named under the calling service; a stream key is minted per providing service, so it is named under the provider. The calls to `resourceId()` in the target's `descriptors/` and `control/extension.ts` give every role.
 
 The `logicalId` names a node and a resource ID names one of the pieces the node becomes. They do the same job at different sizes, so they read the same way.
 
@@ -171,5 +171,5 @@ Local dev creates no platform rows. Its per-directory record of which emulator i
 - [ADR-0048](ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md) — Prisma Cloud resources come from the upstream Alchemy provider.
 - [ADR-0052](ADR-0052-composer-maps-its-nodes-to-emulator-instances-per-directory.md) — local dev's per-directory record, keyed by address.
 - [core-model.md](../10-domains/core-model.md), "Deployment identity" — the address.
-- [alchemy-lowering.md § Platform identity](../05-prisma-cloud/alchemy-lowering.md#platform-identity-logicalid) — which resource carries the `logicalId` for each node kind, and every resource ID.
+- [alchemy-lowering.md](../05-prisma-cloud/alchemy-lowering.md#a-resource-can-be-traced-back-to-its-node) — what each node becomes.
 - [glossary.md § Address and logical ID](../03-domain-model/glossary.md#address-and-logical-id).

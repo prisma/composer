@@ -43,7 +43,7 @@ Edge semantics, with the properties that matter to us:
   Branch, found by `isDefault`, never by this role, and its resources carry no
   `branchId`; any other environment targets a Branch the CLI resolves before
   Alchemy runs (see
-  [alchemy-lowering.md § Environments and container resolution](alchemy-lowering.md#environments-and-container-resolution)).
+  [alchemy-lowering.md](alchemy-lowering.md#an-app-is-one-project-and-each-environment-is-a-branch-of-it)).
 - **Branch → App, Branch → Database.** Both are **branch-scoped** (composite FK
   `[branchId, projectId]`). An App **must be attached to a Branch to deploy** —
   version creation 422s otherwise (`resolveDeployEnvVars.ts`: "Attach the app to
@@ -100,8 +100,8 @@ Consequences Prisma Composer designs around:
    version — which Composer does: a deploy whose environment changed replaces
    the deployment, so the change reaches the running service (see the
    change-propagation note in
-   [alchemy-lowering.md](alchemy-lowering.md#the-lowering-graphs)).
-3. **`DATABASE_URL` is not a separate mechanism.** Where it exists it flows through the same materialization as user variables. The platform wrote it, system-managed, for a project's default database until December 2026; older projects keep it, and new ones do not get it. Prisma Composer refuses to bind or manage the name and creates no default database (see [alchemy-lowering.md](alchemy-lowering.md#database_url-is-forbidden--and-left-to-the-platform)); every database URL a service consumes is an explicit, service-named variable.
+   [alchemy-lowering.md](alchemy-lowering.md#a-service-is-redeployed-only-when-its-code-or-configuration-changes)).
+3. **`DATABASE_URL` is not a separate mechanism.** Where it exists it flows through the same materialization as user variables. The platform wrote it, system-managed, for a project's default database until December 2026; older projects keep it, and new ones do not get it. Prisma Composer refuses to bind or manage the name and creates no default database (see [alchemy-lowering.md](alchemy-lowering.md#an-app-written-in-code-never-uses-database_url)); every database URL a service consumes is an explicit, service-named variable.
 4. **Branch + class is the platform's environments model** (production
    templates vs preview templates + per-branch overrides) — the substrate
    [an environment as a Branch](../10-domains/deploy-cli.md#environments-and-containers) is

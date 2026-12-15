@@ -291,7 +291,7 @@ this repo owns.
   dive: pipeline deltas, the Compute emulator, substitution details, value
   sourcing, error surface.
 - [`../05-prisma-cloud/alchemy-lowering.md`](../05-prisma-cloud/alchemy-lowering.md)
-  — the resource inventory and lowering graphs the local providers implement.
+  — the hosted resources that the local providers stand in for.
 - [`../10-domains/deploy-cli.md`](../10-domains/deploy-cli.md) — the pipeline
   dev re-runs; its scope note points here.
 - [ADR-0005](ADR-0005-users-build-the-framework-assembles.md) — users build;

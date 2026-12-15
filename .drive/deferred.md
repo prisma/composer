@@ -131,9 +131,10 @@ registry). What we deliberately didn't do:
 
 # Prisma Cloud resources — deferred (2026-08, provider adoption)
 
-Both are changes to our own copy, `packages/1-prisma-cloud/0-lowering/prisma-provider`.
+These are changes to our own copy, `packages/1-prisma-cloud/0-lowering/prisma-provider`.
 
-- **Make App deletion wait longer for a 409, or drain the App's deployments before deleting it.** `destroyApp` in `src/ComputeLifecycle.ts` waits about 3.75 seconds in total; the provider Composer wrote before it used Alchemy's retried for up to 5 minutes. See `docs/design/05-prisma-cloud/alchemy-lowering.md`.
+- **Make App deletion wait longer for a 409, or drain the App's deployments before deleting it.** `destroyApp` in `src/ComputeLifecycle.ts` waits about 3.75 seconds in total; the provider Composer wrote before it used Alchemy's retried for up to 5 minutes. The case to watch is destroying an environment that served traffic a few seconds earlier: its deployment can still be shutting down, and the platform then refuses to delete the App.
+- **Clean up after an interrupted create of a Deployment or a bucket access key.** If a deploy stops after the platform created one but before the deploy state recorded it, the next deploy creates another, and the first is left behind.
 - **Export `PrismaUploadClient` from `src/exports/index.ts`.** The deployment resource uses this HTTP client for artifact uploads and nothing else. Because it is not exported, `@internal/lowering` can change how uploads are sent only by changing the `HttpClient` that every request uses.
 
 # Build reporting — deferred (2026-10, ADR-0051 follow-ups)
@@ -255,7 +256,7 @@ ADR-0053 (the commands). What we deliberately didn't do:
 
 # dev-secrets-from-env — deferred (2026-10-23)
 
-- **Alchemy state stores resource props as given, including redacted values.** A service's secret environment values are among them, through the `triggers` prop and the `EnvironmentVariable` rows. The local `.alchemy/state/` files hold Composer-minted credentials in plain text (the fixture's `web-deploy.json` shows the local S3 secret key), and hosted deploy state very likely does the same. Check the hosted state and decide whether minted credentials should leave props. Origin: dev-secrets-from-env review round 2.
+- **Alchemy state stores resource props as given, including redacted values.** A service's secret environment values are among them, through the `triggers` prop and the `EnvironmentVariable` rows. This holds for the local `.alchemy/state/` files and for hosted state: Alchemy's state client unwraps `Redacted` values before it sends them (`encodeState`, checked in 2.0.0-beta.87). The platform encrypts the stored rows, but reading them through the API gives the plain values. Decide how to keep secrets out of resource props. Origin: dev-secrets-from-env review round 2.
 - **The compute emulator saves each deployment's full environment, secret values included, in its machine-wide `instances.json`** (mode 0600). `prisma dev` reads values fresh each run, but the last values stay on disk. Decide whether the emulator should keep the environment only in memory. Origin: dev-secrets-from-env review round 2.
 - **A rebuild during a `prisma dev` session skips the dev preflight.** It reuses the payload from session start, so a secret added to a binding mid-session is not checked or left out. Fix: run each local target's preflight again in `rebuild` and rebuild the invocation from its payload. Existing behaviour before this slice. Origin: dev-secrets-from-env final review (C02).
 - **The reproduce command printed after a failed converge carries neither the preflight payload nor the container variables.** Re-running it by hand sends unset optional secrets as pointers and every trigger member as `'?'`. Fix both together.

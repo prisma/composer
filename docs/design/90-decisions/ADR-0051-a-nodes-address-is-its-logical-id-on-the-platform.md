@@ -83,5 +83,5 @@ One writer owns each row's `logicalId`. For App, Database and Bucket rows, it is
 - [ADR-0024](ADR-0024-a-stage-is-a-deploy-time-environment-resolved-to-project-and-branch.md) — container resolution finds the Project. Amended by this ADR.
 - [ADR-0048](ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md) — Prisma Cloud resources come from the upstream Alchemy provider.
 - [core-model.md](../10-domains/core-model.md), "Deployment identity" — the address.
-- [alchemy-lowering.md § Platform identity](../05-prisma-cloud/alchemy-lowering.md#platform-identity-logicalid) — which resource carries the `logicalId` for each node kind, and its current status.
+- [alchemy-lowering.md](../05-prisma-cloud/alchemy-lowering.md#a-resource-can-be-traced-back-to-its-node) — which platform objects carry the `logicalId`.
 - [glossary.md § Address and logical ID](../03-domain-model/glossary.md#address-and-logical-id).
