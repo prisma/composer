@@ -67,7 +67,7 @@ const recorded: {
   creds: Array<[string, unknown]>;
   bucket: Array<[string, unknown]>;
   bucketKey: Array<[string, unknown]>;
-  customDomain: Array<[string, unknown]>;
+  routingUrl: Array<[string, unknown]>;
   generated: Array<[string, unknown]>;
   pnMigrate: Array<[string, unknown]>;
   migration: Array<[string, unknown]>;
@@ -87,7 +87,7 @@ const recorded: {
   creds: [],
   bucket: [],
   bucketKey: [],
-  customDomain: [],
+  routingUrl: [],
   generated: [],
   pnMigrate: [],
   migration: [],
@@ -198,12 +198,18 @@ mock.module('@internal/prisma-provider', () => ({
       }),
     );
   },
-  CustomDomain: (id: string, props: { hostname: string }) => {
-    recorded.customDomain.push([id, props]);
+  RoutingUrl: (id: string, props: { hostname: string }) => {
+    recorded.routingUrl.push([id, props]);
     return Effect.succeed({
-      customDomainId: `${id}#cloud-id`,
+      routingUrlId: `${id}#cloud-id`,
       hostname: props.hostname,
-      status: 'pending_dns',
+      status: 'pending',
+      firstUnmetCondition: 'ownershipVerified',
+      setupUrl: `https://console.prisma.test/${id}`,
+      records: [
+        { type: 'TXT', name: `_prisma-verification.${props.hostname}`, value: 'token' },
+        { type: 'CNAME', name: props.hostname, value: 'switchboard.cdg.prisma.build' },
+      ],
     });
   },
   Database: (id: string, props: unknown) => {
@@ -3835,11 +3841,11 @@ describe("prismaCloud().nodes['public-url'] — the public URL descriptor", () =
     );
 
   test('prisma-build declares no resource and reports the target service URL', () => {
-    const before = recorded.customDomain.length;
+    const before = recorded.routingUrl.length;
 
     const result = lowerSite(shop(publicUrl.prismaBuild()));
 
-    expect(recorded.customDomain.slice(before)).toEqual([]);
+    expect(recorded.routingUrl.slice(before)).toEqual([]);
     expect(result).toEqual({
       outputs: {},
       entities: [
@@ -3848,36 +3854,55 @@ describe("prismaCloud().nodes['public-url'] — the public URL descriptor", () =
     });
   });
 
-  test('a hostname declares one CustomDomain whose id holds the hostname, and reports https://<hostname>', () => {
-    const before = recorded.customDomain.length;
+  test('a hostname declares one RoutingUrl under the address, and reports what is still to publish', () => {
+    const before = recorded.routingUrl.length;
 
     const result = lowerSite(shop('Shop.COM.'));
 
-    expect(recorded.customDomain.slice(before)).toEqual([
-      ['shop.site.domain.shop.com', { app: 'svc_123', hostname: 'shop.com' }],
+    expect(recorded.routingUrl.slice(before)).toEqual([
+      [
+        'shop.site',
+        {
+          app: 'svc_123',
+          hostname: 'shop.com',
+          logicalId: 'shop.site',
+          createDomainOwnership: true,
+        },
+      ],
     ]);
     expect(result).toEqual({
       outputs: {},
       entities: [
         {
           kind: 'public-url',
-          id: 'shop.site.domain.shop.com#cloud-id',
-          url: 'https://shop.com',
-          details: { hostname: 'shop.com', status: 'pending_dns' },
+          id: 'shop.site#cloud-id',
+          details: {
+            hostname: 'shop.com',
+            status: 'pending',
+            firstUnmetCondition: 'ownershipVerified',
+            setupUrl: 'https://console.prisma.test/shop.site',
+            'TXT _prisma-verification.shop.com': 'token',
+            'CNAME shop.com': 'switchboard.cdg.prisma.build',
+          },
         },
       ],
     });
   });
 
-  test("the CustomDomain's app comes from the target service's Deployment, so it waits for the promote", async () => {
-    const before = recorded.customDomain.length;
+  test("the RoutingUrl's app comes from the target service's Deployment, so it waits for the promote", async () => {
+    const before = recorded.routingUrl.length;
 
     lowerThroughCore(shop('shop.com'), { 'shop.web': 'modules/web/dist' });
 
-    expect(recorded.customDomain.slice(before)).toEqual([
+    expect(recorded.routingUrl.slice(before)).toEqual([
       [
-        'shop.site.domain.shop.com',
-        { app: 'deployment-app-of:shop.web.deployment', hostname: 'shop.com' },
+        'shop.site',
+        {
+          app: 'deployment-app-of:shop.web.deployment',
+          hostname: 'shop.com',
+          logicalId: 'shop.site',
+          createDomainOwnership: true,
+        },
       ],
     ]);
   });
@@ -3887,20 +3912,20 @@ describe("prismaCloud().nodes['public-url'] — the public URL descriptor", () =
     ['a hostname strategy', publicUrl.hostname('shop.com'), 1],
     ['the prisma-build strategy', publicUrl.prismaBuild(), 0],
   ])('a value that resolves to %s lowers like the literal', (_, resolved, domains) => {
-    const before = recorded.customDomain.length;
+    const before = recorded.routingUrl.length;
 
     lowerSite(shop({ resolvesTo: resolved }));
 
-    expect(recorded.customDomain.length - before).toBe(domains);
+    expect(recorded.routingUrl.length - before).toBe(domains);
   });
 
-  test('a value that resolves to anything else fails, naming the address, before any CustomDomain', () => {
-    const before = recorded.customDomain.length;
+  test('a value that resolves to anything else fails, naming the address, before any RoutingUrl', () => {
+    const before = recorded.routingUrl.length;
 
     expect(() => lowerSite(shop({ resolvesTo: 42 }))).toThrow(
       'shop.site: url resolved to 42, which is not a hostname or a public URL strategy.',
     );
-    expect(recorded.customDomain.length).toBe(before);
+    expect(recorded.routingUrl.length).toBe(before);
   });
 
   test("a module's forwarded HTTP interface lowers against the concrete service inside it", async () => {
@@ -3914,14 +3939,19 @@ describe("prismaCloud().nodes['public-url'] — the public URL descriptor", () =
       provision(publicUrl({ id: 'site', url: 'shop.com', target: front.http }));
       return {};
     });
-    const before = recorded.customDomain.length;
+    const before = recorded.routingUrl.length;
 
     lowerThroughCore(root, { 'shop.storefront.web': 'modules/web/dist' });
 
-    expect(recorded.customDomain.slice(before)).toEqual([
+    expect(recorded.routingUrl.slice(before)).toEqual([
       [
-        'shop.site.domain.shop.com',
-        { app: 'deployment-app-of:shop.storefront.web.deployment', hostname: 'shop.com' },
+        'shop.site',
+        {
+          app: 'deployment-app-of:shop.storefront.web.deployment',
+          hostname: 'shop.com',
+          logicalId: 'shop.site',
+          createDomainOwnership: true,
+        },
       ],
     ]);
   });
