@@ -13,7 +13,6 @@ import {
 import { SecretRedaction } from '../../redaction.ts';
 import { unsetPlatformVariablesText } from '../../unset-platform-variables.ts';
 import { withConsoleOnStderr } from '../console-to-stderr.ts';
-import { dataLine } from '../data-lines.ts';
 import type { ComposerOperations } from '../family.ts';
 import { composerSection } from '../section.ts';
 import { toEngineError } from '../translate-error.ts';
@@ -103,6 +102,7 @@ function toEngineEvent(event: DeployEvent): EngineEvent | undefined {
 
 export const createDeployCommand = (operations: ComposerOperations) =>
   defineCommand({
+    streams: true,
     help: {
       summary: "Deploy the application whose root node is the entry module's default export.",
       examples: [
@@ -241,9 +241,7 @@ export const createDeployCommand = (operations: ComposerOperations) =>
             ],
             stdout: () =>
               (summary?.nodes ?? []).flatMap((node) =>
-                node.entities.map((entity) =>
-                  dataLine([node.address, entity.kind, entity.id, entity.url]),
-                ),
+                node.entities.map((entity) => [node.address, entity.kind, entity.id, entity.url]),
               ),
             json: () => ({ summary: summary ?? null, durationMs }),
             next: () => [],

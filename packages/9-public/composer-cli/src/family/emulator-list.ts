@@ -5,7 +5,7 @@
  * family here, where both domains may be imported.
  */
 
-import { dataLine, toEngineError } from '@internal/cli/family';
+import { toEngineError } from '@internal/cli/family';
 import type { EmulatorList, EmulatorListing } from '@internal/dev-emulators';
 import type { CliStructuredError as ComposerError } from '@internal/foundation/errors';
 import type { Result } from '@internal/foundation/result';
@@ -94,17 +94,15 @@ export const createEmulatorListCommand = (list: ListEmulators) =>
             ],
             stdout: () =>
               emulators.flatMap((emulator) =>
-                emulator.instances.map((instance) =>
-                  dataLine([
-                    emulator.kind,
-                    instance.id,
-                    instance.url,
-                    instance.state,
-                    instance.labels['composer.address'],
-                    instance.labels['composer.directory'],
-                    instance.labels['composer.environment'],
-                  ]),
-                ),
+                emulator.instances.map((instance) => [
+                  emulator.kind,
+                  instance.id,
+                  instance.url,
+                  instance.state,
+                  instance.labels['composer.address'],
+                  instance.labels['composer.directory'],
+                  instance.labels['composer.environment'],
+                ]),
               ),
             json: () => result.value,
             next: () => [],

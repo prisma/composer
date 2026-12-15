@@ -81,12 +81,9 @@ describe('dev url', () => {
 
     const result = await cli.run(['dev', 'url', 'catalog', '--json']);
 
-    expect(result.json.at(-1)).toMatchObject({
-      kind: 'result',
-      envelope: {
-        ok: true,
-        result: { address: 'catalog', kind: 'database', url: 'postgres://x', state: 'running' },
-      },
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: { address: 'catalog', kind: 'database', url: 'postgres://x', state: 'running' },
     });
   });
 
@@ -102,12 +99,10 @@ describe('dev url', () => {
     const result = await cli.run(['dev', 'url', 'quotes', '--json']);
 
     expect(result.exitCode).not.toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: false,
-        error: { code: 'DEV.ADDRESS_UNKNOWN' },
-        nextActions: [{ kind: 'user-choice', label: 'Pass one of those addresses.' }],
-      },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: 'DEV.ADDRESS_UNKNOWN' },
+      nextActions: [{ kind: 'user-choice', label: 'Pass one of those addresses.' }],
     });
   });
 });
@@ -137,7 +132,7 @@ describe('dev stop', () => {
 
     const result = await cli.run(['dev', 'stop', '--json']);
 
-    expect(result.json.at(-1)).toMatchObject({ envelope: { ok: true, result: stopped } });
+    expect(result.envelope).toMatchObject({ ok: true, result: stopped });
   });
 
   test('piped, prints one line per stopped node: its address and kind', async () => {

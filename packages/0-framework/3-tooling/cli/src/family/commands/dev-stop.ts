@@ -6,7 +6,6 @@
 import { defineCommand, flag } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
 import { DEV_ENVIRONMENT } from '../../operations/shared.ts';
-import { dataLine } from '../data-lines.ts';
 import type { ComposerOperations } from '../family.ts';
 import { composerSection } from '../section.ts';
 import { toEngineError } from '../translate-error.ts';
@@ -80,7 +79,7 @@ export const createDevStopCommand = (operations: ComposerOperations) =>
                       rows: stopped.map(({ address, kind }) => [address, kind]),
                     },
                   ],
-            stdout: () => stopped.map(({ address, kind }) => dataLine([address, kind])),
+            stdout: () => stopped.map(({ address, kind }) => [address, kind]),
             json: () => result.value,
             next: () => [],
           },

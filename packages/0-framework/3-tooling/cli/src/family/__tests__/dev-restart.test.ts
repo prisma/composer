@@ -222,7 +222,7 @@ describe('dev — restarting itself', () => {
     const result = await run(cli, ['--json']);
 
     const restartFrame = result.json.find(
-      (frame) => frame.kind === 'message' && frame.text === RESTARTING,
+      (frame) => 'kind' in frame && frame.kind === 'message' && frame.text === RESTARTING,
     );
     expect(restartFrame).toMatchObject({
       kind: 'message',

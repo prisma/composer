@@ -166,7 +166,7 @@ describe('deploy list', () => {
     const result = await cli.run(['deploy', 'list', '--json'], { cwd: CWD });
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.at(-1)).toMatchObject({ envelope: { ok: true, result: listed } });
+    expect(result.envelope).toMatchObject({ ok: true, result: listed });
     expect(requests.find((r) => r.path === '/v1/services')?.params).toEqual({
       query: { projectId: 'proj_1', branchId: 'br_default' },
     });
@@ -196,9 +196,7 @@ describe('deploy list', () => {
     const result = await cli.run(['deploy', 'list', '--stage', 'pr-42', '--json'], { cwd: CWD });
 
     expect(result.exitCode).toBe(2);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: { ok: false, error: { code: 'CLI.INVALID_ARGUMENTS' } },
-    });
+    expect(result.envelope).toMatchObject({ ok: false, error: { code: 'CLI.INVALID_ARGUMENTS' } });
     expect(requests).toEqual([]);
   });
 
@@ -210,13 +208,11 @@ describe('deploy list', () => {
     });
 
     expect(result.exitCode).not.toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: 'DEPLOY.CONTAINER_FAILED',
-          summary: expect.stringContaining('Use the environment production for it'),
-        },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: 'DEPLOY.CONTAINER_FAILED',
+        summary: expect.stringContaining('Use the environment production for it'),
       },
     });
   });
@@ -230,8 +226,9 @@ describe('deploy list', () => {
     });
 
     expect(result.exitCode).not.toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: { ok: false, error: { code: 'DEPLOY.ENVIRONMENT_INVALID' } },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: 'DEPLOY.ENVIRONMENT_INVALID' },
     });
     expect(requests).toEqual([]);
   });
@@ -247,8 +244,9 @@ describe('deploy list', () => {
     });
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: { ok: true, result: [{ ...listed[0], platformId: 'proj_3' }, ...listed.slice(1)] },
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: [{ ...listed[0], platformId: 'proj_3' }, ...listed.slice(1)],
     });
   });
 
@@ -261,8 +259,9 @@ describe('deploy list', () => {
     const result = await cli.run(['deploy', 'list', '--name', 'shop-b', '--json'], { cwd: CWD });
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: { ok: true, result: [{ ...listed[0], platformId: 'proj_2' }, ...listed.slice(1)] },
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: [{ ...listed[0], platformId: 'proj_2' }, ...listed.slice(1)],
     });
   });
 
@@ -348,8 +347,9 @@ describe('deploy list', () => {
       const result = await cli.run(['deploy', 'list', ...flags, '--json'], { cwd: CWD });
 
       expect(result.exitCode).not.toBe(0);
-      expect(result.json.at(-1)).toMatchObject({
-        envelope: { ok: false, error: { code: 'DEPLOY.TARGET_NOT_FOUND', summary: message } },
+      expect(result.envelope).toMatchObject({
+        ok: false,
+        error: { code: 'DEPLOY.TARGET_NOT_FOUND', summary: message },
       });
     },
   );

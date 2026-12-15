@@ -5,12 +5,7 @@
  * assembled into the family here, where both domains may be imported.
  */
 
-import {
-  composerSection,
-  DEFAULT_DEPLOY_ENVIRONMENT,
-  dataLine,
-  toEngineError,
-} from '@internal/cli/family';
+import { composerSection, DEFAULT_DEPLOY_ENVIRONMENT, toEngineError } from '@internal/cli/family';
 import type { CliStructuredError as ComposerError } from '@internal/foundation/errors';
 import type { Result } from '@internal/foundation/result';
 import { defineCommand, flag } from '@prisma/cli-engine';
@@ -92,8 +87,7 @@ export const createDeployListCommand = (list: ListDeployed) =>
                 ]),
               },
             ],
-            stdout: () =>
-              nodes.map((node) => dataLine([node.address, node.kind, node.platformId, node.url])),
+            stdout: () => nodes.map((node) => [node.address, node.kind, node.platformId, node.url]),
             json: () => nodes,
             next: () => [],
           },

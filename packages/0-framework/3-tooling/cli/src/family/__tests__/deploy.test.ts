@@ -147,11 +147,11 @@ describe('argument validation', () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const last = result.json.at(-1);
-    if (last?.kind !== 'result' || last.envelope.ok) throw new Error('expected an errored result');
-    expect(last.envelope.error.code).toBe('CLI.COMMAND_MOVED');
-    expect(last.envelope.error.summary).toBe('`--stage` on `deploy` has been replaced');
-    expect(last.envelope.error.why).toBe('A place the app runs is now called an environment.');
+    const envelope = result.envelope;
+    if (envelope === undefined || envelope.ok) throw new Error('expected an errored result');
+    expect(envelope.error.code).toBe('CLI.COMMAND_MOVED');
+    expect(envelope.error.summary).toBe('`--stage` on `deploy` has been replaced');
+    expect(envelope.error.why).toBe('A place the app runs is now called an environment.');
     const nextActions: NextAction[] = [
       {
         kind: 'run-command',
@@ -159,8 +159,8 @@ describe('argument validation', () => {
         command: 'prisma-test deploy --environment <name>',
       },
     ];
-    expect(last.envelope.nextActions).toEqual(nextActions);
-    expect(last.envelope.error.nextActions).toEqual(nextActions);
+    expect(envelope.nextActions).toEqual(nextActions);
+    expect(envelope.error.nextActions).toEqual(nextActions);
     expect(double.calls.deploy).toEqual([]);
   });
 
@@ -201,9 +201,10 @@ describe('--json', () => {
 
       expect(result.exitCode).toBe(0);
       expect(double.calls.deploy).toHaveLength(1);
-      const frames = result.json.filter((frame) => frame.kind === 'result');
-      expect(frames).toHaveLength(1);
-      expect(frames[0]?.envelope).toMatchObject({ ok: true, commandId: argv[0] });
+      expect(
+        result.json.filter((frame) => 'kind' in frame && frame.kind === 'result'),
+      ).toHaveLength(1);
+      expect(result.envelope).toMatchObject({ ok: true, commandId: argv[0] });
     });
 
     test(`\`${argv[0]} --format json\` runs the same way`, async () => {
@@ -211,7 +212,9 @@ describe('--json', () => {
       const result = await cli.run([...argv, '--format', 'json'], AS_TTY);
 
       expect(result.exitCode).toBe(0);
-      expect(result.json.filter((frame) => frame.kind === 'result')).toHaveLength(1);
+      expect(
+        result.json.filter((frame) => 'kind' in frame && frame.kind === 'result'),
+      ).toHaveLength(1);
     });
   }
 });
@@ -751,7 +754,7 @@ describe('step events', () => {
     expect(lines).toContain('▸ creating shop.api');
     expect(lines).toContain('shop.api: uploading 3 files');
     expect(lines).toContain('✔ created shop.api (1.2s)');
-    expect(json.json[0]).toMatchObject({
+    expect(json.json[1]).toMatchObject({
       kind: 'step-started',
       step: 'creating shop.api',
       id: 'deploy.apply.shop.api',
@@ -820,7 +823,7 @@ describe('step events', () => {
     });
     const result = await cli.run(['deploy', '--entry', 'src/service.ts', '--json'], AS_TTY);
 
-    expect(result.json[1]).toMatchObject({ data: { durationMs: 500, filesTraced: 3 } });
+    expect(result.json[2]).toMatchObject({ data: { durationMs: 500, filesTraced: 3 } });
   });
 
   test('json mode streams each step with its id, parent and data, then the endpoints and the result', async () => {
@@ -828,7 +831,8 @@ describe('step events', () => {
     const result = await cli.run(['deploy', '--entry', 'src/service.ts', '--json'], AS_TTY);
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.map((frame) => frame.kind)).toEqual([
+    expect(result.json.map((frame) => ('kind' in frame ? frame.kind : undefined))).toEqual([
+      'start',
       'step-started',
       'step-started',
       'step-finished',
@@ -841,32 +845,32 @@ describe('step events', () => {
       'endpoint',
       'result',
     ]);
-    expect(result.json[1]).toMatchObject({
+    expect(result.json[2]).toMatchObject({
       kind: 'step-started',
       step: 'assemble console',
       id: 'deploy.assemble.console',
       parentId: 'deploy.assemble',
     });
-    expect(result.json[2]).toMatchObject({
+    expect(result.json[3]).toMatchObject({
       kind: 'step-finished',
       id: 'deploy.assemble.console',
       outcome: 'ok',
       data: { durationMs: 221_780, strategy: 'traced', filesTraced: 975 },
     });
-    expect(result.json[5]).toMatchObject({
+    expect(result.json[6]).toMatchObject({
       id: 'deploy.preflight',
       data: { durationMs: 38_170, checked: 53, unset: 1 },
     });
-    expect(result.json[6]).toMatchObject({
+    expect(result.json[7]).toMatchObject({
       kind: 'message',
       data: { unset: [{ name: 'EMAIL_API_KEY', readers: [{ service: 'shop.email' }] }] },
     });
-    expect(result.json[9]).toMatchObject({
+    expect(result.json[10]).toMatchObject({
       kind: 'endpoint',
       name: 'console',
       url: 'https://console.ewr.prisma.build',
     });
-    expect(result.json[10]).toMatchObject({
+    expect(result.json[11]).toMatchObject({
       kind: 'result',
       envelope: { ok: true, result: { summary: { app: 'shop', findings }, durationMs: 12_300 } },
     });

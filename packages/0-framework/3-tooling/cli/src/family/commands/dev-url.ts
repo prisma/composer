@@ -6,7 +6,6 @@
 import { defineCommand, flag, positional } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
 import { DEV_ENVIRONMENT } from '../../operations/shared.ts';
-import { dataLine } from '../data-lines.ts';
 import type { ComposerOperations } from '../family.ts';
 import { composerSection } from '../section.ts';
 import { toEngineError } from '../translate-error.ts';
@@ -69,7 +68,7 @@ export const createDevUrlCommand = (operations: ComposerOperations) =>
                 text: `The ${node.kind} ${ui.emphasize(node.address)} is ${node.state} at ${node.url}`,
               },
             ],
-            stdout: () => [dataLine([node.url])],
+            stdout: () => [[node.url]],
             json: () => node,
             next: () => [],
           },
