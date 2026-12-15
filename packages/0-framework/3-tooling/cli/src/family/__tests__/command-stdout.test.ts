@@ -41,12 +41,12 @@ describe('command stdout', () => {
     expect(silent).toEqual([]);
   });
 
-  test('every command prints data lines, so none calls noDataLines', () => {
+  test('only dev, which reports its nodes as endpoint events, says why it prints no data lines', () => {
     const withoutDataLines = sources
       .filter((source) => source.text.includes('noDataLines('))
       .map((source) => source.name);
 
-    expect(withoutDataLines).toEqual([]);
+    expect(withoutDataLines).toEqual(['dev.ts']);
   });
 
   test.each([

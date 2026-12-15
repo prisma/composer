@@ -67,6 +67,8 @@ so do the ports, so the next `prisma dev` is a warm start — same ports, same
 data. `--fresh` is what wipes this app's local instances and data in this
 environment before starting.
 
+Being stopped is how `dev` ends normally. With `--json`, it streams one event per line, including an `endpoint` event with each node's address and URL once the app is up, so a script running `prisma dev` in the background can read them. When `Ctrl-C` or SIGTERM stops it, the last line is the result event with `"ok": true`, an empty result (`{}`) and exit status 130 (143 for SIGTERM). `dev` writes no data lines to a piped stdout; `prisma dev url` prints one node's URL.
+
 ### Dev servers
 
 A service whose build adapter declares a dev server runs it under `prisma dev`
@@ -285,7 +287,7 @@ url=$(prisma dev url my-app.gateway) && curl "$url"
 `prisma dev url`, `prisma dev stop` and `prisma emulator list` first ship in
 the `prisma` release after 8.0.0-rc.23, which already writes a command's plain
 data to a piped stdout. `--json` gives the full result,
-`{ address, kind, url, state }`, or on failure the error with its code.
+`{ address, kind, url, status }`, or on failure the error with its code. A service also has `runs`.
 
 `dev url` only reports a node that is running, so the URL it prints answers. Otherwise it fails with
 a code a script can branch on:
@@ -304,9 +306,9 @@ a code a script can branch on:
   that keeps crashing is reported this way too, with the path of its log; and
   a node the emulator lost is created again, empty, by the next `prisma dev`.
 
-`prisma dev stop` stops the app's service processes and database servers in one environment, as `Ctrl-C` does. It finds the app as `prisma dev` does, from your entry file or `--name`, and stops the environment `dev` unless you pass `--environment`. If that app never ran in that environment here, it fails with `DEV.NOT_STARTED_HERE`. Use it to stop an app started with `--detach`, or when `prisma dev` was killed without the chance to stop it. Data and ports are kept, so the next `prisma dev` is still a warm start. It lists what it stopped; when nothing of the app was running, it says so and still succeeds. Piped, it writes one line per node it stopped with two tab-separated fields: the node's address and its kind.
+`prisma dev stop` stops the app's service processes and database servers in one environment, as `Ctrl-C` does. It finds the app as `prisma dev` does, from your entry file or `--name`, and stops the environment `dev` unless you pass `--environment`. If that app never ran in that environment here, it fails with `DEV.NOT_STARTED_HERE`. Use it to stop an app started with `--detach`, or when `prisma dev` was killed without the chance to stop it. Data and ports are kept, so the next `prisma dev` is still a warm start. It lists what it stopped; when nothing of the app was running, it says so and still succeeds. Piped, it writes one line per node it stopped with two tab-separated fields: the node's address and its kind. `--json` gives `{ app: { name }, environment, stopped: [{ address, kind }] }`.
 
-`prisma emulator list` shows every local emulator on the machine, whether it is running, and every instance on it, with the directory, app and address it belongs to. It works from any directory. Piped, it writes one line per instance with seven tab-separated fields: the emulator's kind (`service`, `database` or `bucket`), the instance id, its URL, its state, the address of the node it runs, the absolute path of the directory `prisma dev` ran from and the environment. The last three are empty for an instance Composer did not label, and the environment is also empty for an instance created before each environment had its own copy. An emulator that is running but does not answer, or answers with an error, is shown with that error, and the others are still listed. `prisma emulator start` and `prisma emulator stop` are planned.
+`prisma emulator list` shows every local emulator on the machine, whether it is running, and every instance on it, with the directory, app and address it belongs to. It works from any directory. Piped, it writes one line per instance with seven tab-separated fields: the emulator's kind (`service`, `database` or `bucket`), the instance id, its URL, its status, the address of the node it runs, the absolute path of the directory `prisma dev` ran from and the environment. The last three are empty for an instance Composer did not label, and the environment is also empty for an instance created before each environment had its own copy. An emulator that is running but does not answer, or answers with an error, is shown with that error, and the others are still listed. `--json` gives `{ emulators: [{ kind, running, url, instances }] }`, where each instance is `{ id, kind, url, status, labels }`. An emulator that is not running has no `url` and `instances: []`. One that runs but could not be listed has no `instances`, and is reported as a warning in the envelope's `diagnostics`, with the code `DEV.EMULATOR_UNREACHABLE` or `DEV.EMULATOR_FAILED` and the emulator's kind in `meta.emulator`. `prisma emulator start` and `prisma emulator stop` are planned.
 
 Each command's piped lines are listed in [Piped output](#piped-output).
 
@@ -348,12 +350,12 @@ The rules for every line:
 | Command | One line per | Fields |
 | --- | --- | --- |
 | `prisma deploy` | deployed entity | node address, entity kind (`compute-service`, `postgres-database` or `bucket`), entity id, URL (empty for an entity without one) |
-| `prisma deploy list` | deployed node | node address, kind (`project`, `service`, `postgres`, `bucket`, `module`, or another resource's type), platform ID, URL |
+| `prisma deploy list` | platform resource a node deployed to | node address, resource kind (`project` for the root, `compute-service`, `postgres-database` or `bucket`), resource id, URL (empty for a resource without one) |
 | `prisma dev stop` | node it stopped | node address, node kind (`service`, `database` or `bucket`) |
 | `prisma dev url` | the node asked for | URL |
-| `prisma emulator list` | emulator instance | emulator kind (`service`, `database` or `bucket`), instance id, URL, state, node address, directory, environment |
+| `prisma emulator list` | emulator instance | emulator kind (`service`, `database` or `bucket`), instance id, URL, status, node address, directory, environment |
 
-A command with nothing to report writes no lines and still exits 0: `dev stop` when nothing was running, and `deploy` for a node that published no entities (such as S3 credentials) or when the deploy wrote no report. [Deploying](deploying.md#environments) says how to tell these apart.
+A command with nothing to report writes no lines and still exits 0: `dev stop` when nothing was running, and `deploy` and `deploy list` for a node that has nothing on the platform (such as a module or S3 credentials). `prisma dev` writes no data lines; its URLs are in its `--json` events and in `prisma dev url`. [Deploying](deploying.md#environments) says how to tell these apart.
 
 The directory in `emulator list` is an absolute path, unlike the paths other `prisma` commands print, which are relative to the working directory. The list covers every app on the machine and runs from any directory, so a relative path would change with the directory you run it from and would not identify an app reliably.
 

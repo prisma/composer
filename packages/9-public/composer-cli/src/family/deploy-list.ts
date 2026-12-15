@@ -1,6 +1,6 @@
 /**
  * `deploy list` — every node an app has deployed in an environment, with the
- * platform row each one deployed to. It reads the environment's application
+ * platform rows each one deployed to. It reads the environment's application
  * topology and the Branch's rows on Prisma Cloud, so the command is
  * assembled into the family here, where both domains may be imported.
  */
@@ -17,6 +17,11 @@ export type ListDeployed = (
   input: ListDeployedInput,
 ) => Promise<Result<readonly DeployedNode[], ComposerError>>;
 
+/** What `deploy list` returns. */
+export interface DeployListResult {
+  readonly nodes: readonly DeployedNode[];
+}
+
 /** Loaded on first use, so nothing of the Management API reads loads with the family. */
 export const listDeployed: ListDeployed = async (input) =>
   (await import('./list-deployed.ts')).listDeployed(input);
@@ -25,11 +30,13 @@ export const createDeployListCommand = (list: ListDeployed) =>
   defineCommand({
     help: {
       summary:
-        'List every node the app has deployed in an environment, with its platform ID and URL.',
+        'List every node the app has deployed in an environment, with the platform resources it deployed to.',
       description:
         'Reads the application topology the last deploy recorded for the environment, and finds ' +
         'each node’s service, database or bucket on Prisma Cloud. The root node is the ' +
-        'Project. A node with nothing on the platform, such as a module, has no platform ID.',
+        'Project. A node with nothing on the platform, such as a module, lists none. ' +
+        'Each line on stdout is one resource: the node’s address, the resource’s kind, its ID ' +
+        'and its URL, as `prisma deploy` prints them.',
       examples: [
         '{bin} deploy list',
         '{bin} deploy list --environment staging',
@@ -71,24 +78,35 @@ export const createDeployListCommand = (list: ListDeployed) =>
       });
       if (!result.ok) return notOk(toEngineError(result.failure));
       const nodes = result.value;
+      const listed: DeployListResult = { nodes };
       return ok(
         ctx.present(
-          { data: nodes },
+          { data: listed },
           {
             human: () => [
               {
                 kind: 'table',
-                columns: ['Address', 'Kind', 'Platform ID', 'URL'],
+                columns: ['Address', 'Kind', 'Deployed'],
                 rows: nodes.map((node) => [
                   node.address,
                   node.kind,
-                  node.platformId ?? '',
-                  node.url ?? '',
+                  node.entities
+                    .map((entity) =>
+                      [
+                        entity.kind,
+                        entity.id,
+                        ...(entity.url === undefined ? [] : [entity.url]),
+                      ].join(' '),
+                    )
+                    .join(', '),
                 ]),
               },
             ],
-            stdout: () => nodes.map((node) => [node.address, node.kind, node.platformId, node.url]),
-            json: () => nodes,
+            stdout: () =>
+              nodes.flatMap((node) =>
+                node.entities.map((entity) => [node.address, entity.kind, entity.id, entity.url]),
+              ),
+            json: () => listed,
             next: () => [],
           },
         ),

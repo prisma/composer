@@ -23,6 +23,7 @@
  * `@prisma/composer/control`, not commands.
  */
 import { type CommandFamily, defineCommandFamily, type RedirectSpec } from '@prisma/cli-engine';
+import { CLI_ERROR_REFERENCE } from '../diagnostic.ts';
 import { deployWithDeps } from '../operations/deploy.ts';
 import { devWithDeps } from '../operations/dev.ts';
 import { devStop, devUrl } from '../operations/dev-current.ts';
@@ -55,9 +56,6 @@ export interface CreateComposerFamilyOptions {
   /** More retired invocations to redirect, for the commands in `commands`. */
   readonly redirects?: readonly RedirectSpec[] | undefined;
 }
-
-/** The `prisma` CLI's error reference; the engine appends `/<CODE>` to it for every error envelope. */
-const CLI_DOCS_BASE = 'https://www.prisma.io/docs/cli/error-reference/';
 
 /** Retires `--stage` on `command` in favour of `--environment`, so typing it fails with `CLI.COMMAND_MOVED`. */
 function retiredStageFlagRedirect(command: string): RedirectSpec {
@@ -170,7 +168,7 @@ export function createComposerFamily(options: CreateComposerFamilyOptions = {}):
       'dev stop': createDevStopCommand(operations),
       ...options.commands,
     },
-    docsBaseUrl: CLI_DOCS_BASE,
+    docsBaseUrl: CLI_ERROR_REFERENCE,
     redirects: [retiredStageFlagRedirect('deploy'), ...V7_REDIRECTS, ...(options.redirects ?? [])],
   });
 }

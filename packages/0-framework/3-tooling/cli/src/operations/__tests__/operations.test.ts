@@ -40,8 +40,9 @@ import { loadEntry } from '../../load-entry.ts';
 import type { AppIdentity } from '../../pipeline.ts';
 import { SecretRedaction } from '../../redaction.ts';
 import { RUN_REPORT_VERSION } from '../../run-report.ts';
+import { reportingConvergeEntry } from '../../testing/reporting-converge-entry.ts';
 import { unsetPlatformVariablesText } from '../../unset-platform-variables.ts';
-import { type DeployEvent, deployWithDeps } from '../deploy.ts';
+import { type DeployEvent, deployWithDeps as deployWithRealDeps } from '../deploy.ts';
 import { type DestroyEvent, type DestroyInput, destroyWithDeps } from '../destroy.ts';
 import { type DevEvent, type DevInput, devWithDeps } from '../dev.ts';
 import {
@@ -226,6 +227,16 @@ const fakeAssembler = async (node: ServiceNode) => ({
   entry: 'server.js',
 });
 
+/** A stand-in converge does not run Alchemy's apply, so the deployment report runs after it, as the apply would run it. */
+function deployWithDeps(...[input, deps]: Parameters<typeof deployWithRealDeps>) {
+  return deployWithRealDeps(
+    input,
+    deps.appConvergeEntry === undefined
+      ? deps
+      : { ...deps, appConvergeEntry: reportingConvergeEntry(deps.appConvergeEntry) },
+  );
+}
+
 const APPLIED: ConvergeOutcome = { kind: 'applied' };
 const FAILED: ConvergeOutcome = {
   kind: 'failed',
@@ -324,7 +335,7 @@ describe('deploy()', () => {
     });
     expect(requests[0]?.stack.stackName).toBe('hello-ops');
     expect(fs.existsSync(path.join(app.dir, '.prisma-composer', 'alchemy.run.ts'))).toBe(false);
-    expect(result.value.summary).toBeUndefined();
+    expect(result.value.summary).toEqual({ app: 'hello-ops', nodes: [], findings: { unset: [] } });
   });
 
   test('a config holding the app deploys the root a native import of the config holds', async () => {
@@ -874,8 +885,14 @@ describe('deploy()', () => {
     expect(report).not.toContain(secret);
     expect(JSON.parse(report).failure).toEqual({
       code: 'DEPLOY.ENGINE_FAILED',
-      message: result.failure.message,
-      reasons: result.failure.meta?.['reasons'],
+      severity: 'error',
+      summary: result.failure.message,
+      nextActions: [],
+      meta: {
+        engineCause: result.failure.meta?.['engineCause'],
+        reasons: result.failure.meta?.['reasons'],
+      },
+      docsUrl: 'https://www.prisma.io/docs/cli/error-reference/DEPLOY.ENGINE_FAILED',
     });
 
     expect(outcomes).toHaveLength(1);
@@ -1246,7 +1263,7 @@ describe('deploy() credentials, the app converge entry and redaction', () => {
     );
     fs.writeFileSync(
       path.join(pkg, 'converge.mjs'),
-      "export const lower = () => ({}); export const convergeInProcess = async (request) => ({ kind: 'applied', cwd: request.cwd }); export const localTargetProviders = () => ({}); export const devState = () => ({});",
+      "let report; export const lower = (_root, _config, options) => { report = options.report; return {}; }; export const convergeInProcess = async (request) => { report?.({ app: 'beside', nodes: [], findings: { unset: [] } }); return { kind: 'applied', cwd: request.cwd }; }; export const localTargetProviders = () => ({}); export const devState = () => ({});",
     );
 
     const result = await silently(() =>
@@ -1607,7 +1624,7 @@ describe('deploy() step events', () => {
     ]);
   });
 
-  test('an unwritable run report fails the record step but not the deploy', async () => {
+  test('an unwritable run report fails the record step, and a deploy that converged with DEPLOY.REPORT_UNWRITABLE', async () => {
     const app = makeAppDir('hello-steps-report');
     const events: DeployEvent[] = [];
     const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
@@ -1629,8 +1646,40 @@ describe('deploy() step events', () => {
       warnSpy.mockRestore();
     }
 
-    expect(result.ok).toBe(true);
+    if (result.ok) throw new Error('expected the deploy to fail');
+    expect(result.failure.code).toBe('DEPLOY.REPORT_UNWRITABLE');
+    expect(result.failure.message).toContain(path.join(app.dir, 'package.json', 'report.json'));
+    expect(result.failure.why).toBe(
+      'The deploy finished, but a tool waiting for its report would not find it.',
+    );
     expect(events.map(stepLine).slice(-2)).toEqual(['started record', 'finished record failed']);
+  });
+
+  test('a deploy that failed keeps its own failure when its report cannot be written either', async () => {
+    const app = makeAppDir('hello-steps-report-failed');
+    const warnings: string[] = [];
+    const warnSpy = spyOn(console, 'warn').mockImplementation((text: string) => {
+      warnings.push(text);
+    });
+    let result: Awaited<ReturnType<typeof deployWithDeps>>;
+    try {
+      result = await deployWithDeps(
+        {
+          config: composerConfig(fakeConfig()),
+          entry: app.entryPath,
+          environment: 'ci-7',
+          cwd: app.dir,
+          reportPath: path.join(app.dir, 'package.json', 'report.json'),
+        },
+        { runAssembler: fakeAssembler, appConvergeEntry: appConvergeEntry(async () => FAILED) },
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    if (result.ok) throw new Error('expected the deploy to fail');
+    expect(result.failure.code).toBe('DEPLOY.ENGINE_FAILED');
+    expect(warnings.join('\n')).toContain('Could not write the deploy report');
   });
 
   test('an onEvent that throws cannot fail the deploy', async () => {
@@ -4285,9 +4334,11 @@ describe('deploy-run reporting', () => {
     expect(JSON.parse(fs.readFileSync(target, 'utf8'))).toMatchObject({
       version: RUN_REPORT_VERSION,
       outcome: 'succeeded',
+      app: { name: 'reported-json' },
       environment: 'ci-6',
-      failure: null,
+      nodes: [],
     });
+    expect(JSON.parse(fs.readFileSync(target, 'utf8'))).not.toHaveProperty('failure');
 
     const failedTarget = path.join(app.dir, 'failed.json');
     const failed = await silently(() =>
@@ -4312,8 +4363,9 @@ describe('deploy-run reporting', () => {
     expect(failed.ok).toBe(false);
     expect(JSON.parse(fs.readFileSync(failedTarget, 'utf8'))).toMatchObject({
       outcome: 'failed',
-      failure: { code: 'DEPLOY.PREFLIGHT_FAILED' },
+      failure: { code: 'DEPLOY.PREFLIGHT_FAILED', severity: 'error', nextActions: [] },
     });
+    expect(JSON.parse(fs.readFileSync(failedTarget, 'utf8'))).not.toHaveProperty('app');
   });
 });
 

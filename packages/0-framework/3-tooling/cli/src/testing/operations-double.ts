@@ -26,7 +26,7 @@ import type { DevStopInput, DevStopped, DevUrl, DevUrlInput } from '../operation
 import type { OperationDeps, ServiceEndpoint } from '../operations/shared.ts';
 
 export interface OperationsDoubleFixtures {
-  /** Returned as-is; pass notOk(error) for a failing deploy. Default: ok with no summary and a zero duration. */
+  /** Returned as-is; pass notOk(error) for a failing deploy. Default: ok, an app named by `name` (else `app`) with no nodes, and a zero duration. */
   readonly deploy?: Result<DeploySuccess, CliStructuredError> | undefined;
   /** Sent to the deploy's `onEvent`, in order, before it returns. */
   readonly deployEvents?: readonly DeployEvent[] | undefined;
@@ -123,7 +123,13 @@ export function createOperationsDouble(fixtures: OperationsDoubleFixtures = {}):
           // The real deploy ignores a throwing onEvent, so the double does too.
         }
       }
-      return fixtures.deploy ?? ok({ summary: undefined, durationMs: 0 });
+      return (
+        fixtures.deploy ??
+        ok({
+          summary: { app: input.name ?? 'app', nodes: [], findings: { unset: [] } },
+          durationMs: 0,
+        })
+      );
     },
     dev: async (input, operationDeps) => {
       calls.dev.push(input);

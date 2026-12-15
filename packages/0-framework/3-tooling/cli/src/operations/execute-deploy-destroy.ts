@@ -145,6 +145,9 @@ export async function executeDeploy(
     },
   );
   if (!outcome.ok) return outcome;
+  if (outcome.value === undefined) {
+    throw new InternalError('a deploy that applied returned no summary');
+  }
   return ok({ summary: outcome.value });
 }
 
@@ -300,6 +303,23 @@ async function finishReporters(
   );
 }
 
+/** The deploy converged, but the report the caller asked for could not be written. */
+function reportUnwritable(
+  filePath: string,
+  detail: string,
+  redaction: SecretRedaction,
+): CliStructuredError {
+  return new CliStructuredError(
+    'DEPLOY.REPORT_UNWRITABLE',
+    `Could not write the deploy report to ${filePath}: ${redaction.redact(detail)}`,
+    {
+      why: 'The deploy finished, but a tool waiting for its report would not find it.',
+      fix: 'Make the report path writable, or name another one with --report or PRISMA_COMPOSER_REPORT_FILE, then deploy again.',
+      meta: { path: filePath },
+    },
+  );
+}
+
 /**
  * Owns the reporting sessions around the pipeline: the inner run opens them
  * once it knows which extensions are configured, and this closes them on
@@ -348,25 +368,27 @@ async function runStackPipeline(
         },
     opts.redaction,
   );
-  // Best-effort: an unwritable report fails the step, never the deploy.
-  const reportWritten =
-    opts.reportPath === undefined ||
-    writeRunReport(
-      opts.reportPath,
-      toRunReport({
-        summary: outcome.ok ? outcome.value : undefined,
-        environment: opts.environment,
-        failure: outcome.ok
-          ? undefined
-          : {
-              code: outcome.failure.code,
-              message: outcome.failure.message,
-              reasons: failureReasonsIn(outcome.failure.meta),
-            },
-      }),
-    );
-  if (reportWritten) steps.finish({ name: 'record' });
-  else steps.fail({ name: 'record' });
+  const { reportPath } = opts;
+  if (reportPath === undefined) {
+    steps.finish({ name: 'record' });
+    return outcome;
+  }
+  const unwritable = writeRunReport(
+    reportPath,
+    toRunReport({
+      summary: outcome.ok ? outcome.value : undefined,
+      environment: opts.environment,
+      failure: outcome.ok ? undefined : outcome.failure,
+    }),
+  );
+  if (unwritable === undefined) {
+    steps.finish({ name: 'record' });
+    return outcome;
+  }
+  steps.fail({ name: 'record' });
+  const reportError = reportUnwritable(reportPath, unwritable, opts.redaction);
+  if (outcome.ok) return notOk(reportError);
+  console.warn(`\n${reportError.message}`);
   return outcome;
 }
 
@@ -788,6 +810,9 @@ async function convergeStack(
     output.end();
   }
   if (outcome.kind !== 'applied') return notOk(convergeFailure(action, outcome, redact));
+  if (action === 'deploy' && summary === undefined) {
+    throw new InternalError('the apply finished without running the deployment report');
+  }
   steps.finish({ name: 'apply' });
   return ok(redactSummary(summary, opts.redaction));
 }

@@ -15,7 +15,8 @@
  * Everything else on the envelope survives as-is; only remediation changes
  * representation.
  */
-import { CliStructuredError, type NextAction } from '@prisma/cli-engine/protocol';
+import { CliStructuredError } from '@prisma/cli-engine/protocol';
+import { fixAsNextActions } from '../diagnostic.ts';
 
 /**
  * Composer's own class of the same name — referenced through an inline import
@@ -23,18 +24,6 @@ import { CliStructuredError, type NextAction } from '@prisma/cli-engine/protocol
  * confused at a use site: the bare name is always the engine's.
  */
 type ComposerError = import('@internal/foundation/errors').CliStructuredError;
-
-/**
- * Composer's `fix` is free prose — "add this overrides block and reinstall",
- * "run the build, then retry" — with no machine-readable command inside it.
- * `user-choice` is the engine's own kind for exactly that (it is what the
- * engine uses for its own config and prompt failures), so the text carries
- * over verbatim as one action rather than being parsed into a command the
- * author never wrote.
- */
-function fixAsNextActions(fix: string | undefined): readonly NextAction[] {
-  return fix === undefined ? [] : [{ kind: 'user-choice', label: fix }];
-}
 
 /** Translates a composer failure into the engine's error type. Composer-side detail — `meta`, `where`, `docsUrl` — rides along untouched. */
 export function toEngineError(error: ComposerError): CliStructuredError {

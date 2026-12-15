@@ -24,6 +24,7 @@ export type { NotOk, Ok, Result } from '@internal/foundation/result';
 export type { ComposerConfigSource } from '../composer-config.ts';
 export type { ConvergeFailureReason, ConvergeNextAction } from '../converge-in-process.ts';
 export type { DeployedNodeSummary, DeploymentSummary } from '../deployment-summary.ts';
+export type { ErrorDiagnostic, FixAction } from '../diagnostic.ts';
 export type {
   DeployEvent,
   DeployInput,
@@ -45,5 +46,5 @@ export { devStop, devUrl } from '../operations/dev-current.ts';
 export type { LogAttached, LogEvent, LogInput, LogLine } from '../operations/log.ts';
 export { log } from '../operations/log.ts';
 export type { ServiceEndpoint } from '../operations/shared.ts';
-export type { RunReport, RunReportFailure } from '../run-report.ts';
+export type { RunReport } from '../run-report.ts';
 export { RUN_REPORT_FILE_ENV, RUN_REPORT_VERSION } from '../run-report.ts';

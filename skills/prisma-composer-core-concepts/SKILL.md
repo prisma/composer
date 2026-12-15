@@ -166,7 +166,7 @@ export default appRoot('shop', { input: type({ EMAIL_FROM: 'string' }) }, ({ inp
 Rules that bite:
 
 1. **Secretness is checked by the binding's type and by the deploy.** A `provision()` binding, a service's or a module's, is typed from the schema: a literal or a `SecretBox` where the schema expects `SecretString`, or a platform secret's value in a text field, fails to compile, and the deploy refuses it where the schema has no types. An ArkType schema with a `SecretString` field cannot also transform its input: a morph anywhere in it (`'string.trim'`, `.pipe()`, `field(type('string.integer.parse'))`) or `'+': 'delete'` copies the input, the copied secret loses its value, and the deploy refuses it. Transform in the service code instead; a Zod schema keeps the box.
-2. **A plain platform variable's value is known only at boot: text, or the type its `schema` declares.** Bind it to a field wrapped with `field()`. A platform variable's value goes into a field of an `input` only. A compute service has one per-key param, the reserved `port`, which takes a literal or a root input field and no source, because the deploy needs the port before the service exists; every other value is a field of its `input`. A field of a narrower type, such as `email()`'s `deliveryMode`, takes a root input field declared with that type instead, for `email()` from the exported `emailDeliveryModes`; the deploy reads a root input field from the app configuration on every deploy and writes its value into the input document. A platform secret fits a `secretString()` field only. A platform variable's value always lives on the platform. The operator sets it there with `prisma project env add 'NAME=<value>' --project <id> --role production`. Use `--role preview` for every preview environment, or `--branch <environment>` for one. The deploy does not copy local values (`.env`, the shell) to platform variables. The deploy fails only when a variable that a service's schema requires has no value. The error names the variable and the command that sets it. The other variables with no value print under `Platform variables with no value:`. Prisma Cloud reports a service that exits at boot as running and promotes it; read the error with `prisma service logs <service>`.
+2. **A plain platform variable's value is known only at boot: text, or the type its `schema` declares.** Bind it to a field wrapped with `field()`. A platform variable's value goes into a field of an `input` only. A compute service has one per-key param, the reserved `port`, which takes a literal or a root input field and no source, because the deploy needs the port before the service exists; every other value is a field of its `input`. A field of a narrower type, such as `email()`'s `deliveryMode`, takes a root input field declared with that type instead, for `email()` from the exported `emailDeliveryModes`; the deploy reads a root input field from the app configuration on every deploy and writes its value into the input document. A platform secret fits a `secretString()` field only. A platform variable's value always lives on the platform. The operator sets it there with `prisma project env add 'NAME=<value>' --project <id> --role production`. Use `--role preview` for every preview environment, or `--branch <environment>` for one. The deploy does not copy local values (`.env`, the shell) to platform variables. The deploy fails only when a variable that a service's schema requires has no value. The error names the variable and the command that sets it. The other variables with no value print under `Platform variables with no value:`, and the deploy ends with a `DEPLOY.PLATFORM_VARIABLE_UNSET` warning for each. Prisma Cloud reports a service that exits at boot as running and promotes it; read the error with `prisma service logs <service>`.
 3. **The schema decides whether a field may be absent.** A field bound to a platform variable that is unset or empty is left out at boot. That is allowed only if the schema allows it, for example with an optional field or a union member. An optional root input field that the adapters do not supply is left out at deploy. The deploy report prints the serialized input document (each secret shown as `$platform VAR`) and every key that resolved absent. On Prisma Cloud the deploy writes the input document into the service's artifact, not into a `COMPOSER_*` variable, so it is not limited to a variable's 8 KB, and a changed document redeploys exactly that service.
 4. **The reserved `port` is outside the schema.** Read it through
    `service.port()`, never `process.env`. The framework also exports `PORT`
@@ -454,7 +454,7 @@ creates no platform rows. Changing a node's address (its name without an
 explicit `id`, its `id`, or its module) makes a new entity: the next deploy
 deletes the old rows, and a database's or bucket's data with them.
 
-**Progress.** `prisma deploy` prints each step as it starts and finishes, with its duration (`✔ assemble web (3m 42s)`), and ends with the real total (`Deployed <app> to <environment> in 5m 25s.`). Steps: load config and app, one assemble per service, connect to project and branch, check environment variables, plan and apply (one step: alchemy does both in one process), record result. A slow assemble is usually a Node service with `dependencies: 'external'`, whose runtime dependencies are being traced. With `--json`, each step is a `step-started`/`step-finished` line whose `data` holds `durationMs` plus whatever the build adapter or deploy target reported; those extra fields vary, so don't parse them as a stable format. The `deploy` operation's `onEvent` receives the same steps, its result's `durationMs` is the total, and its `summary.findings` lists the platform variables with no value.
+**Progress.** `prisma deploy` prints each step as it starts and finishes, with its duration (`✔ assemble web (3m 42s)`), and ends with the real total (`Deployed <app> to <environment> in 5m 25s.`). Steps: load config and app, one assemble per service, connect to project and branch, check environment variables, plan and apply (one step: alchemy does both in one process), record result. A slow assemble is usually a Node service with `dependencies: 'external'`, whose runtime dependencies are being traced. With `--json`, each step is a `step-started`/`step-finished` line whose `data` holds `durationMs` plus whatever the build adapter or deploy target reported; those extra fields vary, so don't parse them as a stable format. The `--json` result is `{ app: { name }, environment, nodes, durationMs }`; each platform variable with no value is a `DEPLOY.PLATFORM_VARIABLE_UNSET` warning in the envelope's `diagnostics`. Ctrl-C ends a deploy with `CLI.ABORTED`, `DEPLOY.INTERRUPTED` in its diagnostics and exit 130. `--report <path>` writes the outcome as JSON (`version: 3`; `failure` in the CLI's diagnostic shape, a failed converge's errors in `failure.meta.reasons`); a report that cannot be written fails a deploy that converged with `DEPLOY.REPORT_UNWRITABLE`. The `deploy` operation's `onEvent` receives the same steps, its result's `durationMs` is the total, and its `summary.findings` lists the platform variables with no value.
 
 **Environments.** An environment is a named place the app runs, chosen with
 `--environment` at deploy time, never written in the topology. The identical
@@ -473,11 +473,11 @@ Console, and never reads, changes or deletes it. A database named
 state database and refuses.
 
 **Seeing what is deployed.** `prisma deploy list [--environment <name>]` lists every
-node of the topology the last deploy recorded, with its kind, platform ID and,
-for a service, its URL; the root's ID is the Project's, and a module has none.
+node of the topology the last deploy recorded, with its kind and the platform
+resources it deployed to; the root's is the Project, and a module has none.
 It finds the app as `deploy` does (`--name`, `--entry`) and fails with
 `DEPLOY.TARGET_NOT_FOUND` when the environment has nothing deployed. Piped:
-address, kind, platform ID, URL per line; `--json`: `[{ address, kind, platformId, url }]`. It needs
+one line per resource, as `prisma deploy` prints them (address, resource kind, id, URL); `--json`: `{ nodes: [{ address, kind, entities: [{ kind, id, url? }] }] }`, a database node's kind being `database`. It needs
 a `prisma` CLI release that includes it; 8.0.0-rc.26 does not.
 
 **Using an address with platform commands.** A `prisma project|service|postgres|bucket`
@@ -525,7 +525,7 @@ environment as production, so deploy and destroy refuse it with
 
 `prisma deploy` runs alchemy inside the `prisma` process through alchemy's programmatic API: no generated file and no child process. Its progress prints as one step per resource, and a failure is `DEPLOY.ENGINE_FAILED` carrying the engine's own errors whole, with credentials redacted, or `DEPLOY.INTERRUPTED` after Ctrl-C, which releases the environment's lease. `prisma dev` runs alchemy in the `prisma` process too, each converge in a new worker thread, so an edit to your app definition applies on the next rebuild. Three kinds of edit need `prisma dev` restarted, and it says so: adding or removing a node, making the root pass on an input field it did not pass on at start, and changing which platform variables the app reads. The `destroy` operation runs alchemy inside the process that calls it, the same way as deploy. The alchemy that runs is the one installed beside the app's `@prisma/composer`, so the app needs no direct `alchemy` dependency, and no global Alchemy installation is needed.
 
-1. No command writes a stack file or starts the alchemy CLI. An engine failure surfaces as `DEPLOY.ENGINE_FAILED` carrying the engine's own errors whole, credentials redacted, for deploy and destroy alike. A structured error, such as the ORM's, keeps its code, `why`, next actions, docs link and the structured error it was caused by: they print in the CLI's error layout, and its next actions stay `{ kind, label, command?, … }` objects, and are data in `failure.meta.reasons`, in the `--report` file's `failure.reasons` and on `prisma dev`'s `converge-failed` events. Only the copy sent to the Prisma Cloud build is shortened, to 5000 characters, by cutting the middle of the longest `why`.
+1. No command writes a stack file or starts the alchemy CLI. An engine failure surfaces as `DEPLOY.ENGINE_FAILED` carrying the engine's own errors whole, credentials redacted, for deploy and destroy alike. A structured error, such as the ORM's, keeps its code, `why`, next actions, docs link and the structured error it was caused by: they print in the CLI's error layout, and its next actions stay `{ kind, label, command?, … }` objects, and are data in `failure.meta.reasons`, in the `--report` file's `failure.meta.reasons` and on `prisma dev`'s `converge-failed` events. Only the copy sent to the Prisma Cloud build is shortened, to 5000 characters, by cutting the middle of the longest `why`.
 2. Destroy runs the same preparation as deploy, assembly included, so **an app must be built before it can be torn down**.
 3. alchemy is why the `effect` pin exists: it resolves the `effect`
    constellation, and a hoisted newer `effect` halts every command (failure
@@ -621,7 +621,7 @@ that surprise:
    stdout, piped or not, so scripts use `url=$(prisma dev url shop.gateway) && curl "$url"`
    (`dev url`, `dev stop` and `emulator list` first ship in the `prisma`
    release after 8.0.0-rc.23).
-   `--json` gives the full result or the error with its code. It fails with
+   `--json` gives the full result, `{ address, kind, url, status, runs? }`, or the error with its code. It fails with
    `DEV.NOT_STARTED_HERE` (that app never ran in that environment here), `DEV.ADDRESS_UNKNOWN` (lists
    the known addresses), `DEV.EMULATOR_UNREACHABLE`, or `DEV.NOT_RUNNING` (the
    node is stopped, a service is crash-looping and its log is named, or the
@@ -629,12 +629,18 @@ that surprise:
    `prisma dev stop` stops the app's services and database servers in one
    environment (`--environment`, default `dev`; the app comes from the entry
    or `--name`) when `dev` was killed without doing it; data and ports stay. It lists what it
-   stopped, and says so and still succeeds when nothing was running.
+   stopped, and says so and still succeeds when nothing was running; `--json`
+   gives `{ app: { name }, environment, stopped }`.
    `prisma emulator list`
    shows every local emulator and its instances, from any directory; one that
-   runs but cannot be listed carries an `error` in its own entry. Piped, it
-   writes one tab-separated line per instance: emulator kind, instance id,
-   URL, state, node address, directory, environment.
+   runs but cannot be listed is a `warn` diagnostic with its code and
+   `meta.emulator`, and has no `instances` in the `--json` result
+   (`{ emulators: [{ kind, running, url?, instances? }] }`, each instance with a
+   `status`). Piped, it writes one tab-separated line per instance: emulator
+   kind, instance id, URL, status, node address, directory, environment.
+   `prisma dev --json` streams events, one `endpoint` per node once the app is
+   up; stopped by Ctrl-C or SIGTERM it ends `ok: true` with an empty result and
+   exit 130 or 143.
    `prisma emulator start` and `stop` are planned.
    Prisma 7's `dev ls`, `dev rm` and `dev start` fail with `CLI.V7_COMMAND`,
    and `--port`, `--db-port`, `--shadow-db-port` and `--debug` on `dev` (and

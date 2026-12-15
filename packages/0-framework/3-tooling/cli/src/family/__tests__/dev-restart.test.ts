@@ -124,6 +124,24 @@ describe('dev — restarting itself', () => {
     expect(result.exitCode).toBe(130);
   });
 
+  test('Ctrl-C while a restarted dev runs settles ok with exit 130, not with the child status', async () => {
+    const interrupt = new AbortController();
+    const { cli } = setUp([CONFIG_CHANGED], () => {
+      interrupt.abort();
+      return { exitCode: 130, signal: null };
+    });
+
+    const result = await cli.run(['dev', '--entry', 'src/service.ts', '--json'], {
+      isTty: { stdout: true, stderr: true },
+      cwd: '/repo/shop',
+      abort: interrupt.signal,
+    });
+
+    expect(result.spawns).toHaveLength(1);
+    expect(result.exitCode).toBe(130);
+    expect(result.envelope).toMatchObject({ ok: true, exitCode: 130, result: {} });
+  });
+
   test('a restart that fails is reported, and dev runs again when a file of the app changes', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-restart-test-'));
     tmpDirs.push(dir);

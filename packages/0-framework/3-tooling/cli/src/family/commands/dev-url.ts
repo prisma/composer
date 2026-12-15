@@ -5,10 +5,14 @@
  */
 import { defineCommand, flag, positional } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
+import type { DevUrl } from '../../operations/dev-current.ts';
 import { DEV_ENVIRONMENT } from '../../operations/shared.ts';
 import type { ComposerOperations } from '../family.ts';
 import { composerSection } from '../section.ts';
 import { toEngineError } from '../translate-error.ts';
+
+/** What `dev url` returns: the control operation's `DevUrl`, with its `state` named `status`. */
+export type DevUrlResult = Omit<DevUrl, 'state'> & { readonly status: string };
 
 export const createDevUrlCommand = (operations: ComposerOperations) =>
   defineCommand({
@@ -56,7 +60,8 @@ export const createDevUrlCommand = (operations: ComposerOperations) =>
         cwd: ctx.cwd,
       });
       if (!result.ok) return notOk(toEngineError(result.failure));
-      const node = result.value;
+      const { state, ...rest } = result.value;
+      const node: DevUrlResult = { ...rest, status: state };
       return ok(
         ctx.present(
           { data: node },
@@ -65,7 +70,7 @@ export const createDevUrlCommand = (operations: ComposerOperations) =>
               {
                 kind: 'summary',
                 status: 'ok',
-                text: `The ${node.kind} ${ui.emphasize(node.address)} is ${node.state} at ${node.url}`,
+                text: `The ${node.kind} ${ui.emphasize(node.address)} is ${node.status} at ${node.url}`,
               },
             ],
             stdout: () => [[node.url]],

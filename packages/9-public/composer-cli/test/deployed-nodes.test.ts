@@ -12,16 +12,16 @@ const empty: DeployedEnvironment = {
 };
 
 describe('deployedNodes', () => {
-  test('the root node is the Project', () => {
+  test('the root node deployed to the Project', () => {
     expect(
       deployedNodes({
         ...empty,
         nodes: [{ logicalId: 'shop', parentLogicalId: null, kind: 'module' }],
       }),
-    ).toEqual([{ address: 'shop', kind: 'project', platformId: 'proj_1', url: null }]);
+    ).toEqual([{ address: 'shop', kind: 'module', entities: [{ kind: 'project', id: 'proj_1' }] }]);
   });
 
-  test('a service is its row, with the URL a deploy prints', () => {
+  test('a service deployed to its row, a compute service with the URL a deploy prints', () => {
     expect(
       deployedNodes({
         ...empty,
@@ -32,11 +32,15 @@ describe('deployedNodes', () => {
         ],
       }),
     ).toEqual([
-      { address: 'shop.api', kind: 'service', platformId: 'svc_1', url: 'https://api.prisma.app' },
+      {
+        address: 'shop.api',
+        kind: 'service',
+        entities: [{ kind: 'compute-service', id: 'svc_1', url: 'https://api.prisma.app' }],
+      },
     ]);
   });
 
-  test('both Postgres types are postgres, found among the databases', () => {
+  test('both Postgres types are databases, found among the databases', () => {
     expect(
       deployedNodes({
         ...empty,
@@ -55,8 +59,16 @@ describe('deployedNodes', () => {
         ],
       }),
     ).toEqual([
-      { address: 'shop.db', kind: 'postgres', platformId: 'db_1', url: null },
-      { address: 'shop.raw', kind: 'postgres', platformId: 'db_raw', url: null },
+      {
+        address: 'shop.db',
+        kind: 'database',
+        entities: [{ kind: 'postgres-database', id: 'db_1' }],
+      },
+      {
+        address: 'shop.raw',
+        kind: 'database',
+        entities: [{ kind: 'postgres-database', id: 'db_raw' }],
+      },
     ]);
   });
 
@@ -67,19 +79,21 @@ describe('deployedNodes', () => {
         nodes: [{ logicalId: 'shop.files', parentLogicalId: 'shop', kind: 'resource', type: 's3' }],
         buckets: [{ id: 'bkt_1', logicalId: 'shop.files' }],
       }),
-    ).toEqual([{ address: 'shop.files', kind: 'bucket', platformId: 'bkt_1', url: null }]);
+    ).toEqual([
+      { address: 'shop.files', kind: 'bucket', entities: [{ kind: 'bucket', id: 'bkt_1' }] },
+    ]);
   });
 
-  test('a module below the root has no row', () => {
+  test('a module below the root deployed to nothing', () => {
     expect(
       deployedNodes({
         ...empty,
         nodes: [{ logicalId: 'shop.catalog', parentLogicalId: 'shop', kind: 'module' }],
       }),
-    ).toEqual([{ address: 'shop.catalog', kind: 'module', platformId: null, url: null }]);
+    ).toEqual([{ address: 'shop.catalog', kind: 'module', entities: [] }]);
   });
 
-  test('another resource shows its type and has no row', () => {
+  test('another resource shows its type and deployed to nothing', () => {
     expect(
       deployedNodes({
         ...empty,
@@ -92,10 +106,10 @@ describe('deployedNodes', () => {
           },
         ],
       }),
-    ).toEqual([{ address: 'shop.keys', kind: 's3-credentials', platformId: null, url: null }]);
+    ).toEqual([{ address: 'shop.keys', kind: 's3-credentials', entities: [] }]);
   });
 
-  test('a node whose row is missing lists with no platform ID', () => {
+  test('a node whose row is missing lists with no entities', () => {
     expect(
       deployedNodes({
         ...empty,
@@ -108,8 +122,8 @@ describe('deployedNodes', () => {
         ],
       }),
     ).toEqual([
-      { address: 'shop.api', kind: 'service', platformId: null, url: null },
-      { address: 'shop.db', kind: 'postgres', platformId: null, url: null },
+      { address: 'shop.api', kind: 'service', entities: [] },
+      { address: 'shop.db', kind: 'database', entities: [] },
     ]);
   });
 

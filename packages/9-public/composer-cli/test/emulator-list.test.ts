@@ -90,13 +90,56 @@ describe('emulator list', () => {
     expect(help.exitCode).toBe(0);
   });
 
-  test('returns every emulator and its instances as the JSON result, with no config', async () => {
+  test('returns every emulator and its instances as the JSON result, with no config: no URL for one not running, and no instances for one that could not be listed', async () => {
     const cli = cliWith({ listEmulators: async () => ok(listing) });
 
     const result = await cli.run(['emulator', 'list', '--json']);
 
     expect(result.exitCode).toBe(0);
-    expect(result.envelope).toMatchObject({ ok: true, result: listing });
+    expect(result.envelope?.ok && result.envelope.result).toEqual({
+      emulators: [
+        {
+          kind: 'service',
+          running: true,
+          url: 'http://127.0.0.1:4300',
+          instances: [
+            {
+              id: 'svc_0123456789abcdef',
+              kind: 'service',
+              url: 'http://localhost:3000',
+              status: 'running',
+              labels: {
+                'composer.directory': '/work/shop',
+                'composer.app': 'shop',
+                'composer.environment': 'dev',
+                'composer.address': 'gateway',
+              },
+            },
+          ],
+        },
+        { kind: 'database', running: false, instances: [] },
+        { kind: 'bucket', running: true, url: 'http://127.0.0.1:4301' },
+      ],
+    });
+  });
+
+  test('an emulator that runs but could not be listed is a warning with its own code and the emulator in meta', async () => {
+    const cli = cliWith({ listEmulators: async () => ok(listing) });
+
+    const result = await cli.run(['emulator', 'list', '--json']);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      diagnostics: [
+        {
+          code: 'DEV.EMULATOR_UNREACHABLE',
+          severity: 'warn',
+          summary: 'The bucket emulator could not list its instances: connection refused',
+          meta: { emulator: 'bucket' },
+        },
+      ],
+    });
   });
 
   test('shows each emulator and, under it, its instances with the node, directory and environment that started them', async () => {

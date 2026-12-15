@@ -323,7 +323,7 @@ down to the node (`storefront-auth.auth.database`).
 
 Piped, `prisma deploy` writes one line per deployed entity with four tab-separated fields: the node's address, the entity kind, the entity id and its URL, which is empty for an entity without one. On Prisma Cloud the entity kind is `compute-service`, `postgres-database` or `bucket`. For example, `prisma deploy | cut -f4` prints each entity's URL, or an empty line for one without. Everything else the deploy prints, including Alchemy's progress, goes to stderr. [Piped output](running-locally.md#piped-output) gives the rules every data line follows.
 
-Two successful deploys print fewer lines than you might expect. A node that published no entities, such as S3 credentials, gets no line. A deploy whose run wrote no report prints no lines at all. Both exit 0. A script that must tell these apart from a deploy with nothing in it uses `--json`: its `summary` lists every node, including those without entities, and is `null` when the run wrote no report.
+A node that published no entities, such as S3 credentials, gets no line, and the deploy still exits 0. A script that needs every node uses `--json`: its result's `nodes` lists every node, including those without entities.
 
 Services, managed Postgres databases and buckets record their address as
 `logicalId` on their Branch. Console uses the same address
@@ -390,7 +390,9 @@ dependencies are traced and copied into the deploy artifact (see
 Inside `plan and apply`, each resource the deploy engine creates, updates or deletes is a step of its own, such as `▸ creating storefront-auth.web` and `✔ created storefront-auth.web (12.0s)`, and the engine's log lines print between them.
 The last line is the whole deploy, from start to finish.
 
-With `--json`, each step is a `step-started` and a `step-finished` line on stdout, followed by an `endpoint` line per public URL and the `result` line. A `step-finished` line carries `data.durationMs`. An assemble step's `data` also holds whatever the service's build adapter reports, and the `check environment variables` step's `data` holds `checked` and `unset`, how many platform variables it checked and how many have no value. When some have no value and no service needs them, a `message` line follows the step, whose `data.unset` lists each one with its readers and commands ([Platform variables](#platform-variables)). The build adapter's fields vary by adapter, so read them as information, not as a stable format. The `result` line has the deploy's total `durationMs` beside `summary`, whose `findings.unset` lists the platform variables with no value again.
+With `--json`, each step is a `step-started` and a `step-finished` line on stdout, followed by an `endpoint` line per public URL and the `result` line. A `step-finished` line carries `data.durationMs`. An assemble step's `data` also holds whatever the service's build adapter reports, and the `check environment variables` step's `data` holds `checked` and `unset`, how many platform variables it checked and how many have no value. When some have no value and no service needs them, a `message` line follows the step, whose `data.unset` lists each one with its readers and commands ([Platform variables](#platform-variables)). The build adapter's fields vary by adapter, so read them as information, not as a stable format. The stream starts with a `start` line and ends with the `result` line, whose envelope's `result` is `{ app: { name }, environment, nodes: [{ address, entities: [{ kind, id, url?, details? }] }], durationMs }`, with `durationMs` the whole deploy's. Each platform variable with no value is a warning in the envelope's `diagnostics`, with the code `DEPLOY.PLATFORM_VARIABLE_UNSET`, the variable's `name` and `readers` in `meta`, and each command that sets it as a next action.
+
+`Ctrl-C` or SIGTERM stops a deploy. It ends with `CLI.ABORTED` and exit status 130 (143 for SIGTERM), and its `diagnostics` hold `DEPLOY.INTERRUPTED`, whose next action is to deploy again. Resources it had already changed stay as they are.
 
 A deploy ends by printing your app's own topology — the names you authored,
 what each one became on the platform, and the public URLs:
@@ -469,13 +471,21 @@ The `check environment variables` step looks up every platform variable the app 
   ```
 
   For `production` the command uses `--role production`. For any other environment the preview-wide command comes first, so that the next preview environment has the value too.
-- **A variable nothing needs that has no value is listed, and the deploy goes on.** The list prints right after the step, and again at the end of the deploy output:
+- **A variable nothing needs that has no value is listed, and the deploy goes on.** The list prints right after the step:
 
   ```text
   ✔ check environment variables (1.2s)
   Platform variables with no value:
     - STRIPE_WEBHOOK_SECRET  (read by service "shop.billing", field "webhookSecret")
       prisma project env add 'STRIPE_WEBHOOK_SECRET=<value>' --project 'proj_…' --role production
+  ```
+
+  The deploy ends with one warning for each, `DEPLOY.PLATFORM_VARIABLE_UNSET`, which says who reads it and gives each command that sets it:
+
+  ```text
+  ⚠ [DEPLOY.PLATFORM_VARIABLE_UNSET] The platform variable STRIPE_WEBHOOK_SECRET has no value.
+    why: It is read by service "shop.billing", field "webhookSecret".
+  → Set STRIPE_WEBHOOK_SECRET: prisma project env add 'STRIPE_WEBHOOK_SECRET=<value>' --project 'proj_…' --role production
   ```
 
   The service starts without that field, and its schema decides what that means. A platform variable node that no service reads is listed the same way, once, named by its node: `named by resource "shop.emailFrom", read by no service`. That includes a secret that a module receives and passes to no service.
@@ -494,36 +504,33 @@ A name is an upper-case letter followed by upper-case letters, digits and unders
 ## Listing what is deployed
 
 `prisma deploy list` shows every node the app has deployed in an environment,
-the platform ID each one deployed to and, for a service, its URL. It reads the
-environment on Prisma Cloud, so it works from any machine and does not need the
-terminal that ran the deploy:
+and the platform resources each one deployed to, named as `prisma deploy` names
+them, with a service's URL. It reads the environment on Prisma Cloud, so it
+works from any machine and does not need the terminal that ran the deploy:
 
 ```
 $ prisma deploy list --environment pr-42
-Address                          Kind      Platform ID                     URL
-storefront-auth                  project   proj_avmiqutogcve9ojwdfb8l28z
-storefront-auth.auth             module
-storefront-auth.auth.database    postgres  db_p93c9pzn1k75bdmbgtuazav4
-storefront-auth.auth.service     service   cps_p2wu05hfr90sknm62mk4n1ke    https://p2wu05hfr90sknm62mk4n1ke.ewr.prisma.build
-storefront-auth.storefront       service   cps_uihnu0asxk2mr4csj736tai7    https://uihnu0asxk2mr4csj736tai7.ewr.prisma.build
+Address                          Kind      Deployed
+storefront-auth                  module    project proj_avmiqutogcve9ojwdfb8l28z
+storefront-auth.auth             module    —
+storefront-auth.auth.database    database  postgres-database db_p93c9pzn1k75bdmbgtuazav4
+storefront-auth.auth.service     service   compute-service cps_p2wu05hfr90sknm62mk4n1ke https://p2wu05hfr90sknm62mk4n1ke.ewr.prisma.build
+storefront-auth.storefront       service   compute-service cps_uihnu0asxk2mr4csj736tai7 https://uihnu0asxk2mr4csj736tai7.ewr.prisma.build
 ```
 
 Without `--environment` it lists `production`. It finds the app by the name of the
 entry's root module, so run it where you run `prisma deploy`, or pass
 `--name` and `--entry` as you would to `prisma deploy`.
 
-The root's platform ID is the Project's. A module has no platform ID, and
+The root deployed to the Project. A module deployed to nothing, and
 nor does a resource with no row of its own on the platform, such as S3
 credentials. The list is the topology the last deploy recorded: if that
 deploy stopped before a node's resource was created, the node is listed
-with no platform ID.
+with nothing deployed.
 
 It fails with `DEPLOY.TARGET_NOT_FOUND` when the environment has nothing
 deployed, and with `DEPLOY.ENVIRONMENT_INVALID` when the environment name is
-not a valid git ref name. Piped, it writes one line per node: address, kind, platform ID and URL,
-with an empty field for a missing value. With `--json` the result is an
-array of `{ address, kind, platformId, url }`, with `null` for a missing
-value. `prisma deploy list` needs a `prisma` CLI release that includes it;
+not a valid git ref name. Piped, it writes one line per platform resource, as `prisma deploy` does: the node's address, the resource's kind, its id and its URL, which is empty for a resource without one. A node with nothing on the platform gets no line. With `--json` the result is `{ nodes: [{ address, kind, entities: [{ kind, id, url? }] }] }`. A node's `kind` is `module`, `service`, `database`, `bucket` or another resource's type, and a node with nothing on the platform has `entities: []`. `prisma deploy list` needs a `prisma` CLI release that includes it;
 8.0.0-rc.26 does not.
 
 ### Using an address with platform commands
@@ -602,6 +609,36 @@ One extra: if your app declares platform variables (see [Building an app § Plat
 An ORM database migrates to its `targetRef` on every deploy ([Building an app § `postgres()`](building-an-app.md#postgres--a-prisma-orm-typed-database)). A `targetRef` computed as the environment's name needs a ref file for every environment it deploys, so per-PR environments need one rule for all of them, such as `name.startsWith('pr-') ? 'preview' : name` with a committed `migrations/app/refs/preview.json`, or `'@contract'` to migrate each preview to the contract the pull request emits. A deploy to an environment with no ref file fails with the ORM's `MIGRATION.UNKNOWN_REF`. So before the first deploy to a new environment name, commit its ref. From the directory of the `prisma.config.ts` that names the migrations, run `prisma migration ref set <environment> <migration directory>`, naming the newest migration the environment should reach, or `prisma migration ref set <environment> production` to point it at the same contract as production. Either way the new ref declares no policies. If you copy another environment's file instead, such as `migrations/app/refs/production.json`, you also copy its policies; check that they suit the new environment ([When a deploy refuses a ref's policies](#when-a-deploy-refuses-a-refs-policies)).
 
 A root's input can come from a committed `.env.<environment>` file per environment ([Values from outside the code](building-an-app.md#values-from-outside-the-code)). Keep secrets out of committed files: put them in CI's secret store and keep `environmentVariables()` in `secrets`.
+
+### The deploy report
+
+`prisma deploy --report <path>`, or `PRISMA_COMPOSER_REPORT_FILE`, writes the deploy's outcome to a JSON file, for a tool such as a pull-request comment that reads a deploy instead of watching it. A relative path resolves against the directory the deploy runs in. It is written when the deploy succeeds and when it fails:
+
+```json
+{
+  "version": 3,
+  "outcome": "failed",
+  "environment": "pr-42",
+  "nodes": [],
+  "failure": {
+    "code": "DEPLOY.ENGINE_FAILED",
+    "severity": "error",
+    "summary": "Alchemy could not deploy the app. …",
+    "nextActions": [],
+    "meta": { "reasons": [] },
+    "docsUrl": "https://www.prisma.io/docs/cli/error-reference/DEPLOY.ENGINE_FAILED"
+  }
+}
+```
+
+- `version` is `3`. It changes when a change would break a reader of the current shape.
+- `outcome` is `succeeded` or `failed`.
+- `app` is `{ name }`. It is absent when the deploy failed before it knew what it deployed.
+- `environment` is the environment deployed to.
+- `nodes` lists every node with its `address` and `entities`, each `{ kind, id, url?, details? }`, as `prisma deploy --json` gives them. It is empty when the deploy failed.
+- `failure` is absent when the deploy succeeded. Otherwise it is the deploy's error as `prisma` prints a diagnostic: `code`, `severity`, `summary`, `nextActions`, and `why`, `where`, `meta` and `docsUrl` when they are present. A failed converge's errors are in `meta.reasons`.
+
+A report that cannot be written fails a deploy that converged with `DEPLOY.REPORT_UNWRITABLE`, exit status 2, because a tool waiting for the file would not find it. The deploy itself has finished: fix the path and deploy again.
 
 ## When a deploy refuses a ref's policies
 
@@ -744,6 +781,21 @@ What deployed apps actually run into, and what to do about it:
 When something misbehaves in ways these don't explain, check
 [`gotchas.md`](../../gotchas.md) at the repo root — the catalogue of platform
 footguns with diagnoses, kept current as we hit them.
+
+## Upgrading to the new `--json` results and deploy report
+
+This version changes what `prisma deploy`, `prisma deploy list`, `prisma dev`, `prisma dev url`, `prisma dev stop` and `prisma emulator list` print with `--json`, and the `--report` file, so that their names match the other `prisma` commands. A script or action that reads them needs these changes:
+
+- `prisma deploy --json`: the result is `{ app: { name }, environment, nodes, durationMs }`. It no longer has `summary`, and is never `null`. The platform variables with no value, `summary.findings.unset`, are now `DEPLOY.PLATFORM_VARIABLE_UNSET` warnings in the envelope's `diagnostics`, one per variable.
+- `prisma deploy` stopped by `Ctrl-C` or SIGTERM ends with `CLI.ABORTED` and `DEPLOY.INTERRUPTED` in its `diagnostics`. It used to print `DEPLOY.INTERRUPTED` as a message event.
+- A `--report` file that cannot be written now fails a deploy that converged, with `DEPLOY.REPORT_UNWRITABLE`. It used to only warn.
+- The `--report` file's `version` is `3`. `app` is `{ name }` and is absent, not `null`, when unknown. `failure` is absent, not `null`, on success, and is in the shape `prisma` prints a diagnostic: `failure.message` is now `failure.summary`, and `failure.reasons` is now `failure.meta.reasons`. See [The deploy report](#the-deploy-report).
+- `prisma deploy list --json`: the result is `{ nodes }`, not an array. Each node's `platformId` and `url` are replaced by `entities: [{ kind, id, url? }]`, named as `prisma deploy` names them (`project`, `compute-service`, `postgres-database`, `bucket`). A database node's `kind` is `database`, not `postgres`, and the root's is `module`, not `project`. Piped, it writes one line per resource, as `prisma deploy` does, instead of one per node.
+- `prisma dev --json` ends, when stopped, with `"ok": true`, an empty result and exit status 130 (143 for SIGTERM). It used to end with the status of the `dev` process it had restarted, which could report `CLI.CHILD_PROCESS_FAILED`.
+- `prisma dev url --json`: `state` is now `status`.
+- `prisma dev stop --json`: `app` is now `{ name }`.
+- `prisma emulator list --json`: an instance's `state` is now `status`. An emulator that is not running has no `url`. `error` is gone: an emulator that runs but could not be listed is a warning in the envelope's `diagnostics`, with its code and the emulator's kind in `meta.emulator`, and has no `instances`.
+- A command that is not a stream, such as `prisma deploy list`, now prints one bare envelope with `--json`, not a `result` event that wraps it.
 
 ## Upgrading to input documents in the artifact
 
@@ -961,7 +1013,7 @@ const result = await deploy({
 if (result.ok) {
   // result.value.summary — the deployed topology (app name + each node's
   // address and entities) and the platform variables with no value
-  // (`findings`), when the deploy engine reported one.
+  // (`findings`).
 } else {
   console.error(result.failure.message); // same fix-naming text the CLI prints
 }
@@ -994,10 +1046,10 @@ What to know before embedding it:
   `DEPS.EXECUTOR_UNLOADABLE` when the deploy engine cannot be imported — and
   the same fix-naming `message` the CLI prints; branch on `code`. When the
   deploy engine ran and failed (`DEPLOY.ENGINE_FAILED`), the message ends with
-  the engine's own errors, whole, with every secret Composer knows redacted. An error that was structured, such as the ORM's, is shown in the layout the CLI prints errors in: its code and summary, its `why`, one `→` line per next action and its docs link, with the structured error it was caused by indented under it. `failure.meta.reasons` holds each of those errors as data, with the same fields, its next actions as `{ kind, label, command?, commands?, url?, reason? }` objects, and its `cause`; the `--report` file carries them as `failure.reasons`, and `prisma dev`'s `converge-failed` events as `reasons`. A deploy reporting to Prisma Cloud also records the message on the build, which holds at most 5000 characters: when it is longer, the middle of the longest `why` is cut out, so the next actions at the end survive. A `deploy` stopped by its `signal` fails with `DEPLOY.INTERRUPTED`, after it has released the environment's lease. A `destroy` stopped by its `signal` fails the same way. Importing the module executes nothing until you call an operation.
+  the engine's own errors, whole, with every secret Composer knows redacted. An error that was structured, such as the ORM's, is shown in the layout the CLI prints errors in: its code and summary, its `why`, one `→` line per next action and its docs link, with the structured error it was caused by indented under it. `failure.meta.reasons` holds each of those errors as data, with the same fields, its next actions as `{ kind, label, command?, commands?, url?, reason? }` objects, and its `cause`; the `--report` file carries them as `failure.meta.reasons` too, and `prisma dev`'s `converge-failed` events as `reasons`. A deploy reporting to Prisma Cloud also records the message on the build, which holds at most 5000 characters: when it is longer, the middle of the longest `why` is cut out, so the next actions at the end survive. A `deploy` stopped by its `signal` fails with `DEPLOY.INTERRUPTED`, after it has released the environment's lease. A `destroy` stopped by its `signal` fails the same way. Importing the module executes nothing until you call an operation.
 - Composer replaces every secret it knows with `[redacted]` in the deploy engine's output: the value under the name of each platform secret your app declares, in your `config` and `secrets` lists, however short. Other values in those lists, such as the shell's, are printed as they are, apart from values that look like credentials, such as a long value under a name containing `TOKEN` or `KEY`. `deploy` and `destroy` redact each engine event and log line before `onEvent` receives it.
 - **`onEvent` reports each step.** Pass `onEvent` to `deploy` to receive a `step-started` and a `step-finished` event per step (`prepare`, `assemble`, one `assemble-service` per service, `connect`, `preflight`, `apply`, one `apply-resource` per resource the engine touches, with its `resourceId` and the engine's `status` word, which is for people to read, `record`), as they happen, and a `message` event for each line the engine logs. A finished step has `outcome`, `durationMs` and the `data` described in [What a deploy prints](#what-a-deploy-prints). Right after `preflight`, a `preflight-findings` event lists the platform variables with no value that no service needs, when there are any. When a step fails, it and the steps around it finish as `failed`; `record` still runs. An `onEvent` that throws does not fail the deploy. A successful result's `durationMs` is the whole deploy's total. `destroy` takes `onEvent` too and reports the same steps without `preflight`, and one `no-local-deploy-state` event as `prepare` starts when the working directory has no `.alchemy` directory.
-- **`deploy` and `destroy` run the engine in your process.** `deploy` returns `summary` as a value and reports the engine's progress through `onEvent`; it prints nothing. While it plans and applies it sets each deploy reporter's variables in `process.env` and changes to `cwd` when your process is elsewhere, then restores both, so a process runs one deploy or destroy at a time (`DEPLOY.CONVERGE_RUNNING`), and from a worker thread `cwd` must be the process's working directory (`DEPLOY.WORKER_THREAD`). Both use the lowering and the converge from the app's own install of `@prisma/composer`, found beside its `prisma.config.ts`, which must speak the same converge contract as the Composer running the operation (`DEPS.CONVERGE_CONTRACT_MISMATCH` otherwise); the package versions may differ. Pass `signal` to interrupt either.
+- **`deploy` and `destroy` run the engine in your process.** `deploy` returns `summary` as a value and reports the engine's progress through `onEvent`; it prints nothing. When a report was asked for and cannot be written, a deploy that converged fails with `DEPLOY.REPORT_UNWRITABLE`; a deploy that failed keeps its own failure and warns. While it plans and applies it sets each deploy reporter's variables in `process.env` and changes to `cwd` when your process is elsewhere, then restores both, so a process runs one deploy or destroy at a time (`DEPLOY.CONVERGE_RUNNING`), and from a worker thread `cwd` must be the process's working directory (`DEPLOY.WORKER_THREAD`). Both use the lowering and the converge from the app's own install of `@prisma/composer`, found beside its `prisma.config.ts`, which must speak the same converge contract as the Composer running the operation (`DEPS.CONVERGE_CONTRACT_MISMATCH` otherwise); the package versions may differ. Pass `signal` to interrupt either.
 - **`dev` resolves to `{ ok: true, value: session }` or a failure** —
   never an exit code. The session is `{ endpoints, stop(), closed }`, with
   progress (`ready`, `converge-failed`, `config-changed`, `watch-error`, …) delivered through
