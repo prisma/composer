@@ -59,7 +59,7 @@ In:
 - The check for the first P2 deploy, in the Prisma Cloud lowering's deploy run.
 - Printing a pending public URL's records, in a package that depends on the Prisma Cloud target; `deploy list`.
 - `Prisma.RoutingUrl` and what it needs, copied from #3529 (`689f5ada`) into Composer's copy of the provider, kept as close to that source as the copy's rules ask so it can still go back to Alchemy as a patch; and #3529's change to `CustomDomain`'s delete, which the move from P1 relies on. `Prisma.DomainOwnership` and `Prisma.Website`'s changes are not copied: Composer uses neither.
-- `@distilled.cloud/prisma` moved from `1.0.0-rc.20` to a release that has the RoutingUrl operations and the typed refusals of alchemy-run/distilled#1348 and #1508, with every other change that release brings checked against Composer's copy.
+- Builds on the separate upgrade to `alchemy` 2.0.0-beta.88, `effect` 4.2 and `@distilled.cloud/prisma` 1.0.0-rc.24 (rc.20 has the `/urls` routes but not the typed refusals or the `no_domain_ownership` state; rc.24 has both, under `unstable/management`, and needs `effect` 4.2).
 - ADR-0060 and ADR-0034 amendments, the deploying guide, `building-an-app.md`, the core-concepts skill.
 - The project plan rows for P2, written as they will stand once merged.
 
