@@ -21,7 +21,6 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@alchemy.run/prisma": "catalog:",
     "@internal/core": "workspace:0.43.0",
     "@internal/dev-emulators": "workspace:0.43.0",
     "@internal/foundation": "workspace:0.43.0",
@@ -30,6 +29,7 @@
     "@internal/local-target": "workspace:0.43.0",
     "@internal/lowering": "workspace:0.43.0",
     "@internal/node": "workspace:0.43.0",
+    "@internal/prisma-provider": "workspace:0.43.0",
     "@internal/s3-protocol": "workspace:0.43.0",
     "@internal/service-rpc": "workspace:0.43.0",
     "@prisma/orm-family-sql": "8.0.0-rc.28",

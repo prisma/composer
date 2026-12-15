@@ -1,6 +1,6 @@
-import * as Prisma from '@alchemy.run/prisma';
 import { Credentials } from '@distilled.cloud/prisma';
 import type { CallerCredentials } from '@internal/core/config';
+import * as Prisma from '@internal/prisma-provider';
 import * as Provider from 'alchemy/Provider';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -9,13 +9,13 @@ import * as client from './client.ts';
 import { suppliedClientOrigin, tokenClientOrigin } from './credentials.ts';
 import { managementApiHttpClientLayer } from './management-api-http-client.ts';
 
-/** The collection of Prisma resource providers. */
+/** The collection a Composer deploy registers: the Prisma Cloud resources from `@internal/prisma-provider`. */
 export class Providers extends Provider.ProviderCollection<Providers>()('PrismaComposer') {}
 
 /**
- * Upstream's `PrismaEnvironment`, with no token: the bundle's `HttpClient`
+ * The provider's `PrismaEnvironment`, with no token: the bundle's `HttpClient`
  * sends Management API requests through `ManagementClient`, which
- * authenticates them. Upstream's type has no case for "the HTTP client
+ * authenticates them. The type has no case for "the HTTP client
  * authenticates", so `type` is the only value it allows, and `source` says
  * where the credential really is.
  */
@@ -47,18 +47,17 @@ const managementApiHttpLayer = (origin: string) =>
   );
 
 /**
- * Upstream alchemy's live providers for the postgres family (Project,
+ * The live providers for the postgres family (Project,
  * Database, Connection), the compute family (App, Deployment,
  * EnvironmentVariable, CustomDomain), and the bucket family (Bucket, BucketAccessKey),
- * over upstream's management clients, configured by
+ * over the provider package's management clients, configured by
  * {@link prismaEnvironment}.
  *
- * Composed from the per-resource provider layers rather than upstream's own
- * `providers()` bundle: that bundle pulls in the profile store
- * (`AlchemyProfile`/`CredentialsStore`), and Composer deliberately runs
- * without one — no TTY prompt, no non-interactive hard-fail.
+ * Composed without Alchemy's profile store
+ * (`AlchemyProfile`/`CredentialsStore`): Composer deliberately runs without
+ * one — no TTY prompt, no non-interactive hard-fail.
  */
-const upstreamPrismaProviders = (baseUrl: string, clientSupplied: boolean) =>
+const livePrismaProviders = (baseUrl: string, clientSupplied: boolean) =>
   Layer.mergeAll(
     Prisma.ProjectProvider(),
     Prisma.DatabaseProvider(),
@@ -97,7 +96,7 @@ export const providers = (credentials?: Pick<CallerCredentials<ManagementApiClie
             Prisma.CustomDomain,
           ]),
         ).pipe(
-          Layer.provideMerge(upstreamPrismaProviders(origin, credentials?.client !== undefined)),
+          Layer.provideMerge(livePrismaProviders(origin, credentials?.client !== undefined)),
           Layer.provideMerge(managementApiHttpLayer(origin)),
           Layer.provideMerge(client.suppliedOrFromEnv(credentials, origin)),
         ),

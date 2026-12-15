@@ -2,18 +2,19 @@
 // Regression check for TML-3158: a standalone `npm install` of the public
 // packages must resolve exactly ONE `effect` — the version the packages pin —
 // and alchemy's position in the tree must resolve that copy. It also asserts
-// one copy each of `alchemy`, `@alchemy.run/prisma` and `@distilled.cloud/prisma`:
-// a second `@distilled.cloud/prisma` makes the provider's `Credentials` stop
-// matching ours.
+// one copy each of `alchemy`, `@distilled.cloud/prisma` and
+// `@distilled.cloud/core`: `@distilled.cloud/prisma` depends on
+// `@distilled.cloud/core` too, and a second copy of it would give the bundled
+// provider error classes the client does not share.
 //
-// Why: alchemy and @alchemy.run/prisma declare floating peer ranges on the
-// effect ecosystem (`effect` itself, optional platform peers). Without exact,
-// mutually consistent pins of the whole constellation in the public packages,
-// npm installs a second `effect` and hoists it where alchemy resolves it — the
-// first `prisma deploy` then dies inside a provider it never asked
-// for, with a `TypeError` naming a combinator that version removed. pnpm in
-// this workspace only warns, so the break is invisible in-repo; this check
-// installs the real tarballs with real npm against the real registry.
+// Why: alchemy declares floating peer ranges on the effect ecosystem (`effect`
+// itself, optional platform peers). Without exact, mutually consistent pins of
+// the whole constellation in the public packages, npm installs a second
+// `effect` and hoists it where alchemy resolves it — the first `prisma deploy`
+// then dies inside a provider it never asked for, with a `TypeError` naming a
+// combinator that version removed. pnpm in this workspace only warns, so the
+// break is invisible in-repo; this check installs the real tarballs with real
+// npm against the real registry.
 //
 // A third, adversarial shape puts an `effect` we did not pin where alchemy
 // resolves it. In the field (0.6.0) that happened by hoisting: an app
@@ -79,7 +80,7 @@ if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pinnedEffect)) {
   fail(`@prisma/composer's effect dependency must be an exact version, got "${pinnedEffect}"`);
 }
 
-// alchemy and @alchemy.run/prisma declare `effect` and the platform adapters
+// alchemy declares `effect` and the platform adapters
 // (`@effect/platform-*`, optional) as peers with `^` ranges. The public
 // packages pin `effect` and the adapters exactly in `dependencies`, so a
 // consumer's npm resolves our copy instead of the newest on the registry. The
@@ -131,12 +132,21 @@ function collectVersions(node, pkg, found = new Map()) {
 
 // Packages no consumer install may contain: nothing Composer or alchemy loads
 // at runtime needs them, and each one drags its own tree in (`vitest` brings
-// `vite`). They arrive only if a public package pins them again.
-const KEPT_OUT = ['@effect/vitest', 'vitest', 'vite'];
+// `vite`, and `@alchemy.run/prisma`, which Composer carries its own copy of,
+// brings the 149 MB `@distilled.cloud/aws`). They arrive only if a public
+// package depends on them again.
+const KEPT_OUT = [
+  '@effect/vitest',
+  'vitest',
+  'vite',
+  '@alchemy.run/prisma',
+  '@distilled.cloud/aws',
+];
 
 /**
  * Asserts the install contains only what the shape needs: none of KEPT_OUT,
- * and the Prisma provider only when the Prisma Cloud package is installed.
+ * and the Prisma Management API client only when the Prisma Cloud package is
+ * installed.
  */
 function assertFootprint(label, appDir, npm, { prismaCloud }) {
   const [command, ...npmArgs] = npm;
@@ -151,11 +161,11 @@ function assertFootprint(label, appDir, npm, { prismaCloud }) {
   const unwanted = KEPT_OUT.filter(present);
   if (unwanted.length > 0) {
     fail(
-      `[${label}] the install contains ${unwanted.join(', ')}; a public package pins something that pulls it in`,
+      `[${label}] the install contains ${unwanted.join(', ')}; a public package depends on something that pulls it in`,
     );
   }
-  if (!prismaCloud && present('@alchemy.run/prisma')) {
-    fail(`[${label}] @alchemy.run/prisma is installed without @prisma/composer-prisma-cloud`);
+  if (!prismaCloud && present('@distilled.cloud/prisma')) {
+    fail(`[${label}] @distilled.cloud/prisma is installed without @prisma/composer-prisma-cloud`);
   }
 }
 
@@ -302,7 +312,7 @@ async function checkShape(label, tarballs, npm = CURRENT_NPM) {
   if (timedOut) {
     fail(
       `[${label}] npm install did not finish within ${INSTALL_TIMEOUT_MS / 1000}s. npm is ` +
-        'backtracking over an effect-family package that alchemy or @alchemy.run/prisma ' +
+        'backtracking over an effect-family package that alchemy ' +
         'declares with a floating range: it resolves to a version whose `effect` peer no ' +
         'published `effect` satisfies. Pin that package exactly in the public package that ' +
         "depends on alchemy (the platform peers @effect/platform-* sit in @prisma/composer-prisma-cloud's " +
@@ -332,8 +342,8 @@ async function checkShape(label, tarballs, npm = CURRENT_NPM) {
   const prismaCloudShape = label === 'composer-cli-and-prisma-cloud';
   for (const [name, required] of [
     ['alchemy', true],
-    ['@alchemy.run/prisma', prismaCloudShape],
     ['@distilled.cloud/prisma', prismaCloudShape],
+    ['@distilled.cloud/core', prismaCloudShape],
   ]) {
     const copies = new Set(
       JSON.parse(
@@ -366,15 +376,14 @@ async function checkShape(label, tarballs, npm = CURRENT_NPM) {
   }
 
   if (label === 'composer-cli-and-prisma-cloud') {
-    // The Prisma provider holds its runtime bootstrap since beta.84, so it is
-    // where a stray signal handler would come from: the CLI engine must stay
+    // Importing the providers must add no signal handler: the CLI engine stays
     // the only SIGINT/SIGTERM listener (skills-contrib/upgrade-alchemy-effect).
     const providers = importAlchemy(
       label,
       appDir,
       "const count = () => ['SIGINT', 'SIGTERM', 'exit'].reduce((n, s) => n + process.listenerCount(s), 0);" +
         'const before = count();' +
-        "await import('@alchemy.run/prisma'); await import('@prisma/composer-prisma-cloud/control');" +
+        "await import('@prisma/composer-prisma-cloud/control');" +
         "if (count() !== before) { console.log('importing the providers added', count() - before, 'process listener(s)'); process.exit(1); }",
     );
     if (providers.status !== 0) {
@@ -387,7 +396,7 @@ async function checkShape(label, tarballs, npm = CURRENT_NPM) {
   assertFamilyImports(label, appDir, 'a healthy tree');
 
   process.stderr.write(
-    `[${label}] OK — single effect@${pinnedEffect} and single alchemy-family packages, alchemy resolves that effect and imports, the family imports\n`,
+    `[${label}] OK — single effect@${pinnedEffect} and single alchemy and Distilled packages, alchemy resolves that effect and imports, the family imports\n`,
   );
 }
 

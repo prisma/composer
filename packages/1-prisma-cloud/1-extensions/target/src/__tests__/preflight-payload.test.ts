@@ -77,7 +77,7 @@ async function preflightPayload(updatedAt: string | undefined): Promise<string |
   return serializeDeployPreflightPayload(await preflightAgainst(updatedAt));
 }
 
-/** The `<name>:updatedAt` trigger members the deploy hook declares on `Prisma.Deployment`, as the lowering reads them from the payload — what upstream's fingerprint moves on. */
+/** The `<name>:updatedAt` trigger members the deploy hook declares on `Prisma.Deployment`, as the lowering reads them from the payload — what the `triggers` fingerprint moves on. */
 function variableTriggers(payload: string | undefined): Record<string, string> {
   const { platformVariableVersion } = preflightView(payload);
   return Object.fromEntries(

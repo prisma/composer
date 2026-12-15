@@ -250,7 +250,16 @@ Every node in the topology either has a managed lifecycle or names a value the o
 
 ### Address and logical ID
 
-A node's **address** is its identity: the path of provision IDs starting at the root, assigned by Load (`shop`, `shop.catalog`, `shop.auth.api`). The root's address is the deployed app name, so every address starts with it. A provision ID is the node's name (`publicUrl()` takes it as `id`) unless `provision()` sets an `id`, so a node's name is, by default, part of its identity. The app name starts with a letter or digit and contains only letters, digits, `-` and `_`; below the root, provision IDs contain only letters and digits. Every platform **name** Composer writes (an App's display name, a Connection's, Bucket's or access key's `name`) is the address too; it is a label, never identity. On the platform a Connection's name is the address followed by `-` and a 12-character token that upstream adds. On Prisma Cloud the address is the node's **logical ID** (`logicalId`): Composer writes it, byte for byte, on the node's topology entry and on the node's one platform row (Project, App, Database or Bucket). The same node on two branches has the same logical ID. A **display name** is a label only and never identity. An **Alchemy resource ID** names one of the resources a node lowers to: the address for the node's main resource (`shop.catalog`), and the address plus `.` and a role for its other pieces (`shop.catalog.connection`, `shop.web.deployment`). Alchemy's own docs call it a "logical ID"; it is a different field from the platform's `logicalId`. Composer's environment variable keys are `COMPOSER_` plus the address upper-cased, with `.` and `-` turned into `_` (`COMPOSER_SHOP_WEB_…`). Changing a node's address, including by changing its name, makes it a different entity; it is not a rename. A node that names something Composer does not own, such as a [platform variable node](#platform-variable-node), records no platform row and no topology node, and the thing it names keeps its owner's handle, such as the variable's name. See [ADR-0057](../90-decisions/ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md).
+A node's **address** is its identity: the path of names from the root down to the node, such as `shop`, `shop.catalog` or `shop.auth.api`. The first name is always the name the whole application is deployed under. Changing a node's address, by renaming it or moving it into another module, makes it a different node: the next deploy deletes what the old one created, including a database's data. Deploying the application under a new name is different: it creates a new Project and leaves the old one in place.
+
+On Prisma Cloud, the address is stored as the **logical ID** (`logicalId`) of the Project, App, Database or Bucket that the node becomes. (An App is the platform's object for one service.) A node has the same logical ID on every branch, which is how the platform can match `shop.catalog` on a preview branch with `shop.catalog` in production.
+
+Two other identifiers can look like an address:
+
+- A **display name** is a label. Composer often sets it to the address, but anyone can change it on the platform, so it does not identify anything.
+- An **Alchemy resource ID** names one resource in a deploy. One node can become several resources. The main one has the node's address as its ID, such as `shop.catalog` for a database, and the others add their role to it, such as `shop.catalog.connection`. Alchemy's documentation calls this a "logical ID", but it is not the platform's `logicalId`.
+
+[ADR-0057](../90-decisions/ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md) has the rules: which characters a name can contain, and how environment variable keys and platform names are built from the address.
 
 ## Connections
 
@@ -507,7 +516,7 @@ substituted at any dependency) and a real deployment.
 
 ## Provisioning plane — the compile target (Alchemy / Effect)
 
-The exact substrate the authoring nouns lower **down to**, grounded in what our providers already use (`packages/alchemy`, `alchemy@2.0.0-beta.78`, `effect@4.0.0-rc.115`). Building the next layer of abstraction means defining each authoring noun as *the compile-target terms it emits*. Two families: Alchemy's IaC definition language, and the Effect primitives Alchemy is itself built on.
+The exact substrate the authoring nouns lower **down to**, grounded in what our providers already use (`packages/1-prisma-cloud/0-lowering`, with the `alchemy` and `effect` versions pinned in `pnpm-workspace.yaml`). Building the next layer of abstraction means defining each authoring noun as *the compile-target terms it emits*. Two families: Alchemy's IaC definition language, and the Effect primitives Alchemy is itself built on.
 
 For each term: what it is, and — where it applies — `→` the the framework authoring
 noun that lowers onto it. The reverse table (authoring → provisioning → hosting)
@@ -520,10 +529,7 @@ is in `layering.md`; this is the term-by-term catalogue.
   emits one Stack for the whole app; `prisma deploy` drives it over the
   app module the config's `entry` names (no hand-written stack file — ADR-0003).
   `→` **Topology / app root**.
-- **Resource\<Type, Props, Attributes>** — a managed entity with a string type
-  tag, desired-input **Props**, and cloud-returned **Attributes**. Declared, then
-  `yield*`-ed. Composer binds upstream alchemy's: `Prisma.Project`, `Database`,
-  `Connection`, `App`, `Deployment`, `EnvironmentVariable`.
+- **Resource\<Type, Props, Attributes>** — a managed entity with a string type tag, desired-input **Props**, and cloud-returned **Attributes**. Declared, then `yield*`-ed. Composer's Prisma Cloud resources are its own copy of Alchemy's, in `@internal/prisma-provider` ([ADR-0071](../90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md)): `Prisma.Project`, `Database`, `Connection`, `App`, `Deployment`, `EnvironmentVariable`, `Bucket`, `BucketAccessKey` and `CustomDomain`.
   `→` a **Service** lowers to `App` + `Deployment` (+ `EnvironmentVariable`); a
   first-class **Resource** (Postgres) lowers to `Database` + `Connection`.
 - **Props** — the desired configuration passed at declare time; diffed against
@@ -536,11 +542,7 @@ is in `layering.md`; this is the term-by-term catalogue.
   **connection** (exposed interface→dependency) lowers to Output→Props, plus an
   `EnvironmentVariable` when the consumer reads it at runtime (what `AUTH_URL`
   does today).
-- **Provider** — implements a Resource type's lifecycle; an Effect `Layer`. We
-  author one per Prisma resource with `Provider.effect(Resource, reconcile)`,
-  bundled via `Provider.collection([…])` into a `Provider.ProviderCollection`
-  (`Prisma.providers()`). The framework reuses these unchanged — the next layer sits
-  *above* providers, not inside them.
+- **Provider** — implements a Resource type's lifecycle; an Effect `Layer`. `@internal/prisma-provider` has one per Prisma Cloud resource, and `@internal/lowering` bundles them with Composer's other providers into one `Provider.ProviderCollection`, named `PrismaComposer`. The framework layer sits *above* providers, not inside them.
 - **Stage** — an isolated instance of a Stack (`dev`, `staging`, `prod`,
   `pr-42`) with its own state and physical names. `→` **Environment**.
 - **State store** — persists each Resource's state per stack+stage so the engine can diff the next deploy. `prismaCloud()` defaults every deploy to platform-hosted state behind the Management API, scoped to the stage's Branch (`@internal/lowering/state`, ADR-0045); an explicit state layer always overrides it. Control-plane infra, never a topology node.

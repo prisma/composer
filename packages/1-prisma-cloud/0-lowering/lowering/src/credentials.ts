@@ -33,7 +33,7 @@ const isLoopbackHost = (hostname: string) =>
   hostname === '127.0.0.1' ||
   hostname === '[::1]';
 
-/** Same validation as upstream alchemy's `PrismaEnvironment`: an HTTP(S) origin, HTTPS unless loopback, no credentials, no path/query/fragment. */
+/** Same validation as the provider package's `PrismaEnvironment`: an HTTP(S) origin, HTTPS unless loopback, no credentials, no path/query/fragment. */
 const normalizedOrigin = (value: string): string => {
   const url = new URL(value);
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
@@ -80,8 +80,8 @@ export const deploySourceHeaders = (): Record<string, string> => ({
 /**
  * The origin of a client built from `PRISMA_SERVICE_TOKEN`: `PRISMA_API_URL`, then
  * `PRISMA_MANAGEMENT_API_URL`, then the public origin, normalized and validated
- * as upstream alchemy's `PrismaEnvironment` does, so Composer's client and
- * upstream's providers always address the same host.
+ * as the provider package's `PrismaEnvironment` does, so Composer's client and
+ * the Prisma Cloud providers always address the same host.
  */
 export const tokenClientOrigin = (
   env?: Readonly<Record<string, string | undefined>>,

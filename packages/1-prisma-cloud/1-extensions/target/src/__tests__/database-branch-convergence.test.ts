@@ -1,9 +1,12 @@
-/** Pins the upstream `Prisma.Database` semantics the database descriptors depend on — real provider, fake Management client. */
+/** Pins the `Prisma.Database` semantics the database descriptors depend on — real provider, fake Management client. */
 import { describe, expect, test } from 'bun:test';
-import type { PrismaManagementClient } from '@alchemy.run/prisma/Client';
-import { Database, DatabaseProvider } from '@alchemy.run/prisma/Database';
-import type { Database as ApiDatabase } from '@alchemy.run/prisma/Types';
 import { Credentials, Retry } from '@distilled.cloud/prisma';
+import {
+  Database,
+  DatabaseProvider,
+  type PrismaManagementClient,
+  type Types,
+} from '@internal/prisma-provider';
 import { ResourceContext } from 'alchemy/ResourceContext';
 import { Stack } from 'alchemy/Stack';
 import { Stage } from 'alchemy/Stage';
@@ -17,7 +20,7 @@ const PROJECT_ID = 'proj_1';
 const DEFAULT_BRANCH_ID = 'br_default';
 const DIRECT_URL = 'postgres://user:secret@db.prisma.example:5432/postgres';
 
-const unassignedDb = (): ApiDatabase & { logicalId: string | null } => ({
+const unassignedDb = (): Types.Database & { logicalId: string | null } => ({
   id: 'db_1',
   type: 'database',
   url: 'https://api.prisma.io/v1/databases/db_1',
@@ -233,7 +236,7 @@ const provideLifecycle = <A>(
     Effect.provide(api),
   ) as unknown as Effect.Effect<A>;
 
-describe('upstream Prisma.Database — converging an unassigned, explicitly named database', () => {
+describe('Prisma.Database — converging an unassigned, explicitly named database', () => {
   test('diff plans an in-place UPDATE, never a replace', async () => {
     const { api } = fakeClient();
     const handlers = handlersFor(api);

@@ -771,7 +771,7 @@ module-provisioned **resource** lowers exactly once via its extension's
 nodes are edges only and never lower. Then for each service:
 
 1. `provision` — the service now has identity (its App).
-2. core **builds the typed `Config`** — each input's declared params matched by name to its producer's `outputs` through the one `dependency` edge: whatever the module wired in — a resource's outputs (shared by every consumer wired to it) or a producer service's deploy outputs — plus service-param defaults. Leaf values are provisioning refs, not strings. Core lowers a producer before its consumers, so a consumer's hooks receive the producer's outputs; how a target makes the consumer's deployment wait for its producers is the target's ([Prisma Cloud](../05-prisma-cloud/alchemy-lowering.md#the-lowering-graphs)).
+2. core **builds the typed `Config`** — each input's declared params matched by name to its producer's `outputs` through the one `dependency` edge: whatever the module wired in — a resource's outputs (shared by every consumer wired to it) or a producer service's deploy outputs — plus service-param defaults. Leaf values are provisioning refs, not strings. Core lowers a producer before its consumers, so a consumer's hooks receive the producer's outputs; how a target makes the consumer's deployment wait for its producers is the target's ([Prisma Cloud](../05-prisma-cloud/alchemy-lowering.md#a-service-is-deployed-only-after-everything-it-reads-exists)).
 3. `serialize(config)` — the pack encodes that typed Config into the service's
    runtime environment (Prisma Cloud: one env write per leaf, keyed by the
    pack's own naming from the address, value = the ref; the input document
@@ -783,19 +783,14 @@ nodes are edges only and never lower. Then for each service:
 5. `deploy(artifact)` — the first version snapshots an environment that is already
    complete.
 
-**How the ordering is actually enforced:** our walk only *assembles* Alchemy resource descriptions — Alchemy executes them in dependency order and runs unordered resources concurrently; declaration order is never consulted. So core realizes the sequence as **dependency edges**: most arise naturally from value flow (the env var consumes the project id and the producer's URL), and two do not. Deploy-after-serialize exists because the service descriptor builds the `Deployment`'s props out of the environment records it boots with, which is PDP's own dataflow restored (the deployment-create call literally contains the materialized env map). Deploy-after-producers exists because the service descriptor also builds them out of its producers' outputs, so a consumer's deployment is created after its producers go live. See the lowering graphs in
-[`../05-prisma-cloud/alchemy-lowering.md`](../05-prisma-cloud/alchemy-lowering.md).
-This is what makes the fresh-deploy config race (PRO-211) structurally impossible
-on every target — the edge's **ordering** job. Its second job, **propagating**
-a wire whose value genuinely changes, is wired by the deploy hook: a deploy
-whose environment differs from the running deployment's replaces the
-deployment, so changed values reach the running service. Secret *values* are
-never hashed or persisted for this — the mechanism keys off the non-secret
-material Composer's rows carry (ADR-0042 pointers) and platform metadata. The
-long-term carrier is the deployment resource itself (inputs it must be
-recreated for), tracked as an upstream follow-up.
-Secrets are platform-sourced and rotate through the platform, not this edge (see
-the [input glossary entry](../03-domain-model/glossary.md#input)).
+**How the order is enforced.** The steps above describe resources to Alchemy, and Alchemy creates and updates them. It starts on a resource as soon as everything that resource uses is ready, and works on unrelated resources at the same time, so the order in which core declares them has no effect. A step waits for another only if it uses something the other produces.
+
+That gives most of the order for free: an environment variable that holds a service's URL cannot be written before the URL exists. A deployment also has to wait for two things it does not use directly, so the service's descriptor adds them to what it uses:
+
+- **The environment variables it starts with.** The platform copies them into a deployment when the deployment is created, so a variable written later would not reach it.
+- **The services, databases and buckets it depends on.** They must be live before it starts.
+
+Because a running deployment keeps its copy, a changed value reaches a service only through a new deployment. The deployment resource's `triggers` prop lists the service's environment variables, and Alchemy replaces the deployment when one of them changes ([ADR-0048](../90-decisions/ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md)). The [lowering document](../05-prisma-cloud/alchemy-lowering.md#a-service-is-deployed-only-after-everything-it-reads-exists) shows a full example.
 
 **Deployment identity — address, bootstrap, and why.** A node's identity is its **address**: the path of provision ids starting at the root, assigned by Load from graph position. The root's address is the deployed app name, so every address starts with it (`shop`, `shop.catalog`, `shop.auth.api`). A provision id is the node's name unless `provision()` sets an `id`, and the path qualifies it, so registry modules with common internal names (`db`, `service`) cannot collide. Identity cannot travel through the environment: every App in a Project boots a byte-identical env (ConfigVariables are project+branch-scoped and snapshotted at version create — see the [PDP data model](../05-prisma-cloud/pdp-data-model.md)), so any "who am I" variable is one shared key, last write wins. The only per-service channel is the artifact itself. Hence the bootstrap: the artifact's entrypoint takes identity as a parameter, and deploy is the caller. The Compute artifact the pack assembles:
 
@@ -1004,7 +999,7 @@ import type { ExtensionDescriptor } from "@prisma/composer/config"
 
 export interface PrismaCloudOptions {
   workspaceId?: string             // defaults to PRISMA_WORKSPACE_ID
-  region?: Prisma.ComputeRegion    // the pack imports prisma-alchemy freely — use its union
+  region?: Prisma.ComputeRegion    // the pack imports @internal/lowering freely — use its union
 }
 
 // The application's own product, typed by THIS extension because it is the only
@@ -1023,8 +1018,8 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
     id: "@prisma/composer-prisma-cloud",   // what a node's `extension` field is matched against
 
     // Merged across every configured extension in config order (a commented cast
-    // bridges prisma-alchemy's provider collection to Stack's Layer — an upstream
-    // typings gap, kept in the pack, never in core).
+    // bridges `@internal/lowering`'s provider collection to Stack's Layer — a gap
+    // in Alchemy's typings, kept in the pack, never in core).
     providers: () => Prisma.providers() as unknown as Layer.Layer<never>,
 
     // Deploy-time prerequisite check (ADR-0029): the CLI runs it once, after the
@@ -1350,7 +1345,7 @@ producer from a resource — one mechanism.
    neither `@internal/lowering` nor any `prisma-*` package — checked by a test.
 2. **Authoring imports stay lean**: bundling a module that imports `@prisma/composer`,
    `@prisma/composer-prisma-cloud`, and a build-adapter descriptor (authoring entries
-   only) contains no `alchemy`/`effect`/`prisma-alchemy`/`new SQL(`/`node:fs`
+   only) contains no `alchemy`/`effect`/`@internal/prisma-provider`/`new SQL(`/`node:fs`
    tokens — the import-split guard test, extended to the pack and the adapters'
    descriptor entries. Every extension's `/control` entry is loaded only by the
    config and is deploy-only, so it is exempt (ADR-0017).

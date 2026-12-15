@@ -1,0 +1,42 @@
+# @internal/prisma-provider
+
+The Alchemy resources Composer uses to manage Prisma Cloud: Project, Database, Connection, App, Deployment, EnvironmentVariable, Bucket, BucketAccessKey and CustomDomain.
+
+In Alchemy, a resource declares one thing, such as a database, and its provider creates, updates and deletes it.
+
+The resources here are copied from Alchemy's package [`@alchemy.run/prisma`](https://www.npmjs.com/package/@alchemy.run/prisma), version 2.0.0-beta.87 (commit `33c10dd55f5559beee2ec96b155c3a6429e44a93`, `packages/prisma/src`). Composer deploys with this copy, so a bug fix or a new field goes here and ships with the next Composer release. [ADR-0071](../../../../docs/design/90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md) explains why.
+
+## Changing a resource
+
+**Keep a copied file close to the original.** We offer our changes to Alchemy as patches, and a patch is only readable if nothing else differs. Keep the original names, structure, comments and code style, and leave in the code we do not use. Biome does not check `src/*.ts` or `src/internal/` for this reason. If you add a file of our own there, list it in `biome.jsonc` so that Biome checks it.
+
+**Say that you changed it.** The licence requires it. The first time you change a copied file, start it with a `// Modified by Prisma:` line.
+
+**Never change what deploy state stores.** The state of every deployed app holds each resource's type id, such as `Prisma.App`, and its attribute names. If you rename either, the app's next deploy breaks. It also holds a fingerprint made with the string `alchemy/Prisma.Deployment/triggers/v1`, and if you change that string, every deployment is replaced. `persisted-state.test.ts` fails if you do any of this. Adding an attribute is safe; add it to the list in that test.
+
+**Check that the API client has the field you need.** All the resources except CustomDomain call the Management API through `@distilled.cloud/prisma`, which is generated from the API's description. If its types lack the field, it needs a release first.
+
+**If you change what a resource does, check the design docs.** Search `docs/design/05-prisma-cloud/` for the old behaviour.
+
+## Exchanging changes with Alchemy
+
+```sh
+node scripts/compare-prisma-provider.mjs                               # what we changed
+node scripts/compare-prisma-provider.mjs 2.0.0-beta.87 2.0.0-beta.88   # what they changed between two versions
+```
+
+The [upgrade skill](../../../../skills-contrib/upgrade-alchemy-effect/SKILL.md) says which of their changes to take, and how to send them one of ours.
+
+## Tests
+
+`src/__tests__/upstream/` holds Alchemy's tests for these resources, from `packages/integration-tests/test/Prisma` at the same commit. Keep them close to the originals too, and mark the ones you change. The other tests are ours.
+
+`@internal/prisma-provider/testing` runs a deploy in memory against a fake Management API. The packages that build on this one use it too.
+
+## Why there are two `Providers` classes
+
+Alchemy groups providers into collections, and a deploy registers the collections it needs. Deploys register `Providers` from `@internal/lowering`, which holds the providers in this package. The `Providers` class here is needed only because the copied files refer to it in their types, and only tests register it.
+
+## Licence
+
+Apache License 2.0. [LICENSE](LICENSE) and [NOTICE](NOTICE) are Alchemy's; copyright 2026 Functionless Corp.

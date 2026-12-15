@@ -133,6 +133,12 @@
       "plane": "control"
     },
     {
+      "glob": "packages/1-prisma-cloud/0-lowering/prisma-provider/src/**",
+      "domain": "prisma-cloud",
+      "layer": "lowering",
+      "plane": "control"
+    },
+    {
       "glob": "packages/1-prisma-cloud/0-lowering/s3-protocol/src/**",
       "domain": "prisma-cloud",
       "layer": "lowering",

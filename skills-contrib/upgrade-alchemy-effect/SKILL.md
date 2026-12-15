@@ -1,286 +1,180 @@
 ---
 name: upgrade-alchemy-effect
 description: >-
-  How to upgrade `alchemy` and the `effect` constellation across this repo and
-  keep them consistent for consumers: which packages pin what, why `effect` and
-  every `@effect/*` companion move as one set, what breaks in a typical
-  upgrade, and how to verify a standalone `npm install` still resolves a single
-  `effect`. Use when asked to upgrade or bump alchemy or effect, when a deploy
-  dies inside an alchemy provider with a `TypeError` naming a missing
-  combinator, when `check:npm-effect-resolution` fails, or when deciding
-  whether the alchemy patch is still needed.
+  How to upgrade `alchemy` and the `effect` constellation across this repo and keep them consistent for consumers: which packages pin what, how to update Composer's own copy of Alchemy's Prisma Cloud resources, why `effect` and every `@effect/*` companion move as one set, what breaks in a typical upgrade, and how to verify a standalone `npm install` still resolves a single `effect`. Use when asked to upgrade or bump alchemy, effect or `@distilled.cloud/prisma`, when taking a change to the Prisma Cloud resources from Alchemy or preparing one of ours for it, when a deploy dies inside an alchemy provider with a `TypeError` naming a missing combinator, when `check:npm-effect-resolution` fails, or when deciding whether alchemy needs a patch.
 ---
 
 # Upgrade alchemy and effect
 
-## Audience
+For maintainers changing the `alchemy`, `@distilled.cloud/*` or `effect` pins in this repo.
 
-Maintainers changing the `alchemy` or `effect` pins in this repo.
-
-## Read this first
-
-**Check what upstream ships before working around what we pin.** The pinned
-version is not a constant, and treating it as one is expensive: TML-3158 was a
-long chase through pinning, peer dependencies, and a CLI preflight (since
-retired), all to keep
-a consumer's tree away from an `effect` that alchemy 2.0.0-beta.59 could not
-run — while a newer alchemy that had already fixed it sat on the registry the
-whole time. One command would have shown it:
-
-```bash
-npm view alchemy dist-tags
-npm view alchemy@<latest> peerDependencies
-```
-
-If alchemy's `effect` peer range has moved past our pin, the upgrade *is* the
-fix. Reach for workarounds only after that check says otherwise.
+**Check what upstream ships before working around what we pin.** When a consumer's tree or a deploy breaks on our versions, run `npm view alchemy dist-tags` and read the newest release's peers first. If alchemy's `effect` peer range has moved past our pin, the upgrade is the fix.
 
 ## Why the versions move as a set
 
-`effect` and its companions — `@effect/platform-node`, `@effect/platform-bun`,
-`@effect/platform-node-shared` — each declare a peer that is
-**floored at their own version**:
+`effect` and its companions (`@effect/platform-node`, `@effect/platform-bun`, `@effect/platform-node-shared`) each declare an `effect` peer with their own version as the lowest allowed: `@effect/platform-node` 4.2.0 wants `effect ^4.2.0`. If any companion is newer than our `effect`, npm installs a second, newer `effect` to satisfy it. Alchemy may then load that copy, which it was not built for, and a deploy dies inside alchemy with a `TypeError`. Pinning them all to the same release avoids that.
 
-```jsonc
-// @effect/platform-bun@4.0.0-rc.111
-"peerDependencies": { "effect": "^4.0.0-rc.111" }
-```
-
-That caret is a range, not an exact pin: it accepts `4.0.0-rc.112` and stable
-`4.x`, but nothing below `4.0.0-rc.111`. So an `effect` **older** than any
-companion in the tree is unsatisfiable, and npm resolves that by installing a
-*second* `effect`. Pinning every package in this repo to the same release is the
-simple way to stay above every floor at once. Treat them as one constellation,
-never as individual bumps.
-
-alchemy sits on top with a deliberately loose range (`>=4.0.0-rc.115 || >=4.0.0` at beta.78). That range is what lets a stray dependency drag a different `effect` in.
-
-## Two audiences, two failure modes
-
-- **This workspace** uses pnpm, which only *warns* on a peer mismatch and keeps
-  our pinned copy. A broken constellation is therefore invisible in-repo — CI
-  and local dev stay green while consumers break.
-- **Consumers** use npm, which hoists a satisfying version to the root of
-  `node_modules`. alchemy imports whatever is at the root. Nothing we declare
-  prevents this: an exact `peerDependencies` entry does **not** make npm fail —
-  verified empirically, it warns, hoists the other copy anyway, and exits 0.
-  Only the consumer's own `overrides` can force alchemy's copy.
-
-That asymmetry is why `scripts/check-npm-effect-resolution.mjs` installs real
-tarballs with real npm.
-
-## What a consumer sees when the tree is wrong
-
-Composer has no check of its own for a wrong `effect`. The app's
-`prisma.config.ts` imports the extensions' `/control` entries in its `composer`
-section, and those import alchemy, so a wrong `effect` fails the moment the
-engine evaluates the config file, before any command runs. The error is the
-engine's `CLI.CONFIG_UNREADABLE`, naming the file and carrying the module error,
-for example `prisma.config.ts could not be evaluated: Schema.TaggedError is not
-a function`. Only the consumer's package manager can fix that tree, usually
-with an `overrides` entry that forces our pinned `effect`
-(`docs/guides/deploying.md`). Keep the pins below exact and consistent so a bare
-install never gets there.
+You will not see this break in the workspace. pnpm only warns about a peer mismatch and keeps our copy, while consumers use npm. An exact entry in our `peerDependencies` does not help: npm warns, installs the newer copy anyway, and exits 0. That is why `scripts/check-npm-effect-resolution.mjs` installs the real tarballs with real npm. A consumer with a wrong tree gets `CLI.CONFIG_UNREADABLE` when `prisma.config.ts` loads, and can only fix it with their package manager's `overrides` (`docs/guides/deploying.md`).
 
 ## Steps
 
-1. **Pick the target.** Read alchemy's latest peer range, then choose the newest release where *every* companion publishes a matching version:
+1. **Pick the alchemy and `effect` versions.**
 
    ```bash
    npm view alchemy dist-tags
    npm view alchemy@<version> peerDependencies
-   for p in effect @effect/platform-node @effect/platform-bun \
-            @effect/platform-node-shared; do
-     echo "$p $(npm view $p version)"
-   done
+   npm view alchemy time
+   npm view effect time
    ```
 
-   alchemy's floor is not a compatibility promise. alchemy 2.0.0-beta.75 to beta.77 accept `effect` rc.112 and later, but call `Config.string`, which rc.113 removed, so they crash on it. Pin the `effect` release alchemy was built against: the newest one published before that alchemy release (`npm view effect time`). Check the new alchemy's Prisma provider still loads from a plain npm install: in beta.79 it imports the optional peer `@alchemy.run/frontend-frameworks` and fails. Since beta.84 each provider is its own package, versioned in lockstep with `alchemy`: the Prisma provider is `@alchemy.run/prisma` (formerly the `alchemy/Prisma` module), and only `@prisma/composer-prisma-cloud` and the Prisma Cloud internals depend on it. Bump it with `alchemy`.
+   Take the newest `effect` published before that alchemy release, inside alchemy's peer range, for which every companion has the same version. Alchemy's range is not a promise that it runs: some releases accepted a later `effect` that had removed a function they call.
 
-2. **Find every pin.** `alchemy`, `@alchemy.run/prisma`, `@distilled.cloud/prisma`, `effect` and the `@effect/platform-*` packages are pinned once, in the `catalog:` block of `pnpm-workspace.yaml`; every manifest says `catalog:`, and `pnpm pack` writes the resolved version into the published manifest. Check nothing outside the catalog pins them:
+2. **Pick the Distilled versions.** `@distilled.cloud/prisma` is the generated client for Prisma's Management API. Start from the version that Alchemy's own Prisma provider depends on, and check that it accepts your `effect`:
 
    ```bash
-   grep -rln '"alchemy"\|"@alchemy.run/\|"@distilled.cloud/\|@effect/\|"effect"' --include=package.json . | grep -v node_modules
+   npm view @alchemy.run/prisma@<version> dependencies
+   npm view '@distilled.cloud/prisma@>=<that version>' version peerDependencies.effect
    ```
 
-3. **Clear the patch key first.** `pnpm.patchedDependencies` is keyed by the
-   exact version, so an alchemy bump leaves it pointing at a version that is no
-   longer installed and the next install fails or silently skips the patch.
-   Remove the entry now and re-create it in step 5 once you know whether it is
-   still needed.
-4. **Bump all of them to the same versions**, then `pnpm install`. Nothing may
-   be left behind — a single stale companion reintroduces the second `effect`.
-5. **Decide the patch** (see below): typecheck without it, and only re-create
-   it against the new version if upstream still needs the fix.
-6. **`pnpm typecheck`.** Expect real API breakage; see the classes below. Note
-   that turbo stops at the first failing package, so run `pnpm exec tsc
-   --noEmit` per package to see the true scope.
-7. **`pnpm check:npm-effect-resolution`** (after building the two public
-   packages). This is the consumer-facing proof.
-8. **The E2E deploy jobs are the real bar.** An alchemy upgrade changes the
-   deploy engine; a green typecheck says very little about it.
+   If it does not, take the next release that does. For alchemy 2.0.0-beta.88, the provider depends on rc.23. But rc.23 accepts only `effect ~4.1.7`, and alchemy needs `~4.2.0`, so the right version is rc.24. Go further only if you need an API field that a later release adds. Pin `@distilled.cloud/core` to the exact version that `@distilled.cloud/prisma` depends on.
+
+3. **Find every place the old versions are written.** The pins are in the `catalog:` block of `pnpm-workspace.yaml`, and every manifest says `catalog:`. The first command must find no version outside it. The second finds the old version in prose and metadata; run it for each version you change:
+
+   ```bash
+   git grep -nE '"(alchemy|effect|@alchemy.run/[^"]+|@distilled.cloud/[^"]+|@effect/[^"]+)": "[^c]' -- '*package.json'
+   git grep -nF '<old version>' -- . ':!pnpm-lock.yaml'
+   ```
+
+   Leave `upstream.version` in `prisma-provider/package.json` and the version in that package's README until our copy is updated (see the next section).
+
+4. **If `patches/` has an alchemy patch, remove its `patchedDependencies` entry.** There is none today. "Patching alchemy" says whether to make a new one.
+
+5. **Bump them all together**, then run `pnpm install`. Run `pnpm dedupe` afterwards and commit it on its own, because it also touches packages you are not upgrading.
+
+6. **Update our copy of the Prisma Cloud resources**, as the next section says, and make the changes listed under "What breaks" that apply to your versions. Some of them cause no error if you miss them.
+
+7. **Typecheck.** Expect real API breakage. turbo stops at the first package that fails, so run `pnpm exec tsc --noEmit` in each affected package to see all of it.
+
+8. **Build the two public packages, then run `pnpm check:npm-effect-resolution`** and the signal listener check below.
+
+9. **Let the deploy jobs in CI run.** The upgrade changes the deploy engine, and a passing typecheck says little about that.
+
+## Our copy of the Prisma Cloud resources
+
+`packages/1-prisma-cloud/0-lowering/prisma-provider` is our copy of the resources in Alchemy's `@alchemy.run/prisma`, and the source of truth for Composer ([ADR-0071](../../docs/design/90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md)). Nobody adapts it to a new `alchemy` or `@distilled.cloud/prisma` for us. Read the package's README before you edit a copied file.
+
+### Take Alchemy's changes
+
+**See what they changed** between the version our copy came from (`upstream.version` in the package's `package.json`) and the target:
+
+```bash
+mkdir -p wip
+node scripts/compare-prisma-provider.mjs <our version> <target version> > wip/alchemy-changes.patch
+```
+
+It prints a diff of each file we copied, and lists the files that are new. The published package has no tests, so compare those in a clone of `https://github.com/alchemy-run/alchemy`:
+
+```bash
+git diff v<our version> v<target version> -- packages/integration-tests/test/Prisma
+```
+
+**Decide each change:**
+
+- **Take it** when the new `alchemy` or `@distilled.cloud/prisma` does not work without it, or when it fixes a bug our copy has too. Edit our file to match theirs. Add the `// Modified by Prisma:` first line only if the file then differs from the target version.
+- **Leave it** otherwise.
+- **Take a test change only with the source change it covers.**
+- **Never take a change to a resource type id, an attribute name or the `triggers` salt.** Existing deploy state depends on them, and `persisted-state.test.ts` fails.
+
+**`Providers.ts` is different.** Alchemy's version also sets up the credentials, HTTP client and retry policy. Composer sets those up itself, in `packages/1-prisma-cloud/0-lowering/lowering/src/providers.ts`. Read Alchemy's diff of `Providers.ts`, and if we need the same change, make it in the lowering's file. If you miss one, there may be no type error or failing test.
+
+**Check it** with `bun test` in the package, then typecheck it and the packages that use it.
+
+**Record the new version** once every change is taken or left: set `upstream.version`, and the version and commit in the README. This prints a release's commit:
+
+```bash
+gh api repos/alchemy-run/alchemy/commits/v<version> --jq .sha
+```
+
+### Send one of our changes to Alchemy
+
+1. If you are in the middle of an upgrade, finish it first. Until `upstream.version` names the new version, the changes you took from Alchemy look like ours.
+2. Run `mkdir -p wip && node scripts/compare-prisma-provider.mjs > wip/ours.patch`. It compares our copy with the version named by `upstream.version`, so what Alchemy changed after that version is not in the patch. It already leaves out our `// Modified by Prisma:` lines and `Providers.ts`, which are never sent.
+3. Delete the changes you are not sending: whole hunks, from one `@@` line to the next, or a whole file's diff. Never delete single lines. Each `@@` line counts the lines of its hunk, and git rejects the patch when the count is wrong.
+4. In a clone of their repository on an up-to-date `main`, run `git apply --check <absolute path of wip/ours.patch>`. If it fails because they changed the same lines, apply it with `git apply --3way` and resolve the conflicts.
+5. Open it from a session in their repository, following the [`upstream-alchemy-distilled`](../upstream-alchemy-distilled/SKILL.md) skill. Leave our tests out: Alchemy wants a test against the live platform, which that session writes.
+
+Do not wait for their answer before releasing Composer.
 
 ## Pinning an unreleased alchemy build
 
-The repo is on registry releases: `alchemy` and `@alchemy.run/prisma` 2.0.0-beta.87, `@distilled.cloud/prisma` 1.0.0-rc.20, and `effect` with its companions at 4.1.4. History: Composer pinned a preview of alchemy-run/alchemy#3101 until beta.87 released it together with alchemy-run/distilled#1076. Those two changes let `PrismaEnvironment` and Distilled's `Credentials` omit the token, which `prisma deploy` needs to send every request through the engine's client. Use a preview only when you need a fix that no release contains yet.
-
-alchemy publishes a preview of every commit on `main`, and of each pull request's head as `pr:<number>:<short sha>`. Pin it by commit, never by branch, in the `catalog:` block of `pnpm-workspace.yaml`:
+Use a preview only when you need a fix that no release contains. alchemy publishes one for every commit on `main`, and for each pull request's head as `pr:<number>:<short sha>`. Pin it by commit, never by branch, in the `catalog:` block:
 
 ```yaml
 alchemy: https://pkg.alchemy.run/alchemy/<commit sha>
-'@alchemy.run/prisma': https://pkg.alchemy.run/@alchemy.run/prisma/<commit sha>
 ```
 
-- **No release while a pin is a URL.** `check:publish-deps` (run by the publish workflow on every push to `main`) fails on any URL, git or `file:` dependency in a published package. Swap the pins for a registry release before merging to `main` expecting a publish.
+- **No release while a pin is a URL.** `check:publish-deps`, which the publish workflow runs on every push to `main`, fails on any URL, git or `file:` dependency in a published package. Return to a registry version before merging to `main`.
+- **Previews of `@distilled.cloud/prisma` work the same way.** Pin `@distilled.cloud/core` to the exact URL its `package.json` names, or a second copy of core is installed.
+- **Not every package has a preview.** `@alchemy.run/test` has none and is not on npm, so nothing may depend on it.
+- **Read the source at that commit**, not the docs.
 
-- **The commit URL is immutable.** It redirects to a content-addressed tarball (`/alchemy/-/<sha256>.tgz`). The lockfile records the commit URL and the tarball's integrity.
-- **Pin `alchemy` and every `@alchemy.run/*` package at the same commit.** They are built together.
-- **A preview's own dependencies are content-addressed URLs too.** `@alchemy.run/prisma` depends on `@distilled.cloud/prisma` by a `/-/<sha256>.tgz` URL. Pin our `@distilled.cloud/prisma` to that exact URL (read it from the tarball's `package.json`), or pnpm and npm install a second copy and `Credentials` stops matching. The commit URL for the same package does not dedupe with it.
-- **The `alchemy` peer of `@alchemy.run/prisma` is a tarball URL.** For a commit preview it may name a different tarball hash than the commit URL resolves to; the two differ only in an embedded URL in `package.json`, and npm accepts our copy. For a pull request preview (`pr:<n>:<sha>`) the peer names the same tarball the PR URL redirects to, but npm compares the specs and `npm ls` reports our `alchemy` invalid, so `check:npm-effect-resolution` fails. Pin `alchemy` to the peer's exact tarball URL then.
-- **Not every package has a preview.** `@alchemy.run/test` returns 404 at every commit, so nothing may depend on it (see the breakage classes).
-- **Read the source at the commit**, not the docs: `git clone https://github.com/alchemy-run/alchemy && git checkout <sha>`, or extract the tarball into a gitignored `wip/` folder.
-- **Move back to a registry version** once a release contains the commit: `npm view alchemy dist-tags`, then compare the release date with the commit date.
+## Which packages the public packages pin
 
-## The effect-family packages a consumer installs are pinned in the public packages
+Alchemy's version ranges let npm pick an `effect` or `@effect/*` version that breaks, and we cannot correct that in a consumer's project. So the public packages pin, at an exact version in `dependencies`, each `effect` and `@effect/*` package that is:
 
-alchemy's `effect`-family ranges float past what its code supports (the upstream `TaggedErrorClass` drift), and a floater whose newest release names an `effect` peer that does not exist yet sends npm into hours of backtracking instead of an error (2026-09-11: `@effect/*@4.0.0-rc.114` published ahead of `effect`). Consumers carry no overrides block. Instead, the rule is:
+- a regular dependency of `alchemy`,
+- an optional peer that `alchemy` loads at runtime, or
+- imported by Composer's own code.
 
-**Pin exactly, in a public package's `dependencies`, every `effect`-family package that a consumer's install will contain.** A package is in the install when it is a regular dependency of `alchemy` or `@alchemy.run/prisma`, an optional peer that one of them loads at runtime, or a package Composer's own code imports. An optional peer that nothing loads is not installed by npm at all, so it gets no pin: pinning it would install it, and everything it depends on, for every consumer.
+Do not pin an optional peer that nothing loads. npm would not have installed it, and the pin would add it to every consumer's install.
 
 Today that is:
 
-- `@prisma/composer` — `effect` itself.
-- `@prisma/composer-prisma-cloud` — `@effect/platform-bun` and `@effect/platform-node`, which alchemy loads at runtime (`alchemy/Util/PlatformServices`, `alchemy/Http`; Composer's provider wiring also imports `@effect/platform-node`), and `@effect/platform-node-shared`, which both depend on. It also depends on `@distilled.cloud/prisma`, whose `Credentials` the provider wiring imports; keep it at the exact version `@alchemy.run/prisma` depends on (a tarball URL for a preview) so npm installs one copy.
+- `@prisma/composer`: `effect`. It must stay an exact version; `check:npm-effect-resolution` fails on a range.
+- `@prisma/composer-prisma-cloud`: `@effect/platform-bun` and `@effect/platform-node`, which alchemy loads at runtime; `@effect/platform-node-shared`, which both depend on; and `@distilled.cloud/prisma` and `@distilled.cloud/core`, which our copy of the resources imports. The two Distilled packages are pinned because they too declare which `effect` they accept.
 
-To apply the rule on an upgrade, read `dependencies` and `peerDependenciesMeta` in both `alchemy/package.json` and `@alchemy.run/prisma/package.json`, and grep the built `dist/` of the public packages and the installed `lib/` of both for imports of each `@effect/*` package.
+On an upgrade, check the list again: read `dependencies` and `peerDependenciesMeta` in `alchemy/package.json`, and search the built `dist/` of the public packages and the installed `lib/` of `alchemy` for imports of each `@effect/*` package.
 
-History: beta.83 listed `@effect/sql-d1` and `@effect/sql-sqlite-do` as regular dependencies, so `@prisma/composer` pinned them, along with `@effect/vitest`, which it pinned on its own. Beta.84 no longer depends on the two SQL packages, and `@effect/vitest` is an optional peer that only `alchemy/Test/Vitest` loads. All three pins were dropped with the beta.84 bump. Dropping `@effect/vitest` also removed `vitest` and `vite` from every consumer's install.
+## What breaks
 
-`check-npm-effect-resolution` installs the tarballs bare and fails when the install backtracks or resolves a second `effect`. It installs once more with npm 10, the npm that Node 22 bundles, because npm 10 has crashed on packages the tree once contained (`vitest@4.1.x`); the shape stays as a guard for Node 22 users. The only case left to a consumer's own `overrides` is an app that pins a different `effect` itself (documented in `docs/guides/deploying.md`).
+- **You must set a retry policy when you move to Distilled 1.0.0-rc.21 or later.** Up to rc.20, Distilled retried a failing call 8 times over about 20 seconds. From rc.21 it retries twice, within a fraction of a second. Composer uses Distilled's default, so deploys would start to fail on short outages, and no type error or test would show it.
 
-## Breakage classes seen in practice
+  To keep the earlier behaviour, add `Layer.provideMerge(Layer.succeed(Retry.Retry, DeployRetry.policy))` to `livePrismaProviders` in the lowering's `providers.ts`, with `Retry` from `@distilled.cloud/prisma` and `DeployRetry` from `alchemy/DeployRetry` (in alchemy from 2.0.0-beta.88). Add a test that a call is retried more than twice.
+- **Operations move to `@distilled.cloud/prisma/unstable/management`** when the platform marks them experimental. Distilled rc.21 did this, and the imports in our copy break until they follow.
+- **New adoption advice in engine or provider messages.** `withComposerAdvice` in the CLI rewrites Alchemy's `--adopt` and "explicit adoption" advice. Its tests read every such message from the installed `alchemy` and from our copy, and fail on one it does not rewrite. Add the new message to the rewrite list.
+- **Provider errors must be typed.** Every lifecycle method of a `ProviderService` fails with `Provider.ProviderError`, not `unknown`. Give `Effect.tryPromise` the option `catch: toProviderError` from `@internal/core/deploy`, which keeps the original error as `cause`.
+- **New required fields on Alchemy's lifecycle context** show up only in test fixtures that build the context by hand.
+- **Provider tests can make real DNS calls.** `Prisma.CustomDomain` waits up to about a minute for the hostname's CNAME. Stub `node:dns/promises`, or use a hostname under `.test`, which skips the wait.
 
-- **Removed `effect` combinators.** `Schedule.both`/`Schedule.either`
-  (intersection/union) disappeared at beta.97. `Schedule.both(spaced(x),
-  during(y))` becomes `Schedule.spaced(x).pipe(Schedule.upTo({ duration: y }))`;
-  `Schedule.max`/`Schedule.min` are the general replacements.
-- **Stable Effect HTTP imports.** Effect 4 uses `effect/http/*`, replacing `effect/unstable/http/*`.
-- **Alchemy lifecycle identity.** Since beta.82, provider fixtures supply `ResourceContext` (`logicalId`, `fqn`, `instanceId`, `type`) instead of `InstanceId`. Local Database, App and Bucket attributes also need `logicalId`; use `null` because local dev creates no platform rows.
-- **Vitest 5 type tests.** Stable `@effect/vitest` requires Vitest 5. Type-only files need a registered test; keep ambient declarations outside its callback or use definite-assignment fixtures inside it.
-- **Providers moved out of `alchemy` (2.0.0-beta.84).** `alchemy/Prisma` is now the separate package `@alchemy.run/prisma` (`alchemy/Prisma/Types` becomes `@alchemy.run/prisma/Types`). Add it to every package that imports it, including `@prisma/composer-prisma-cloud`, which bundles them. `alchemy` itself no longer depends on `@distilled.cloud/*` or the `@effect/sql-*` packages.
-- **`alchemy/Test/Core` is gone (2.0.0-beta.84).** It moved to `@alchemy.run/test`, which is not published. Provider tests use `scratchStack` and `runScratch` from `@internal/lowering/scratch-stack`, a port of the parts we used.
-- **Real network calls in provider tests.** At the 2.0.0-beta.84 preview, `Prisma.CustomDomain` waits for the hostname's CNAME on its authoritative nameservers before it registers a domain. Tests stub `node:dns/promises` so the wait is skipped.
-- **New adoption advice in engine or provider messages.** `withComposerAdvice` in the CLI rewrites Alchemy's `--adopt` and "explicit adoption" advice; its tests read every such message from the installed `alchemy` (`Plan.ts`, `Apply.ts`) and `@alchemy.run/prisma` sources and fail on one it does not rewrite. Add the new message to the rewrite list.
-- **Typed provider errors (2.0.0-beta.87).** Every lifecycle method of a `ProviderService` must fail with `Provider.ProviderError` (`{ _tag: string; message?: string }`), not `unknown`. `Effect.tryPromise` sites pass `catch: toProviderError` from `@internal/core/deploy`, which keeps an error that already has a `_tag` and wraps any other in a `ProviderFailure` with the same message and the original as `cause`. The deploy reports a wrapped error as the error it wraps.
-- **`PrismaEnvironment` holds an Effect (2.0.0-beta.87).** Alchemy runs it on every Management API request. Provide `Layer.succeed(Prisma.PrismaEnvironment, Effect.succeed({ ... }))`.
-- **New required fields on alchemy's resource-handler context** (e.g. `fqn`).
-  These surface only in the test fixtures that build the context by hand.
-- **`exactOptionalPropertyTypes` vs alchemy's types.** See the patch section.
-- **Error counts that go *up* after a fix.** TypeScript stops at the first bad
-  argument, so repairing it exposes the next one. Rising counts mid-upgrade are
-  normal, not a sign the fix was wrong.
+## Patching alchemy
 
-## The alchemy patch
+Patch alchemy only for a fault in its own types or code that has no fix in a release. One such fault has occurred: `Aliases` was `string[] | undefined` on `ResourceClass` but optional without `undefined` on `ResourceClassLike`, so under our `exactOptionalPropertyTypes` every `Provider.effect` and `Provider.collection` call failed to compile. If that returns, add `| undefined` to the property in `lib/Resource.d.ts` with `pnpm patch alchemy@<version>` and `pnpm patch-commit`. Do not cast at the call sites: it takes about twenty casts, and narrowing the first argument breaks inference for the second.
 
-`patches/alchemy@<version>.patch` fixes one upstream type declaration:
-`ResourceClassLike.Aliases` is `readonly string[]` (exact-optional) while
-`ResourceClass.Aliases` is `readonly string[] | undefined`. Under this repo's
-`exactOptionalPropertyTypes`, the second is not assignable to the first, so
-**every** `Provider.effect` and `Provider.collection` call fails to compile —
-45 errors across three packages at the time of writing. alchemy carries
-`@ts-expect-error` at its own equivalent call sites, so this is upstream's
-inconsistency, not our misuse.
+On the next upgrade, typecheck without the patch. If that is clean, delete the file under `patches/` and its `patchedDependencies` entry.
 
-**Do not work around it at the call sites.** That was tried: it needs a cast at
-roughly twenty sites, and narrowing the argument type also destroys inference
-for the second argument, which surfaces a fresh wave of errors. Adding
-`| undefined` to the optional property fixes all of them at the source.
+## The signal listener check
 
-On every upgrade, check whether upstream has fixed it. With the
-`pnpm.patchedDependencies` entry already removed in step 3:
+Importing `alchemy` must not register a SIGINT or SIGTERM listener. Composer's commands run inside the Prisma CLI engine, where the first Ctrl-C aborts the command and waits for teardown. If a listener exits the process itself, the cleanup is cut short. An alchemy dependency has done this before, so after building `@prisma/composer-prisma-cloud`, run:
 
 ```bash
-pnpm install && (cd packages/1-prisma-cloud/0-lowering/lowering && pnpm exec tsc --noEmit)
+cd packages/9-public/composer-prisma-cloud && node --input-type=module -e 'const c=()=>process.listenerCount("SIGINT")+process.listenerCount("SIGTERM");const b=c();await import("alchemy");await import("@prisma/composer-prisma-cloud/control");console.log(c()-b,"listeners registered by a bare import (must be 0)")'
 ```
 
-Clean means the patch is obsolete: delete `patches/alchemy@<old>.patch` and
-leave the config entry out. Still failing means re-create it against the new
-version:
+The CLI's signal-listeners test runs the same check on `alchemy` alone.
 
-```bash
-pnpm patch alchemy@<version>   # edit lib/Resource.d.ts, then patch-commit
-```
+## Keeping the npm check honest
 
-History: alchemy 2.0.0-beta.67 needed the patch (`lowering` alone reported 17
-errors without it); upstream fixed the declaration by 2.0.0-beta.74 and the
-patch was deleted with that bump. The check above stays — the inconsistency
-could regress in a future release.
+`scripts/check-npm-effect-resolution.mjs` runs two healthy installs, one of them with the npm 10 that Node 22 bundles, and one install where alchemy resolves an `effect` we did not pin. If you have to change it:
 
-## The @alchemy.run/node-utils patch
+- **Do not assert that a particular `effect` function exists**, because a later release may remove it. `importAlchemy` imports alchemy's entry points instead, which must work in the healthy installs and fail in the other.
+- **`WRONG_EFFECT` is the version the broken install uses.** It must be a published version that alchemy cannot run on, or that install tests nothing.
 
-**Resolved — the patch was deleted with the beta.74 bump**: alchemy no longer
-ships a file-lock module at all (`@alchemy.run/node-utils` 2.x exports only
-`ignore`), so there is nothing left to patch. The history and the standing
-check below stay, because the property it protected still matters.
+## Before you believe a failure
 
-The patch was
-[alchemy-run/node-utils#6](https://github.com/alchemy-run/node-utils/pull/6)
-("fix(lockfile): scope exit hooks to owned locks"), vendored against
-node-utils 0.0.5. Without it, `lib/lockfile.js` called `exitHook(...)` at module scope, so merely
-importing `alchemy` registered a SIGINT, a SIGTERM, and an `exit` listener on
-the process. Composer's commands run inside the Prisma CLI engine, and the
-engine owns the whole signal policy: the first Ctrl-C aborts the command and
-waits for teardown, a second one force-exits. A stray SIGINT listener that
-calls `process.exit(130)` on its own pre-empts that, killing the process while
-the engine's cleanup is still running. The engine's family test suite asserts
-that after a composer command's config evaluation the engine is the sole
-SIGINT/SIGTERM listener, and that assertion is what fails if a stray listener
-is ever reintroduced.
+- Switching branches across a dependency change leaves a stale `node_modules`. Run `rm -rf node_modules && pnpm install` first.
+- Check whether it fails on `main` too. Some suites fail only when everything runs in parallel, and `@internal/streams` has many type errors from a third-party package's source.
 
-On every alchemy bump, re-run the standing check (the CLI's signal-listeners
-test suite runs the same probe):
+## What this skill does not do
 
-```bash
-cd packages/9-public/composer-prisma-cloud && node --input-type=module -e 'const c=()=>process.listenerCount("SIGINT")+process.listenerCount("SIGTERM");const b=c();await import("alchemy");await import("@alchemy.run/prisma");console.log(c()-b,"listeners registered by a bare import (must be 0)")'
-```
-
-## Keeping the regression check honest
-
-`scripts/check-npm-effect-resolution.mjs` has three shapes: two healthy
-installs and one adversarial tree where alchemy resolves an `effect` we did not
-pin. Two things about it are easy to get wrong after an upgrade:
-
-- **Do not assert the presence of a specific combinator.** That only ever stood
-  in for "alchemy can run on this `effect`", and it breaks the moment upstream
-  removes it for good reasons. `importAlchemy` answers the same question
-  directly: it imports alchemy's root, `Output`, `Provider` and `Stack` entries
-  from the installed app, which must succeed in the healthy shapes and fail in
-  the adversarial one.
-- **`WRONG_EFFECT` must stay a published version other than the pin.** The
-  adversarial shape used to depend on a release whose peer sat *above* our pin;
-  that stopped existing once the pin reached the newest beta, and the shape
-  quietly stopped being adversarial. It now sets the version with an npm
-  `override` instead, so it does not depend on what the registry publishes.
-
-## Gotchas
-
-- **A clean install before believing a failure.** Switching branches around a
-  dependency change leaves stale `node_modules` that produce failures unrelated
-  to the diff. `rm -rf node_modules && pnpm install` before diagnosing.
-- **Compare against `main` before blaming the upgrade.** Some suites fail only
-  under the fully parallel `turbo run test` and pass in isolation, on `main`
-  too; and `@internal/streams` reports a large pre-existing typecheck error
-  count from a third-party package's own source.
-- **`pnpm dedupe` after the pins move**, so stale peer-resolution keys do not
-  linger in the lockfile — but commit it separately, since it touches
-  resolutions beyond the ones being upgraded.
-- **`@prisma/composer`'s `dependencies.effect` must stay an exact version.**
-  `check:npm-effect-resolution` reads it and fails on a range.
-
-## What this skill does NOT do
-
-- **Decide when to upgrade.** alchemy is pre-1.0 and moves fast; this is the
-  procedure, not a schedule.
-- **Upgrade unrelated dependencies.** Keep the constellation bump its own
-  change so a deploy regression has one obvious suspect.
+- **Upgrade unrelated dependencies.** Keep this change on its own, so a deploy regression has one suspect.
 - **Publish.** See [`publish-npm-version`](../publish-npm-version/SKILL.md).

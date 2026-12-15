@@ -1,10 +1,10 @@
-import { CustomDomain } from '@alchemy.run/prisma';
 import type { LocalTargetProvidersInput } from '@internal/core/config';
+import { CustomDomain } from '@internal/prisma-provider';
 import * as Provider from 'alchemy/Provider';
 import * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
 import * as Predicate from 'effect/Predicate';
-import { DEV_TIMESTAMP } from './upstream-attributes.ts';
+import { DEV_TIMESTAMP } from './local-attributes.ts';
 
 function appIdOfInput(value: unknown): string {
   if (typeof value === 'string') return value;

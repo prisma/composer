@@ -129,16 +129,13 @@ registry). What we deliberately didn't do:
   `assemble/src/assemble-services.ts`. Replace them with one in-memory client
   that performs control-plane operations, not a state map. Open design.
 
-# Upstream alchemy — asks (2026-08, provider adoption)
+# Prisma Cloud resources — deferred (2026-08, provider adoption)
 
-- **Raise or make configurable `destroyApp`'s 409 retry budget, or drain the
-  App's deployments before deleting it.** It retries for about 3.75 seconds in
-  total; Composer's old provider retried for up to 5 minutes. See
-  `docs/design/05-prisma-cloud/alchemy-lowering.md`.
-- **Export `PrismaUploadClient` / open `@alchemy.run/prisma`'s `internal/*`.** The
-  package export is `null`, so an outside stack cannot compose the scoped
-  upload client; the only alternative is overriding the ambient
-  `HttpClient`.
+These are changes to our own copy, `packages/1-prisma-cloud/0-lowering/prisma-provider`.
+
+- **Make App deletion wait longer for a 409, or drain the App's deployments before deleting it.** `destroyApp` in `src/ComputeLifecycle.ts` waits about 3.75 seconds in total; the provider Composer wrote before it used Alchemy's retried for up to 5 minutes. The case to watch is destroying an environment that served traffic a few seconds earlier: its deployment can still be shutting down, and the platform then refuses to delete the App.
+- **Clean up after an interrupted create of a Deployment or a bucket access key.** If a deploy stops after the platform created one but before the deploy state recorded it, the next deploy creates another, and the first is left behind.
+- **Export `PrismaUploadClient` from `src/exports/index.ts`.** The deployment resource uses this HTTP client for artifact uploads and nothing else. Because it is not exported, `@internal/lowering` can change how uploads are sent only by changing the `HttpClient` that every request uses.
 
 # Build reporting — deferred (2026-10, ADR-0051 follow-ups)
 
@@ -259,7 +256,7 @@ ADR-0053 (the commands). What we deliberately didn't do:
 
 # dev-secrets-from-env — deferred (2026-10-23)
 
-- **Alchemy state stores resource props as given, including redacted values.** The local `.alchemy/state/` files hold Composer-minted credentials in plain text (the fixture's `web-deploy.json` shows the local S3 secret key), and hosted deploy state very likely does the same. Check the hosted state and decide whether minted credentials should leave props. Origin: dev-secrets-from-env review round 2.
+- **Alchemy state stores resource props as given, including redacted values.** A service's secret environment values are among them, through the `triggers` prop and the `EnvironmentVariable` rows. This holds for the local `.alchemy/state/` files and for hosted state: Alchemy's state client unwraps `Redacted` values before it sends them (`encodeState`, checked in 2.0.0-beta.87). The platform encrypts the stored rows, but reading them through the API gives the plain values. Decide how to keep secrets out of resource props. Origin: dev-secrets-from-env review round 2.
 - **The compute emulator saves each deployment's full environment, secret values included, in its machine-wide `instances.json`** (mode 0600). `prisma dev` reads values fresh each run, but the last values stay on disk. Decide whether the emulator should keep the environment only in memory. Origin: dev-secrets-from-env review round 2.
 - **A rebuild during a `prisma dev` session skips the dev preflight.** It reuses the payload from session start, so a secret added to a binding mid-session is not checked or left out. Fix: run each local target's preflight again in `rebuild` and rebuild the invocation from its payload. Existing behaviour before this slice. Origin: dev-secrets-from-env final review (C02).
 - **The reproduce command printed after a failed converge carries neither the preflight payload nor the container variables.** Re-running it by hand sends unset optional secrets as pointers and every trigger member as `'?'`. Fix both together.
@@ -287,10 +284,9 @@ ADR-0053 (the commands). What we deliberately didn't do:
 
 # Alchemy footprint — deferred (2026-10-30)
 
-- **`@alchemy.run/prisma` still installs `@distilled.cloud/aws` (143 MB).** Only its S3 bucket bindings use it, and Composer never calls them. The fix first proposed to Alchemy (a small Prisma Cloud bucket client inside Alchemy's `packages/prisma`) was rejected upstream. The plan now is a standalone `@distilled.cloud/s3` package, merged in Distilled on 2026-11-05. As of 2026-11-14 it is not published, and Alchemy's Prisma provider does not use it yet. Composer has nothing to do until it does; then bump `alchemy` and `@alchemy.run/prisma` together.
+Installed weight, largest first:
 
-The other installed weight, largest first:
-
+- **Our published source maps, 24 MB of the 36 MB `@prisma/composer-prisma-cloud` (0.43.0).** They are deliberate: [#447](https://github.com/prisma/composer/pull/447) made them lead from a stack trace in an installed package to our TypeScript, with the source embedded, and `scripts/check-published-source-maps.mjs` fails when one is missing. Before removing any, find out who relies on them, and whether declaration maps or the embedded sources can go without losing readable stack traces.
 - **`@prisma/dev` ships PGlite files that `@electric-sql/pglite` also ships**, about 14.5 MB. That is an earlier count, not re-measured. The fix belongs in `@prisma/dev`'s packaging.
 - **`prettier`, 11.4 MB.** It is installed because the Prisma ORM toolchain imports it eagerly. The fix is a change in the ORM repository.
 - **`esbuild`, 10.6 MB.** Composer uses it only to build the boot wrapper. Switching to rolldown would pin rolldown to the version Alchemy uses; not decided.
@@ -383,3 +379,8 @@ Each needs a change to the Prisma Cloud Management API.
 # prisma host 8.0.0-rc.39 move — deferred at review (2026-12-04)
 
 - **Nothing in this repository's CI runs the host's deploy path for a folder with no Composer config.** Since `prisma` 8.0.0-rc.39 that path uses Composer's authoring and control API: `defineConfig` from `@prisma/composer/config`, `node()` and `compute()` in a generated `service.ts`, `@prisma/composer/node/control`, `@prisma/composer-prisma-cloud/control` and `composerSection.validate` from `@prisma/composer-cli/family`. The root overrides make the host load the workspace's copies, and `check:cli-engine-pin` proves where they resolve, but a breaking change to those surfaces passes CI here and breaks the next host release. Origin: drive code review of the rc.39 move. Reason to wait: running the host's deploy path needs a design of its own (a fixture project, and whether it deploys or stops before the network), and the host's code lives in the prisma CLI repository.
+
+# Composer's own copy of the Prisma Cloud resources — deferred at review (2026-12-15)
+
+- **The CLI holds wording that belongs to the Prisma Cloud target.** `ALCHEMY_ADOPT_ADVICE` in `packages/0-framework/3-tooling/cli/src/deployment-summary.ts` rewrites advice in Alchemy's error messages that does not apply to a Composer user. Its last two patterns match messages that only the Prisma Cloud resources produce, so the framework knows about one target, which it should not. There are two ways out. Core could let an extension supply rewrites for its own providers' messages, which adds to a core interface and needs a design first. Or we could reword the messages in our copy, which makes it differ more from Alchemy's. Until then, keep the subpath `@internal/cli/composer-advice` and `adoption-advice.test.ts` in the `prisma-provider` package, which fails when a message is not rewritten. Origin: drive code review.
+- **Under pnpm, every Composer upgrade replaces every compute deployment, even when nothing the service runs has changed.** The node and nextjs build adapters (`src/control/build.ts` in `packages/0-framework/2-authoring/node` and `nextjs`) bundle the service module into `main.mjs` with esbuild. Esbuild writes the path of each bundled file in a comment, and under pnpm that path contains the package version (`node_modules/.pnpm/@prisma+composer@<version>/…`). So a new version changes `main.mjs`, which changes the artifact's hash, and Alchemy replaces the deployment. We confirmed this on 2026-12-15 with two pnpm-style installs of the same code under different versions. The paths are relative to the directory the deploy runs from, so running it from elsewhere probably has the same effect; we did not check. A likely fix is to leave those comments out. That changes every artifact once, so it needs a release note. This is older than the project. Origin: second review round.

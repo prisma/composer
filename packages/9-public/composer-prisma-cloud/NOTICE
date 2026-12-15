@@ -1,0 +1,10 @@
+Prisma Composer
+Copyright 2026 Prisma Data, Inc.
+
+This package includes source code from Alchemy's @alchemy.run/prisma package
+(https://github.com/alchemy-run/alchemy), compiled into the files in dist/.
+Prisma has modified some of it. It is licensed under the Apache License,
+Version 2.0, whose text is in this package's LICENSE file. Its notice reads:
+
+    Alchemy
+    Copyright 2026 Functionless Corp.

@@ -1,9 +1,9 @@
 /** The `compute` node kind's descriptor: the four service hooks — provision, serialize, package, deploy — plus `reserve`, which stands in for the last two when the service runs a dev server (ADR-0056). */
 
-import * as Prisma from '@alchemy.run/prisma';
 import type { ServiceLowering } from '@internal/core/deploy';
 import { describeDocument, type PlatformMarkerUse } from '@internal/input-document';
 import { ARTIFACT_CONTENT_TYPE, appAfter, packageComputeArtifact } from '@internal/lowering';
+import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import { configKey } from '../config-key.ts';
@@ -65,9 +65,9 @@ export interface ComputeSerialized {
    * per row of `environment`, carrying the SAME value the row writes (Redacted,
    * possibly still an unresolved Output). The platform materializes env rows
    * into a deployment only at create (PRO-211), so a changed value must replace
-   * the deployment; upstream compares a salted hash of these to plan that
+   * the deployment; the provider compares a salted hash of these to plan that
    * replacement. Alchemy also writes the members to its state as given,
-   * `Redacted` values in plain text included. Because upstream resolves the actual
+   * `Redacted` values in plain text included. Because the provider resolves the actual
    * values, a value re-issued under a stable resource identity (a connection
    * rotated in place, a re-minted service key) moves the fingerprint too.
    */
@@ -362,10 +362,10 @@ export function computeDescriptor(
           ),
           artifactPath: artifact.path,
           // The artifact IS a gzipped tar (see @internal/lowering's packager);
-          // upstream sends this as the upload's Content-Type and folds it into
+          // the provider sends this as the upload's Content-Type and folds it into
           // the fingerprint that decides whether a new deployment is needed.
           artifactContentType: ARTIFACT_CONTENT_TYPE,
-          // Upstream plans a replacement exactly when a member moved (or cannot
+          // The provider plans a replacement exactly when a member moved (or cannot
           // be proven unmoved), because the platform materializes env rows into
           // a deployment only at create (PRO-211). Alchemy writes the members
           // to its state as given.

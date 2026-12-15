@@ -16,4 +16,7 @@ export default defineConfig({
     // `config()` resolves `./template-service.mjs` beside its own file, so it shares this pass.
     'template-service': 'src/exports/template-service.ts',
   },
+  // The control entry loads the local target from the public package at run time. Once that
+  // package is built, the bundler can resolve the import and would inline the previous build.
+  external: [/^@prisma\/composer-prisma-cloud(\/|$)/],
 });

@@ -7,7 +7,6 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { App, Deployment } from '@alchemy.run/prisma';
 import type { ContainerInstance } from '@internal/core/config';
 import {
   computeClient,
@@ -17,6 +16,7 @@ import {
 } from '@internal/dev-emulators';
 import { CliStructuredError } from '@internal/foundation/errors';
 import { packageComputeArtifact } from '@internal/lowering/compute';
+import { App, Deployment } from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import { ensureAppInstances } from '../app-instances.ts';

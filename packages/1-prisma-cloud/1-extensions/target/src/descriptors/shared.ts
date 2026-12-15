@@ -1,7 +1,7 @@
 /** Helpers shared by the per-node-kind descriptors under `src/descriptors/` and the extension factory in `control.ts`. */
 
-import * as Prisma from '@alchemy.run/prisma';
 import type { ProjectRegion } from '@internal/lowering';
+import * as Prisma from '@internal/prisma-provider';
 import { adopt } from 'alchemy/AdoptPolicy';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
@@ -115,7 +115,7 @@ export interface ResolvedCloudOptions {
 
 /**
  * The shortest and longest address each kind of row can be named by, from the Management API's
- * create schemas. The platform allows 3–65 characters in a Connection name, but upstream appends
+ * create schemas. The platform allows 3–65 characters in a Connection name, but the provider appends
  * `-` and a 12-character token to every one and cuts what does not fit, so 52 keeps the whole
  * address. An access key name and a local Database name have no maximum.
  */
@@ -215,12 +215,12 @@ export function logicalIdProp(
  * Project and branch, the row holding a node's logicalId (or a variable's key) is that node's row,
  * so a deploy resuming an interrupted create uses it instead of refusing it (ADR-0057). Only for
  * resources declared with their identity: `logicalIdProp` on App, Database and Bucket, a
- * `COMPOSER_` key on variables. Without one, upstream falls back to matching by display name.
+ * `COMPOSER_` key on variables. Without one, the provider falls back to matching by display name.
  */
 export const asOwnRow = adopt(true);
 
 /**
- * The Branch a database attaches to. Upstream treats an omitted branch as
+ * The Branch a database attaches to. The provider treats an omitted branch as
  * desired-unassigned (`branchId` PATCHed back to `null` on reconcile), so a
  * deploy container carrying neither id is a broken transport; only a
  * `branchless` (dev) container returns `undefined`.
@@ -240,7 +240,7 @@ export function attachmentBranchIdOf(application: unknown, id: string): string |
 }
 
 /**
- * Upstream refuses an explicit display name combined with branch attachment
+ * The provider refuses an explicit display name combined with branch attachment
  * at create (create-then-attach, no idempotency key), so attached databases
  * take the generated physical name; only the branchless (dev) container takes
  * the `name` arm. The returned `url` is direct, not pooled — PgWarm and the

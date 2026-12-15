@@ -3,7 +3,6 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import * as RealAlchemyPrisma from '@alchemy.run/prisma';
 import type { Contract } from '@internal/core';
 import type { ContainerInstance, NodeDescriptor } from '@internal/core/config';
 import type { DeploymentResult, LowerContext, LoweredResult, Outputs } from '@internal/core/deploy';
@@ -19,6 +18,7 @@ import * as RealDevEmulators from '@internal/dev-emulators';
 import { field, secretString } from '@internal/foundation/arktype';
 import * as RealLocalTarget from '@internal/local-target';
 import * as RealPrismaAlchemy from '@internal/lowering';
+import * as RealAlchemyPrisma from '@internal/prisma-provider';
 import * as Alchemy from 'alchemy';
 import { AdoptPolicy } from 'alchemy/AdoptPolicy';
 import * as RealOutput from 'alchemy/Output';
@@ -115,9 +115,8 @@ mock.module('alchemy/Output', () => ({
 }));
 
 // The postgres family (Database/Connection) and the compute family
-// (App/Deployment/EnvironmentVariable) are upstream alchemy's — the descriptors
-// import them from '@alchemy.run/prisma', so the stubs live there. The returned
-// attributes use upstream's field names (`databaseId`, `appId`,
+// (App/Deployment/EnvironmentVariable) come from '@internal/prisma-provider', so the stubs live there. The returned
+// attributes use the provider's field names (`databaseId`, `appId`,
 // `appEndpointDomain`, `environmentVariableId`).
 /** Records the adoption policy the resource declaration runs under, as Alchemy captures it at registration. */
 const recordingAdoptPolicy = <A>(resource: string, result: Effect.Effect<A>) =>
@@ -137,7 +136,7 @@ const recordingRenamePolicy = <A>(resource: string, result: Effect.Effect<A>) =>
 const recordingPolicies = <A>(resource: string, result: Effect.Effect<A>) =>
   recordingRenamePolicy(resource, recordingAdoptPolicy(resource, result));
 
-mock.module('@alchemy.run/prisma', () => ({
+mock.module('@internal/prisma-provider', () => ({
   ...RealAlchemyPrisma,
   App: (id: string, props: unknown) => {
     recorded.svc.push([id, props]);
@@ -162,7 +161,7 @@ mock.module('@alchemy.run/prisma', () => ({
     );
   },
   EnvironmentVariable: (id: string, props: { key: string; value: unknown }) => {
-    // Upstream's prop is `Redacted`. Recorded UNWRAPPED so every row
+    // The provider's prop is `Redacted`. Recorded UNWRAPPED so every row
     // assertion below can name the value it expects in plain text; the
     // wrapper itself is pinned by its own test, off `recorded.envVarProps`.
     recorded.envVarProps.push([id, props]);
@@ -679,7 +678,7 @@ describe("prismaCloud().nodes['raw-postgres'] — the resource descriptor", () =
 
     run<Outputs>(resourceDescriptorOf(target, 'raw-postgres')(ctx));
 
-    // A named environment attaches the branch at create, which upstream only
+    // A named environment attaches the branch at create, which the provider only
     // permits WITHOUT an explicit display name — so `name` is absent here.
     expect(recorded.db.slice(before)).toEqual([
       [
@@ -3307,7 +3306,7 @@ describe('resource IDs are built from the full address, and each declares the ID
 
     expect(idsSince(recorded.svc, before.svc)).toEqual(['shop.auth.api']);
     expect(renamedFromOf('App shop.auth.api')).toEqual(['auth.api-svc']);
-    // The display name is the address; upstream updates it in place.
+    // The display name is the address; the provider updates it in place.
     expect(recorded.svc[before.svc]?.[1]).toHaveProperty('displayName', 'shop.auth.api');
     expect(idsSince(recorded.deploy, before.deploy)).toEqual(['shop.auth.api.deployment']);
     expect(renamedFromOf('Deployment shop.auth.api.deployment')).toEqual(['auth.api-deploy']);

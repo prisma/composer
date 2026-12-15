@@ -6,6 +6,8 @@ Amended 2026-10-29: the public URL node is a **resource** by kind, because a pro
 
 Amended 2026-11-02: the identity parameter is `id`, not `name`. Readers think of a URL by its hostname, so a separate `name` on it reads as a label, but the hostname cannot be the URL's identity (see below). The parameter's only job is the node's stable identity: it is the node's default provision ID, so it sets the address and the `logicalId`, and changing it destroys and recreates the URL. `name` reads like a label that is safe to change; `id` says what it is. Two alternatives were rejected. Taking the identity from the URL fails because two public URLs can share a target or swap hostnames, and changing a hostname would recreate the node. Taking the identity from the target, with an optional `id`, is more complicated, and adding an `id` later to a URL that serves traffic would destroy and recreate it. Other node types keep `name` for now; renaming them is recorded as a follow-up in [`.drive/deferred.md`](../../../.drive/deferred.md).
 
+Amended by [ADR-0071](ADR-0071-composer-owns-its-prisma-cloud-resources.md): Composer now owns its Prisma Cloud resources, so `Prisma.RoutingUrl` will be added to its copy instead of coming from Alchemy. What the resource does is unchanged. The reason given below for rejecting "A Composer-owned domain resource" no longer applies.
+
 ## Decision
 
 A service is reachable from outside the application only through a **public URL**: a node in the module graph that sends traffic for one hostname to one service. The author provisions it where the hostname is decided, usually the root module.

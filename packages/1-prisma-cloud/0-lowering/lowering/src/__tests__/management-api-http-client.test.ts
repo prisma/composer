@@ -3,10 +3,10 @@ import { spawnSync } from 'node:child_process';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
-import * as Prisma from '@alchemy.run/prisma';
 import type { Credentials, Retry } from '@distilled.cloud/prisma';
 import { getWorkspaces } from '@distilled.cloud/prisma/management';
 import { CliStructuredError } from '@internal/foundation/errors';
+import * as Prisma from '@internal/prisma-provider';
 import { createManagementApiClient } from '@prisma/management-api-sdk';
 import * as ConfigProvider from 'effect/ConfigProvider';
 import * as Effect from 'effect/Effect';
@@ -371,7 +371,7 @@ const bundle = (client: ManagementApiClient) =>
   >;
 
 describe('providers({ client })', () => {
-  test("an upstream provider's request goes through the supplied client, with no token anywhere", async () => {
+  test("a provider's request goes through the supplied client, with no token anywhere", async () => {
     const saved = process.env['PRISMA_SERVICE_TOKEN'];
     delete process.env['PRISMA_SERVICE_TOKEN'];
     const { client, requests } = fakeEngineClient(() =>
@@ -456,7 +456,7 @@ describe('providers() with no client', () => {
       }),
     );
 
-  test('an upstream provider request and a Distilled operation carry the token from PRISMA_SERVICE_TOKEN', async () => {
+  test('a provider request and a Distilled operation carry the token from PRISMA_SERVICE_TOKEN', async () => {
     const envBundle = providers() as unknown as Layer.Layer<
       Prisma.PrismaClient | Credentials | HttpClient.HttpClient | Retry.Retry
     >;

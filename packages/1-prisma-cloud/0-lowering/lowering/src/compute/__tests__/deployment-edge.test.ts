@@ -1,6 +1,6 @@
 /**
  * The environment→deployment ordering edge, against the REAL Output machinery
- * and upstream's REAL `Prisma.Deployment` provider (an eager-collapse stub
+ * and the REAL `Prisma.Deployment` provider (an eager-collapse stub
  * cannot represent the unresolved half of planning). Two properties on the
  * deploy that adds a variable and changes code in one run: every variable
  * write and the app are upstream of the deployment, and the artifact
@@ -12,7 +12,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as Prisma from '@alchemy.run/prisma';
+import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import type * as Provider from 'alchemy/Provider';
 import { Stack } from 'alchemy/Stack';
@@ -75,7 +75,7 @@ const deploymentProps = (triggers?: Record<string, unknown>) => ({
   promote: true,
 });
 
-/** Upstream's own fingerprint for the bytes on disk — its formula, its hashes. */
+/** The provider's own fingerprint for the bytes on disk — its formula, its hashes. */
 const artifactFingerprint = () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -211,12 +211,12 @@ describe('appAfter — the edge Alchemy actually plans on', () => {
     expect(Output.isOutput(props.artifactContentType)).toBe(false);
     expect(Output.isOutput(props.portMapping)).toBe(false);
     // The unresolved half is confined to `app` and (possibly) `triggers`
-    // members, which is the point: upstream's replacement block stays resolved.
+    // members, which is the point: the provider's replacement block stays resolved.
     expect(Output.isOutput(props.app)).toBe(true);
   });
 });
 
-describe('upstream Deployment.diff while the new variable is still unresolved', () => {
+describe('Deployment.diff while the new variable is still unresolved', () => {
   test('a changed artifact plans a REPLACE — the code change is not dropped', async () => {
     const diff = await diffAgainst(persistedOutput('the-previous-generations-fingerprint'));
     expect(diff).toEqual({ action: 'replace' });
@@ -224,7 +224,7 @@ describe('upstream Deployment.diff while the new variable is still unresolved', 
 
   test('an identical artifactPath plans no replacement', async () => {
     const diff = await diffAgainst(persistedOutput(await artifactFingerprint()));
-    // An update, not a replace: with the SAME path and bytes, upstream reuses
+    // An update, not a replace: with the SAME path and bytes, the provider reuses
     // the deployment and only re-asserts start/promote. The platform never
     // re-reads environment rows into a reused deployment, so a real deploy may
     // only reach this plan when its environment is unchanged too — which is
@@ -234,11 +234,11 @@ describe('upstream Deployment.diff while the new variable is still unresolved', 
 });
 
 /**
- * What each environment declares as `triggers`, and what upstream plans for
+ * What each environment declares as `triggers`, and what the provider plans for
  * it. The environment-value-only change is the case that has no other signal
  * at all: no other Deployment prop moves, and the platform never returns a
  * value — so the triggers fingerprint is the ONLY thing that can tell
- * upstream to ship a fresh deployment, which the platform requires because it
+ * the provider to ship a fresh deployment, which the platform requires because it
  * materializes env rows only at deployment create (PRO-211). These members
  * mirror the compute descriptor's: one Redacted member per env row, plus a
  * `<name>:updatedAt` member per platform variable the input document names.
@@ -251,7 +251,7 @@ const envTriggers = (port: string, updatedAt = '2026-01-02T00:00:00.000Z') => ({
   'STRIPE_KEY:updatedAt': updatedAt,
 });
 
-/** Upstream's recorded fingerprint for these triggers — its salt, its formula (`triggersHashOf`), so the diff compares against exactly what a prior apply persisted. */
+/** The provider's recorded fingerprint for these triggers — its salt, its formula (`triggersHashOf`), so the diff compares against exactly what a prior apply persisted. */
 const recordedTriggersHash = (triggers: Record<string, unknown>) =>
   Effect.runPromise(
     sha256Object({
@@ -265,14 +265,14 @@ const recordedTriggersHash = (triggers: Record<string, unknown>) =>
     }),
   );
 
-describe('the environment triggers, against upstream diff', () => {
-  test('nothing changed — upstream reuses the deployment rather than replacing it', async () => {
+describe("the environment triggers, against the provider's diff", () => {
+  test('nothing changed — the provider reuses the deployment rather than replacing it', async () => {
     const unchanged = envTriggers('3000');
     const diff = await diffAgainst(
       persistedOutput(await artifactFingerprint(), await recordedTriggersHash(unchanged)),
       { old: unchanged, new: unchanged },
     );
-    // An update, not a replace: same triggers, same bytes, so upstream keeps
+    // An update, not a replace: same triggers, same bytes, so the provider keeps
     // the running deployment and only re-asserts start/promote.
     expect(diff).toEqual({ action: 'update' });
   });
@@ -307,7 +307,7 @@ describe('the environment triggers, against upstream diff', () => {
 
   test('the FIRST deploy that declares triggers records the fingerprint without replacing', async () => {
     // The persisted output predates triggers (no triggersHash recorded), so
-    // there is nothing to compare against: upstream lets the engine's plain
+    // there is nothing to compare against: the provider lets the engine's plain
     // update record the fingerprint instead of forcing a replacement. This is
     // what makes adopting the seam free for already-deployed services.
     const diff = await diffAgainst(persistedOutput(await artifactFingerprint()), {
@@ -318,7 +318,7 @@ describe('the environment triggers, against upstream diff', () => {
 
   test('a trigger member still unresolved at plan time replaces conservatively', async () => {
     // The member reads an attribute of a resource the same deploy is changing,
-    // so the diff cannot prove the fingerprint unchanged — upstream replaces
+    // so the diff cannot prove the fingerprint unchanged — the provider replaces
     // rather than silently reusing a deployment with a possibly-stale value.
     const unresolved = {
       ...envTriggers('3000'),

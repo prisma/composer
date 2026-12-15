@@ -5,10 +5,10 @@
  * `localTarget.emulators` hook ensures it before converge.
  */
 import * as path from 'node:path';
-import { Bucket, BucketAccessKey } from '@alchemy.run/prisma';
 import type { LocalTargetProvidersInput } from '@internal/core/config';
 import { toProviderError } from '@internal/core/deploy';
 import { bucketsClient } from '@internal/dev-emulators';
+import { Bucket, BucketAccessKey } from '@internal/prisma-provider';
 import { mintKeyPair } from '@internal/s3-protocol';
 import * as Provider from 'alchemy/Provider';
 import * as Effect from 'effect/Effect';
@@ -17,9 +17,9 @@ import * as Predicate from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
 import { appScopeOf } from './app-name.ts';
 import { type AppScope, ensureBucketInstance, recordedInstanceId } from './emulator-instances.ts';
-import { DEV_TIMESTAMP, projectIdOfInput } from './upstream-attributes.ts';
+import { DEV_TIMESTAMP, projectIdOfInput } from './local-attributes.ts';
 
-/** Reads a bucket id from upstream's `bucket` input: a plain string or a resolved `Prisma.Bucket` attributes record. */
+/** Reads a bucket id from the provider's `bucket` input: a plain string or a resolved `Prisma.Bucket` attributes record. */
 function bucketIdOfInput(value: unknown): string {
   if (typeof value === 'string') return value;
   if (Predicate.isObject(value) && typeof value['bucketId'] === 'string') {

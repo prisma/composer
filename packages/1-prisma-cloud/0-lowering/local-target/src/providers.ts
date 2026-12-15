@@ -6,6 +6,8 @@
  * without either.
  */
 
+import type { LocalTargetProvidersInput } from '@internal/core/config';
+import { Providers } from '@internal/lowering';
 import {
   App,
   Bucket,
@@ -16,9 +18,7 @@ import {
   Deployment,
   EnvironmentVariable,
   Project,
-} from '@alchemy.run/prisma';
-import type { LocalTargetProvidersInput } from '@internal/core/config';
-import { Providers } from '@internal/lowering';
+} from '@internal/prisma-provider';
 import * as Provider from 'alchemy/Provider';
 import * as Layer from 'effect/Layer';
 import { LocalBucketAccessKeyProvider, LocalBucketProvider } from './bucket.ts';

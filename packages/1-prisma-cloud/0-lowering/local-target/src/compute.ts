@@ -1,8 +1,8 @@
 /**
- * Local compute-cluster providers: upstream alchemy's `Prisma.App` and
+ * Local compute-cluster providers: `Prisma.App` and
  * `Prisma.Deployment` become clients of the machine-scoped Compute emulator;
  * `Prisma.EnvironmentVariable` becomes a row in the dev env store;
- * `Prisma.Project` is an identity stand-in. Attributes match upstream's
+ * `Prisma.Project` is an identity stand-in. Attributes match the hosted provider's
  * shapes; fields the emulator cannot answer are left absent, and both
  * `appEndpointDomain`s carry the emulator's local URL. Nothing here reads
  * `process.cwd()`; the environment is read only for the variables a service's
@@ -11,7 +11,6 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { App, Deployment, EnvironmentVariable, Project } from '@alchemy.run/prisma';
 import type { LocalTargetProvidersInput } from '@internal/core/config';
 import { toProviderError } from '@internal/core/deploy';
 import { computeClient } from '@internal/dev-emulators';
@@ -22,6 +21,7 @@ import {
   ownKeyPrefix,
 } from '@internal/input-document';
 import { readComputeInputDocument } from '@internal/lowering/compute';
+import { App, Deployment, EnvironmentVariable, Project } from '@internal/prisma-provider';
 import { deepEqual, isResolved } from 'alchemy/Diff';
 import * as Output from 'alchemy/Output';
 import * as Provider from 'alchemy/Provider';
@@ -38,9 +38,9 @@ import {
   liveServiceInstance,
   withServiceAddresses,
 } from './emulator-instances.ts';
-import { DEV_TIMESTAMP, projectIdOfInput } from './upstream-attributes.ts';
+import { DEV_TIMESTAMP, projectIdOfInput } from './local-attributes.ts';
 
-/** Reads an app id from upstream's `app` input: a plain string or a resolved `Prisma.App` attributes record. */
+/** Reads an app id from the provider's `app` input: a plain string or a resolved `Prisma.App` attributes record. */
 function appIdOfInput(value: unknown): string {
   if (typeof value === 'string') return value;
   if (Predicate.isObject(value) && typeof value['appId'] === 'string') return value['appId'];
@@ -267,7 +267,7 @@ export function LocalAppProvider(
   return Provider.effect(App, Effect.succeed(service));
 }
 
-/** `Prisma.EnvironmentVariable` → a key/value row in `<devDir>/env.json`. Upstream's value is `Redacted`; env.json holds the plain string the child process is given. */
+/** `Prisma.EnvironmentVariable` → a key/value row in `<devDir>/env.json`. The provider's value is `Redacted`; env.json holds the plain string the child process is given. */
 export function LocalEnvironmentVariableProvider(
   input: LocalTargetProvidersInput,
 ): Layer.Layer<Provider.Provider<EnvironmentVariable>> {
@@ -365,7 +365,7 @@ export function LocalDeploymentProvider(
             deploymentId: artifactHash,
             appId,
             // The emulator has no Foundry: the artifact digest is the only
-            // identity a local deployment has, and it is what upstream's
+            // identity a local deployment has, and it is what the hosted provider's
             // recovery-by-version lookup would be given.
             foundryVersionId: artifactHash,
             status: 'running',

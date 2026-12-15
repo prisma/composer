@@ -1,18 +1,18 @@
 /**
- * Local postgres-cluster providers: upstream alchemy's `Prisma.Database` and
+ * Local postgres-cluster providers: `Prisma.Database` and
  * `Prisma.Connection` become clients of the `postgres-main` emulator daemon
  * (one `@prisma/dev` server per database instance).
  * `PgWarm`/`OrmMigration` are not here — the hosted ones run against whatever
- * URL they are handed. Attributes match upstream's shapes; the daemon's
+ * URL they are handed. Attributes match the hosted provider's shapes; the daemon's
  * DIRECT connection string maps to `directConnectionString` and
  * `databaseUrl`, everything else is left absent. A Database's `databaseId`
  * is its emulator instance's id.
  */
 
-import * as Prisma from '@alchemy.run/prisma';
 import type { LocalTargetProvidersInput } from '@internal/core/config';
 import { toProviderError } from '@internal/core/deploy';
 import { postgresClient } from '@internal/dev-emulators';
+import * as Prisma from '@internal/prisma-provider';
 import * as Provider from 'alchemy/Provider';
 import * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
@@ -20,10 +20,10 @@ import * as Predicate from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
 import { appScopeOf } from './app-name.ts';
 import { ensureDatabaseInstance, recordedInstanceId } from './emulator-instances.ts';
+import { DEV_TIMESTAMP, projectIdOfInput } from './local-attributes.ts';
 import { resolvePrismaDevModulePath } from './prisma-dev-module.ts';
-import { DEV_TIMESTAMP, projectIdOfInput } from './upstream-attributes.ts';
 
-/** Reads a database id from upstream's `database` input: a plain string or a resolved `Prisma.Database` attributes record. */
+/** Reads a database id from the provider's `database` input: a plain string or a resolved `Prisma.Database` attributes record. */
 function databaseIdOfInput(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
   if (Predicate.isObject(value) && typeof value['databaseId'] === 'string')

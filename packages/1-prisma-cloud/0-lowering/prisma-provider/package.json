@@ -1,0 +1,59 @@
+{
+  "name": "@internal/prisma-provider",
+  "version": "0.43.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Composer's copy of Alchemy's Prisma Cloud resources.",
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./testing": "./dist/testing.mjs",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "build": "tsdown",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@distilled.cloud/core": "catalog:",
+    "@distilled.cloud/prisma": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@internal/foundation": "workspace:0.43.0",
+    "@prisma/dev": "^0.25.2",
+    "alchemy": "catalog:",
+    "effect": "catalog:"
+  },
+  "peerDependencies": {
+    "ws": "^8.21.0"
+  },
+  "peerDependenciesMeta": {
+    "ws": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@internal/cli": "workspace:0.43.0",
+    "@internal/tsdown-config": "workspace:0.43.0",
+    "@types/bun": "^1.3.13",
+    "@types/node": "^26.0.1",
+    "@types/ws": "^8.18.2",
+    "tsdown": "^0.22.7",
+    "typescript": "^6.0.3"
+  },
+  "upstream": {
+    "name": "@alchemy.run/prisma",
+    "version": "2.0.0-beta.87"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/prisma/composer.git",
+    "directory": "packages/1-prisma-cloud/0-lowering/prisma-provider"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+  },
+  "private": true,
+  "types": "./dist/index.d.mts"
+}

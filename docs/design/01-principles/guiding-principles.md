@@ -12,10 +12,7 @@ general; let composition produce the richness.
 
 ## Don't reinvent the wheel
 
-Where an established solution exists in the ecosystem — Alchemy for provisioning,
-Prisma ORM for data contracts, Prisma Cloud for hosting — use it rather than
-building our own. The framework builds only the composition layer that's
-genuinely missing.
+Where an established solution exists in the ecosystem — Alchemy for provisioning, Prisma ORM for data contracts, Prisma Cloud for hosting — use it rather than building our own. The framework builds only the composition layer that's genuinely missing. The one exception is the Alchemy resources for Prisma Cloud, which Composer owns because they call our own platform's API; the engine stays Alchemy's ([ADR-0071](../90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md)).
 
 ## Thin core, fat targets
 

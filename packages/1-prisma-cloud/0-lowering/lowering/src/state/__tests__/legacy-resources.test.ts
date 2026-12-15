@@ -2,7 +2,7 @@
  * Legacy state rows — written by Composer's own deleted `Prisma.Database` /
  * `Prisma.Connection` / `Prisma.ComputeService` / `Prisma.Deployment` /
  * `Prisma.EnvironmentVariable` resources — must round-trip through the hosted
- * state store into shapes upstream alchemy's providers ACCEPT. On the
+ * state store into shapes the Prisma providers ACCEPT. On the
  * unchanged path that means: the provider's `diff` plans no action (so no
  * create and no replace), its `read` finds the physical resource instead of
  * returning `undefined` (which would plan a create), and `reconcile` keeps the
@@ -16,7 +16,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as Prisma from '@alchemy.run/prisma';
+import * as Prisma from '@internal/prisma-provider';
+import { data, fakeManagementApi, page } from '@internal/prisma-provider/testing';
 import type * as Provider from 'alchemy/Provider';
 import { ResourceContext } from 'alchemy/ResourceContext';
 import { Stack } from 'alchemy/Stack';
@@ -32,7 +33,6 @@ import * as ConfigProvider from 'effect/ConfigProvider';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Redacted from 'effect/Redacted';
-import { data, fakeManagementApi, page } from '../../fake-management-api.ts';
 import { stateLayerAgainst } from '../layer.ts';
 import { migrateLegacyResourceState } from '../legacy-resources.ts';
 import { FakeStateApi } from './fake-state-api.ts';
@@ -140,7 +140,7 @@ type MigratedRow = CreatedResourceState & {
 };
 
 describe('migrateLegacyResourceState (pure mapping)', () => {
-  test('maps a legacy Database row to upstream field names, idempotently', () => {
+  test("maps a legacy Database row to the provider's field names, idempotently", () => {
     const migrated = migrateLegacyResourceState(legacyDatabaseRow()) as MigratedRow;
     expect(migrated.resourceType).toBe('Prisma.Database');
     expect(migrated.props).toEqual({ project: 'proj-1', name: 'data', region: 'us-east-1' });
@@ -212,14 +212,14 @@ describe('migrateLegacyResourceState (pure mapping)', () => {
   });
 });
 
-describe('upstream provider acceptance of migrated rows (fake Management API)', () => {
+describe('provider acceptance of migrated rows (fake Management API)', () => {
   const migratedDb = migrateLegacyResourceState(legacyDatabaseRow()) as MigratedRow;
   const migratedConn = migrateLegacyResourceState(legacyConnectionRow()) as MigratedRow;
 
   test('Database: diff updates its identity in place, and read finds the database', async () => {
     const service = await databaseService();
     if (service.diff === undefined || service.read === undefined) {
-      throw new Error('upstream provider must expose diff and read');
+      throw new Error('provider must expose diff and read');
     }
     const diff = await Effect.runPromise(
       service
@@ -256,7 +256,7 @@ describe('upstream provider acceptance of migrated rows (fake Management API)', 
   test('Connection: diff plans NO action, read finds it, reconcile keeps the secret WITHOUT rotating', async () => {
     const service = await connectionService();
     if (service.diff === undefined || service.read === undefined) {
-      throw new Error('upstream provider must expose diff and read');
+      throw new Error('provider must expose diff and read');
     }
     const diff = await Effect.runPromise(
       service
@@ -310,7 +310,7 @@ describe('upstream provider acceptance of migrated rows (fake Management API)', 
   });
 });
 
-describe('non-production environment migrated rows against upstream Database provider', () => {
+describe('non-production environment migrated rows against the Database provider', () => {
   // A non-production environment's row: the legacy descriptor passed an explicit name AND a
   // branchId; the replacement descriptor omits the name when branchId is set.
   const legacyBranchRow = (): CreatedResourceState => ({
@@ -329,7 +329,7 @@ describe('non-production environment migrated rows against upstream Database pro
     expect(migrated.attr).toMatchObject({ branchId: 'branch_1' });
 
     const service = await databaseService();
-    if (service.diff === undefined) throw new Error('upstream provider must expose diff');
+    if (service.diff === undefined) throw new Error('provider must expose diff');
     const diff = await Effect.runPromise(
       service
         .diff({
@@ -344,7 +344,7 @@ describe('non-production environment migrated rows against upstream Database pro
           bindings: [],
         } as never)
         .pipe(
-          // The omitted name makes upstream derive a generated physical name,
+          // The omitted name makes the provider derive a generated physical name,
           // which reads the engine's Stack/Stage/ResourceContext context.
           Effect.provideService(Stack, { name: 'app' } as never),
           Effect.provideService(Stage, 'stage1'),
@@ -360,7 +360,7 @@ describe('non-production environment migrated rows against upstream Database pro
   });
 });
 
-describe('legacy compute-family rows against upstream providers', () => {
+describe('legacy compute-family rows against the providers', () => {
   const legacyAppRow = (branchId?: string): CreatedResourceState => ({
     resourceType: 'Prisma.ComputeService',
     namespace: undefined,
@@ -535,7 +535,7 @@ describe('legacy compute-family rows against upstream providers', () => {
     const migrated = migrateLegacyResourceState(legacyAppRow('branch_1')) as MigratedRow;
     const service = await appService();
     if (service.diff === undefined || service.read === undefined) {
-      throw new Error('upstream provider must expose diff and read');
+      throw new Error('provider must expose diff and read');
     }
     const diff = await Effect.runPromise(
       service.diff({
@@ -569,11 +569,11 @@ describe('legacy compute-family rows against upstream providers', () => {
 
   test('App on production: diff plans an UPDATE — the one-time branch-id repair, never a replace', async () => {
     // A production row recorded no branch, and the project's default branch id
-    // is not derivable from the row, so upstream re-reads the App once.
+    // is not derivable from the row, so the provider re-reads the App once.
     const migrated = migrateLegacyResourceState(legacyAppRow()) as MigratedRow;
     expect(migrated.attr).toMatchObject({ branchId: null });
     const service = await appService();
-    if (service.diff === undefined) throw new Error('upstream provider must expose diff');
+    if (service.diff === undefined) throw new Error('provider must expose diff');
     const diff = await Effect.runPromise(
       service
         .diff({
@@ -591,7 +591,7 @@ describe('legacy compute-family rows against upstream providers', () => {
     expect(diff).toEqual({ action: 'update' });
   });
 
-  test('maps a legacy Deployment row onto upstream props/attrs, idempotently', () => {
+  test("maps a legacy Deployment row onto the provider's props/attrs, idempotently", () => {
     const migrated = migrateLegacyResourceState(
       legacyDeploymentRow('/tmp/auth.tar.gz'),
     ) as MigratedRow;
@@ -609,7 +609,7 @@ describe('legacy compute-family rows against upstream providers', () => {
       appId: 'app-1',
       appEndpointDomain: 'auth.prisma.app',
     });
-    // Absent, not invented: upstream recovers a lost deployment by Foundry
+    // Absent, not invented: the provider recovers a lost deployment by Foundry
     // version id, and a made-up one could claim a stranger's deployment.
     expect(migrated.attr['foundryVersionId']).toBeUndefined();
     expect(migrateLegacyResourceState(migrated)).toEqual(migrated);
@@ -622,7 +622,7 @@ describe('legacy compute-family rows against upstream providers', () => {
       const migrated = migrateLegacyResourceState(legacyDeploymentRow(artifactPath)) as MigratedRow;
       const service = await deploymentService();
       if (service.diff === undefined || service.read === undefined) {
-        throw new Error('upstream provider must expose diff and read');
+        throw new Error('provider must expose diff and read');
       }
 
       const read = await Effect.runPromise(
@@ -663,7 +663,7 @@ describe('legacy compute-family rows against upstream providers', () => {
           never
         >,
       );
-      // Pinned, not tolerated silently: upstream's fingerprint hashes the
+      // Pinned, not tolerated silently: the provider's fingerprint hashes the
       // artifact digest with the content type, which a legacy row cannot
       // reproduce, so the first deploy after migration ships one fresh
       // deployment per service (create-before-delete, artifact unchanged).
@@ -673,7 +673,7 @@ describe('legacy compute-family rows against upstream providers', () => {
     }
   });
 
-  test('maps a legacy EnvironmentVariable row onto upstream field names, redacting the stored value', () => {
+  test("maps a legacy EnvironmentVariable row onto the provider's field names, redacting the stored value", () => {
     const migrated = migrateLegacyResourceState(legacyEnvRow('COMPOSER_AUTH_PORT')) as MigratedRow;
     expect(migrated.resourceType).toBe('Prisma.EnvironmentVariable');
     expect(migrated.attr).toMatchObject({
@@ -696,7 +696,7 @@ describe('legacy compute-family rows against upstream providers', () => {
     const migrated = migrateLegacyResourceState(legacyEnvRow('COMPOSER_AUTH_PORT')) as MigratedRow;
     const service = await environmentVariableService();
     if (service.diff === undefined || service.read === undefined) {
-      throw new Error('upstream provider must expose diff and read');
+      throw new Error('provider must expose diff and read');
     }
     const read = await Effect.runPromise(
       service
@@ -725,7 +725,7 @@ describe('legacy compute-family rows against upstream providers', () => {
         bindings: [],
       } as never),
     );
-    // Values are write-only, so upstream re-applies the desired one on every
+    // Values are write-only, so the provider re-applies the desired one on every
     // deploy — an update, never a replace or a create.
     expect(diff).toEqual({ action: 'update' });
   });
@@ -758,12 +758,12 @@ describe('legacy compute-family rows against upstream providers', () => {
     );
   });
 
-  test('an UPSTREAM-shaped DATABASE_URL row is left alone: the props shape, not the key, decides', () => {
-    // Upstream's own EnvironmentVariable rows carry the same type-id as the
+  test('a provider-shaped DATABASE_URL row is left alone: the props shape, not the key, decides', () => {
+    // The provider's own EnvironmentVariable rows carry the same type-id as the
     // legacy ones, so only the props shape tells them apart. A live variable
-    // upstream manages must survive every state read untouched — retiring it
+    // the provider manages must survive every state read untouched — retiring it
     // would drop a real resource from state on each deploy.
-    const upstreamRow: CreatedResourceState = {
+    const providerRow: CreatedResourceState = {
       ...legacyEnvRow('DATABASE_URL'),
       props: {
         project: 'proj-1',
@@ -780,7 +780,7 @@ describe('legacy compute-family rows against upstream providers', () => {
         isManagedBySystem: false,
       },
     } as CreatedResourceState;
-    const migrated = migrateLegacyResourceState(upstreamRow) as MigratedRow;
+    const migrated = migrateLegacyResourceState(providerRow) as MigratedRow;
     expect(migrated['removalPolicy']).toBeUndefined();
     expect(migrated.attr).toEqual({
       environmentVariableId: 'var-9',
@@ -790,13 +790,13 @@ describe('legacy compute-family rows against upstream providers', () => {
       key: 'DATABASE_URL',
       isManagedBySystem: false,
     });
-    expect(migrated).toEqual(upstreamRow as unknown as MigratedRow);
+    expect(migrated).toEqual(providerRow as unknown as MigratedRow);
   });
 
   test('a REPLACED claim row migrates its displaced old generation before retiring itself', () => {
     // The row on top is retired, but the generation it displaced still rides
     // along under `old` and the engine reads it. It must arrive in the
-    // upstream shape, so the old chain is rewritten before the retirement.
+    // provider's shape, so the old chain is rewritten before the retirement.
     const legacy = legacyEnvRow('DATABASE_URL');
     const replaced = {
       ...legacy,
@@ -849,7 +849,7 @@ describe('legacy compute-family rows against upstream providers', () => {
   });
 });
 
-describe('legacy bucket-family rows against upstream providers', () => {
+describe('legacy bucket-family rows against the providers', () => {
   const BUCKET_SECRET = 'bucket-secret-reveal-once';
 
   const legacyBucketRow = (branchId?: string): CreatedResourceState => ({
@@ -941,7 +941,7 @@ describe('legacy bucket-family rows against upstream providers', () => {
       ) as Effect.Effect<Provider.ProviderService<Prisma.BucketAccessKey>, never, never>,
     );
 
-  test('maps a legacy Bucket row (either type-id era) to upstream field names, idempotently', () => {
+  test("maps a legacy Bucket row (either type-id era) to the provider's field names, idempotently", () => {
     const migrated = migrateLegacyResourceState(legacyBucketRow('branch_1')) as MigratedRow;
     expect(migrated.resourceType).toBe('Prisma.Bucket');
     expect(migrated.props).toEqual({ project: 'proj-1', name: 'files', branchId: 'branch_1' });
@@ -975,7 +975,7 @@ describe('legacy bucket-family rows against upstream providers', () => {
     const migrated = migrateLegacyResourceState(legacyBucketRow()) as MigratedRow;
     const service = await bucketService();
     if (service.diff === undefined || service.read === undefined) {
-      throw new Error('upstream provider must expose diff and read');
+      throw new Error('provider must expose diff and read');
     }
     const diff = await Effect.runPromise(
       service.diff({
@@ -1010,7 +1010,7 @@ describe('legacy bucket-family rows against upstream providers', () => {
   test('BucketAccessKey: diff plans NO action; reconcile keeps the persisted secret WITHOUT minting', async () => {
     const migrated = migrateLegacyResourceState(legacyBucketKeyRow()) as MigratedRow;
     const service = await bucketAccessKeyService();
-    if (service.diff === undefined) throw new Error('upstream provider must expose diff');
+    if (service.diff === undefined) throw new Error('provider must expose diff');
     const diff = await Effect.runPromise(
       service
         .diff({
@@ -1093,7 +1093,7 @@ describe('state round-trip of legacy rows through the hosted state layer', () =>
     );
   };
 
-  test('an old-shape Database row persisted as-is is read back in the upstream shape', async () => {
+  test("an old-shape Database row persisted as-is is read back in the provider's shape", async () => {
     const row = (await runLayer((service) =>
       Effect.gen(function* () {
         yield* service.set({ stack, stage, fqn: 'data-db', value: legacyDatabaseRow() });

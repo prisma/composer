@@ -1,8 +1,8 @@
 /** The `public-url` node kind's descriptor: a named hostname becomes one Prisma custom domain on the target service; the prisma.build strategy declares nothing. */
 
-import * as Prisma from '@alchemy.run/prisma';
 import type { NodeDescriptor } from '@internal/core/config';
 import type { LowerContext, Lowering } from '@internal/core/deploy';
+import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import { resolvedStrategy } from '../public-url.ts';

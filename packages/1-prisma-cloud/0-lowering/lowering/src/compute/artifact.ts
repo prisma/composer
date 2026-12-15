@@ -289,6 +289,8 @@ export function packageComputeArtifact(opts: PackageComputeArtifactOptions): Com
     null,
     2,
   )}\n`;
+  // This text is part of the artifact's hash, so any edit to it, even to its comments, replaces
+  // every compute deployment. ADR-0047 says when the Bun shim in it can be removed.
   const bootstrap = `import { readFile } from "node:fs/promises";
 
 const boot = JSON.parse(

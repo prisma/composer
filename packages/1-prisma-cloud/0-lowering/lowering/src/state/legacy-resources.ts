@@ -1,10 +1,10 @@
 /**
  * One-time, on-read rewrite of legacy Composer state rows into the shapes
- * upstream alchemy's `Prisma.*` providers expect, so their `read`/`diff`
+ * the `Prisma.*` providers expect, so their `read`/`diff`
  * adopts the deployed resources instead of planning a create. Old rows carry
- * hand-rolled attributes (`{id, name}`, `{id, connectionString}`, …); upstream
- * expects `{projectId, …}` / `{databaseId, …}` / etc. Fields old rows never
- * carried are left absent — upstream recomputes them from observed API state.
+ * hand-rolled attributes (`{id, name}`, `{id, connectionString}`, …); the
+ * providers expect `{projectId, …}` / `{databaseId, …}` / etc. Fields old rows never
+ * carried are left absent — the providers recompute them from observed API state.
  * Legacy `DATABASE_URL` claim rows are retired ({@link retireDatabaseUrlClaimRow}).
  *
  * Operator-visible one-time effects of the first migrated deploy (non-production
@@ -59,8 +59,8 @@ const FAMILY_BY_LEGACY_TYPE: Readonly<Record<string, Family>> = {
   'PrismaComposer.BucketKey': 'BucketAccessKey',
 };
 
-/** The type-id upstream registers each family under. */
-const UPSTREAM_TYPE: Readonly<Record<Family, string>> = {
+/** The type-id `@internal/prisma-provider` registers each family under. */
+const CURRENT_TYPE: Readonly<Record<Family, string>> = {
   Project: 'Prisma.Project',
   Database: 'Prisma.Database',
   Connection: 'Prisma.Connection',
@@ -73,7 +73,7 @@ const UPSTREAM_TYPE: Readonly<Record<Family, string>> = {
 
 /**
  * Four of the six families keep the type-id they always had, so the type-id
- * alone cannot say whether a row is legacy or already upstream's. Each shape
+ * alone cannot say whether a row is legacy or already in the current shape. Each shape
  * is told apart by a props field only the legacy one has, which is also what
  * makes the whole rewrite idempotent.
  */
@@ -102,7 +102,7 @@ const migrateProps = (family: Family, props: unknown): unknown => {
   if (!isRecord(props) || !isLegacyProps(family, props)) return props;
   switch (family) {
     case 'Project':
-      // Upstream ProjectProps carry no workspaceId; keep only the name.
+      // ProjectProps carry no workspaceId; keep only the name.
       return { name: props['name'] };
     case 'Database':
       return {
@@ -121,7 +121,7 @@ const migrateProps = (family: Family, props: unknown): unknown => {
         ...(props['branchId'] !== undefined ? { branchId: props['branchId'] } : {}),
       };
     case 'Deployment':
-      // The legacy `environment` prop is dropped: upstream's Deployment has no
+      // The legacy `environment` prop is dropped: `Prisma.Deployment` has no
       // such prop, and the ordering edge it carried rides `app` instead (see
       // compute/deployment-edge.ts). `start`/`promote` are what the legacy
       // provider always did unconditionally.
@@ -139,7 +139,7 @@ const migrateProps = (family: Family, props: unknown): unknown => {
         project: props['projectId'],
         key: props['key'],
         class: props['class'] ?? 'production',
-        // Legacy rows persisted the value as PLAIN TEXT. Upstream types it
+        // Legacy rows persisted the value as PLAIN TEXT. The resource types it
         // `Redacted`, which is also what keeps it out of the next state write.
         value: Redacted.isRedacted(value) ? value : Redacted.make(String(value ?? '')),
         ...(props['branchId'] !== undefined ? { branchId: props['branchId'] } : {}),
@@ -166,7 +166,7 @@ const migrateProps = (family: Family, props: unknown): unknown => {
  * stop managing. Deleting one
  * for real is not safe: the legacy adoption matched on `{projectId, class,
  * key}` with no branch id, so the recorded scope may not equal the live
- * variable's, and upstream's delete refuses — loudly, mid-deploy — on a scope
+ * variable's, and the provider's delete refuses — loudly, mid-deploy — on a scope
  * mismatch. Whether the live variable is the platform's own system-managed
  * template or the `"-"` placeholder Composer wrote over it depends on the
  * environment, and neither is Composer's to remove.
@@ -190,8 +190,8 @@ const retireDatabaseUrlClaimRow = (row: Record<string, unknown>, key: string) =>
 
 /**
  * The reserved key a legacy claim row named, from whichever half of the row still carries it
- * — for LEGACY rows only. Upstream's own `EnvironmentVariable` rows share this
- * type-id, so without the props-shape check a live, upstream-managed
+ * — for LEGACY rows only. Current `EnvironmentVariable` rows share this
+ * type-id, so without the props-shape check a live, managed
  * `DATABASE_URL` variable would be retired from state on every read.
  */
 const claimedKeyOf = (family: Family, props: unknown, attr: unknown): string | undefined => {
@@ -250,7 +250,7 @@ const migrateAttr = (family: Family, attr: unknown, props: unknown): unknown => 
         name: attr['name'] ?? oldProps['name'],
         projectId: oldProps['projectId'],
         regionId: oldProps['region'] ?? DEFAULT_REGION,
-        // A production row recorded no branch: null makes upstream's diff plan
+        // A production row recorded no branch: null makes the App diff plan
         // an update, whose reconcile re-reads the App and records the real
         // default-branch id. A non-production environment recorded its own and converges.
         branchId: oldProps['branchId'] ?? null,
@@ -270,7 +270,7 @@ const migrateAttr = (family: Family, attr: unknown, props: unknown): unknown => 
       return {
         deploymentId: attr['deploymentId'],
         appId: oldProps['computeServiceId'],
-        // `foundryVersionId` is deliberately absent, not invented: upstream
+        // `foundryVersionId` is deliberately absent, not invented: the provider
         // uses it to recover a deployment whose id was lost, and a made-up
         // one would either match nothing or claim a stranger's deployment.
         // Absent means "recover by deployment id only".
@@ -288,7 +288,7 @@ const migrateAttr = (family: Family, attr: unknown, props: unknown): unknown => 
         branchId: oldProps['branchId'] ?? null,
         class: oldProps['class'] ?? 'production',
         key: attr['key'] ?? oldProps['key'],
-        // The API never returns plaintext, so upstream's own cold-read
+        // The API never returns plaintext, so the provider's own cold-read
         // placeholder is what belongs here — the desired value arrives from
         // props on every reconcile.
         value: Redacted.make(''),
@@ -355,7 +355,7 @@ const migrateResourceRow = (row: Record<string, unknown>): Record<string, unknow
 
   const migrated: Record<string, unknown> = {
     ...row,
-    resourceType: UPSTREAM_TYPE[family],
+    resourceType: CURRENT_TYPE[family],
     ...('props' in row ? { props: migrateProps(family, row['props']) } : {}),
     ...('attr' in row ? { attr: migrateAttr(family, row['attr'], row['props']) } : {}),
   };
@@ -377,7 +377,7 @@ const migrateResourceRow = (row: Record<string, unknown>): Record<string, unknow
 
   // Retiring the row happens AFTER the `old` chain is rewritten: a replaced
   // claim row still carries the displaced generation, and it must reach the
-  // engine in the upstream shape even though this row is on its way out.
+  // engine in the current shape even though this row is on its way out.
   const claimedKey = claimedKeyOf(family, row['props'], row['attr']);
   if (claimedKey !== undefined) return retireDatabaseUrlClaimRow(migrated, claimedKey);
 
@@ -386,7 +386,7 @@ const migrateResourceRow = (row: Record<string, unknown>): Record<string, unknow
 
 /**
  * Maps a revived state value from a legacy Composer resource shape to the
- * upstream shape. Rows of other resource types (and action rows) pass through
+ * current shape. Rows of other resource types (and action rows) pass through
  * untouched; the function is idempotent, so already-migrated rows pass
  * through too.
  */

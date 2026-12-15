@@ -71,8 +71,8 @@ export const prismaStateLayer = (
 
 /**
  * The stock service with legacy Composer resource rows rewritten to the
- * upstream providers' shapes as they are read (see legacy-resources.ts) —
- * reads only; rows written by this version are already upstream-shaped.
+ * current shapes as they are read (see legacy-resources.ts) —
+ * reads only; rows written by this version already have them.
  */
 const migrateRowsOnRead = (service: StateService): StateService => ({
   ...service,
@@ -82,7 +82,7 @@ const migrateRowsOnRead = (service: StateService): StateService => ({
         ? undefined
         : blindCast<
             PersistedState,
-            'migrateLegacyResourceState only rewrites legacy Composer resource rows to the upstream field names; every other value passes through unchanged, so the PersistedState shape is preserved'
+            'migrateLegacyResourceState only rewrites legacy Composer resource rows to the current field names; every other value passes through unchanged, so the PersistedState shape is preserved'
           >(migrateLegacyResourceState(value)),
     ),
   getReplacedResources: (request) =>
@@ -90,7 +90,7 @@ const migrateRowsOnRead = (service: StateService): StateService => ({
       rows.map((row) =>
         blindCast<
           ReplacedResourceState,
-          'migrateLegacyResourceState only rewrites legacy Composer resource rows to the upstream field names; the replaced status and envelope shape are preserved'
+          'migrateLegacyResourceState only rewrites legacy Composer resource rows to the current field names; the replaced status and envelope shape are preserved'
         >(migrateLegacyResourceState(row)),
       ),
     ),
