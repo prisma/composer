@@ -3,32 +3,45 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { compareSources } from './compare-prisma-provider.mjs';
+import { compareSources, patchOf } from './compare-prisma-provider.mjs';
 
-describe('compareSources', () => {
+describe('compare-prisma-provider', () => {
   let root;
-  const write = (tree, file, content) => {
-    mkdirSync(dirname(join(root, tree, file)), { recursive: true });
-    writeFileSync(join(root, tree, file), content);
+  const tree = (side) => join(root, side, 'packages/prisma/src');
+  const write = (side, file, content) => {
+    mkdirSync(dirname(join(tree(side), file)), { recursive: true });
+    writeFileSync(join(tree(side), file), content);
   };
 
   before(() => {
     root = mkdtempSync(join(tmpdir(), 'compare-prisma-provider-'));
-    write('ours', 'App.ts', 'same');
-    write('upstream', 'App.ts', 'same');
-    write('ours', 'internal/Refs.ts', 'ours');
-    write('upstream', 'internal/Refs.ts', 'theirs');
-    write('ours', 'New.ts', 'ours');
-    write('ours', '__tests__/New.test.ts', 'ours');
-    write('upstream', 'Compute.ts', 'not copied');
+    write('a', 'App.ts', 'same\n');
+    write('b', 'App.ts', 'same\n');
+    write('a', 'internal/Refs.ts', 'old\n');
+    write('b', 'internal/Refs.ts', 'new\n');
+    write('a', 'Compute.ts', 'gone\n');
+    write('b', 'New.ts', 'new\n');
+    write('b', '__tests__/New.test.ts', 'test\n');
   });
   after(() => rmSync(root, { recursive: true, force: true }));
 
-  it('sorts our files, without our tests or the upstream files we did not copy', () => {
-    assert.deepEqual(compareSources(join(root, 'ours'), join(root, 'upstream')), {
+  it('sorts files by what happened to them, without tests', () => {
+    assert.deepEqual(compareSources(tree('a'), tree('b')), {
       identical: ['App.ts'],
       changed: ['internal/Refs.ts'],
-      onlyOurs: ['New.ts'],
+      added: ['New.ts'],
+      removed: ['Compute.ts'],
     });
+  });
+
+  it("prints a patch from the first tree to the second, at the file's path in Alchemy's repository", () => {
+    const lines = patchOf(root, 'internal/Refs.ts').split('\n');
+    assert.equal(
+      lines[0],
+      'diff --git a/packages/prisma/src/internal/Refs.ts b/packages/prisma/src/internal/Refs.ts',
+    );
+    assert.ok(lines.includes('--- a/packages/prisma/src/internal/Refs.ts'));
+    assert.ok(lines.includes('+++ b/packages/prisma/src/internal/Refs.ts'));
+    assert.deepEqual(lines.slice(-4, -1), ['@@ -1 +1 @@', '-old', '+new']);
   });
 });
