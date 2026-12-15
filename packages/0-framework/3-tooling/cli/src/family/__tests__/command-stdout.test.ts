@@ -30,6 +30,8 @@ describe('command stdout', () => {
       'dev.ts',
       'emulator-list.ts',
       'list-deployed.ts',
+      'pending-public-url-text.ts',
+      'pending-public-urls.ts',
     ]);
   });
 

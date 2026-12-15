@@ -1,4 +1,4 @@
-// Modified by Prisma: imports resolve in this copy, and the tests and steps for Branch, SourceRepository, Compute and Connect, which are not part of this copy, are removed.
+// Modified by Prisma: imports resolve in this copy, and the tests and steps for Branch, SourceRepository, Compute and Connect, which are not part of this copy, are removed; the fake API answers a service's RoutingUrls, which CustomDomain's delete lists.
 import { App as PrismaApp, AppProvider } from "../../App.ts";
 import { PrismaApiError, PrismaClient } from "../../Client.ts";
 import type { PrismaManagementClient } from "../../Client.ts";
@@ -558,6 +558,9 @@ const dispatchManagement = (client: any, request: Captured): Response => {
     }
     if (head === "services" && id !== undefined && tail === "rollback") {
       return call(client.rollbackApp, [id, body]);
+    }
+    if (head === "services" && id !== undefined && tail === "urls" && request.method === "GET") {
+      return page([]);
     }
     if (
       head === "services" &&
