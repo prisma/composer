@@ -16,6 +16,7 @@ export type DevUrlResult = Omit<DevUrl, 'state'> & { readonly status: string };
 
 export const createDevUrlCommand = (operations: ComposerOperations) =>
   defineCommand({
+    outputSchema: '@prisma/composer-cli/cli/dev-url-output.schema.json',
     help: {
       summary:
         'Print the local URL of a node (a service, database or bucket in your app) that ' +

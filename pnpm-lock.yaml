@@ -1722,6 +1722,9 @@ importers:
       '@types/node':
         specifier: ^26.0.1
         version: 26.1.2
+      arktype:
+        specifier: ^2.2.3
+        version: 2.2.10
       tsdown:
         specifier: ^0.22.7
         version: 0.22.12(typescript@6.0.3)

@@ -131,6 +131,7 @@ function unsetVariableDiagnostic(variable: UnsetPlatformVariable): Diagnostic {
 export const createDeployCommand = (operations: ComposerOperations) =>
   defineCommand({
     streams: true,
+    outputSchema: '@prisma/composer-cli/cli/deploy-output.schema.json',
     help: {
       summary: "Deploy the application whose root node is the entry module's default export.",
       examples: [

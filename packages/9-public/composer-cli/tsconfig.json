@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["bun-types"]
   },
-  "include": ["src", "test", "tsdown.config.ts"]
+  "include": ["src", "test", "scripts", "tsdown.config.ts"]
 }

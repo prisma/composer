@@ -358,17 +358,21 @@ function appChanged(
   });
 }
 
-/** dev's result whenever it ends without a failure: what it ran is in its `endpoint` events. */
+/** What `dev` returns: nothing, because what it ran is in its `endpoint` events. */
+export type DevResult = Record<never, never>;
+
+/** dev's result whenever it ends without a failure. */
 function emptyResult(ctx: Pick<DevContext, 'present'>) {
+  const result: DevResult = {};
   return ok(
     ctx.present(
-      { data: {} },
+      { data: result },
       {
         human: () => [],
         stdout: noDataLines(
           'dev reports each node it runs as an endpoint event; `prisma dev url` prints one node’s URL',
         ),
-        json: () => ({}),
+        json: () => result,
         next: () => [],
       },
     ),
@@ -426,6 +430,7 @@ export const createDevCommand = (operations: ComposerOperations) =>
     runsUntilStopped: true,
     maySpawn: true,
     promisedEvents: ['endpoint'],
+    outputSchema: '@prisma/composer-cli/cli/dev-output.schema.json',
     help: {
       summary:
         "Bring up the application whose root node is the entry module's default export, entirely on " +

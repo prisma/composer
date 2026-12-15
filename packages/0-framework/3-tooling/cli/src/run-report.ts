@@ -22,7 +22,7 @@ export const RUN_REPORT_FILE_ENV = 'PRISMA_COMPOSER_REPORT_FILE';
 
 /** `app` is absent when the run failed before it knew what it deployed, and `failure` when it succeeded. */
 export interface RunReport {
-  readonly version: number;
+  readonly version: typeof RUN_REPORT_VERSION;
   readonly outcome: 'succeeded' | 'failed';
   readonly app?: { readonly name: string };
   readonly environment: string;

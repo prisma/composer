@@ -101,6 +101,7 @@ function unlistedDiagnostic(emulator: EmulatorListing): Diagnostic[] {
 
 export const createEmulatorListCommand = (list: ListEmulators) =>
   defineCommand({
+    outputSchema: '@prisma/composer-cli/cli/emulator-list-output.schema.json',
     help: {
       summary:
         'List the local emulators on this machine — the programs `prisma dev` starts to run ' +
