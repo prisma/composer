@@ -4,7 +4,8 @@
  * Fails a release pull request (one that changes the root `version`) that has
  * no written notes at `docs/releases/v<version>.md` (ADR-0072). Compares
  * against the pull request's base branch; outside a pull request it checks
- * nothing.
+ * nothing. It fetches only the base's tip in a clone that is already shallow,
+ * such as CI's, and never makes a full clone shallow.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -21,7 +22,13 @@ if (!baseRef) {
   process.exit(0);
 }
 
-execFileSync('git', ['fetch', '--quiet', '--depth=1', 'origin', baseRef], {
+const isShallow =
+  execFileSync('git', ['rev-parse', '--is-shallow-repository'], {
+    cwd: rootDir,
+    encoding: 'utf-8',
+  }).trim() === 'true';
+const depth = isShallow ? ['--depth=1'] : [];
+execFileSync('git', ['fetch', '--quiet', ...depth, 'origin', baseRef], {
   cwd: rootDir,
   stdio: 'inherit',
 });

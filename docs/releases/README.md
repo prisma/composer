@@ -8,7 +8,7 @@ Each Composer release has a file here, `v<version>.md`, written in its release p
 ## Breaking changes
 
 - `prisma deploy --stage` is removed. Run `prisma deploy --environment <name>`.
-- Deploy state moved to the platform. Destroy each environment with the previous release, then deploy it with this one. Destroying an environment deletes its databases: see [Removing an app or an environment](https://github.com/prisma/composer/blob/main/docs/guides/deploying.md#removing-an-app-or-an-environment).
+- Deploy state moved to the platform. Destroy each environment with the previous release, then deploy it with this one. Destroying an environment deletes its databases: see [Destroying](https://www.prisma.io/docs/composer/deploying#destroying).
 ```
 
 List every change since the previous release that can break an app, and what the user does about it. Say when an environment must be destroyed and deployed again. Write "None." when there is none. CI's `check:release-notes` step fails the release pull request while the file is missing, has no text under its headings, or still holds the placeholder.
