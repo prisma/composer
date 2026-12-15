@@ -1,10 +1,12 @@
 # @internal/prisma-provider
 
-The Alchemy resources Composer uses to manage Prisma Cloud: Project, Database, Connection, App, Deployment, EnvironmentVariable, Bucket, BucketAccessKey and CustomDomain.
+The Alchemy resources Composer uses to manage Prisma Cloud: Project, Database, Connection, App, Deployment, EnvironmentVariable, Bucket, BucketAccessKey, CustomDomain and RoutingUrl.
 
 In Alchemy, a resource declares one thing, such as a database, and its provider creates, updates and deletes it.
 
 The resources here are copied from Alchemy's package [`@alchemy.run/prisma`](https://www.npmjs.com/package/@alchemy.run/prisma), version 2.0.0-beta.88 (commit `2de9f7785a9089e270d93730e3172e7e50094e6c`, `packages/prisma/src`). Composer deploys with this copy, so a bug fix or a new field goes here and ships with the next Composer release. [ADR-0071](../../../../docs/design/90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md) explains why.
+
+RoutingUrl is not in that release. `RoutingUrl.ts` and the files it uses under `internal/` (`AuthoritativeDns.ts`, `DomainOwnership.ts`, `Hostname.ts`, `PublishesDns.ts`, `RoutingUrl.ts`, `RoutingUrlRequiredRecords.ts`, `Services.ts`, `Switchboard.ts`) are copied from [alchemy-run/alchemy#3529](https://github.com/alchemy-run/alchemy/pull/3529) at commit `689f5ada`, as is the change to CustomDomain's delete that leaves a hostname a RoutingUrl has taken over in place. `compare-prisma-provider.mjs` lists them as only in our copy until a release has them; compare them with that commit instead.
 
 ## Changing a resource
 
@@ -14,7 +16,7 @@ The resources here are copied from Alchemy's package [`@alchemy.run/prisma`](htt
 
 **Never change what deploy state stores.** The state of every deployed app holds each resource's type id, such as `Prisma.App`, and its attribute names. If you rename either, the app's next deploy breaks. It also holds a fingerprint made with the string `alchemy/Prisma.Deployment/triggers/v1`, and if you change that string, every deployment is replaced. `persisted-state.test.ts` fails if you do any of this. Adding an attribute is safe; add it to the list in that test.
 
-**Check that the API client has the field you need.** All the resources except CustomDomain call the Management API through `@distilled.cloud/prisma`, which is generated from the API's description. If its types lack the field, it needs a release first.
+**Check that the API client has the field you need.** The resources call the Management API through `@distilled.cloud/prisma`, which is generated from the API's description. CustomDomain is the exception: it makes its own requests, and uses Distilled only to list a service's RoutingUrls before a delete. If its types lack the field, it needs a release first.
 
 **If you change what a resource does, check the design docs.** Search `docs/design/05-prisma-cloud/` for the old behaviour.
 
@@ -29,7 +31,7 @@ The [upgrade skill](../../../../skills-contrib/upgrade-alchemy-effect/SKILL.md) 
 
 ## Tests
 
-`src/__tests__/upstream/` holds Alchemy's tests for these resources, from `packages/integration-tests/test/Prisma` at the same commit. Keep them close to the originals too, and mark the ones you change. The other tests are ours.
+`src/__tests__/upstream/` holds Alchemy's tests for these resources, from `packages/integration-tests/test/Prisma` at the same commit; `AuthoritativeDns.test.ts` comes from #3529, with RoutingUrl. #3529's own RoutingUrl tests all run against the live platform and are not copied. Keep them close to the originals too, and mark the ones you change. The other tests are ours.
 
 `@internal/prisma-provider/testing` runs a deploy in memory against a fake Management API. The packages that build on this one use it too.
 

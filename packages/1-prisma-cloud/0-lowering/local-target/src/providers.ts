@@ -18,6 +18,7 @@ import {
   Deployment,
   EnvironmentVariable,
   Project,
+  RoutingUrlResources,
 } from '@internal/prisma-provider';
 import * as Provider from 'alchemy/Provider';
 import * as Layer from 'effect/Layer';
@@ -30,6 +31,9 @@ import {
 } from './compute.ts';
 import { LocalCustomDomainProvider } from './custom-domain.ts';
 import { LocalConnectionProvider, LocalDatabaseProvider } from './postgres.ts';
+import { LocalRoutingUrlProvider } from './routing-url.ts';
+
+const [RoutingUrl] = RoutingUrlResources;
 
 export const localTargetProviders = (input: LocalTargetProvidersInput): Layer.Layer<never> =>
   Layer.effect(
@@ -44,6 +48,7 @@ export const localTargetProviders = (input: LocalTargetProvidersInput): Layer.La
       Bucket,
       BucketAccessKey,
       CustomDomain,
+      RoutingUrl,
     ]),
   ).pipe(
     Layer.provide(
@@ -57,6 +62,7 @@ export const localTargetProviders = (input: LocalTargetProvidersInput): Layer.La
         LocalBucketProvider(input),
         LocalBucketAccessKeyProvider(input),
         LocalCustomDomainProvider(input),
+        LocalRoutingUrlProvider(input),
       ),
     ),
     Layer.orDie,

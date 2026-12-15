@@ -1,4 +1,4 @@
-// Modified by Prisma: imports resolve in this copy, the tests of Branch and SourceRepository, which are not part of this copy, are removed, and the custom domain is under `example.test`, so the test does not wait for public DNS.
+// Modified by Prisma: imports resolve in this copy, the tests of Branch and SourceRepository, which are not part of this copy, are removed, and the custom domain is under `example.test`, so the test does not wait for public DNS, and the custom domain fixture answers the service's RoutingUrls, which the delete reads.
 import type { App } from "../../App.ts";
 import { PrismaApiError, PrismaClient } from "../../Client.ts";
 import type { PrismaManagementClient } from "../../Client.ts";
@@ -158,6 +158,13 @@ const customDomainLayer = (client: PrismaManagementClient) =>
     Layer.provideMerge(CustomDomainProvider()),
     Layer.provideMerge(Layer.succeed(PrismaClient, client)),
     Layer.provide(liveProviderContext),
+    Layer.provideMerge(
+      makeFakeManagementApi((request) =>
+        request.method === "GET" && /^\/v1\/services\/[^/]+\/urls$/.test(request.pathname)
+          ? page([])
+          : unhandled(request),
+      ).layer,
+    ),
   );
 
 const apiProject = (

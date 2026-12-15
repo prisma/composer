@@ -6,7 +6,7 @@ import type * as Layer from 'effect/Layer';
 import * as Predicate from 'effect/Predicate';
 import { DEV_TIMESTAMP } from './local-attributes.ts';
 
-function appIdOfInput(value: unknown): string {
+export function appIdOfInput(value: unknown): string {
   if (typeof value === 'string') return value;
   if (Predicate.isObject(value) && typeof value['appId'] === 'string') return value['appId'];
   return 'local';

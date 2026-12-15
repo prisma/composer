@@ -1,5 +1,6 @@
 /** A hostname public URL under the real Alchemy apply engine and the real `Prisma.CustomDomain` provider, against a fake Management API. */
 import { describe, expect, mock, test } from 'bun:test';
+import { Credentials } from '@distilled.cloud/prisma';
 import { Load, module } from '@internal/core';
 import type { LowerContext } from '@internal/core/deploy';
 import { rawHttpContract } from '@internal/http';
@@ -58,6 +59,7 @@ function respond(platform: FakePlatform, method: string, path: string, body: unk
   if (method === 'GET' && path === `/v1/apps/${APP_ID}/domains`) {
     return page([...platform.domains.values()]);
   }
+  if (method === 'GET' && path === `/v1/services/${APP_ID}/urls`) return page([]);
   if (method === 'GET' && path === `/v1/apps/${APP_ID}`) {
     return Response.json({
       data: {
@@ -152,6 +154,15 @@ function fakePlatform(refuse: readonly string[]) {
       ),
     ),
     Layer.provideMerge(Layer.succeed(HttpClient.HttpClient, http)),
+    Layer.provideMerge(
+      Layer.succeed(
+        Credentials,
+        Effect.succeed({
+          apiToken: Redacted.make('fake-token'),
+          apiBaseUrl: 'https://api.prisma.test',
+        }),
+      ),
+    ),
   );
   return { platform, options: { providers, dev: false } };
 }

@@ -1,4 +1,5 @@
 import { Credentials, Retry } from '@distilled.cloud/prisma';
+import type { GetUrlResponseData } from '@distilled.cloud/prisma/unstable/management';
 import * as Effect from 'effect/Effect';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientResponse from 'effect/http/HttpClientResponse';
@@ -43,3 +44,49 @@ export function fakeManagementApi(
     Layer.succeed(Retry.Retry, Retry.makeDefault),
   );
 }
+
+/** A RoutingUrl as `/v1/urls` returns it: pending on `ownershipVerified`, with its two records to publish. */
+export const routingUrl = (
+  row: { id: string; serviceId: string; hostname: string } & Partial<GetUrlResponseData>,
+): GetUrlResponseData => ({
+  type: 'url',
+  branchId: 'br_1',
+  logicalId: null,
+  status: 'pending',
+  state: 'not_verified',
+  certificateLimitResetsAt: null,
+  conditions: {
+    ownershipVerified: 'unmet',
+    servicePresent: 'met',
+    liveDeployment: 'met',
+    dnsPointsAtSwitchboard: 'unmet',
+    customDomainBound: 'unmet',
+    certificateActive: 'unmet',
+  },
+  firstUnmetCondition: 'ownershipVerified',
+  ownershipExpiry: null,
+  records: [
+    {
+      condition: 'ownershipVerified',
+      type: 'TXT',
+      name: `_prisma-verification.${row.hostname}`,
+      value: 'prisma-verification=token',
+      ttl: 300,
+    },
+    {
+      condition: 'dnsPointsAtSwitchboard',
+      type: 'CNAME',
+      name: row.hostname,
+      value: 'switchboard.us-east-1.prisma.build',
+      ttl: 300,
+    },
+  ],
+  heldBy: null,
+  customDomain: null,
+  customDomainSyncError: null,
+  switchboardDns: null,
+  setupUrl: `https://console.prisma.test/urls/${row.id}`,
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+  ...row,
+});
