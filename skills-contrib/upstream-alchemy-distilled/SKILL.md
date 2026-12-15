@@ -1,14 +1,14 @@
 ---
 name: upstream-alchemy-distilled
 description: >-
-  How Prisma Composer, the Prisma Cloud target, Alchemy's Prisma provider (`@alchemy.run/prisma`), the Distilled Prisma SDK (`@distilled.cloud/prisma`) and the Prisma Management API (prisma/pdp-control-plane and its OpenAPI spec) depend on each other, and how to get a change through alchemy-run/alchemy or alchemy-run/distilled as an outside contributor without the maintainers rewriting or rejecting it. Use this whenever work will change or plans to change either upstream repository, how a `Prisma.*` Alchemy resource behaves or what it accepts (as opposed to how Composer uses it), the generated Prisma SDK, or a Management API behaviour that Composer's deploy depends on; whenever a Prisma pull request is open in either upstream repository; and to decide which repository a change belongs in before any code is written, even if the request only says "the provider", "the SDK", "upstream" or "the Alchemy PR". For moving Composer to a new Alchemy release, use `upgrade-alchemy-effect` instead.
+  How Prisma Composer, the Prisma Cloud target, Alchemy's Prisma provider (`@alchemy.run/prisma`), the Distilled Prisma SDK (`@distilled.cloud/prisma`) and the Prisma Management API (prisma/pdp-control-plane and its OpenAPI spec) depend on each other, and how to get a change through alchemy-run/alchemy or alchemy-run/distilled as an outside contributor without the maintainers rewriting or rejecting it. Use this whenever work will change or plans to change either upstream repository, how Alchemy's own `Prisma.*` resources behave or what they accept (Composer deploys with its own copy of them, which is changed in this repository), the generated Prisma SDK, or a Management API behaviour that Composer's deploy depends on; whenever a Prisma pull request is open in either upstream repository; and to decide which repository a change belongs in before any code is written, even if the request only says "the provider", "the SDK", "upstream" or "the Alchemy PR". For moving Composer to a new Alchemy release, use `upgrade-alchemy-effect` instead.
 ---
 
 # Changing Alchemy and Distilled from Prisma's side
 
 ## Audience
 
-An agent or engineer on the Prisma side whose work needs something from Alchemy's Prisma provider or the Distilled Prisma SDK. Both repositories belong to the Alchemy team. We are outside contributors there, and we maintain only the Prisma parts.
+An agent or engineer on the Prisma side whose work changes Alchemy's Prisma provider, Alchemy's engine or the Distilled Prisma SDK. Composer deploys with its own copy of the provider's resources, so a resource change Composer needs is made here first, in `packages/1-prisma-cloud/0-lowering/prisma-provider`, and offered to Alchemy afterwards. Both repositories belong to the Alchemy team. We are outside contributors there, and we maintain only the Prisma parts.
 
 If you are about to edit a file in either repository from a Composer session, stop and read "Work inside their repository, in its own session" first.
 
@@ -17,7 +17,7 @@ Why this skill exists: between May and November 2026, Prisma's pull requests to 
 ## The pieces
 
 - **Alchemy** is an infrastructure-as-code engine written with Effect. A program declares *resources*; Alchemy plans and applies them. Composer turns an app into Alchemy resources, and Alchemy runs inside the `prisma` CLI to deploy them.
-- A **provider** is a package of resources for one cloud. Alchemy's Prisma provider, `@alchemy.run/prisma`, holds the `Prisma.*` resources that call Prisma's API. A resource may also have **bindings**: the runtime client a deployed app uses to reach it.
+- A **provider** is a package of resources for one cloud. Alchemy's Prisma provider, `@alchemy.run/prisma`, holds the `Prisma.*` resources that call Prisma's API. Composer does not install it; it has its own copy of the resources it uses, `@internal/prisma-provider`. A resource may also have **bindings**: the runtime client a deployed app uses to reach it.
 - **Distilled** generates a typed Effect client (an SDK) for each cloud from that cloud's published API description. A **patch** in Distilled is a small JSON file that corrects the description before generation. Nobody edits the generated code.
 - **PDP** is Prisma's platform, in the private repository prisma/pdp-control-plane. Its **Management API** is what all of the above call, and it publishes its own OpenAPI description.
 - Composer's **Prisma Cloud target** and its **lowering** are the code in this repository that map an app's nodes to provider resources. `docs/design/05-prisma-cloud/alchemy-lowering.md` and the glossary (`docs/design/03-domain-model/glossary.md`) define the rest.
@@ -33,18 +33,18 @@ Checked 2026-11-27. Each cell says where to check it again.
 | 3. Spec mirror | A git repository the Alchemy team runs, named in Distilled's `.gitmodules` | Alchemy team | Copies the published spec on a schedule (its workflow file has the schedule; daily when checked) |
 | 4. Distilled Prisma SDK | alchemy-run/distilled, the Prisma package: generated code plus patches | Alchemy team; we contribute to the Prisma package | A pull request moves the mirror pin, regenerates, and adds or prunes patches |
 | 5. Alchemy Prisma provider | alchemy-run/alchemy, the Prisma package. Alchemy takes Distilled as a git submodule pinned to one Distilled commit (its `.gitmodules`) | Alchemy team; we contribute to the Prisma package | A pull request, then an Alchemy release |
-| 6. Composer | This repository. Versions are pinned in `pnpm-workspace.yaml` | Prisma | A pin bump, then a Composer release |
+| 6. Composer | This repository: our copy of the link 5 resources, and the pins of `alchemy` and the Distilled SDK in `pnpm-workspace.yaml` | Prisma | A change to the copy or a pin bump, then a Composer release |
 
-Each link is built from the one before it. Composer is the exception to "only talks to its neighbour": it also uses the Distilled SDK's credentials type directly and calls the Management API itself for a few things, so a Distilled change can reach Composer without an Alchemy change, and Composer's Distilled pin has to match the one the provider depends on.
+Each link is built from the one before it, except Composer. Composer skips link 5: its copy of the resources calls the Distilled SDK directly, so a Distilled release reaches Composer without an Alchemy release. From Alchemy it takes only the engine. It also calls the Management API itself for a few things.
 
 What follows from this shape:
 
-- **Composer implements no Management API resources itself.** It composes the upstream provider's resources and writes its own only where upstream has none or no API exists behind them. That is a recorded decision: read `docs/design/90-decisions/ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md` before proposing anything that changes it.
-- **Composer depends on two Alchemy things**: the engine (`alchemy`) and the Prisma provider. A fault in the engine or in another provider is their code, not ours. Describe it to the operator as an issue to raise with them; do not fix it.
+- **Composer owns its copy of the resources.** That is a recorded decision: read `docs/design/90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md`. We fix the copy here, release it with Composer, and offer the change to Alchemy so the two stay close. Their answer does not hold back our release.
+- **Composer depends on one Alchemy thing**: the engine (`alchemy`). A fault in the engine or in another provider is their code, not ours. Describe it to the operator as an issue to raise with them; do not fix it.
 - **Distilled reflects the published spec.** A patch states only what their current rule accepts as evidence (the spec, a real response, the provider's own docs or client). The maintainers' position, on one of our pull requests: "you work at Prisma, if consumers of the api need to know ... that should go in the API, not a patch in our SDK that adds a value the spec doesn't have."
 - **Alchemy calls the cloud only through Distilled.** No hand-written client and no status-code checks in the provider. A missing operation or error type is a Distilled change.
 - **The spec's own markings travel down the chain.** For example, operations the spec marks experimental have been moved to a separate module of the SDK, which changes the imports of every provider file that uses them once Alchemy takes that version.
-- **A change moves only as fast as its slowest link.** The mirror has its schedule, each upstream pull request waits for a maintainer, and Composer can only pin a release or a preview build. Plan the order before starting and tell the operator how many upstream pull requests it means, counted by their rules. Each costs the maintainers a review. An instruction from our side to keep it to one does not change their rule: say what count their rules produce and why, before starting.
+- **A change moves only as fast as its slowest link.** The mirror has its schedule, each upstream pull request waits for a maintainer, and Composer can only pin a release or a preview build of the engine or the SDK. Composer's own need usually ends at the Distilled SDK; link 5 is for Alchemy's users. Plan the order before starting and tell the operator how many upstream pull requests it means, counted by their rules. Each costs the maintainers a review. An instruction from our side to keep it to one does not change their rule: say what count their rules produce and why, before starting.
 - **Links 1 and 2 are the only ones we control.** When something is hard to express downstream, the cheapest correct fix is usually in our own API or spec.
 
 ## Decide where the change belongs
@@ -53,7 +53,7 @@ Work this out before writing code, from the top of the chain down. The first lin
 
 Whichever case it is: before offering any opinion on how a platform resource should be modelled, read that resource's design documents in prisma/pdp-control-plane (its `docs/` folder). They define the lifecycle you will model. Code on its `main` is not the design, and states that look like defects, such as a resource that stays pending, are often intended.
 
-**The API must behave differently, or expose something it does not.** Start in prisma/pdp-control-plane. Ship to production, wait for the mirror, then a Distilled pull request, then an Alchemy pull request, then an Alchemy release, then Composer's pins. If the change would break the provider that is already released, ship it so the old behaviour keeps working, have the operator tell the maintainers before it ships, and remove the old behaviour only after an Alchemy release carries the new provider. The maintainers once discovered on their own that a platform change had broken a feature for every Alchemy user.
+**The API must behave differently, or expose something it does not.** Start in prisma/pdp-control-plane. Ship to production, wait for the mirror, then a Distilled pull request and release. Then Composer's pin and our copy of the resource change together, and the same resource change goes to Alchemy as a pull request. If the change would break the provider that is already released, ship it so the old behaviour keeps working, have the operator tell the maintainers before it ships, and remove the old behaviour only after an Alchemy release carries the new provider. The maintainers once discovered on their own that a platform change had broken a feature for every Alchemy user.
 
 **The API already does it and the spec says so, but the SDK is older than the spec.** A Distilled pull request that moves the mirror pin and regenerates; their repository has a skill for it. Check their `main` first, because maintainers regenerate too. A regeneration carries every spec change since the old mirror pin, not only the one you came for: say in the description what else it brings.
 
@@ -61,11 +61,11 @@ Whichever case it is: before offering any opinion on how a platform resource sho
 
 **The SDK's own runtime code for Prisma must change** (its credentials layer, a hand-maintained module in the Prisma package). A Distilled pull request of its own; by their rule it does not share one with a spec fix or a regeneration.
 
-**Only the provider's behaviour or shape must change.** An Alchemy pull request. A change to what a resource accepts or returns is breaking for every Alchemy user, not only Composer, and their conventions say how to mark and explain that. Composer's lowering and its local stand-in providers bind the same resource classes, so they change with it.
+**Only the provider's behaviour or shape must change.** If Composer needs it, change our copy in this repository first; its README says how, and the `upgrade-alchemy-effect` skill says how to turn the change into a patch. Then an Alchemy pull request, for their users. A change to what a resource accepts or returns is breaking for every Alchemy user, and their conventions say how to mark and explain that. Composer's lowering and its local stand-in providers bind the classes in our copy, so they change with the copy, not with the Alchemy pull request.
 
 **The Alchemy change needs Distilled code newer than Alchemy's pinned commit.** See "The Distilled pin" below before doing anything.
 
-**Only Composer needs something to be different.** First try to meet the need in Composer: build a different Layer, wrap the resource, or write a Composer-owned resource where the recorded decision allows one. An option added upstream to serve our embedding has been refused ("The user shouldn't provide them. If they want to override them, they can construct a new layer."). Go upstream only when the need would exist for any Alchemy user.
+**Only Composer needs something to be different.** Meet the need in Composer: build a different Layer, wrap the resource, or change our copy of it. An option added upstream to serve our embedding has been refused ("The user shouldn't provide them. If they want to override them, they can construct a new layer."). Go upstream only when the need would exist for any Alchemy user.
 
 **You need an upstream change that is not released, or not merged, to check the Composer side.** Alchemy publishes preview builds of commits and of pull request heads. The `upgrade-alchemy-effect` skill covers pinning one and what it blocks.
 
@@ -179,7 +179,7 @@ The operator may ask for the very thing this skill warns against: finish it in t
 
 ## After it merges
 
-A merged upstream pull request changes nothing in Composer until Alchemy releases and Composer's pins move. The `upgrade-alchemy-effect` skill covers the bump. Update the project's plan in the Composer pull request that consumes the release, and tell the platform's owners when a removal there was waiting on the provider.
+A merged change to Alchemy's engine or to Distilled reaches Composer when a release contains it and Composer's pins move. A merged change to Alchemy's Prisma provider never reaches Composer by itself: our copy has it already, or someone copies it over. The `upgrade-alchemy-effect` skill covers both. Update the project's plan in the Composer pull request that consumes the release, and tell the platform's owners when a removal there was waiting on the provider.
 
 ## Before asking the operator to open or mark ready an upstream pull request
 
