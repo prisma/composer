@@ -1,8 +1,8 @@
 /** A `Prisma.CustomDomain` under the local providers and the real Alchemy apply engine. */
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import type { ContainerInstance, LocalTargetProvidersInput } from '@internal/core/config';
-import { runScratch, scratchStack } from '@internal/lowering/scratch-stack';
 import * as Prisma from '@internal/prisma-provider';
+import { runScratch, scratchStack } from '@internal/prisma-provider/scratch-stack';
 import * as State from 'alchemy/State';
 import * as Effect from 'effect/Effect';
 import { localTargetProviders } from '../providers.ts';

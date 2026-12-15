@@ -7,7 +7,6 @@
     "./builds": "./dist/builds.mjs",
     "./compute": "./dist/compute.mjs",
     "./deployed": "./dist/deployed.mjs",
-    "./scratch-stack": "./dist/scratch-stack.mjs",
     "./state": "./dist/state.mjs",
     "./package.json": "./package.json"
   },

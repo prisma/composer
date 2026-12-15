@@ -3,14 +3,14 @@ import { expect, test } from 'bun:test';
 import * as path from 'node:path';
 import { dependency, string } from '@internal/core';
 import type { LowerContext } from '@internal/core/deploy';
+import * as Prisma from '@internal/prisma-provider';
 import {
   data,
   fakeManagementApi,
   page,
   runScratch,
   scratchStack,
-} from '@internal/lowering/scratch-stack';
-import * as Prisma from '@internal/prisma-provider';
+} from '@internal/prisma-provider/scratch-stack';
 import * as Provider from 'alchemy/Provider';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';

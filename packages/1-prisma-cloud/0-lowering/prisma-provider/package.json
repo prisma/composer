@@ -6,6 +6,7 @@
   "description": "Composer's copy of Alchemy's Prisma Cloud resources.",
   "exports": {
     ".": "./dist/index.mjs",
+    "./scratch-stack": "./dist/scratch-stack.mjs",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -18,6 +19,7 @@
     "@distilled.cloud/core": "catalog:",
     "@distilled.cloud/prisma": "catalog:",
     "@effect/platform-node": "catalog:",
+    "@internal/foundation": "workspace:0.43.0",
     "@prisma/dev": "^0.25.2",
     "alchemy": "catalog:",
     "effect": "catalog:"

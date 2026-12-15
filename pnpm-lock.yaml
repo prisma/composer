@@ -1191,6 +1191,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.4(effect@4.1.4)(redis@6.2.1)
+      '@internal/foundation':
+        specifier: workspace:0.43.0
+        version: link:../../../0-framework/0-foundation/foundation
       '@prisma/dev':
         specifier: ^0.25.2
         version: 0.25.2(typescript@6.0.3)(vite@8.1.2(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
