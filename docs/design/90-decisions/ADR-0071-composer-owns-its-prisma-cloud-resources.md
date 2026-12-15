@@ -53,7 +53,7 @@ ADR-0048 rejected copying because a copy "inherits its dependencies and permanen
 ## Alternatives considered
 
 - **Keep the dependency and wait for each release.** This needs the least code from us. Every platform change that reaches users through a resource would keep waiting for a review and a release we do not control.
-- **Remove the AWS client in Alchemy's package.** We proposed it ([alchemy-run/alchemy#2942](https://github.com/alchemy-run/alchemy/pull/2942)). It was not accepted as proposed: the Alchemy team chose to extract the S3 client into a package of its own. That would shrink the install, but leaves the wait for reviews and releases as it is.
+- **Remove the AWS client in Alchemy's package.** We proposed it ([alchemy-run/alchemy#2942](https://github.com/alchemy-run/alchemy/pull/2942)). The Alchemy team is extracting the S3 client into a package of its own instead. Either would shrink the install, but leaves the wait for reviews and releases as it is.
 - **An exact mirror that takes every change Alchemy makes.** The copy would never drift, but it could not carry a change Alchemy has not released, which is what we need it for.
 - **Our own code, free to diverge.** We would lose the ability to send our changes to Alchemy as patches and to take their fixes, and gain only a code style closer to ours.
 - **A CI check that reports drift.** Drift is accepted, so a check that fails on it would be wrong, and one that only reports it would always have something to report and would soon be ignored. The comparison is a script, run when upgrading or when preparing a patch.
