@@ -31,6 +31,8 @@ jobs:
         run: pnpm lint:retired-binary-name
       - name: Lint (no control bytes in tracked files)
         run: pnpm lint:control-bytes
+      - name: Check a release pull request has its release notes (ADR-0072)
+        run: pnpm check:release-notes
 
   typecheck:
     name: Type Check

@@ -9,7 +9,8 @@
  * `pnpm-lock.yaml` so the lockfile's `workspace:<version>` specifiers
  * match the new manifests (CI installs with `--frozen-lockfile` and
  * fails on any mismatch), then re-emits every contract, because an emitted
- * contract records the auth pack's version.
+ * contract records the auth pack's version, and writes the release notes
+ * file with a placeholder for the maintainer to fill in (ADR-0072).
  *
  * Reading from HEAD (rather than disk) is what makes the script
  * idempotent: re-running it without committing the previous bump
@@ -22,9 +23,11 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'pathe';
 import { assertCanonicalBase, computeNextMinor } from './determine-version-utils.ts';
+import { releaseNotesPath, releaseNotesTemplate } from './release-notes-utils.ts';
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -72,3 +75,13 @@ execFileSync('pnpm', ['contracts:emit'], {
   cwd: rootDir,
   stdio: 'inherit',
 });
+
+const notesFile = join(rootDir, releaseNotesPath(nextVersion));
+if (!existsSync(notesFile)) {
+  mkdirSync(dirname(notesFile), { recursive: true });
+  writeFileSync(notesFile, releaseNotesTemplate());
+}
+console.log('');
+console.log(
+  `Write the breaking changes in ${releaseNotesPath(nextVersion)}; CI refuses the placeholder.`,
+);

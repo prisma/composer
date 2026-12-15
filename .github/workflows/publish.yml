@@ -157,27 +157,13 @@ jobs:
           fi
 
       # Emit a GitHub Release for releases: a release-bump push, or a manual
-      # run under `next`. Notes are auto-generated from the commits/PRs since
-      # the previous tag. `--latest=false`: GitHub marks it its latest release
-      # when promote.yml moves npm `latest`.
-      # Idempotent on rerun: edit an existing Release rather than re-create it.
+      # run under `next`. Idempotent on rerun.
       - name: Create GitHub Release
         if: ${{ steps.version.outputs.release == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry-run != 'true') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release edit "v$VERSION" \
-              --target "$GITHUB_SHA" \
-              --title "v$VERSION"
-          else
-            gh release create "v$VERSION" \
-              --target "$GITHUB_SHA" \
-              --title "v$VERSION" \
-              --latest=false \
-              --generate-notes
-          fi
+        run: node scripts/create-github-release.ts
 
       # Tell prisma-cli a release shipped so its update-product-versions
       # workflow can open the repin PR now instead of at its daily run
