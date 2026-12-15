@@ -10,7 +10,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,6 +19,7 @@ const workDir = join(repoRoot, 'wip/compare-prisma-provider');
 
 /**
  * Sorts every file under `ours` by how it relates to the same path under `upstream`.
+ * Leaves out `__tests__`, because the published package has no tests.
  * @param {string} ours
  * @param {string} upstream
  */
@@ -27,6 +28,7 @@ export function compareSources(ours, upstream) {
   const files = readdirSync(ours, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => relative(ours, join(entry.parentPath, entry.name)))
+    .filter((file) => !file.split(sep).includes('__tests__'))
     .sort();
   for (const file of files) {
     const theirs = join(upstream, file);
@@ -63,6 +65,9 @@ function main() {
   for (const file of changed) console.log(`  ${file}`);
   console.log(`\nOnly in our copy (${onlyOurs.length}):`);
   for (const file of onlyOurs) console.log(`  ${file}`);
+  console.log(
+    '\nTests are not compared: the published package has none. src/__tests__/upstream was copied from packages/integration-tests/test/Prisma in the Alchemy repository.',
+  );
 
   for (const file of changed) {
     console.log();

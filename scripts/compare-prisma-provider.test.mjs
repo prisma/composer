@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { compareSources } from './compare-prisma-provider.mjs';
 
 describe('compareSources', () => {
   let root;
   const write = (tree, file, content) => {
-    mkdirSync(join(root, tree, 'internal'), { recursive: true });
+    mkdirSync(dirname(join(root, tree, file)), { recursive: true });
     writeFileSync(join(root, tree, file), content);
   };
 
@@ -19,11 +19,12 @@ describe('compareSources', () => {
     write('ours', 'internal/Refs.ts', 'ours');
     write('upstream', 'internal/Refs.ts', 'theirs');
     write('ours', 'New.ts', 'ours');
+    write('ours', '__tests__/New.test.ts', 'ours');
     write('upstream', 'Compute.ts', 'not copied');
   });
   after(() => rmSync(root, { recursive: true, force: true }));
 
-  it('sorts our files and leaves out the upstream files we did not copy', () => {
+  it('sorts our files, without our tests or the upstream files we did not copy', () => {
     assert.deepEqual(compareSources(join(root, 'ours'), join(root, 'upstream')), {
       identical: ['App.ts'],
       changed: ['internal/Refs.ts'],
