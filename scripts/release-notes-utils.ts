@@ -1,21 +1,33 @@
-export const RELEASE_NOTES_PLACEHOLDER = '<!-- release-notes: replace this line -->';
+export const RELEASE_NOTES_PLACEHOLDER = '<!-- release-notes:';
 
 export function releaseNotesPath(version: string): string {
   return `docs/releases/v${version}.md`;
 }
 
-export function releaseNotesTemplate(version: string): string {
+export function releaseNotesTemplate(): string {
   return [
-    `# v${version}`,
-    '',
     '## Breaking changes',
     '',
-    RELEASE_NOTES_PLACEHOLDER,
-    'List each breaking change since the previous release and what a user does about it,',
-    'including whether deployed environments must be destroyed and deployed again.',
-    'Write "None." if there are none.',
+    `${RELEASE_NOTES_PLACEHOLDER} replace this comment with each breaking change since the previous release`,
+    'and what a user does about it, including whether deployed environments must be destroyed and',
+    'deployed again. Write "None." if there are none. -->',
     '',
   ].join('\n');
+}
+
+export function versionOf(packageJson: string): string {
+  const parsed: { version?: unknown } = JSON.parse(packageJson);
+  if (typeof parsed.version !== 'string' || parsed.version.length === 0) {
+    throw new Error('package.json has no version');
+  }
+  return parsed.version;
+}
+
+function hasText(notes: string): boolean {
+  return notes
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .split('\n')
+    .some((line) => line.trim() !== '' && !line.trimStart().startsWith('#'));
 }
 
 export interface ReleaseNotesInput {
@@ -37,7 +49,42 @@ export function releaseNotesProblems({
     ];
   }
   if (notes.includes(RELEASE_NOTES_PLACEHOLDER)) {
-    return [`${path} still holds the placeholder. List the breaking changes, or write "None.".`];
+    return [
+      `${path} still holds the placeholder comment. List the breaking changes, or write "None.".`,
+    ];
+  }
+  if (!hasText(notes)) {
+    return [`${path} has no text under its headings. List the breaking changes, or write "None.".`];
   }
   return [];
+}
+
+export interface GithubReleaseInput {
+  readonly version: string;
+  readonly sha: string;
+  readonly releaseExists: boolean;
+  readonly notesFile: string | undefined;
+}
+
+export function githubReleaseArgs({
+  version,
+  sha,
+  releaseExists,
+  notesFile,
+}: GithubReleaseInput): string[] {
+  const tag = `v${version}`;
+  if (releaseExists) return ['release', 'edit', tag, '--target', sha, '--title', tag];
+  const notes = notesFile === undefined ? [] : ['--notes-file', notesFile];
+  return [
+    'release',
+    'create',
+    tag,
+    '--target',
+    sha,
+    '--title',
+    tag,
+    '--latest=false',
+    ...notes,
+    '--generate-notes',
+  ];
 }

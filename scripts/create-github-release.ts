@@ -9,43 +9,34 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'pathe';
-import { releaseNotesPath } from './release-notes-utils.ts';
+import { githubReleaseArgs, releaseNotesPath } from './release-notes-utils.ts';
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const version = process.env['VERSION'];
 const sha = process.env['GITHUB_SHA'];
 if (!version || !sha) throw new Error('VERSION and GITHUB_SHA must be set');
 
-const tag = `v${version}`;
-const gh = (args: string[]) => execFileSync('gh', args, { cwd: rootDir, stdio: 'inherit' });
-
-let exists = true;
+let releaseExists = true;
 try {
-  execFileSync('gh', ['release', 'view', tag], { cwd: rootDir, stdio: 'ignore' });
+  execFileSync('gh', ['release', 'view', `v${version}`], { cwd: rootDir, stdio: 'ignore' });
 } catch {
-  exists = false;
+  releaseExists = false;
 }
 
-if (exists) {
-  gh(['release', 'edit', tag, '--target', sha, '--title', tag]);
-} else {
-  const notesFile = join(rootDir, releaseNotesPath(version));
-  const notes = existsSync(notesFile) ? ['--notes', readFileSync(notesFile, 'utf-8')] : [];
-  if (notes.length === 0)
-    console.warn(`No ${releaseNotesPath(version)}: the release gets generated notes only.`);
-  gh([
-    'release',
-    'create',
-    tag,
-    '--target',
-    sha,
-    '--title',
-    tag,
-    '--latest=false',
-    ...notes,
-    '--generate-notes',
-  ]);
+const notesFile = join(rootDir, releaseNotesPath(version));
+const hasNotes = existsSync(notesFile);
+if (!releaseExists && !hasNotes) {
+  console.warn(`No ${releaseNotesPath(version)}: the release gets generated notes only.`);
 }
+
+execFileSync(
+  'gh',
+  githubReleaseArgs({ version, sha, releaseExists, notesFile: hasNotes ? notesFile : undefined }),
+  {
+    cwd: rootDir,
+    stdio: 'inherit',
+  },
+);

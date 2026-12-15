@@ -23,7 +23,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'pathe';
 import { assertCanonicalBase, computeNextMinor } from './determine-version-utils.ts';
@@ -78,7 +78,8 @@ execFileSync('pnpm', ['contracts:emit'], {
 
 const notesFile = join(rootDir, releaseNotesPath(nextVersion));
 if (!existsSync(notesFile)) {
-  writeFileSync(notesFile, releaseNotesTemplate(nextVersion));
+  mkdirSync(dirname(notesFile), { recursive: true });
+  writeFileSync(notesFile, releaseNotesTemplate());
 }
 console.log('');
 console.log(

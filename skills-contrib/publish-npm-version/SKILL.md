@@ -77,6 +77,7 @@ undisturbed.
   (versioning.md § pre-1.0). This skill only advances the latest minor.
 - **The publish itself.** That is the `Publish to npm` workflow, triggered by the
   merge — never run `pnpm publish` by hand for a normal release.
-- **Edit the GitHub Release.** The workflow builds it from
-  `docs/releases/v<version>.md` and GitHub's generated list; fix the file, not
-  the Release.
+- **Change notes after the release is published.** The workflow reads the
+  notes file only when it first creates the GitHub Release. To correct
+  published notes, edit the Release on GitHub and fix the file in a pull
+  request, so the two agree.

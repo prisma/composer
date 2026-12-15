@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'pathe';
-import { releaseNotesPath, releaseNotesProblems } from './release-notes-utils.ts';
+import { releaseNotesPath, releaseNotesProblems, versionOf } from './release-notes-utils.ts';
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const baseRef = process.env['GITHUB_BASE_REF'] || process.argv[2];
@@ -19,12 +19,6 @@ const baseRef = process.env['GITHUB_BASE_REF'] || process.argv[2];
 if (!baseRef) {
   console.log('Not a pull request and no base branch given: nothing to check.');
   process.exit(0);
-}
-
-function versionOf(packageJson: string): string {
-  const parsed: { version?: unknown } = JSON.parse(packageJson);
-  if (typeof parsed.version !== 'string') throw new Error('package.json has no version');
-  return parsed.version;
 }
 
 execFileSync('git', ['fetch', '--quiet', '--depth=1', 'origin', baseRef], {
