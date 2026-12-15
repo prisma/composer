@@ -17,7 +17,7 @@ import * as Predicate from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
 import { appScopeOf } from './app-name.ts';
 import { type AppScope, ensureBucketInstance, recordedInstanceId } from './emulator-instances.ts';
-import { DEV_TIMESTAMP, projectIdOfInput } from './upstream-attributes.ts';
+import { DEV_TIMESTAMP, projectIdOfInput } from './local-attributes.ts';
 
 /** Reads a bucket id from the provider's `bucket` input: a plain string or a resolved `Prisma.Bucket` attributes record. */
 function bucketIdOfInput(value: unknown): string {

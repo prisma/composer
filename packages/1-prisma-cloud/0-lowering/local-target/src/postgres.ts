@@ -20,8 +20,8 @@ import * as Predicate from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
 import { appScopeOf } from './app-name.ts';
 import { ensureDatabaseInstance, recordedInstanceId } from './emulator-instances.ts';
+import { DEV_TIMESTAMP, projectIdOfInput } from './local-attributes.ts';
 import { resolvePrismaDevModulePath } from './prisma-dev-module.ts';
-import { DEV_TIMESTAMP, projectIdOfInput } from './upstream-attributes.ts';
 
 /** Reads a database id from the provider's `database` input: a plain string or a resolved `Prisma.Database` attributes record. */
 function databaseIdOfInput(value: unknown): string | undefined {

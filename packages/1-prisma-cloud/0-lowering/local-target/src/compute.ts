@@ -38,7 +38,7 @@ import {
   liveServiceInstance,
   withServiceAddresses,
 } from './emulator-instances.ts';
-import { DEV_TIMESTAMP, projectIdOfInput } from './upstream-attributes.ts';
+import { DEV_TIMESTAMP, projectIdOfInput } from './local-attributes.ts';
 
 /** Reads an app id from the provider's `app` input: a plain string or a resolved `Prisma.App` attributes record. */
 function appIdOfInput(value: unknown): string {
