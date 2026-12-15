@@ -11,7 +11,6 @@ import type { CliStructuredError } from '@internal/foundation/errors';
 import { notOk, ok, type Result } from '@internal/foundation/result';
 import type { ComposerConfigSource } from '../composer-config.ts';
 import type { DeploymentSummary } from '../deployment-summary.ts';
-import { type Diagnostic, toDiagnostic } from '../diagnostic.ts';
 import { redactError, SecretRedaction } from '../redaction.ts';
 import { RUN_REPORT_FILE_ENV, recordRunReport, resolveRunReportPath } from '../run-report.ts';
 import { executorLoadFailure, type OperationDeps } from './shared.ts';
@@ -23,9 +22,12 @@ export type DeployStep = StackStep | { readonly name: 'preflight' };
 export type DeployEvent =
   | StepEvent<DeployStep>
   /** Right after the preflight step, when it found platform variables with no value that no service needs. */
-  | { readonly kind: 'preflight-findings'; readonly findings: PreflightFindings }
-  /** A deploy that failed could not write its run report either. The deploy's own failure is the result; this is `DEPLOY.REPORT_UNWRITABLE`. */
-  | { readonly kind: 'report-unwritable'; readonly failure: Diagnostic };
+  | { readonly kind: 'preflight-findings'; readonly findings: PreflightFindings };
+
+/** A failed deploy. `accompanying` holds other failures of the same call: `DEPLOY.REPORT_UNWRITABLE` when its run report could not be written either. */
+export type DeployFailure = CliStructuredError & {
+  readonly accompanying?: readonly CliStructuredError[];
+};
 
 /** The environment `deploy` targets when none is named. */
 export const DEFAULT_DEPLOY_ENVIRONMENT = 'production';
@@ -71,9 +73,7 @@ export interface DeploySuccess {
   readonly durationMs: number;
 }
 
-export async function deploy(
-  input: DeployInput,
-): Promise<Result<DeploySuccess, CliStructuredError>> {
+export async function deploy(input: DeployInput): Promise<Result<DeploySuccess, DeployFailure>> {
   return deployWithDeps(input, {});
 }
 
@@ -83,7 +83,7 @@ export async function deploy(
 export async function deployWithDeps(
   input: DeployInput,
   deps: OperationDeps,
-): Promise<Result<DeploySuccess, CliStructuredError>> {
+): Promise<Result<DeploySuccess, DeployFailure>> {
   const startedAt = performance.now();
   const cwd = input.cwd ?? process.cwd();
   let executor: typeof import('./execute-deploy-destroy.ts');
@@ -92,34 +92,33 @@ export async function deployWithDeps(
   } catch (error) {
     const failure = executorLoadFailure('deploy', error);
     const redaction = deps.redaction ?? new SecretRedaction(process.env);
-    reportFailureBeforeThePipeline(input, cwd, redactError(failure, redaction), (text) =>
-      redaction.redact(text),
+    const unwritable = reportFailureBeforeThePipeline(
+      input,
+      cwd,
+      redactError(failure, redaction),
+      (text) => redaction.redact(text),
     );
-    return notOk(failure);
+    return notOk(
+      unwritable === undefined ? failure : Object.assign(failure, { accompanying: [unwritable] }),
+    );
   }
   const result = await executor.executeDeploy(input, deps, cwd);
   if (!result.ok) return result;
   return ok({ ...result.value, durationMs: Math.round(performance.now() - startedAt) });
 }
 
-/** The executor never ran, so the run report it would have written is written here. */
+/** The executor never ran, so the run report it would have written is written here. Returns why it could not be. */
 function reportFailureBeforeThePipeline(
   input: DeployInput,
   cwd: string,
   failure: CliStructuredError,
   redact: (text: string) => string,
-): void {
+): CliStructuredError | undefined {
   const reportPath = resolveRunReportPath(input.reportPath, process.env[RUN_REPORT_FILE_ENV], cwd);
-  if (reportPath === undefined) return;
-  const unwritable = recordRunReport(
+  if (reportPath === undefined) return undefined;
+  return recordRunReport(
     reportPath,
     { summary: undefined, environment: input.environment ?? DEFAULT_DEPLOY_ENVIRONMENT, failure },
     redact,
   );
-  if (unwritable === undefined) return;
-  try {
-    input.onEvent?.({ kind: 'report-unwritable', failure: toDiagnostic(unwritable) });
-  } catch {
-    // An onEvent that throws cannot fail the deploy.
-  }
 }

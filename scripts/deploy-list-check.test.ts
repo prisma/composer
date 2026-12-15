@@ -117,6 +117,13 @@ describe('parseListed', () => {
     assert.deepEqual(parseListed({ ok: true, result: { nodes: listed } }), listed);
   });
 
+  it("reads the nodes from a stream's result event", () => {
+    assert.deepEqual(
+      parseListed({ kind: 'result', envelope: { ok: true, result: { nodes: listed } } }),
+      listed,
+    );
+  });
+
   it('rejects an envelope with no list of nodes', () => {
     assert.throws(() => parseListed({ ok: false, error: {} }), /printed no list of nodes/);
     assert.throws(() => parseListed({ ok: true, result: { nodes: [{ address: 1 }] } }));

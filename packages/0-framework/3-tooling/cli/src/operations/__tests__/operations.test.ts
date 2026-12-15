@@ -1067,7 +1067,6 @@ function stepLine(event: DeployEvent | DestroyEvent): string {
   if (event.kind === 'preflight-findings') {
     return `findings ${event.findings.unset.map((variable) => variable.name).join(', ')}`;
   }
-  if (event.kind === 'report-unwritable') return `report unwritable ${event.failure.code}`;
   const name =
     event.step.name === 'assemble-service'
       ? `assemble-service:${event.step.address}`
@@ -1661,9 +1660,9 @@ describe('deploy() step events', () => {
     expect(events.map(stepLine).slice(-2)).toEqual(['started record', 'finished record failed']);
   });
 
-  test('a deploy that failed keeps its own failure, and says in an event that its report could not be written either', async () => {
+  test('a deploy that failed keeps its own failure, with the report it could not write as an accompanying failure', async () => {
     const app = makeAppDir('hello-steps-report-failed');
-    const events: DeployEvent[] = [];
+    const reportPath = path.join(app.dir, 'package.json', 'report.json');
 
     const result = await silently(() =>
       deployWithDeps(
@@ -1672,8 +1671,7 @@ describe('deploy() step events', () => {
           entry: app.entryPath,
           environment: 'ci-7',
           cwd: app.dir,
-          reportPath: path.join(app.dir, 'package.json', 'report.json'),
-          onEvent: (event) => events.push(event),
+          reportPath,
         },
         { runAssembler: fakeAssembler, appConvergeEntry: appConvergeEntry(async () => FAILED) },
       ),
@@ -1681,13 +1679,9 @@ describe('deploy() step events', () => {
 
     if (result.ok) throw new Error('expected the deploy to fail');
     expect(result.failure.code).toBe('DEPLOY.ENGINE_FAILED');
-    expect(events).toContainEqual({
-      kind: 'report-unwritable',
-      failure: expect.objectContaining({
-        code: 'DEPLOY.REPORT_UNWRITABLE',
-        meta: { path: path.join(app.dir, 'package.json', 'report.json') },
-      }),
-    });
+    expect(result.failure.accompanying?.map(({ code, meta }) => ({ code, meta }))).toEqual([
+      { code: 'DEPLOY.REPORT_UNWRITABLE', meta: { path: reportPath } },
+    ]);
   });
 
   test('a deploy that throws a defect still writes its run report, then throws', async () => {

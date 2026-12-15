@@ -28,7 +28,6 @@ import {
   reportedReasons,
   toDeploymentSummary,
 } from '../deployment-summary.ts';
-import { toDiagnostic } from '../diagnostic.ts';
 import { failureMessageWithin, failureReasonsIn, failureReasonsText } from '../failure-reasons.ts';
 import { type PipelineDeps, type PipelineResult, runPipeline } from '../pipeline.ts';
 import {
@@ -45,6 +44,7 @@ import { validateEnvironmentName } from '../validate-environment.ts';
 import {
   DEFAULT_DEPLOY_ENVIRONMENT,
   type DeployEvent,
+  type DeployFailure,
   type DeployInput,
   type DeployStep,
   type DeploySuccess,
@@ -65,10 +65,7 @@ import {
   stepTracker,
 } from './steps.ts';
 
-type DeployOtherEvent = Extract<
-  DeployEvent,
-  { readonly kind: 'preflight-findings' | 'report-unwritable' }
->;
+type DeployOtherEvent = Extract<DeployEvent, { readonly kind: 'preflight-findings' }>;
 
 const ALCHEMY_STATE_DIR = '.alchemy';
 
@@ -127,7 +124,7 @@ export async function executeDeploy(
   input: DeployInput,
   deps: OperationDeps,
   cwd: string,
-): Promise<Result<Omit<DeploySuccess, 'durationMs'>, CliStructuredError>> {
+): Promise<Result<Omit<DeploySuccess, 'durationMs'>, DeployFailure>> {
   const outcome = await runStackPipeline(
     { action: 'deploy', steps: stackSteps(input.onEvent) },
     {
@@ -332,7 +329,7 @@ async function runStackPipeline(
     // only chance to record that it ended at all.
     const failure = new CliStructuredError('DEPLOY.UNEXPECTED', thrown.message);
     await finishReporters(reporters, { ok: false, cancelled: false, failure }, opts.redaction);
-    if (recordReport(run, opts, undefined, failure) === undefined) steps.finish({ name: 'record' });
+    if (recordReport(opts, undefined, failure) === undefined) steps.finish({ name: 'record' });
     else steps.fail({ name: 'record' });
     throw thrown;
   }
@@ -351,7 +348,6 @@ async function runStackPipeline(
     opts.redaction,
   );
   const unwritable = recordReport(
-    run,
     opts,
     outcome.ok ? outcome.value : undefined,
     outcome.ok ? undefined : outcome.failure,
@@ -361,29 +357,23 @@ async function runStackPipeline(
     return outcome;
   }
   steps.fail({ name: 'record' });
-  return outcome.ok ? notOk(unwritable) : outcome;
+  return notOk(
+    outcome.ok ? unwritable : Object.assign(outcome.failure, { accompanying: [unwritable] }),
+  );
 }
 
-/**
- * Writes the run report when one was asked for. A deploy that failed keeps its own failure, and
- * one whose report could not be written either says so in a `report-unwritable` event.
- */
+/** Writes the run report when one was asked for, and returns why it could not be written. */
 function recordReport(
-  run: ActionSteps,
   opts: StackPipelineOptions,
   summary: DeploymentSummary | undefined,
   failure: CliStructuredError | undefined,
 ): CliStructuredError | undefined {
   if (opts.reportPath === undefined) return undefined;
-  const unwritable = recordRunReport(
+  return recordRunReport(
     opts.reportPath,
     { summary, environment: opts.environment, failure },
     (text) => opts.redaction.redact(text),
   );
-  if (unwritable !== undefined && failure !== undefined && run.action === 'deploy') {
-    run.steps.emit({ kind: 'report-unwritable', failure: toDiagnostic(unwritable) });
-  }
-  return unwritable;
 }
 
 /** The pipeline both actions share: validate, load, assemble, resolve

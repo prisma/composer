@@ -1,43 +1,36 @@
 #!/usr/bin/env node
-// Every place that names `@prisma/cli-engine` names a released, exact version: the three package
-// manifests, the root's dependencies and pnpm override, and the lockfile. A preview build (a
-// pkg.pr.new URL) is how Composer is developed against an unreleased engine, and this check keeps
-// such a branch from merging: check-cli-engine-pin.mjs only compares the package manifests and the
-// resolved copies, so a preview left in the root would install one consistent copy and pass it.
-//
-// Usage: node scripts/check-cli-engine-released.mjs
-
+// Fails while any manifest, the root override or the lockfile names `@prisma/cli-engine` by anything but a released X.Y.Z, such as a pkg.pr.new preview: check-cli-engine-pin.mjs compares package manifests and resolved copies only, so a preview left in the root passes it.
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ENGINE = '@prisma/cli-engine';
-const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const RELEASED_VERSION = /^\d+\.\d+\.\d+$/;
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-const manifest = (file) => JSON.parse(readFileSync(join(repoRoot, file), 'utf-8'));
-const root = manifest('package.json');
-const declarations = [
-  ['package.json pnpm.overrides', root.pnpm?.overrides?.[ENGINE]],
-  ['package.json devDependencies', root.devDependencies?.[ENGINE]],
-  ...[
-    'packages/0-framework/3-tooling/cli/package.json',
-    'packages/1-prisma-cloud/1-extensions/target/package.json',
-    'packages/9-public/composer-cli/package.json',
-  ].flatMap((file) => {
-    const pkg = manifest(file);
-    return ['dependencies', 'devDependencies', 'peerDependencies'].map((field) => [
-      `${file} ${field}`,
-      pkg[field]?.[ENGINE],
-    ]);
-  }),
-];
+const manifests = execFileSync('git', ['ls-files', '*package.json', ':!docs/design/**'], {
+  cwd: repoRoot,
+  encoding: 'utf-8',
+})
+  .split('\n')
+  .filter((file) => file.length > 0);
+
+const declarations = manifests.flatMap((file) => {
+  const pkg = JSON.parse(readFileSync(join(repoRoot, file), 'utf-8'));
+  return [
+    ['dependencies', pkg.dependencies],
+    ['devDependencies', pkg.devDependencies],
+    ['peerDependencies', pkg.peerDependencies],
+    ['pnpm.overrides', pkg.pnpm?.overrides],
+  ]
+    .filter(([, specs]) => specs?.[ENGINE] !== undefined)
+    .map(([field, specs]) => [`${file} ${field}`, specs[ENGINE]]);
+});
 
 const failures = declarations
-  .filter(([, spec]) => spec !== undefined && !EXACT_VERSION.test(spec))
-  .map(
-    ([where, spec]) => `${where} declares ${ENGINE} as "${spec}", not a released exact version.`,
-  );
+  .filter(([, spec]) => !RELEASED_VERSION.test(spec))
+  .map(([where, spec]) => `${where} declares ${ENGINE} as "${spec}", not a released X.Y.Z.`);
 if (readFileSync(join(repoRoot, 'pnpm-lock.yaml'), 'utf-8').includes(`pkg.pr.new/${ENGINE}`)) {
   failures.push(`pnpm-lock.yaml resolves ${ENGINE} from a pkg.pr.new preview build.`);
 }
@@ -48,4 +41,6 @@ if (failures.length > 0) {
   );
   process.exit(1);
 }
-process.stderr.write(`OK — every declaration of ${ENGINE} is a released exact version.\n`);
+process.stderr.write(
+  `OK — all ${declarations.length} declarations of ${ENGINE} are a released version.\n`,
+);

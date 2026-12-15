@@ -291,7 +291,7 @@ jobs:
         run: pnpm check:published-source-maps
 
   # Its own job, so a branch that develops against an engine preview build still runs every other
-  # check, while this one keeps it from merging until the engine is released and pinned.
+  # check, while this one stays red until the engine is released and pinned.
   cli-engine-released:
     name: cli-engine is a released version
     runs-on: ubuntu-latest

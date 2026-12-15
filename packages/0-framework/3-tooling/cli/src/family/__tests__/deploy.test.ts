@@ -507,20 +507,11 @@ describe('the run report', () => {
     const { cli } = composerCli({
       fixtures: {
         deploy: notOk(
-          new CliStructuredError('DEPLOY.ENGINE_FAILED', 'Alchemy could not deploy the app.'),
+          Object.assign(
+            new CliStructuredError('DEPLOY.ENGINE_FAILED', 'Alchemy could not deploy the app.'),
+            { accompanying: [unwritable] },
+          ),
         ),
-        deployEvents: [
-          {
-            kind: 'report-unwritable',
-            failure: {
-              code: 'DEPLOY.REPORT_UNWRITABLE',
-              severity: 'error',
-              summary: unwritable.message,
-              nextActions: [],
-              meta: { path: '/ci/run.json' },
-            },
-          },
-        ],
       },
     });
     const result = await cli.run(

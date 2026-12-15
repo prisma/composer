@@ -54,11 +54,12 @@ const isListedNode = (value: unknown): value is ListedNode => {
   );
 };
 
-/** The nodes in the envelope `--json` prints. */
-export function parseListed(envelope: unknown): ListedNode[] {
+/** The nodes in what `--json` prints last: the envelope, or a stream's `result` event holding it. */
+export function parseListed(output: unknown): ListedNode[] {
+  const envelope = field(output, 'kind') === 'result' ? field(output, 'envelope') : output;
   const nodes = field(field(envelope, 'result'), 'nodes');
   if (!Array.isArray(nodes) || !nodes.every(isListedNode)) {
-    throw new Error(`deploy list --json printed no list of nodes: ${JSON.stringify(envelope)}`);
+    throw new Error(`deploy list --json printed no list of nodes: ${JSON.stringify(output)}`);
   }
   return nodes;
 }

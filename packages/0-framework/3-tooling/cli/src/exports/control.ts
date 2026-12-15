@@ -27,6 +27,7 @@ export type { DeployedNodeSummary, DeploymentSummary } from '../deployment-summa
 export type { Diagnostic } from '../diagnostic.ts';
 export type {
   DeployEvent,
+  DeployFailure,
   DeployInput,
   DeployStep,
   DeploySuccess,

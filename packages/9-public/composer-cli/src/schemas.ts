@@ -1,4 +1,5 @@
 /** The arktype types the published JSON Schemas are written from, at build only: nothing the family loads may import this module, so arktype stays out of `prisma`. */
+import { ENTITY_KINDS } from '@internal/lowering/deployed';
 import { type } from 'arktype';
 import { OUTPUT_SCHEMA_FILES, RUN_REPORT_SCHEMA_FILE } from './schema-files.ts';
 
@@ -21,7 +22,7 @@ const deployedNodeType = type({
   address: 'string',
   entities: entityType(
     'What the node became on the platform, as the deploy target names it. Known on Prisma Cloud.',
-    ['compute-service', 'postgres-database', 'bucket', 'public-url'],
+    Object.values(ENTITY_KINDS).filter((kind) => kind !== ENTITY_KINDS.project),
   ).array(),
 });
 
@@ -38,7 +39,7 @@ export const deployListResultType = type({
     kind: openSet('What the node is.', ['module', 'service', 'database', 'bucket']),
     entities: entityType(
       'What the node has on the platform now. Known on Prisma Cloud. The root has the Project.',
-      ['project', 'compute-service', 'postgres-database', 'bucket'],
+      Object.values(ENTITY_KINDS).filter((kind) => kind !== ENTITY_KINDS.publicUrl),
     ).array(),
   }).array(),
 });

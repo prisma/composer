@@ -7,7 +7,7 @@ import type { EngineEvent } from '@prisma/cli-engine';
 import { defineCommand, flag } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
 import type { DeployedNodeSummary } from '../../deployment-summary.ts';
-import type { Diagnostic } from '../../diagnostic.ts';
+import { type Diagnostic, toDiagnostic } from '../../diagnostic.ts';
 import {
   DEFAULT_DEPLOY_ENVIRONMENT,
   type DeployEvent,
@@ -75,7 +75,6 @@ function toEngineEvent(event: DeployEvent): EngineEvent | undefined {
   if (event.kind === 'message') {
     return { kind: 'message', severity: event.severity, text: event.text };
   }
-  if (event.kind === 'report-unwritable') return undefined;
   if (event.kind === 'preflight-findings') {
     const text = unsetPlatformVariablesText(event.findings.unset);
     return text === undefined
@@ -188,7 +187,6 @@ export const createDeployCommand = (operations: ComposerOperations) =>
       // credential's.
       const credential = await ctx.activeCredential();
       const redaction = new SecretRedaction(process.env);
-      const accompanying: Diagnostic[] = [];
       const result = await withConsoleOnStderr(
         (text) => redaction.redact(text),
         () =>
@@ -202,7 +200,6 @@ export const createDeployCommand = (operations: ComposerOperations) =>
               reportPath: args.flags.report,
               reportId: args.flags.buildId,
               onEvent: (event) => {
-                if (event.kind === 'report-unwritable') accompanying.push(event.failure);
                 const engineEvent = toEngineEvent(event);
                 if (engineEvent !== undefined) ctx.report(engineEvent);
               },
@@ -217,7 +214,10 @@ export const createDeployCommand = (operations: ComposerOperations) =>
             },
           ),
       );
-      if (!result.ok) return notOk(toEngineError(result.failure, accompanying));
+      if (!result.ok) {
+        const accompanying = result.failure.accompanying ?? [];
+        return notOk(toEngineError(result.failure, accompanying.map(toDiagnostic)));
+      }
 
       const { summary, durationMs } = result.value;
       const environment = args.flags.environment ?? DEFAULT_DEPLOY_ENVIRONMENT;
