@@ -413,7 +413,7 @@ describe('providers({ client }) and the generated operations', () => {
 });
 
 describe('providers({ client }) and transient failures', () => {
-  test('a Distilled operation is retried more than twice, as a deploy needs', async () => {
+  test('a Management API call that fails three times with 503 succeeds on the fourth attempt', async () => {
     let failuresLeft = 3;
     const { client, requests } = fakeEngineClient(() =>
       failuresLeft-- > 0
