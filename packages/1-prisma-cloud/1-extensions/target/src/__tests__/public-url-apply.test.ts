@@ -4,7 +4,7 @@ import { Load, module } from '@internal/core';
 import type { LowerContext } from '@internal/core/deploy';
 import { rawHttpContract } from '@internal/http';
 import * as Prisma from '@internal/prisma-provider';
-import { runScratch, scratchStack } from '@internal/prisma-provider/scratch-stack';
+import { runScratch, scratchStack } from '@internal/prisma-provider/testing';
 import * as Provider from 'alchemy/Provider';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';

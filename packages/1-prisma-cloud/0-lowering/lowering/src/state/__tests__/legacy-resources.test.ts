@@ -17,7 +17,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as Prisma from '@internal/prisma-provider';
-import { data, fakeManagementApi, page } from '@internal/prisma-provider/scratch-stack';
+import { data, fakeManagementApi, page } from '@internal/prisma-provider/testing';
 import type * as Provider from 'alchemy/Provider';
 import { ResourceContext } from 'alchemy/ResourceContext';
 import { Stack } from 'alchemy/Stack';

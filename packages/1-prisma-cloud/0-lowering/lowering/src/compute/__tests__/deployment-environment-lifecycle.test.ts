@@ -6,7 +6,7 @@ import {
   page,
   runScratch,
   scratchStack,
-} from '@internal/prisma-provider/scratch-stack';
+} from '@internal/prisma-provider/testing';
 import * as Output from 'alchemy/Output';
 import * as Provider from 'alchemy/Provider';
 import * as Deferred from 'effect/Deferred';

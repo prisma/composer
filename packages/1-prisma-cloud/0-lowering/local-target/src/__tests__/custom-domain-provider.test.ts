@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import type { ContainerInstance, LocalTargetProvidersInput } from '@internal/core/config';
 import * as Prisma from '@internal/prisma-provider';
-import { runScratch, scratchStack } from '@internal/prisma-provider/scratch-stack';
+import { runScratch, scratchStack } from '@internal/prisma-provider/testing';
 import * as State from 'alchemy/State';
 import * as Effect from 'effect/Effect';
 import { localTargetProviders } from '../providers.ts';
