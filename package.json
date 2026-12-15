@@ -22,6 +22,7 @@
     "check:cli-engine-released": "node scripts/check-cli-engine-released.mjs",
     "check:skill-packaging": "node scripts/check-skill-packaging.mjs",
     "check:orm-pins": "node scripts/check-orm-pins.mjs",
+    "check:orm-engine": "node scripts/check-orm-engine.mjs",
     "contracts:emit": "node scripts/emit-contracts.mjs",
     "check:contracts-emitted": "node scripts/emit-contracts.mjs --check",
     "check:family-static-graph": "node scripts/check-family-static-graph.mjs",
