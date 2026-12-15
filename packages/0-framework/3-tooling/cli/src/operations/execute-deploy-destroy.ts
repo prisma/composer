@@ -140,8 +140,11 @@ export async function executeDeploy(
       redaction: deps.redaction ?? new SecretRedaction(process.env),
     },
   );
-  if (!outcome.ok) return outcome;
-  return ok({ summary: outcome.value });
+  if (!outcome.result.ok) return outcome.result;
+  return ok({
+    summary: outcome.result.value,
+    ...(outcome.reportFailure === undefined ? {} : { reportFailure: outcome.reportFailure }),
+  });
 }
 
 export async function executeDestroy(
@@ -164,7 +167,7 @@ export async function executeDestroy(
       redaction: deps.redaction ?? new SecretRedaction(process.env),
     },
   );
-  if (!outcome.ok) return outcome;
+  if (!outcome.result.ok) return outcome.result;
   return okVoid();
 }
 
@@ -300,22 +303,21 @@ async function finishReporters(
  * Owns the reporting sessions around the pipeline: the inner run opens them
  * once it knows which extensions are configured, and this closes them on
  * every exit path — a returned failure, a success, or a thrown defect — as
- * the `record` step, which also writes the run report. A report that cannot
- * be written fails a deploy that converged.
+ * the `record` step, which also writes the run report.
  */
 function runStackPipeline(
   run: Extract<ActionSteps, { readonly action: 'deploy' }>,
   opts: StackPipelineOptions,
-): Promise<Result<DeploymentSummary, CliStructuredError>>;
+): Promise<PipelineEnd<DeploymentSummary>>;
 function runStackPipeline(
   run: Extract<ActionSteps, { readonly action: 'destroy' }>,
   opts: StackPipelineOptions,
-): Promise<Result<undefined, CliStructuredError>>;
+): Promise<PipelineEnd<undefined>>;
 // A deploy's value is its summary: convergeStack fails an apply that did not run the report hook.
 async function runStackPipeline(
   run: ActionSteps,
   opts: StackPipelineOptions,
-): Promise<Result<DeploymentSummary | undefined, CliStructuredError>> {
+): Promise<PipelineEnd<DeploymentSummary | undefined>> {
   const steps: SharedSteps = run.steps;
   const reporters: ExtensionReporter[] = [];
   let outcome: Result<DeploymentSummary | undefined, CliStructuredError>;
@@ -354,12 +356,17 @@ async function runStackPipeline(
   );
   if (unwritable === undefined) {
     steps.finish({ name: 'record' });
-    return outcome;
+    return { result: outcome };
   }
   steps.fail({ name: 'record' });
-  return notOk(
-    outcome.ok ? unwritable : Object.assign(outcome.failure, { accompanying: [unwritable] }),
-  );
+  if (outcome.ok) return { result: outcome, reportFailure: unwritable };
+  return { result: notOk(Object.assign(outcome.failure, { accompanying: [unwritable] })) };
+}
+
+/** How the pipeline ended, and why the run report could not be written when the run itself succeeded. */
+interface PipelineEnd<Value> {
+  readonly result: Result<Value, CliStructuredError>;
+  readonly reportFailure?: CliStructuredError;
 }
 
 /** Writes the run report when one was asked for, and returns why it could not be written. */

@@ -489,17 +489,37 @@ describe('the run report', () => {
     { meta: { path: '/ci/run.json' } },
   );
 
-  test('a deploy that converged but could not write its report exits 2 with DEPLOY.REPORT_UNWRITABLE', async () => {
-    const { cli } = composerCli({ fixtures: { deploy: notOk(unwritable) } });
+  test('a deploy that converged but could not write its report completes ok with its result, exit 4 and DEPLOY.REPORT_UNWRITABLE', async () => {
+    const { cli } = composerCli({
+      fixtures: {
+        deploy: ok({
+          summary: {
+            app: 'shop',
+            nodes: [{ address: 'shop.api', entities: [{ kind: 'compute-service', id: 'svc_1' }] }],
+            findings: { unset: [] },
+          },
+          durationMs: 850,
+          reportFailure: unwritable,
+        }),
+      },
+    });
     const result = await cli.run(
       ['deploy', '--entry', 'src/service.ts', '--report', '/ci/run.json', '--json'],
       AS_TTY,
     );
 
-    expect(result.exitCode).toBe(2);
+    expect(result.exitCode).toBe(4);
     expect(result.envelope).toMatchObject({
-      ok: false,
-      error: { code: 'DEPLOY.REPORT_UNWRITABLE', meta: { path: '/ci/run.json' } },
+      ok: true,
+      exitCode: 4,
+      result: { app: { name: 'shop' }, nodes: [{ address: 'shop.api' }], durationMs: 850 },
+      diagnostics: [
+        {
+          code: 'DEPLOY.REPORT_UNWRITABLE',
+          severity: 'error',
+          meta: { path: '/ci/run.json' },
+        },
+      ],
     });
   });
 

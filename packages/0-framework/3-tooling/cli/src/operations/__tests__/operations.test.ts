@@ -1629,7 +1629,7 @@ describe('deploy() step events', () => {
     ]);
   });
 
-  test('an unwritable run report fails the record step, and a deploy that converged with DEPLOY.REPORT_UNWRITABLE', async () => {
+  test('a deploy that converged but could not write its run report succeeds, with DEPLOY.REPORT_UNWRITABLE as its reportFailure', async () => {
     const app = makeAppDir('hello-steps-report');
     const events: DeployEvent[] = [];
     const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
@@ -1651,10 +1651,13 @@ describe('deploy() step events', () => {
       warnSpy.mockRestore();
     }
 
-    if (result.ok) throw new Error('expected the deploy to fail');
-    expect(result.failure.code).toBe('DEPLOY.REPORT_UNWRITABLE');
-    expect(result.failure.message).toContain(path.join(app.dir, 'package.json', 'report.json'));
-    expect(result.failure.why).toBe(
+    if (!result.ok) throw result.failure;
+    expect(result.value.summary.app).toBe('hello-steps-report');
+    expect(result.value.reportFailure?.code).toBe('DEPLOY.REPORT_UNWRITABLE');
+    expect(result.value.reportFailure?.message).toContain(
+      path.join(app.dir, 'package.json', 'report.json'),
+    );
+    expect(result.value.reportFailure?.why).toBe(
       'The deploy finished, but a tool waiting for the run report would not find it.',
     );
     expect(events.map(stepLine).slice(-2)).toEqual(['started record', 'finished record failed']);

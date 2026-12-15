@@ -103,6 +103,9 @@ function toEngineEvent(event: DeployEvent): EngineEvent | undefined {
   };
 }
 
+/** The exit status of a deploy that succeeded but could not write its run report. */
+const REPORT_UNWRITABLE_EXIT = 4;
+
 /** What `deploy` returns: the app, and what each of its nodes became on the platform. */
 export interface DeployResult {
   readonly app: { readonly name: string };
@@ -132,6 +135,8 @@ function unsetVariableDiagnostic(variable: UnsetPlatformVariable): Diagnostic {
 export const createDeployCommand = (operations: ComposerOperations) =>
   defineCommand({
     streams: true,
+    // A script must not read a deploy that is live as failed: retrying or rolling back would be wrong.
+    exitCodes: { [REPORT_UNWRITABLE_EXIT]: 'Deployed, but the run report could not be written' },
     help: {
       summary: "Deploy the application whose root node is the entry module's default export.",
       examples: [
@@ -219,7 +224,7 @@ export const createDeployCommand = (operations: ComposerOperations) =>
         return notOk(toEngineError(result.failure, accompanying.map(toDiagnostic)));
       }
 
-      const { summary, durationMs } = result.value;
+      const { summary, durationMs, reportFailure } = result.value;
       const environment = args.flags.environment ?? DEFAULT_DEPLOY_ENVIRONMENT;
       const deployed: DeployResult = {
         app: { name: summary.app },
@@ -236,7 +241,14 @@ export const createDeployCommand = (operations: ComposerOperations) =>
       }
       return ok(
         ctx.present(
-          { data: deployed, diagnostics: summary.findings.unset.map(unsetVariableDiagnostic) },
+          {
+            data: deployed,
+            exitCode: reportFailure === undefined ? 0 : REPORT_UNWRITABLE_EXIT,
+            diagnostics: [
+              ...summary.findings.unset.map(unsetVariableDiagnostic),
+              ...(reportFailure === undefined ? [] : [toDiagnostic(reportFailure)]),
+            ],
+          },
           {
             human: (ui) => [
               {

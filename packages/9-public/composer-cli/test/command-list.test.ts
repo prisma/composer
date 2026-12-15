@@ -17,6 +17,7 @@ interface ListedCommand {
   readonly maySpawn: boolean;
   readonly promisedEvents: readonly string[];
   readonly outputSchema?: string;
+  readonly exitCodes: readonly { readonly code: number; readonly meaning: string }[];
 }
 
 async function listedCommands(): Promise<readonly ListedCommand[]> {
@@ -41,15 +42,24 @@ const published = (path: keyof typeof OUTPUT_SCHEMA_FILES) =>
   publishedSchema(OUTPUT_SCHEMA_FILES[path]);
 
 describe('the command list', () => {
-  test('declares how each command prints, what it promises and where its result schema is', async () => {
+  test('declares how each command prints, what it promises, its exit codes and where its result schema is', async () => {
     const declared = (await listedCommands()).map(
-      ({ commandPath, streams, runsUntilStopped, maySpawn, promisedEvents, outputSchema }) => ({
+      ({
         commandPath,
         streams,
         runsUntilStopped,
         maySpawn,
         promisedEvents,
         outputSchema,
+        exitCodes,
+      }) => ({
+        commandPath,
+        streams,
+        runsUntilStopped,
+        maySpawn,
+        promisedEvents,
+        outputSchema,
+        exitCodes,
       }),
     );
 
@@ -61,6 +71,7 @@ describe('the command list', () => {
         maySpawn: false,
         promisedEvents: [],
         outputSchema: published('deploy'),
+        exitCodes: [{ code: 4, meaning: 'Deployed, but the run report could not be written' }],
       },
       {
         commandPath: 'deploy list',
@@ -69,6 +80,7 @@ describe('the command list', () => {
         maySpawn: false,
         promisedEvents: [],
         outputSchema: published('deploy list'),
+        exitCodes: [],
       },
       {
         commandPath: 'dev',
@@ -77,6 +89,7 @@ describe('the command list', () => {
         maySpawn: true,
         promisedEvents: ['endpoint'],
         outputSchema: published('dev'),
+        exitCodes: [],
       },
       {
         commandPath: 'dev stop',
@@ -85,6 +98,7 @@ describe('the command list', () => {
         maySpawn: false,
         promisedEvents: [],
         outputSchema: published('dev stop'),
+        exitCodes: [],
       },
       {
         commandPath: 'dev url',
@@ -93,6 +107,7 @@ describe('the command list', () => {
         maySpawn: false,
         promisedEvents: [],
         outputSchema: published('dev url'),
+        exitCodes: [],
       },
       {
         commandPath: 'emulator list',
@@ -101,6 +116,7 @@ describe('the command list', () => {
         maySpawn: false,
         promisedEvents: [],
         outputSchema: published('emulator list'),
+        exitCodes: [],
       },
     ]);
   });

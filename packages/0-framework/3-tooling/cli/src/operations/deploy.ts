@@ -49,8 +49,9 @@ export interface DeployInput {
    * Where to write the run report — the deploy's outcome as JSON, for a tool
    * that consumes a deploy rather than watches one. Relative paths resolve
    * against `cwd`. Absent falls back to `PRISMA_COMPOSER_REPORT_FILE`, and
-   * absent from both writes no report. A report that cannot be written fails a
-   * deploy that converged with `DEPLOY.REPORT_UNWRITABLE`.
+   * absent from both writes no report. A report that cannot be written is
+   * `DEPLOY.REPORT_UNWRITABLE`: the success's `reportFailure`, or beside a
+   * failure in its `accompanying`.
    */
   readonly reportPath?: string | undefined;
   /**
@@ -71,6 +72,8 @@ export interface DeploySuccess {
   readonly summary: DeploymentSummary;
   /** How long the whole deploy took, from the call to its result. */
   readonly durationMs: number;
+  /** `DEPLOY.REPORT_UNWRITABLE`, when the deploy succeeded but its run report could not be written. */
+  readonly reportFailure?: CliStructuredError;
 }
 
 export async function deploy(input: DeployInput): Promise<Result<DeploySuccess, DeployFailure>> {
