@@ -71,9 +71,10 @@ The platform's slice 7, owned by Søren from the platform's Console brief: the D
 | C1, P1, platform slices 0 to 7d | done | merged and in production |
 | platform slice 9 (alerts and runbook) | the platform session | planned |
 | U2: alchemy-run/distilled#1348 and #1508 | done | merged 2026-11-26 |
-| U2: alchemy-run/alchemy#3529 | the Alchemy session in `/Users/wmadden/Projects/alchemy-run/alchemy-3529`; a maintainer reviews and merges | ready for review since 2026-11-30; waits for a maintainer |
+| U2: alchemy-run/alchemy#3529 | a maintainer reviews and merges; Will asked Sam Goodwin to merge it on 2026-12-15 | ready for review since 2026-11-30. A courtesy since 2026-12-15: Composer no longer waits for it |
+| Composer owns its Prisma Cloud resources (prisma/composer#513, ADR-0071) | another session (gawain-12) | open since 2026-12-15 |
 | platform slice 8's API half (`prisma.build` as a RoutingUrl) | the platform session | can start any time; not scheduled |
-| P2 | the public-urls orchestrator | spec now; build once #3529 is in an Alchemy release |
+| P2 | the public-urls orchestrator | specified; builds once prisma/composer#513 merges, bringing `Prisma.RoutingUrl` into Composer's copy itself |
 | platform slice 10 (public docs) | the platform session | planned |
 | P3 | not assigned | platform slice 8's API half has shipped |
 | Mark the old custom domain routes deprecated in the platform's spec (the draft prisma/pdp-control-plane#6143) | Will says when it merges | the Alchemy providers no longer call those routes; see below |
@@ -83,6 +84,8 @@ The platform's slice 7, owned by Søren from the platform's Console brief: the D
 Will, 2026-11-24: "once the Alchemy providers have been migrated off the deprecated control plane routes, we need to merge https://github.com/prisma/pdp-control-plane/pull/6143 to deprecate those routes. But Distilled will omit routes marked deprecated _immediately_."
 
 Distilled's Prisma converter skips every operation the spec marks deprecated (`packages/prisma/scripts/convert.ts` on Distilled's `main`, checked 2026-11-24). So the next time Distilled's Prisma package is generated from a spec that has the marking, `getServiceDomains`, `createServiceDomain`, `getDomain`, `deleteDomain` and `createDomainRetry` disappear from it. In alchemy-run/alchemy#3529, `Prisma.CustomDomain` imports those five from Distilled, so from the day that pull request merges until `Prisma.CustomDomain` is deleted, the marking would break Alchemy's build at its next Distilled update. Therefore:
+
+Changed 2026-12-15: Composer now owns its copy of the Prisma Cloud resources (prisma/composer#513), so steps 1 and 3 no longer hold Composer back. Composer's own condition for step 4 is that P2 is released and that its copy of `Prisma.CustomDomain`, kept for P1 state, does not stop compiling when a later Distilled release drops the deprecated operations: when Composer next moves Distilled after #6143, that copy's delete must stop calling them (for example, it only drops the row from state). Steps 1 and 3 remain what Alchemy's own users need before the routes are removed; per Will's decision of 2026-11-20, callers on old client versions are not waited for.
 
 1. alchemy-run/distilled#1348 (merged 2026-11-26) and alchemy-run/distilled#1508 (merged 2026-11-26) are done. alchemy-run/alchemy#3529 merges, and Alchemy releases. A session in an Alchemy checkout brought #3529 in line with Alchemy's conventions (see the skill `upstream-alchemy-distilled`). It has been ready for review since 2026-11-30, at tip `689f5ada`. No pin commit is needed, because Alchemy's `main` already pins a Distilled commit that includes #1508. It waits on a maintainer to approve the fork's CI run and to review it.
 2. Composer lowers a named hostname to `Prisma.RoutingUrl` (P2) and releases.

@@ -2,7 +2,7 @@
 
 Repository: prisma/composer. Parent: [project spec](../../spec.md), [plan § P2](../../plan.md), design notes [7](../../design-notes.md), [8](../../design-notes.md), [12](../../design-notes.md) and [14](../../design-notes.md), ADR-0060, ADR-0057, ADR-0034. Upstream resource: `Prisma.RoutingUrl` from alchemy-run/alchemy#3529 ([U2 spec](../u2-routing-url-resource/spec.md)). Review of the first draft: [reviews/spec-review-1.md](reviews/spec-review-1.md).
 
-Starts building when an Alchemy release contains #3529. Until then the spec and plan are written and reviewed. Moving Composer to that release follows the `upgrade-alchemy-effect` skill; Composer pins `2.0.0-beta.87` today, and the release will carry every Alchemy and Effect change since.
+Starts building when prisma/composer#513 merges. That pull request moves the Prisma Cloud resources Composer uses out of Alchemy's package and into Composer (`packages/1-prisma-cloud/0-lowering/prisma-provider`, ADR-0071), copied from `2.0.0-beta.87`. It leaves out the new resource for custom domains. Will, 2026-12-15: Composer no longer waits for Alchemy's releases, and pull requests to Alchemy become a courtesy. So P2 brings `Prisma.RoutingUrl` into Composer's copy itself, from alchemy-run/alchemy#3529, and does not wait for that pull request or an Alchemy release.
 
 ## At a glance
 
@@ -58,7 +58,8 @@ In:
 - `descriptors/public-url.ts` lowering and entity mapping; RoutingUrl provider registration beside CustomDomain's, live and local.
 - The check for the first P2 deploy, in the Prisma Cloud lowering's deploy run.
 - Printing a pending public URL's records, in a package that depends on the Prisma Cloud target; `deploy list`.
-- The Alchemy upgrade to the release carrying #3529, by the `upgrade-alchemy-effect` skill.
+- `Prisma.RoutingUrl` and what it needs, copied from #3529 (`689f5ada`) into Composer's copy of the provider, kept as close to that source as the copy's rules ask so it can still go back to Alchemy as a patch; and #3529's change to `CustomDomain`'s delete, which the move from P1 relies on. `Prisma.DomainOwnership` and `Prisma.Website`'s changes are not copied: Composer uses neither.
+- `@distilled.cloud/prisma` moved from `1.0.0-rc.20` to a release that has the RoutingUrl operations and the typed refusals of alchemy-run/distilled#1348 and #1508, with every other change that release brings checked against Composer's copy.
 - ADR-0060 and ADR-0034 amendments, the deploying guide, `building-an-app.md`, the core-concepts skill.
 - The project plan rows for P2, written as they will stand once merged.
 
