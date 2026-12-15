@@ -4,7 +4,7 @@ The Alchemy resources Composer uses to manage Prisma Cloud: Project, Database, C
 
 In Alchemy, a resource declares one thing, such as a database, and its provider creates, updates and deletes it.
 
-These are copied from Alchemy's package [`@alchemy.run/prisma`](https://www.npmjs.com/package/@alchemy.run/prisma), version 2.0.0-beta.87 (commit `33c10dd55f5559beee2ec96b155c3a6429e44a93`, `packages/prisma/src`). Composer deploys with this copy, so a bug fix or a new field goes here and ships with the next Composer release. [ADR-0071](../../../../docs/design/90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md) explains why.
+The resources here are copied from Alchemy's package [`@alchemy.run/prisma`](https://www.npmjs.com/package/@alchemy.run/prisma), version 2.0.0-beta.87 (commit `33c10dd55f5559beee2ec96b155c3a6429e44a93`, `packages/prisma/src`). Composer deploys with this copy, so a bug fix or a new field goes here and ships with the next Composer release. [ADR-0071](../../../../docs/design/90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md) explains why.
 
 ## Changing a resource
 

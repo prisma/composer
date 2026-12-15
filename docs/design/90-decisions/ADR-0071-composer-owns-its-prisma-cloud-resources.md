@@ -45,12 +45,12 @@ We take a change from Alchemy when it fixes a bug our copy also has, or when a n
 Composer's deploy state records three things about the resources of every deployed app, and the copy had to keep each of them:
 
 - **The type of each resource**, such as `Prisma.App`. Under another type, Composer would not recognise the resource.
-- **The names of its attributes**, for the same reason.
+- **The names of its attributes**, such as `appId`. A value stored under an old name would be lost.
 - **A fingerprint of the values that cause a deployment to be replaced.** If we computed it differently, every deployment would be replaced.
 
 A test fails if any of the three changes.
 
-A resource we add for something the Management API manages gets a `Prisma.` type too, whether or not Alchemy has one. If Alchemy later publishes the same type with a different shape, ours stays as it is, because our users' state holds our shape. Resources that only Composer knows about, such as a generated key, are `PrismaCloud.`, as they were before.
+A resource we add for something the Management API manages gets a `Prisma.` type too, whether or not Alchemy has one. If Alchemy later publishes the same type with a different shape, ours stays as it is, because our users' state holds our shape. Resources that only Composer knows about, such as a generated key, keep the types they already had, which start with `PrismaCloud.` or, for ORM migrations, `PrismaOrm.`.
 
 ## Consequences
 

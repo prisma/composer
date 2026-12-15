@@ -131,7 +131,7 @@ Do not pin an optional peer that nothing loads. npm would not have installed it,
 Today that is:
 
 - `@prisma/composer`: `effect`. It must stay an exact version; `check:npm-effect-resolution` fails on a range.
-- `@prisma/composer-prisma-cloud`: `@effect/platform-bun` and `@effect/platform-node`, which alchemy loads at runtime; `@effect/platform-node-shared`, which both depend on; and, for the same reason, `@distilled.cloud/prisma` and `@distilled.cloud/core`, which our copy of the resources imports.
+- `@prisma/composer-prisma-cloud`: `@effect/platform-bun` and `@effect/platform-node`, which alchemy loads at runtime; `@effect/platform-node-shared`, which both depend on; and `@distilled.cloud/prisma` and `@distilled.cloud/core`, which our copy of the resources imports. The two Distilled packages are pinned because they too declare which `effect` they accept.
 
 On an upgrade, check the list again: read `dependencies` and `peerDependenciesMeta` in `alchemy/package.json`, and search the built `dist/` of the public packages and the installed `lib/` of `alchemy` for imports of each `@effect/*` package.
 

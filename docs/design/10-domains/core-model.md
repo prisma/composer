@@ -783,14 +783,14 @@ nodes are edges only and never lower. Then for each service:
 5. `deploy(artifact)` — the first version snapshots an environment that is already
    complete.
 
-**How the order is enforced.** The steps above only describe resources to Alchemy; Alchemy creates and updates them. It starts on a resource as soon as everything that resource uses is ready, and works on unrelated resources at the same time, so the order in which core declares them has no effect. A step waits for another only if it uses something the other produces.
+**How the order is enforced.** The steps above describe resources to Alchemy, and Alchemy creates and updates them. It starts on a resource as soon as everything that resource uses is ready, and works on unrelated resources at the same time, so the order in which core declares them has no effect. A step waits for another only if it uses something the other produces.
 
 That gives most of the order for free: an environment variable that holds a service's URL cannot be written before the URL exists. A deployment also has to wait for two things it does not use directly, so the service's descriptor adds them to what it uses:
 
 - **The environment variables it starts with.** The platform copies them into a deployment when the deployment is created, so a variable written later would not reach it.
 - **The services, databases and buckets it depends on.** They must be live before it starts.
 
-Because a running deployment keeps its copy, a changed value reaches a service only through a new deployment. The deployment resource lists the values a service reads in its `triggers` prop, and Alchemy replaces the deployment when one of them changes ([ADR-0048](../90-decisions/ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md)). The [lowering graphs](../05-prisma-cloud/alchemy-lowering.md#the-lowering-graphs) show a full example.
+Because a running deployment keeps its copy, a changed value reaches a service only through a new deployment. The deployment resource's `triggers` prop lists the service's environment variables, and Alchemy replaces the deployment when one of them changes ([ADR-0048](../90-decisions/ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md)). The [lowering graphs](../05-prisma-cloud/alchemy-lowering.md#the-lowering-graphs) show a full example.
 
 **Deployment identity — address, bootstrap, and why.** A node's identity is its **address**: the path of provision ids starting at the root, assigned by Load from graph position. The root's address is the deployed app name, so every address starts with it (`shop`, `shop.catalog`, `shop.auth.api`). A provision id is the node's name unless `provision()` sets an `id`, and the path qualifies it, so registry modules with common internal names (`db`, `service`) cannot collide. Identity cannot travel through the environment: every App in a Project boots a byte-identical env (ConfigVariables are project+branch-scoped and snapshotted at version create — see the [PDP data model](../05-prisma-cloud/pdp-data-model.md)), so any "who am I" variable is one shared key, last write wins. The only per-service channel is the artifact itself. Hence the bootstrap: the artifact's entrypoint takes identity as a parameter, and deploy is the caller. The Compute artifact the pack assembles:
 

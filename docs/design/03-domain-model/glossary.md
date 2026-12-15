@@ -250,9 +250,9 @@ Every node in the topology either has a managed lifecycle or names a value the o
 
 ### Address and logical ID
 
-A node's **address** is its identity: the path of names from the root down to the node, such as `shop`, `shop.catalog` or `shop.auth.api`. The first name is always the name the whole application is deployed under. Changing a node's address, by renaming it or moving it into another module, makes it a different node: the next deploy deletes what the old one created, including a database's data.
+A node's **address** is its identity: the path of names from the root down to the node, such as `shop`, `shop.catalog` or `shop.auth.api`. The first name is always the name the whole application is deployed under. Changing a node's address, by renaming it or moving it into another module, makes it a different node: the next deploy deletes what the old one created, including a database's data. Deploying the application under a new name is different: it creates a new Project and leaves the old one in place.
 
-On Prisma Cloud, the address is stored as the **logical ID** (`logicalId`) of the Project, App, Database or Bucket that the node becomes. (The platform calls one service an App.) A node has the same logical ID on every branch, which is how the platform can match `shop.catalog` on a preview branch with `shop.catalog` in production.
+On Prisma Cloud, the address is stored as the **logical ID** (`logicalId`) of the Project, App, Database or Bucket that the node becomes. (An App is the platform's object for one service.) A node has the same logical ID on every branch, which is how the platform can match `shop.catalog` on a preview branch with `shop.catalog` in production.
 
 Two other identifiers can look like an address:
 
