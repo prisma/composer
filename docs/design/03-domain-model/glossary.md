@@ -390,7 +390,7 @@ Refined into **four import planes** — **authoring** (write the model),
 **control** (load/interrogate/mutate it at build time), **deploy** (convert it to
 Alchemy), **execution** (run it) — mapped to concrete package entries in
 [`core-model.md`](../10-domains/core-model.md#deploy-code-never-reaches-the-running-app).
-`@prisma/composer/control` is the entry for running deploy, destroy and dev from code
+`@prisma/composer/control` is the entry for running Composer's operations, such as deploy and dev, from code
 ([ADR-0043](../90-decisions/ADR-0043-the-control-subpath-is-the-programmatic-deploy-surface.md)).
 
 ### Entrypoint

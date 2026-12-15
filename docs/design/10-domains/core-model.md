@@ -22,17 +22,21 @@ import service from './service.ts';
 const { db } = service.load();
 ```
 
-The server is ordinary app code. Its author chooses the framework and the database client, and builds it with their own tools ([ADR-0005](../90-decisions/ADR-0005-users-build-the-framework-assembles.md)). A Next.js page uses the service in the same way. A template service is different: it is existing code that reads plain environment variables, and it uses none of the methods below ([ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md)).
+The server is ordinary app code. Its author chooses the framework and the database client, and builds it with their own tools ([ADR-0005](../90-decisions/ADR-0005-users-build-the-framework-assembles.md)). A Next.js page uses the service in the same way.
 
-Three methods on the service connect the description to the running code:
+These methods on the service connect the description to the running code:
 
-- **`run`** starts the process. The deployed artifact calls it. It reads the service's configuration from the platform's environment, checks it, and then starts the app's own entry file.
-- **`load`** returns the dependencies, and the app's code calls it. A dependency on another service is a ready-made client. A dependency on a database or a bucket is its typed connection details, from which the app can build a client of its own ([ADR-0015](../90-decisions/ADR-0015-dependencies-resolve-to-bindings-clients-are-app-side.md)).
-- **`input`** returns the rest of the service's configuration, validated by the schema the service declares ([ADR-0042](../90-decisions/ADR-0042-service-input-is-one-standard-schema.md)).
+- **`run`** starts the process. The deployed artifact calls it. It collects the service's configuration from the platform's environment and from the artifact, and then starts the app's own entry file.
+- **`load`** returns the dependencies, and the app's code calls it. A dependency on another service is a ready-made client. `rawPostgres()` and a bucket give typed connection details, from which the app builds a client of its own ([ADR-0015](../90-decisions/ADR-0015-dependencies-resolve-to-bindings-clients-are-app-side.md)). A Prisma ORM database gives both ([ADR-0040](../90-decisions/ADR-0040-the-orm-binding-carries-the-url-and-a-lazy-client.md)).
+- **`input`** returns the service's *input*: every other value the service declares that it needs, such as a region or an API key. The service declares it as one schema, and `input` validates the values against it ([ADR-0042](../90-decisions/ADR-0042-service-input-is-one-standard-schema.md)).
 
-`run` always goes first, because it is what starts the app's code. It writes the configuration it has read back into the process's environment, under names that don't depend on the service's place in the app. `load` and `input` read it from there. The environment is used because any worker or child process that the app's framework starts inherits it.
+An extension can add its own. A Prisma Cloud service also has `origin` and `port`, for its public URL and the port it listens on.
 
-`load` therefore fails in a process that `run` did not prepare. That includes a Next.js build that renders pages ahead of time, so a page that calls `load` has to opt out of that rendering.
+Before it starts the app's code, `run` writes the configuration back into the process's environment, under names that don't depend on the service's place in the app. The other methods read it from there. The environment is used because any worker or child process that the app's framework starts inherits it.
+
+A process started without `run` needs the same variables, or `load` and `input` fail. When `prisma dev` starts a dev server, it sets them itself. A Next.js build that renders pages ahead of time has nobody to set them, so a page that calls `load` has to opt out of that rendering.
+
+A *template service* is an exception to this section. It is existing code, added to an app without changes, and reads plain environment variables ([ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md)).
 
 ## An app loads into one graph, and loading checks it
 
@@ -40,19 +44,19 @@ An app is made of modules. A module's body creates services, databases and other
 
 `Load` runs the module bodies and produces one graph of the whole app. Each node in it has an address, which is its path from the app's name, such as `shop.auth.api` ([ADR-0057](../90-decisions/ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md)). Modules only group other nodes, so a deploy creates nothing for them ([module composition](module-composition.md)).
 
-Loading fails, with an error that names the problem, unless:
+Nodes are connected through *contracts*. A contract says what is offered, such as a Postgres database or a service with certain methods. Loading fails, with an error that names the problem, unless:
 
 - every dependency is connected to a node of the app,
-- that node offers the contract the dependency asks for, and
+- that node offers the contract the dependency asks for, if it asks for one, and
 - no two nodes depend on each other, directly or through others, because neither could then be deployed first.
 
-Core does not treat a database differently from a service here. Both offer a contract, and only the contract decides whether a connection is valid ([ADR-0013](../90-decisions/ADR-0013-resources-are-provisioned-by-modules-deps-are-declarations.md)).
+Core does not treat a database differently from a service here. Only the contract decides whether a connection is valid ([ADR-0013](../90-decisions/ADR-0013-resources-are-provisioned-by-modules-deps-are-declarations.md)).
 
-Configuration values are worked out after every module body has run, and from that moment no node can be added. So a value can configure a node, but it can never decide which nodes exist. An app has the same graph in every environment ([ADR-0062](../90-decisions/ADR-0062-environment-values-come-from-resolve-and-config-adapters.md)).
+A module can also give a node a value that differs between environments, such as a name computed from the environment's name. These values are worked out after every module body has run, and from that moment no node can be added. So a value can configure a node, but it can never decide which nodes exist. An app has the same graph in every environment ([ADR-0062](../90-decisions/ADR-0062-environment-values-come-from-resolve-and-config-adapters.md)).
 
 ## Core decides the order, and an extension does the work
 
-Each node names the extension it came from and its type within that extension. At deploy, core uses the two to look up the code that handles the node, in the list of extensions in `prisma.config.ts` ([ADR-0017](../90-decisions/ADR-0017-control-plane-loads-through-the-app-config.md)). The same lookup finds the code that assembles a service's build, so support for another web framework is an extension too, and needs no change to core.
+Each node names the extension it came from and its type within that extension. At deploy, core uses that extension and type to look up the code that handles the node, in the list of extensions in `prisma.config.ts` ([ADR-0017](../90-decisions/ADR-0017-control-plane-loads-through-the-app-config.md)). The same lookup finds the code that assembles a service's build, so support for another web framework is an extension too, and needs no change to core.
 
 Core calls the extension once for each resource, and for each service in these steps:
 
@@ -63,7 +67,9 @@ Core calls the extension once for each resource, and for each service in these s
 | package | Puts the built app and its configuration into an artifact the platform can run. |
 | deploy | Uploads the artifact and starts it. |
 
-Core provisions every service before it does anything else with the nodes, so that a service's configuration can refer to any other service. Then it takes the nodes in dependency order. It finishes a database, or a service that others call, before the services that use it, and passes on what each one produced, such as a URL. Core does not look inside what an extension returns: it hands it to that extension's next step, or to the nodes that depend on it ([ADR-0033](../90-decisions/ADR-0033-lowering-types-are-defined-by-their-readers.md)).
+A service that runs a dev server under `prisma dev` has no artifact, so for that one core calls a single step, `reserve`, in place of the last two ([ADR-0056](../90-decisions/ADR-0056-prisma-dev-runs-a-service-with-its-build-adapters-dev-server.md)).
+
+Core provisions every service first. A service's identity includes its URL, so after that any service can be given the URL of any other, even one that depends on it. Then core takes the nodes in dependency order. It finishes a database, or a service that others call, before the services that use it, and passes on what each one produced, such as a URL. Core does not look inside what an extension returns: it hands it to that extension's next step, or to the nodes that depend on it ([ADR-0033](../90-decisions/ADR-0033-lowering-types-are-defined-by-their-readers.md)).
 
 The extension never sequences these steps itself. An extension for another platform therefore gets the same order without having to rebuild it.
 
@@ -75,7 +81,7 @@ Core depends on Alchemy, although it must not depend on a platform. Alchemy is n
 
 A service needs its address to find its own configuration. On Prisma Cloud it cannot get that address from an environment variable, because every service in an environment receives the same variables. A variable that said "you are `shop.catalog`" would say so to all of them.
 
-The artifact is the one thing that belongs to a single service. So the deploy writes the address into it, next to the service's input document, which holds the values bound to its input ([ADR-0065](../90-decisions/ADR-0065-a-compute-services-input-document-travels-in-its-artifact.md)). A few lines of startup code, which the extension adds, read the address and pass it to `run`.
+The artifact is the one thing that belongs to a single service. So the deploy writes the address into it, next to the *input document*, which holds the values the app gave for the service's input ([ADR-0065](../90-decisions/ADR-0065-a-compute-services-input-document-travels-in-its-artifact.md)). A few lines of startup code, which the extension adds, read the address and pass it to `run`.
 
 The address is part of the name of each variable the service owns: `COMPOSER_SHOP_CATALOG_DB_URL` holds the URL of `shop.catalog`'s dependency `db`. The deploy that writes a variable and the `run` that reads it use the same code to build the name and encode the value, so they cannot disagree. Core itself never sees these names ([ADR-0019](../90-decisions/ADR-0019-the-target-owns-config-serialization.md)).
 
@@ -83,7 +89,7 @@ A service that moves to another place in the graph gets a new address. To the pl
 
 ## An artifact holds no secret
 
-An extension must not write a secret into an artifact, or a value that is only known once the deploy is under way. Prisma Cloud's input document holds the name of a secret's variable in place of the secret, and the service reads the variable when it starts. The code that builds the document refuses a secret's value.
+An artifact is uploaded and kept, so an extension must not write a secret into one. Nor may it write a value that is only known once the deploy is under way, because the artifact is built before then. Prisma Cloud's input document holds the name of a secret's variable in place of the secret, and the service reads the variable when it starts. The code that builds the document refuses a secret's value.
 
 An artifact must also be the same, byte for byte, when nothing about the service has changed. Alchemy compares artifacts to decide whether to redeploy, so an artifact that differed each time would redeploy the service on every deploy. Next.js does not meet this yet, because each build gets a new ID, so rebuilding an unchanged Next.js app redeploys it.
 
@@ -93,14 +99,14 @@ Every service's file is part of the code that runs in production. If it imported
 
 | Part | Entries | Who imports it |
 | --- | --- | --- |
-| Authoring and execution: describe an app, and run a service | `@prisma/composer`, `@prisma/composer-prisma-cloud`, `@prisma/composer/node`, and others like them | the app's own files |
-| Control: what an extension does at deploy | each extension's `/control` entry | `prisma.config.ts`, which app code never imports |
+| Authoring and execution: describe an app, and run its services | `@prisma/composer`, `@prisma/composer-prisma-cloud`, `@prisma/composer/node`, and others like them | the app's own files |
+| Control: an extension's part of a deploy | each extension's `/control` entry | `prisma.config.ts`, which app code never imports |
 | Deploy: turn the graph into Alchemy resources | `@prisma/composer/deploy` | Composer's commands, and the extensions' deploy code |
 
 Tests check the split:
 
 - Core depends on no platform's package.
-- The authoring entries contain no Alchemy or Effect code, and never import a `/control` entry.
+- The main authoring entries contain no Alchemy or Effect code and do not lead to a `/control` entry.
 - Core and the Prisma Cloud extension's authoring entry use no Bun or Node APIs, so an app can run on either. Only app code chooses a runtime, which the [runtime-agnostic principle](../01-principles/architectural-principles.md) requires.
 - Core never reads the environment. In the Prisma Cloud extension, only the files listed in its test may.
 
