@@ -1,6 +1,6 @@
 # Core model
 
-Composer's core turns the code that describes an app into a running deployment, without knowing which platform it deploys to. Everything specific to a platform lives in an extension, such as `@prisma/composer-prisma-cloud`. [Core and targets](../03-domain-model/core-and-targets.md) explains why the two are separate.
+Composer's core turns the code that describes an app into a running deployment, without knowing which platform it deploys to. Everything specific to a platform lives in an [extension](../03-domain-model/glossary.md#extension), such as `@prisma/composer-prisma-cloud`. [Core and targets](../03-domain-model/core-and-targets.md) explains why the two are separate. It calls an extension for a platform a *target pack*.
 
 This document explains how core and an extension work together: how an app is described, how core checks it, how a deploy runs, and how a deployed service finds its configuration. The types themselves are documented in the code, in [`packages/0-framework/1-core/core/src`](../../../packages/0-framework/1-core/core/src).
 
@@ -40,17 +40,17 @@ A *template service* is an exception to this section. It is existing code, added
 
 ## An app loads into one graph, and loading checks it
 
-An app is made of modules. A module's body creates services, databases and other resources, and connects each dependency to the node that provides it. Importing these files only builds descriptions. Nothing is created or connected to until an app is deployed or run.
+An app is made of modules. A module's body creates services, databases and other resources, and connects each dependency to the node that meets it. Importing these files only builds descriptions. Nothing is created or connected to until an app is deployed or run.
 
 `Load` runs the module bodies and produces one graph of the whole app. Each node in it has an address, which is its path from the app's name, such as `shop.auth.api` ([ADR-0057](../90-decisions/ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md)). Modules only group other nodes, so a deploy creates nothing for them ([module composition](module-composition.md)).
 
-Nodes are connected through *contracts*. A contract says what is offered, such as a Postgres database or a service with certain methods. Loading fails, with an error that names the problem, unless:
+A dependency is connected to an [interface](../03-domain-model/glossary.md#interface) that another node exposes, such as a Postgres database or a set of methods that a service offers. In code, an interface is a `Contract`. Loading fails, with an error that names the problem, unless:
 
-- every dependency is connected to a node of the app,
-- that node offers the contract the dependency asks for, if it asks for one, and
+- every dependency is connected to an interface of a node in the app,
+- that interface is the one the dependency asks for, if it asks for one, and
 - no two nodes depend on each other, directly or through others, because neither could then be deployed first.
 
-Core does not treat a database differently from a service here. Only the contract decides whether a connection is valid ([ADR-0013](../90-decisions/ADR-0013-resources-are-provisioned-by-modules-deps-are-declarations.md)).
+Core does not treat a database differently from a service here. Only the interface decides whether a connection is valid ([ADR-0013](../90-decisions/ADR-0013-resources-are-provisioned-by-modules-deps-are-declarations.md)).
 
 A module can also give a node a value that differs between environments, such as a name computed from the environment's name. These values are worked out after every module body has run, and from that moment no node can be added. So a value can configure a node, but it can never decide which nodes exist. An app has the same graph in every environment ([ADR-0062](../90-decisions/ADR-0062-environment-values-come-from-resolve-and-config-adapters.md)).
 
@@ -58,22 +58,24 @@ A module can also give a node a value that differs between environments, such as
 
 Each node names the extension it came from and its type within that extension. At deploy, core uses that extension and type to look up the code that handles the node, in the list of extensions in `prisma.config.ts` ([ADR-0017](../90-decisions/ADR-0017-control-plane-loads-through-the-app-config.md)). The same lookup finds the code that assembles a service's build, so support for another web framework is an extension too, and needs no change to core.
 
-Core calls the extension once for each resource, and for each service in these steps:
+The extension does not create anything on the platform itself. It describes *resources*, such as a database, to [Alchemy](../03-domain-model/layering.md), the engine that creates and updates them. Alchemy starts once core has been through the whole graph.
+
+Core calls the extension once for each database, bucket or other resource node. For each service, it calls the extension in these steps:
 
 | Step | What the extension does |
 | --- | --- |
-| provision | Creates the service's identity on the platform. No code runs yet. |
-| serialize | Turns the service's configuration into what the platform stores, such as environment variables. |
-| package | Puts the built app and its configuration into an artifact the platform can run. |
-| deploy | Uploads the artifact and starts it. |
+| provision | Describes the service's identity on the platform, which exists before any code runs. |
+| serialize | Describes how the platform stores the service's configuration, such as environment variables. |
+| package | Builds the artifact, a file that holds the built app and its configuration. This happens at once, on the machine that runs the deploy. |
+| deploy | Describes the running service: the artifact to upload and start. |
 
 A service that runs a dev server under `prisma dev` has no artifact, so for that one core calls a single step, `reserve`, in place of the last two ([ADR-0056](../90-decisions/ADR-0056-prisma-dev-runs-a-service-with-its-build-adapters-dev-server.md)).
 
-Core provisions every service first. A service's identity includes its URL, so after that any service can be given the URL of any other, even one that depends on it. Then core takes the nodes in dependency order. It finishes a database, or a service that others call, before the services that use it, and passes on what each one produced, such as a URL. Core does not look inside what an extension returns: it hands it to that extension's next step, or to the nodes that depend on it ([ADR-0033](../90-decisions/ADR-0033-lowering-types-are-defined-by-their-readers.md)).
+Core calls provision for every service first. A service's identity includes its URL, so after that any service can be given the URL of any other, even one that depends on it. Then core takes the nodes in dependency order. It handles a database, or a service that others call, before the services that use it, and passes on what each one offers, such as a URL. At that point the URL is a reference, which Alchemy replaces with the real one. Core does not look inside what one step passes to the next. It does read what a node offers to others: each dependency names the values it needs, and the deploy fails if one is missing ([ADR-0033](../90-decisions/ADR-0033-lowering-types-are-defined-by-their-readers.md)).
 
 The extension never sequences these steps itself. An extension for another platform therefore gets the same order without having to rebuild it.
 
-These steps describe resources to [Alchemy](../03-domain-model/layering.md), which then creates and updates them. Alchemy works on resources at the same time unless one uses a value from another, so the order of core's calls does not reach the platform by itself. A service must not start before its configuration is stored and its dependencies are live, and the extension has to make Alchemy wait for both. [How an app becomes Prisma Cloud resources](../05-prisma-cloud/alchemy-lowering.md#a-service-is-deployed-only-after-everything-it-reads-exists) shows how the Prisma Cloud extension does it.
+Alchemy works on resources at the same time unless one uses a value from another, so the order of core's calls does not reach the platform by itself. A service must not start before its configuration is stored and its dependencies are live, and the extension has to make Alchemy wait for both. [How an app becomes Prisma Cloud resources](../05-prisma-cloud/alchemy-lowering.md#a-service-is-deployed-only-after-everything-it-reads-exists) shows how the Prisma Cloud extension does it.
 
 Core depends on Alchemy, although it must not depend on a platform. Alchemy is not a platform: it is the engine that every extension needs. With it in core, an extension supplies only its resources and the steps above, not an engine of its own.
 
@@ -89,7 +91,7 @@ A service that moves to another place in the graph gets a new address. To the pl
 
 ## An artifact holds no secret
 
-An artifact is uploaded and kept, so an extension must not write a secret into one. Nor may it write a value that is only known once the deploy is under way, because the artifact is built before then. Prisma Cloud's input document holds the name of a secret's variable in place of the secret, and the service reads the variable when it starts. The code that builds the document refuses a secret's value.
+An artifact is uploaded and kept, so an extension must not write a secret into one. Nor may it write a value that Alchemy has yet to fill in, because the artifact is built before Alchemy starts. Prisma Cloud's input document holds the name of a secret's variable in place of the secret, and the service reads the variable when it starts. The code that builds the document refuses a secret's value.
 
 An artifact must also be the same, byte for byte, when nothing about the service has changed. Alchemy compares artifacts to decide whether to redeploy, so an artifact that differed each time would redeploy the service on every deploy. Next.js does not meet this yet, because each build gets a new ID, so rebuilding an unchanged Next.js app redeploys it.
 
@@ -102,6 +104,8 @@ Every service's file is part of the code that runs in production. If it imported
 | Authoring and execution: describe an app, and run its services | `@prisma/composer`, `@prisma/composer-prisma-cloud`, `@prisma/composer/node`, and others like them | the app's own files |
 | Control: an extension's part of a deploy | each extension's `/control` entry | `prisma.config.ts`, which app code never imports |
 | Deploy: turn the graph into Alchemy resources | `@prisma/composer/deploy` | Composer's commands, and the extensions' deploy code |
+
+`@prisma/composer/control` is a different kind of entry, despite its name. It runs Composer's operations, such as deploy and dev, from code ([ADR-0043](../90-decisions/ADR-0043-the-control-subpath-is-the-programmatic-deploy-surface.md)).
 
 Tests check the split:
 

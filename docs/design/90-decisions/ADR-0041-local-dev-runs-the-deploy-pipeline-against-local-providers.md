@@ -285,9 +285,8 @@ this repo owns.
 
 - [goals.md](../00-purpose/goals.md) — the local-dev-emulator goal this
   decision implements ("a local stand-in beside its real provider").
-- [`../10-domains/local-dev.md`](../10-domains/local-dev.md) — the domain deep
-  dive: pipeline deltas, the Compute emulator, substitution details, value
-  sourcing, error surface.
+- [`../10-domains/local-dev.md`](../10-domains/local-dev.md) — how local dev
+  works today.
 - [`../05-prisma-cloud/alchemy-lowering.md`](../05-prisma-cloud/alchemy-lowering.md)
   — the hosted resources that the local providers stand in for.
 - [`../10-domains/deploy-cli.md`](../10-domains/deploy-cli.md) — the pipeline

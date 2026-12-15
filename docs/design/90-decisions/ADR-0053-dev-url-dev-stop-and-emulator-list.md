@@ -83,4 +83,4 @@ Docs, scripts and agents need to reach a locally running node without assuming i
 - [ADR-0043](ADR-0043-the-control-subpath-is-the-programmatic-deploy-surface.md) — the programmatic operations; amended here.
 - [ADR-0052](ADR-0052-composer-maps-its-nodes-to-emulator-instances-per-directory.md) — the per-directory record these commands read.
 - [ADR-0044](ADR-0044-errors-are-structural-envelopes-with-dotted-namespace-codes.md) — the codes above are registered there.
-- [local-dev.md](../10-domains/local-dev.md) — the mechanics.
+- [Running locally](../../guides/running-locally.md) — how to use them.

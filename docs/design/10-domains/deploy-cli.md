@@ -29,8 +29,8 @@ and
 Two commands, mounted by the `prisma` CLI from `@prisma/composer-cli`'s
 command family, plus one operation with no command. The family also carries
 `prisma deploy list`, below, and `dev url`, `dev stop` and `emulator list`,
-which act on the local app and the local emulators; [local-dev.md](local-dev.md)
-covers those three
+which act on the local app and the local emulators; the
+[local dev guide](../../guides/running-locally.md) covers those three
 ([ADR-0053](../90-decisions/ADR-0053-dev-url-dev-stop-and-emulator-list.md)).
 
 - **`prisma deploy`** — deploy the application whose root node is the default
