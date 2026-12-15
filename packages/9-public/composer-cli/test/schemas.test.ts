@@ -1,26 +1,27 @@
-/**
- * Each command's real `--json` result, and a report a real deploy wrote, fits
- * the type its published JSON Schema is written from.
- */
+/** Each command's real `--json` result, and the run reports real deploys wrote, fit the types the published JSON Schemas are written from. */
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createOperationsDouble } from '@internal/cli/testing';
+import type { ContainerDescriptor } from '@internal/core/config';
+import { type LowerOptions, lower } from '@internal/core/deploy';
+import { devState, localTargetProviders } from '@internal/core/local-target';
 import { ok } from '@internal/foundation/result';
 import type { EngineEvent } from '@prisma/cli-engine';
 import { createTestCli, mintTestJwt } from '@prisma/cli-engine/testing';
 import { type } from 'arktype';
+import * as Layer from 'effect/Layer';
 import { createComposerFamily, realOperations } from '../src/exports/family.ts';
 import {
   deployListResultType,
-  deployReportType,
   deployResultType,
   devResultType,
   devStopResultType,
   devUrlResultType,
   emulatorListResultType,
-  SCHEMA_FILES,
+  runReportType,
+  schemaDocuments,
 } from '../src/schemas.ts';
 
 const CONFIG = {
@@ -44,13 +45,13 @@ const CREDENTIAL = {
   expiresAt: new Date(Date.now() + 3_600_000),
 };
 
-function cliWith(options: Parameters<typeof createComposerFamily>[0]) {
+function cliWith(options: Parameters<typeof createComposerFamily>[0], config: object = CONFIG) {
   const family = createComposerFamily(options);
   return createTestCli({
     commandFamilies: [family],
     commands: family.commands,
     groups: GROUPS,
-    config: { deploy: CONFIG },
+    config: { deploy: config },
     credential: CREDENTIAL,
   });
 }
@@ -75,16 +76,8 @@ function expectFits(schema: { assert: (data: unknown) => unknown }, data: unknow
 }
 
 describe('the published schemas', () => {
-  test('there is one file per command and one for the deploy report', () => {
-    expect(Object.keys(SCHEMA_FILES).sort()).toEqual([
-      'deploy-list-output.schema.json',
-      'deploy-output.schema.json',
-      'deploy-report.schema.json',
-      'dev-output.schema.json',
-      'dev-stop-output.schema.json',
-      'dev-url-output.schema.json',
-      'emulator-list-output.schema.json',
-    ]);
+  test('each published file is the JSON Schema reviewed in the snapshot', () => {
+    for (const [file, schema] of schemaDocuments()) expect(schema).toMatchSnapshot(file);
   });
 
   test('deploy', async () => {
@@ -242,20 +235,96 @@ describe('the published schemas', () => {
       expect(run.exitCode).toBe(2);
       const written: unknown = JSON.parse(fs.readFileSync(report, 'utf8'));
       expect(written).toMatchObject({ version: 3, outcome: 'failed' });
-      expectFits(deployReportType, written);
+      expectFits(runReportType, written);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test('a report of a deploy that succeeded fits too', () => {
-    expectFits(deployReportType, {
-      version: 3,
-      outcome: 'succeeded',
-      app: { name: 'shop' },
-      environment: 'production',
-      nodes: [{ address: 'shop.api', entities: [{ kind: 'compute-service', id: 'svc_1' }] }],
-    });
+  test('the report a successful deploy writes', async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'composer-report-schema-')));
+    try {
+      fs.writeFileSync(path.join(dir, 'prisma.config.ts'), '');
+      fs.writeFileSync(
+        path.join(dir, 'app.ts'),
+        [
+          `import { appRoot, service } from ${JSON.stringify(import.meta.resolve('@prisma/composer'))};`,
+          "export default appRoot('shop', ({ provision }) => {",
+          '  provision(',
+          "    service({ name: 'api', extension: 'ext-a', type: 'fixture/compute', inputs: {}, params: {},",
+          "      build: { extension: 'fixture-build', type: 'node', module: import.meta.url, entry: 'dist/server.js' } }),",
+          "    { id: 'api' },",
+          '  );',
+          '});',
+        ].join('\n'),
+      );
+      const report = path.join(dir, 'report.json');
+      let deploymentReport: LowerOptions['report'];
+      const appConvergeEntry = {
+        lower: (...args: Parameters<typeof lower>) => {
+          deploymentReport = args[2].report;
+          return lower(...args);
+        },
+        // Stands in for Alchemy's apply, which runs the deployment report.
+        converge: async () => {
+          deploymentReport?.({ app: 'shop', nodes: [], findings: { unset: [] } });
+          return { kind: 'applied' } as const;
+        },
+        localTargetProviders,
+        devState,
+      };
+      const unused = () => {
+        throw new Error('the stand-in converge runs no descriptor');
+      };
+      const container: ContainerDescriptor = {
+        ensure: async (input) => ({ input, serialize: () => JSON.stringify(input) }),
+        locate: async () => undefined,
+        remove: async () => {},
+        deserialize: (serialized) => ({
+          input: JSON.parse(serialized),
+          serialize: () => serialized,
+        }),
+      };
+      const run = await cliWith(
+        {
+          operations: {
+            ...realOperations,
+            deploy: (input, deps) =>
+              realOperations.deploy(input, {
+                ...deps,
+                appConvergeEntry,
+                runAssembler: async () => ({ dir, entry: 'server.js' }),
+              }),
+          },
+        },
+        {
+          extensions: [
+            {
+              id: 'ext-a',
+              nodes: {
+                'fixture/compute': {
+                  kind: 'service',
+                  provision: unused,
+                  serialize: unused,
+                  package: unused,
+                  deploy: unused,
+                },
+              },
+              container,
+            },
+            { id: 'fixture-build', nodes: { node: { kind: 'build', assemble: unused } } },
+          ],
+          state: { extension: 'ext-a', create: () => Layer.empty },
+        },
+      ).run(['deploy', '--entry', 'app.ts', '--report', report, '--json'], { cwd: dir });
+
+      expect(run.exitCode).toBe(0);
+      const written: unknown = JSON.parse(fs.readFileSync(report, 'utf8'));
+      expect(written).toMatchObject({ version: 3, outcome: 'succeeded', app: { name: 'shop' } });
+      expectFits(runReportType, written);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('every object accepts a key it does not declare, and an open set accepts a new value', () => {

@@ -50,7 +50,8 @@ which act on the local app and the local emulators; the
   reports entities: the root's is the Project (`project`), and every other
   node's is the Branch's service, database or bucket row with the node's
   `logicalId` (`compute-service`, with its URL, `postgres-database` or
-  `bucket`). A node with no row has no entities. It
+  `bucket`). A node with no row has no entities. These are what is on the
+  platform now, so they can differ from what the last deploy reported. It
   finds the environment with the find-only lookup `destroy` uses and creates
   nothing. It reads the topology, not the deploy state, so it never contends
   for the deploy lease. Flags: `--environment`, `--name` and `--entry`, as on

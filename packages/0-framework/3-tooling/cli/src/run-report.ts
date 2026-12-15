@@ -1,18 +1,9 @@
-/**
- * The run report: one deploy's outcome as JSON, for tools that consume a
- * deploy rather than watch one — the Prisma GitHub Action reads it to build a
- * pull-request comment carrying preview links.
- *
- * Deliberately separate from `deployment-summary.ts`, the summary the
- * operation returns as a value. This one is written where the operator asked
- * for it, survives the run, is written on the failure path too, and carries a
- * version so a consumer can depend on its shape.
- */
+/** The run report: the file `prisma deploy --report` writes, one deploy's outcome as JSON for a tool that reads a deploy rather than watching it. */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { StructuredError } from '@internal/foundation/errors';
+import { CliStructuredError, type StructuredError } from '@internal/foundation/errors';
 import type { DeployedNodeSummary, DeploymentSummary } from './deployment-summary.ts';
-import { type ErrorDiagnostic, toDiagnostic } from './diagnostic.ts';
+import { type Diagnostic, toDiagnostic } from './diagnostic.ts';
 
 /** Bump when a change would break a consumer that reads the current shape. */
 export const RUN_REPORT_VERSION = 3;
@@ -27,8 +18,8 @@ export interface RunReport {
   readonly app?: { readonly name: string };
   readonly environment: string;
   readonly nodes: readonly DeployedNodeSummary[];
-  /** The deploy's error in the CLI engine's diagnostic shape. A failed converge's reasons are in `meta.reasons`. */
-  readonly failure?: ErrorDiagnostic;
+  /** The deploy's error in the CLI engine's diagnostic shape, always with its docs link. A failed converge's reasons are in `meta.reasons`. */
+  readonly failure?: Diagnostic & { readonly docsUrl: string };
 }
 
 export interface RunReportInput {
@@ -72,4 +63,26 @@ export function writeRunReport(filePath: string, report: RunReport): string | un
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
+}
+
+/** Writes the report, and returns `DEPLOY.REPORT_UNWRITABLE` when it could not be written. */
+export function recordRunReport(
+  filePath: string,
+  input: RunReportInput,
+  redact: (text: string) => string,
+): CliStructuredError | undefined {
+  const detail = writeRunReport(filePath, toRunReport(input));
+  if (detail === undefined) return undefined;
+  return new CliStructuredError(
+    'DEPLOY.REPORT_UNWRITABLE',
+    `Could not write the run report to ${filePath}: ${redact(detail)}`,
+    {
+      why:
+        input.failure === undefined
+          ? 'The deploy finished, but a tool waiting for the run report would not find it.'
+          : 'A tool waiting for the run report would not find it.',
+      fix: 'Make the report path writable, or name another one with --report or PRISMA_COMPOSER_REPORT_FILE, then deploy again.',
+      meta: { path: filePath },
+    },
+  );
 }

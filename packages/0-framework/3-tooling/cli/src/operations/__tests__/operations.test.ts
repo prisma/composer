@@ -1019,7 +1019,7 @@ describe('deploy()', () => {
     fs.writeFileSync(
       probePath,
       `import { deploy } from ${JSON.stringify(operationsPath)};\n` +
-        `const result = await deploy({ entry: 'service.ts', cwd: ${JSON.stringify(dir)}, config: { value: { extensions: [], state: { extension: 'x', create: () => undefined } }, file: 'prisma.config.ts' } });\n` +
+        `const result = await deploy({ entry: 'service.ts', cwd: ${JSON.stringify(dir)}, reportPath: 'run.json', config: { value: { extensions: [], state: { extension: 'x', create: () => undefined } }, file: 'prisma.config.ts' } });\n` +
         "if (result.ok) throw new Error('expected a failure');\n" +
         'const cause = result.failure.cause;\n' +
         'await Bun.write(\n' +
@@ -1052,6 +1052,11 @@ describe('deploy()', () => {
       name: 'Error',
       message: 'Schedule.either is not a function',
     });
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf-8'))).toMatchObject({
+      version: RUN_REPORT_VERSION,
+      outcome: 'failed',
+      failure: { code: 'DEPS.EXECUTOR_UNLOADABLE' },
+    });
   });
 });
 
@@ -1062,6 +1067,7 @@ function stepLine(event: DeployEvent | DestroyEvent): string {
   if (event.kind === 'preflight-findings') {
     return `findings ${event.findings.unset.map((variable) => variable.name).join(', ')}`;
   }
+  if (event.kind === 'report-unwritable') return `report unwritable ${event.failure.code}`;
   const name =
     event.step.name === 'assemble-service'
       ? `assemble-service:${event.step.address}`
@@ -1650,36 +1656,65 @@ describe('deploy() step events', () => {
     expect(result.failure.code).toBe('DEPLOY.REPORT_UNWRITABLE');
     expect(result.failure.message).toContain(path.join(app.dir, 'package.json', 'report.json'));
     expect(result.failure.why).toBe(
-      'The deploy finished, but a tool waiting for its report would not find it.',
+      'The deploy finished, but a tool waiting for the run report would not find it.',
     );
     expect(events.map(stepLine).slice(-2)).toEqual(['started record', 'finished record failed']);
   });
 
-  test('a deploy that failed keeps its own failure when its report cannot be written either', async () => {
+  test('a deploy that failed keeps its own failure, and says in an event that its report could not be written either', async () => {
     const app = makeAppDir('hello-steps-report-failed');
-    const warnings: string[] = [];
-    const warnSpy = spyOn(console, 'warn').mockImplementation((text: string) => {
-      warnings.push(text);
-    });
-    let result: Awaited<ReturnType<typeof deployWithDeps>>;
-    try {
-      result = await deployWithDeps(
+    const events: DeployEvent[] = [];
+
+    const result = await silently(() =>
+      deployWithDeps(
         {
           config: composerConfig(fakeConfig()),
           entry: app.entryPath,
           environment: 'ci-7',
           cwd: app.dir,
           reportPath: path.join(app.dir, 'package.json', 'report.json'),
+          onEvent: (event) => events.push(event),
         },
         { runAssembler: fakeAssembler, appConvergeEntry: appConvergeEntry(async () => FAILED) },
-      );
-    } finally {
-      warnSpy.mockRestore();
-    }
+      ),
+    );
 
     if (result.ok) throw new Error('expected the deploy to fail');
     expect(result.failure.code).toBe('DEPLOY.ENGINE_FAILED');
-    expect(warnings.join('\n')).toContain('Could not write the deploy report');
+    expect(events).toContainEqual({
+      kind: 'report-unwritable',
+      failure: expect.objectContaining({
+        code: 'DEPLOY.REPORT_UNWRITABLE',
+        meta: { path: path.join(app.dir, 'package.json', 'report.json') },
+      }),
+    });
+  });
+
+  test('a deploy that throws a defect still writes its run report, then throws', async () => {
+    const app = makeAppDir('hello-steps-report-defect');
+    const reportPath = path.join(app.dir, 'run.json');
+    const defect = 'the apply finished without running the deployment report';
+
+    await expect(
+      silently(() =>
+        // The real deploy, with a stand-in converge that never runs the report hook: a defect.
+        deployWithRealDeps(
+          {
+            config: composerConfig(fakeConfig()),
+            entry: app.entryPath,
+            environment: 'ci-7',
+            cwd: app.dir,
+            reportPath,
+          },
+          { runAssembler: fakeAssembler, appConvergeEntry: appConvergeEntry(applied) },
+        ),
+      ),
+    ).rejects.toThrow(defect);
+    expect(JSON.parse(fs.readFileSync(reportPath, 'utf8'))).toMatchObject({
+      version: RUN_REPORT_VERSION,
+      outcome: 'failed',
+      failure: { code: 'DEPLOY.UNEXPECTED', summary: defect },
+    });
   });
 
   test('an onEvent that throws cannot fail the deploy', async () => {

@@ -158,7 +158,7 @@ describe('emulator list', () => {
     );
   });
 
-  test('writes one tab-separated line per instance to stdout: emulator kind, id, URL, state, node address, directory and environment, with a backslash, tab, newline or carriage return inside a field escaped', async () => {
+  test('writes one tab-separated line per instance to stdout: emulator kind, id, URL, status, node address, directory and environment, with a backslash, tab, newline or carriage return inside a field escaped', async () => {
     const cli = cliWith({
       listEmulators: async () =>
         ok({

@@ -1,41 +1,33 @@
-/**
- * A Composer failure in the CLI engine's diagnostic shape, as data. The deploy
- * report carries it, and the command family hands the same fields to the
- * engine, so a failure reads the same in a report as in an envelope. Nothing
- * here imports the engine: the operations write the report without it.
- */
+/** A failure in the CLI engine's diagnostic shape, built without the engine, so the operations can write it into the run report. */
 import type { StructuredError } from '@internal/foundation/errors';
+import type { ConvergeNextAction } from './next-action.ts';
 
-/** The `prisma` CLI's error reference. The engine appends `<CODE>` to it for every diagnostic that has no docs link of its own. */
+/** The `prisma` CLI's error reference, where every Composer code is documented. */
 export const CLI_ERROR_REFERENCE = 'https://www.prisma.io/docs/cli/error-reference/';
 
-/** The engine's `user-choice` next action: the prose fix, as one action. */
-export interface FixAction {
-  readonly kind: 'user-choice';
-  readonly label: string;
-}
-
-export interface ErrorDiagnostic {
-  readonly code: StructuredError['code'];
+/**
+ * A diagnostic as data, in the shape of the CLI engine's `Diagnostic` (`@prisma/cli-engine/protocol`).
+ * Declared here so the published types name no engine package; `diagnostic.test-d.ts` keeps it
+ * identical to the engine's.
+ */
+export interface Diagnostic {
+  readonly code: `${string}.${string}`;
   readonly severity: 'error' | 'warn' | 'info';
   readonly summary: string;
   readonly why?: string;
-  readonly nextActions: readonly FixAction[];
+  readonly nextActions: readonly ConvergeNextAction[];
   readonly where?: { readonly path?: string; readonly line?: number };
   readonly meta?: Record<string, unknown>;
-  readonly docsUrl: string;
+  readonly docsUrl?: string;
 }
 
-/**
- * Composer's `fix` is prose with no command inside it, so it carries over as
- * one `user-choice` action, the engine's own kind for such a fix.
- */
-export function fixAsNextActions(fix: string | undefined): readonly FixAction[] {
+/** Composer's `fix` is prose with no command inside it, so it is one `user-choice` action. */
+export function fixAsNextActions(fix: string | undefined): readonly ConvergeNextAction[] {
   return fix === undefined ? [] : [{ kind: 'user-choice', label: fix }];
 }
 
-/** The failure as the engine would print it, with the docs link the engine would give its code. */
-export function toDiagnostic(error: StructuredError): ErrorDiagnostic {
+/** The failure as the engine prints it, with the docs link the engine gives its code. */
+export function toDiagnostic(error: StructuredError): Diagnostic & { readonly docsUrl: string } {
   return {
     code: error.code,
     severity: error.severity ?? 'error',

@@ -166,7 +166,7 @@ has no resource row; the Build's `projectId` carries the association.
 
 `--report <path>` or `PRISMA_COMPOSER_REPORT_FILE` writes a versioned JSON file
 with the app, its environment, its nodes and entities (including preview URLs), and
-the failure cause. It is written on failure too. It is separate from the deployment summary `deploy` returns as a value, which is never written to disk. The Prisma GitHub
+the failure cause in the CLI engine's diagnostic shape (version 3, published as `@prisma/composer-cli/cli/run-report.schema.json`). It is written on failure too, a defect included, but not when `prisma` refuses the command before the deploy starts. A deploy that converged and cannot write it fails with `DEPLOY.REPORT_UNWRITABLE`. It is separate from the deployment summary `deploy` returns as a value, which is never written to disk. The Prisma GitHub
 Action reads it to comment preview links on a pull request. It is
 transitional: it can go once the Action reads the Build, topology and versions
 from the platform.

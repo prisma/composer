@@ -16,7 +16,6 @@ export type DevStopResult = Omit<DevStopped, 'app'> & { readonly app: { readonly
 
 export const createDevStopCommand = (operations: ComposerOperations) =>
   defineCommand({
-    outputSchema: '@prisma/composer-cli/cli/dev-stop-output.schema.json',
     help: {
       summary:
         "Stop the app's local copy in an environment: its service processes and local " +

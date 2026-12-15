@@ -290,6 +290,19 @@ jobs:
       - name: Check the published source maps
         run: pnpm check:published-source-maps
 
+  # Its own job, so a branch that develops against an engine preview build still runs every other
+  # check, while this one keeps it from merging until the engine is released and pinned.
+  cli-engine-released:
+    name: cli-engine is a released version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Check every declaration of the engine is a released exact version
+        run: pnpm check:cli-engine-released
+
   cli-engine-pin:
     name: cli-engine pin and externality
     runs-on: ubuntu-latest

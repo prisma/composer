@@ -4,18 +4,19 @@
  * way, and the comparison says so: an open set is any string.
  */
 
-import type { RunReport } from '@internal/cli/control';
+import type { ConvergeNextAction, Diagnostic, RunReport } from '@internal/cli/control';
 import type { DeployResult, DevResult, DevStopResult, DevUrlResult } from '@internal/cli/family';
 import type { DeployListResult } from '../src/family/deploy-list.ts';
 import type { EmulatorListResult } from '../src/family/emulator-list.ts';
 import type {
   deployListResultType,
-  deployReportType,
   deployResultType,
   devResultType,
   devStopResultType,
   devUrlResultType,
+  diagnosticType,
   emulatorListResultType,
+  runReportType,
 } from '../src/schemas.ts';
 
 type Plain<T> = T extends readonly (infer U)[]
@@ -43,13 +44,13 @@ type WireEmulatorList = {
   })[];
 };
 
-type ReportFailure = NonNullable<RunReport['failure']>;
-type WireReport = Omit<RunReport, 'failure'> & {
-  readonly failure?: Omit<ReportFailure, 'code' | 'nextActions'> & {
-    readonly code: string;
-    readonly nextActions: readonly OpenKind<ReportFailure['nextActions'][number]>[];
-  };
+type WireNextAction = OpenKind<ConvergeNextAction>;
+type WireDiagnostic = Omit<Diagnostic, 'code' | 'nextActions' | 'docsUrl'> & {
+  readonly code: string;
+  readonly nextActions: readonly WireNextAction[];
+  readonly docsUrl: string;
 };
+type WireReport = Omit<RunReport, 'failure'> & { readonly failure?: WireDiagnostic };
 
 export const deployMatches: Equal<typeof deployResultType.infer, DeployResult> = true;
 export const deployListMatches: Equal<typeof deployListResultType.infer, DeployListResult> = true;
@@ -58,7 +59,8 @@ export const devUrlMatches: Equal<typeof devUrlResultType.infer, DevUrlResult> =
 export const devStopMatches: Equal<typeof devStopResultType.infer, DevStopResult> = true;
 export const emulatorListMatches: Equal<typeof emulatorListResultType.infer, WireEmulatorList> =
   true;
-export const deployReportMatches: Equal<typeof deployReportType.infer, WireReport> = true;
+export const runReportMatches: Equal<typeof runReportType.infer, WireReport> = true;
+export const diagnosticMatches: Equal<typeof diagnosticType.infer, WireDiagnostic> = true;
 
 // The comparison is not vacuous: a field missing on either side fails.
 export const missingFieldFails: Equal<

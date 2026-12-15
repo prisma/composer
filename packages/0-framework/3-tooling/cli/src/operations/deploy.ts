@@ -11,6 +11,9 @@ import type { CliStructuredError } from '@internal/foundation/errors';
 import { notOk, ok, type Result } from '@internal/foundation/result';
 import type { ComposerConfigSource } from '../composer-config.ts';
 import type { DeploymentSummary } from '../deployment-summary.ts';
+import { type Diagnostic, toDiagnostic } from '../diagnostic.ts';
+import { redactError, SecretRedaction } from '../redaction.ts';
+import { RUN_REPORT_FILE_ENV, recordRunReport, resolveRunReportPath } from '../run-report.ts';
 import { executorLoadFailure, type OperationDeps } from './shared.ts';
 import type { StackStep, StepEvent } from './steps.ts';
 
@@ -20,7 +23,9 @@ export type DeployStep = StackStep | { readonly name: 'preflight' };
 export type DeployEvent =
   | StepEvent<DeployStep>
   /** Right after the preflight step, when it found platform variables with no value that no service needs. */
-  | { readonly kind: 'preflight-findings'; readonly findings: PreflightFindings };
+  | { readonly kind: 'preflight-findings'; readonly findings: PreflightFindings }
+  /** A deploy that failed could not write its run report either. The deploy's own failure is the result; this is `DEPLOY.REPORT_UNWRITABLE`. */
+  | { readonly kind: 'report-unwritable'; readonly failure: Diagnostic };
 
 /** The environment `deploy` targets when none is named. */
 export const DEFAULT_DEPLOY_ENVIRONMENT = 'production';
@@ -85,9 +90,36 @@ export async function deployWithDeps(
   try {
     executor = await import('./execute-deploy-destroy.ts');
   } catch (error) {
-    return notOk(executorLoadFailure('deploy', error));
+    const failure = executorLoadFailure('deploy', error);
+    const redaction = deps.redaction ?? new SecretRedaction(process.env);
+    reportFailureBeforeThePipeline(input, cwd, redactError(failure, redaction), (text) =>
+      redaction.redact(text),
+    );
+    return notOk(failure);
   }
   const result = await executor.executeDeploy(input, deps, cwd);
   if (!result.ok) return result;
   return ok({ ...result.value, durationMs: Math.round(performance.now() - startedAt) });
+}
+
+/** The executor never ran, so the run report it would have written is written here. */
+function reportFailureBeforeThePipeline(
+  input: DeployInput,
+  cwd: string,
+  failure: CliStructuredError,
+  redact: (text: string) => string,
+): void {
+  const reportPath = resolveRunReportPath(input.reportPath, process.env[RUN_REPORT_FILE_ENV], cwd);
+  if (reportPath === undefined) return;
+  const unwritable = recordRunReport(
+    reportPath,
+    { summary: undefined, environment: input.environment ?? DEFAULT_DEPLOY_ENVIRONMENT, failure },
+    redact,
+  );
+  if (unwritable === undefined) return;
+  try {
+    input.onEvent?.({ kind: 'report-unwritable', failure: toDiagnostic(unwritable) });
+  } catch {
+    // An onEvent that throws cannot fail the deploy.
+  }
 }

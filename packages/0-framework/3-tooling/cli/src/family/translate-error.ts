@@ -16,7 +16,7 @@
  * representation.
  */
 import { CliStructuredError } from '@prisma/cli-engine/protocol';
-import { fixAsNextActions } from '../diagnostic.ts';
+import { type Diagnostic, fixAsNextActions } from '../diagnostic.ts';
 
 /**
  * Composer's own class of the same name — referenced through an inline import
@@ -25,9 +25,13 @@ import { fixAsNextActions } from '../diagnostic.ts';
  */
 type ComposerError = import('@internal/foundation/errors').CliStructuredError;
 
-/** Translates a composer failure into the engine's error type. Composer-side detail — `meta`, `where`, `docsUrl` — rides along untouched. */
-export function toEngineError(error: ComposerError): CliStructuredError {
+/** Translates a composer failure into the engine's error type. Composer-side detail — `meta`, `where`, `docsUrl` — rides along untouched. `diagnostics` are findings that accompany the failure. */
+export function toEngineError(
+  error: ComposerError,
+  diagnostics: readonly Diagnostic[] = [],
+): CliStructuredError {
   return new CliStructuredError(error.code, error.message, {
+    diagnostics,
     severity: error.severity,
     nextActions: fixAsNextActions(error.fix),
     ...(error.why === undefined ? {} : { why: error.why }),

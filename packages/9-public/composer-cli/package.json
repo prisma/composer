@@ -12,7 +12,7 @@
     "./cli/dev-url-output.schema.json": "./dist/cli/dev-url-output.schema.json",
     "./cli/dev-stop-output.schema.json": "./dist/cli/dev-stop-output.schema.json",
     "./cli/emulator-list-output.schema.json": "./dist/cli/emulator-list-output.schema.json",
-    "./cli/deploy-report.schema.json": "./dist/cli/deploy-report.schema.json",
+    "./cli/run-report.schema.json": "./dist/cli/run-report.schema.json",
     "./package.json": "./package.json"
   },
   "files": [
@@ -37,6 +37,7 @@
   },
   "devDependencies": {
     "@internal/cli": "workspace:0.43.0",
+    "@internal/core": "workspace:0.43.0",
     "@internal/dev-emulators": "workspace:0.43.0",
     "@internal/foundation": "workspace:0.43.0",
     "@internal/lowering": "workspace:0.43.0",

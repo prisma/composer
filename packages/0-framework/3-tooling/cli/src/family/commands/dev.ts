@@ -18,6 +18,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { CliStructuredError } from '@internal/foundation/errors';
 import type { CommandContext, EngineEvent } from '@prisma/cli-engine';
 import { defineCommand, exitWithChildStatus, flag, noDataLines } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
@@ -379,6 +380,21 @@ function emptyResult(ctx: Pick<DevContext, 'present'>) {
   );
 }
 
+/** How a restarted `prisma dev` ends when it stopped cleanly: by itself, or on SIGINT or SIGTERM. */
+const STOPPED_STATUSES: ReadonlySet<number> = new Set([0, 130, 143]);
+
+function stopFailed(exitCode: number): CliStructuredError {
+  return new CliStructuredError(
+    'DEV.STOP_FAILED',
+    `The restarted \`prisma dev\` failed while it stopped, with exit code ${String(exitCode)}.`,
+    {
+      why: 'Its own error is above, on stderr. A service or database server it started may still be running.',
+      fix: 'Run `prisma dev stop` to stop what is left of the app.',
+      meta: { exitCode },
+    },
+  );
+}
+
 /**
  * Runs `prisma dev` again in a new process each time the previous one needs a restart. Only a new
  * process loads prisma.config.ts, the app and the extensions fresh: this one's module cache keeps them.
@@ -400,7 +416,11 @@ async function superviseRestarts(ctx: DevContext) {
       });
       const asked = fs.existsSync(restartFile) ? fs.readFileSync(restartFile, 'utf8') : undefined;
       fs.rmSync(restartFile, { force: true });
-      if (ctx.signal.aborted) return emptyResult(ctx);
+      if (ctx.signal.aborted) {
+        return child.exitCode === null || STOPPED_STATUSES.has(child.exitCode)
+          ? emptyResult(ctx)
+          : notOk(toEngineError(stopFailed(child.exitCode)));
+      }
       const interrupted = child.signal !== null || child.exitCode === 130 || child.exitCode === 143;
       if (interrupted || (asked === undefined && child.exitCode === 0)) {
         return ok(exitWithChildStatus());
@@ -430,7 +450,6 @@ export const createDevCommand = (operations: ComposerOperations) =>
     runsUntilStopped: true,
     maySpawn: true,
     promisedEvents: ['endpoint'],
-    outputSchema: '@prisma/composer-cli/cli/dev-output.schema.json',
     help: {
       summary:
         "Bring up the application whose root node is the entry module's default export, entirely on " +

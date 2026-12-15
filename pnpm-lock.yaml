@@ -1704,6 +1704,9 @@ importers:
       '@internal/cli':
         specifier: workspace:0.43.0
         version: link:../../0-framework/3-tooling/cli
+      '@internal/core':
+        specifier: workspace:0.43.0
+        version: link:../../0-framework/1-core/core
       '@internal/dev-emulators':
         specifier: workspace:0.43.0
         version: link:../../1-prisma-cloud/0-lowering/dev-emulators

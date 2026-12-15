@@ -10,16 +10,16 @@ import type { CliStructuredError as ComposerError } from '@internal/foundation/e
 import type { Result } from '@internal/foundation/result';
 import { defineCommand, flag } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
-import type { DeployedNode } from './deployed-nodes.ts';
+import type { DeployListNode } from './deploy-list-nodes.ts';
 import type { ListDeployedInput } from './list-deployed.ts';
 
 export type ListDeployed = (
   input: ListDeployedInput,
-) => Promise<Result<readonly DeployedNode[], ComposerError>>;
+) => Promise<Result<readonly DeployListNode[], ComposerError>>;
 
 /** What `deploy list` returns. */
 export interface DeployListResult {
-  readonly nodes: readonly DeployedNode[];
+  readonly nodes: readonly DeployListNode[];
 }
 
 /** Loaded on first use, so nothing of the Management API reads loads with the family. */
@@ -28,7 +28,6 @@ export const listDeployed: ListDeployed = async (input) =>
 
 export const createDeployListCommand = (list: ListDeployed) =>
   defineCommand({
-    outputSchema: '@prisma/composer-cli/cli/deploy-list-output.schema.json',
     help: {
       summary:
         'List every node the app has deployed in an environment, with the platform resources it deployed to.',

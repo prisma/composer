@@ -1,15 +1,6 @@
-/**
- * The shapes a script reads from these commands' `--json` results and from the
- * deploy report, as arktype types. scripts/write-schema-files.ts writes their
- * JSON Schemas into dist/cli/ at build; nothing the family loads imports this
- * module. test/schemas.test-d.ts holds each type equal to the TypeScript
- * type it describes.
- *
- * Every object accepts keys it does not declare, so a later release may add a
- * field. A set a reader must expect to grow is any string, with its known
- * values in the description.
- */
+/** The arktype types the published JSON Schemas are written from, at build only: nothing the family loads may import this module, so arktype stays out of `prisma`. */
 import { type } from 'arktype';
+import { OUTPUT_SCHEMA_FILES, RUN_REPORT_SCHEMA_FILE } from './schema-files.ts';
 
 const NOT_PROMISED = 'Text written for people. Not promised: it may change in any release.';
 
@@ -18,21 +9,20 @@ const openSet = (what: string, known: readonly string[]) =>
     `${what} Known values: ${known.join(', ')}. An open set: a reader must expect new values.`,
   );
 
-const entityType = type({
-  kind: openSet('What the node became on the platform, as the target names it.', [
-    'compute-service',
-    'postgres-database',
-    'bucket',
-    'public-url',
-  ]),
-  id: 'string',
-  'url?': type('string').describe('Where it answers, when the address is public.'),
-  'details?': 'Record<string, string>',
-});
+const entityType = (kind: string, known: readonly string[]) =>
+  type({
+    kind: openSet(kind, known),
+    id: 'string',
+    'url?': type('string').describe('Where it answers, when the address is public.'),
+    'details?': 'Record<string, string>',
+  });
 
 const deployedNodeType = type({
   address: 'string',
-  entities: entityType.array(),
+  entities: entityType(
+    'What the node became on the platform, as the deploy target names it. Known on Prisma Cloud.',
+    ['compute-service', 'postgres-database', 'bucket', 'public-url'],
+  ).array(),
 });
 
 export const deployResultType = type({
@@ -46,16 +36,10 @@ export const deployListResultType = type({
   nodes: type({
     address: 'string',
     kind: openSet('What the node is.', ['module', 'service', 'database', 'bucket']),
-    entities: type({
-      kind: openSet('What the node deployed to on the platform.', [
-        'project',
-        'compute-service',
-        'postgres-database',
-        'bucket',
-      ]),
-      id: 'string',
-      'url?': 'string',
-    }).array(),
+    entities: entityType(
+      'What the node has on the platform now. Known on Prisma Cloud. The root has the Project.',
+      ['project', 'compute-service', 'postgres-database', 'bucket'],
+    ).array(),
   }).array(),
 });
 
@@ -114,6 +98,10 @@ const nextActionType = type({
     'done',
   ]),
   label: type('string').describe(NOT_PROMISED),
+  'command?': 'string',
+  'commands?': 'string[]',
+  'url?': 'string',
+  'reason?': 'string',
 });
 
 export const diagnosticType = type({
@@ -129,7 +117,7 @@ export const diagnosticType = type({
   docsUrl: 'string',
 });
 
-export const deployReportType = type({
+export const runReportType = type({
   version: type('3').describe('Changes when a change would break a reader of this shape.'),
   outcome: "'succeeded' | 'failed'",
   'app?': type({ name: 'string' }).describe(
@@ -144,11 +132,16 @@ export const deployReportType = type({
 
 /** Each published file, and the type it is written from. */
 export const SCHEMA_FILES = {
-  'deploy-output.schema.json': deployResultType,
-  'deploy-list-output.schema.json': deployListResultType,
-  'dev-output.schema.json': devResultType,
-  'dev-url-output.schema.json': devUrlResultType,
-  'dev-stop-output.schema.json': devStopResultType,
-  'emulator-list-output.schema.json': emulatorListResultType,
-  'deploy-report.schema.json': deployReportType,
+  [OUTPUT_SCHEMA_FILES.deploy]: deployResultType,
+  [OUTPUT_SCHEMA_FILES['deploy list']]: deployListResultType,
+  [OUTPUT_SCHEMA_FILES.dev]: devResultType,
+  [OUTPUT_SCHEMA_FILES['dev url']]: devUrlResultType,
+  [OUTPUT_SCHEMA_FILES['dev stop']]: devStopResultType,
+  [OUTPUT_SCHEMA_FILES['emulator list']]: emulatorListResultType,
+  [RUN_REPORT_SCHEMA_FILE]: runReportType,
 } as const;
+
+/** Each published file and the JSON Schema written into it. */
+export function schemaDocuments(): [file: string, schema: unknown][] {
+  return Object.entries(SCHEMA_FILES).map(([file, schema]) => [file, schema.toJsonSchema()]);
+}

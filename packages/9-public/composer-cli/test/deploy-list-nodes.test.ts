@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { DeployedEnvironment } from '@internal/lowering/deployed';
-import { deployedNodes } from '../src/family/deployed-nodes.ts';
+import { deployListNodes } from '../src/family/deploy-list-nodes.ts';
 
 const empty: DeployedEnvironment = {
   projectId: 'proj_1',
@@ -11,10 +11,10 @@ const empty: DeployedEnvironment = {
   buckets: [],
 };
 
-describe('deployedNodes', () => {
+describe('deployListNodes', () => {
   test('the root node deployed to the Project', () => {
     expect(
-      deployedNodes({
+      deployListNodes({
         ...empty,
         nodes: [{ logicalId: 'shop', parentLogicalId: null, kind: 'module' }],
       }),
@@ -23,7 +23,7 @@ describe('deployedNodes', () => {
 
   test('a service deployed to its row, a compute service with the URL a deploy prints', () => {
     expect(
-      deployedNodes({
+      deployListNodes({
         ...empty,
         nodes: [{ logicalId: 'shop.api', parentLogicalId: 'shop', kind: 'service' }],
         services: [
@@ -42,7 +42,7 @@ describe('deployedNodes', () => {
 
   test('both Postgres types are databases, found among the databases', () => {
     expect(
-      deployedNodes({
+      deployListNodes({
         ...empty,
         nodes: [
           { logicalId: 'shop.db', parentLogicalId: 'shop', kind: 'resource', type: 'postgres' },
@@ -74,7 +74,7 @@ describe('deployedNodes', () => {
 
   test('an S3 resource is a bucket, found among the buckets', () => {
     expect(
-      deployedNodes({
+      deployListNodes({
         ...empty,
         nodes: [{ logicalId: 'shop.files', parentLogicalId: 'shop', kind: 'resource', type: 's3' }],
         buckets: [{ id: 'bkt_1', logicalId: 'shop.files' }],
@@ -86,7 +86,7 @@ describe('deployedNodes', () => {
 
   test('a module below the root deployed to nothing', () => {
     expect(
-      deployedNodes({
+      deployListNodes({
         ...empty,
         nodes: [{ logicalId: 'shop.catalog', parentLogicalId: 'shop', kind: 'module' }],
       }),
@@ -95,7 +95,7 @@ describe('deployedNodes', () => {
 
   test('another resource shows its type and deployed to nothing', () => {
     expect(
-      deployedNodes({
+      deployListNodes({
         ...empty,
         nodes: [
           {
@@ -111,7 +111,7 @@ describe('deployedNodes', () => {
 
   test('a node whose row is missing lists with no entities', () => {
     expect(
-      deployedNodes({
+      deployListNodes({
         ...empty,
         nodes: [
           { logicalId: 'shop.api', parentLogicalId: 'shop', kind: 'service' },
@@ -128,12 +128,12 @@ describe('deployedNodes', () => {
   });
 
   test('no topology lists nothing', () => {
-    expect(deployedNodes(empty)).toEqual([]);
+    expect(deployListNodes(empty)).toEqual([]);
   });
 
   test('keeps topology order', () => {
     expect(
-      deployedNodes({
+      deployListNodes({
         ...empty,
         nodes: [
           { logicalId: 'shop', parentLogicalId: null, kind: 'module' },

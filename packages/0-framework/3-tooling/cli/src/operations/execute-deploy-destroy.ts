@@ -28,6 +28,7 @@ import {
   reportedReasons,
   toDeploymentSummary,
 } from '../deployment-summary.ts';
+import { toDiagnostic } from '../diagnostic.ts';
 import { failureMessageWithin, failureReasonsIn, failureReasonsText } from '../failure-reasons.ts';
 import { type PipelineDeps, type PipelineResult, runPipeline } from '../pipeline.ts';
 import {
@@ -38,12 +39,7 @@ import {
   redactUnsetPlatformVariable,
   SecretRedaction,
 } from '../redaction.ts';
-import {
-  RUN_REPORT_FILE_ENV,
-  resolveRunReportPath,
-  toRunReport,
-  writeRunReport,
-} from '../run-report.ts';
+import { RUN_REPORT_FILE_ENV, recordRunReport, resolveRunReportPath } from '../run-report.ts';
 import { refuseSecretsInRootInput } from '../secret-as-plain-value.ts';
 import { validateEnvironmentName } from '../validate-environment.ts';
 import {
@@ -69,7 +65,10 @@ import {
   stepTracker,
 } from './steps.ts';
 
-type PreflightFindingsEvent = Extract<DeployEvent, { readonly kind: 'preflight-findings' }>;
+type DeployOtherEvent = Extract<
+  DeployEvent,
+  { readonly kind: 'preflight-findings' | 'report-unwritable' }
+>;
 
 const ALCHEMY_STATE_DIR = '.alchemy';
 
@@ -98,7 +97,7 @@ function stackSteps<Step extends DeployStep, OtherEvent>(
 type ActionSteps =
   | {
       readonly action: 'deploy';
-      readonly steps: StepTracker<DeployStep, PreflightFindingsEvent>;
+      readonly steps: StepTracker<DeployStep, DeployOtherEvent>;
     }
   | {
       readonly action: 'destroy';
@@ -145,9 +144,6 @@ export async function executeDeploy(
     },
   );
   if (!outcome.ok) return outcome;
-  if (outcome.value === undefined) {
-    throw new InternalError('a deploy that applied returned no summary');
-  }
   return ok({ summary: outcome.value });
 }
 
@@ -303,30 +299,22 @@ async function finishReporters(
   );
 }
 
-/** The deploy converged, but the report the caller asked for could not be written. */
-function reportUnwritable(
-  filePath: string,
-  detail: string,
-  redaction: SecretRedaction,
-): CliStructuredError {
-  return new CliStructuredError(
-    'DEPLOY.REPORT_UNWRITABLE',
-    `Could not write the deploy report to ${filePath}: ${redaction.redact(detail)}`,
-    {
-      why: 'The deploy finished, but a tool waiting for its report would not find it.',
-      fix: 'Make the report path writable, or name another one with --report or PRISMA_COMPOSER_REPORT_FILE, then deploy again.',
-      meta: { path: filePath },
-    },
-  );
-}
-
 /**
  * Owns the reporting sessions around the pipeline: the inner run opens them
  * once it knows which extensions are configured, and this closes them on
  * every exit path — a returned failure, a success, or a thrown defect — as
- * the `record` step, which also writes the run report.
- * Nothing here can change what the pipeline returns.
+ * the `record` step, which also writes the run report. A report that cannot
+ * be written fails a deploy that converged.
  */
+function runStackPipeline(
+  run: Extract<ActionSteps, { readonly action: 'deploy' }>,
+  opts: StackPipelineOptions,
+): Promise<Result<DeploymentSummary, CliStructuredError>>;
+function runStackPipeline(
+  run: Extract<ActionSteps, { readonly action: 'destroy' }>,
+  opts: StackPipelineOptions,
+): Promise<Result<undefined, CliStructuredError>>;
+// A deploy's value is its summary: convergeStack fails an apply that did not run the report hook.
 async function runStackPipeline(
   run: ActionSteps,
   opts: StackPipelineOptions,
@@ -342,16 +330,10 @@ async function runStackPipeline(
     const thrown = redactThrown(error, opts.redaction);
     // A defect, not a structured failure — still the end of the run, and the
     // only chance to record that it ended at all.
-    await finishReporters(
-      reporters,
-      {
-        ok: false,
-        cancelled: false,
-        failure: new CliStructuredError('DEPLOY.UNEXPECTED', thrown.message),
-      },
-      opts.redaction,
-    );
-    steps.finish({ name: 'record' });
+    const failure = new CliStructuredError('DEPLOY.UNEXPECTED', thrown.message);
+    await finishReporters(reporters, { ok: false, cancelled: false, failure }, opts.redaction);
+    if (recordReport(run, opts, undefined, failure) === undefined) steps.finish({ name: 'record' });
+    else steps.fail({ name: 'record' });
     throw thrown;
   }
   if (!outcome.ok) outcome = notOk(redactError(outcome.failure, opts.redaction));
@@ -368,28 +350,40 @@ async function runStackPipeline(
         },
     opts.redaction,
   );
-  const { reportPath } = opts;
-  if (reportPath === undefined) {
-    steps.finish({ name: 'record' });
-    return outcome;
-  }
-  const unwritable = writeRunReport(
-    reportPath,
-    toRunReport({
-      summary: outcome.ok ? outcome.value : undefined,
-      environment: opts.environment,
-      failure: outcome.ok ? undefined : outcome.failure,
-    }),
+  const unwritable = recordReport(
+    run,
+    opts,
+    outcome.ok ? outcome.value : undefined,
+    outcome.ok ? undefined : outcome.failure,
   );
   if (unwritable === undefined) {
     steps.finish({ name: 'record' });
     return outcome;
   }
   steps.fail({ name: 'record' });
-  const reportError = reportUnwritable(reportPath, unwritable, opts.redaction);
-  if (outcome.ok) return notOk(reportError);
-  console.warn(`\n${reportError.message}`);
-  return outcome;
+  return outcome.ok ? notOk(unwritable) : outcome;
+}
+
+/**
+ * Writes the run report when one was asked for. A deploy that failed keeps its own failure, and
+ * one whose report could not be written either says so in a `report-unwritable` event.
+ */
+function recordReport(
+  run: ActionSteps,
+  opts: StackPipelineOptions,
+  summary: DeploymentSummary | undefined,
+  failure: CliStructuredError | undefined,
+): CliStructuredError | undefined {
+  if (opts.reportPath === undefined) return undefined;
+  const unwritable = recordRunReport(
+    opts.reportPath,
+    { summary, environment: opts.environment, failure },
+    (text) => opts.redaction.redact(text),
+  );
+  if (unwritable !== undefined && failure !== undefined && run.action === 'deploy') {
+    run.steps.emit({ kind: 'report-unwritable', failure: toDiagnostic(unwritable) });
+  }
+  return unwritable;
 }
 
 /** The pipeline both actions share: validate, load, assemble, resolve

@@ -67,7 +67,7 @@ so do the ports, so the next `prisma dev` is a warm start — same ports, same
 data. `--fresh` is what wipes this app's local instances and data in this
 environment before starting.
 
-Being stopped is how `dev` ends normally. With `--json`, it streams one event per line, including an `endpoint` event with each node's address and URL once the app is up, so a script running `prisma dev` in the background can read them. When `Ctrl-C` or SIGTERM stops it, the last line is the result event with `"ok": true`, an empty result (`{}`) and exit status 130 (143 for SIGTERM). `dev` writes no data lines to a piped stdout; `prisma dev url` prints one node's URL.
+Being stopped is how `dev` ends normally. With `--json`, it streams one event per line, including an `endpoint` event with each node's address and URL once the app is up, so a script running `prisma dev` in the background can read them. When `Ctrl-C` or SIGTERM stops it, the last line is the result event with `"ok": true`, an empty result (`{}`) and exit status 130 (143 for SIGTERM). After `dev` restarts itself, for example because you added a node, the restarted process's events, its `endpoint` events among them, go to stderr, not stdout: use `prisma dev url <address>` for a node's URL. A restarted `dev` that fails while `Ctrl-C` stops it ends with `"ok": false` and `DEV.STOP_FAILED`, still with 130 or 143; run `prisma dev stop` to stop what is left. `dev` writes no data lines to a piped stdout; `prisma dev url` prints one node's URL.
 
 ### Dev servers
 

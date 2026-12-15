@@ -48,28 +48,23 @@ function statusOf(emulator: EmulatorListing): 'ok' | 'info' | 'error' {
   return emulator.running ? 'ok' : 'info';
 }
 
-export interface ListedInstance {
-  readonly id: string;
-  readonly kind: EmulatorKind;
-  readonly url: string;
-  readonly status: string;
-  readonly labels: Readonly<Record<string, string>>;
-}
-
-/** `url` is absent when the emulator is not running, and `instances` when it runs but could not be listed. */
-export interface ListedEmulator {
-  readonly kind: EmulatorKind;
-  readonly running: boolean;
-  readonly url?: string;
-  readonly instances?: readonly ListedInstance[];
-}
-
-/** What `emulator list` returns. */
+/** What `emulator list` returns. `url` is absent when an emulator is not running, and `instances` when it runs but could not be listed. */
 export interface EmulatorListResult {
-  readonly emulators: readonly ListedEmulator[];
+  readonly emulators: readonly {
+    readonly kind: EmulatorKind;
+    readonly running: boolean;
+    readonly url?: string;
+    readonly instances?: readonly {
+      readonly id: string;
+      readonly kind: EmulatorKind;
+      readonly url: string;
+      readonly status: string;
+      readonly labels: Readonly<Record<string, string>>;
+    }[];
+  }[];
 }
 
-function listedEmulator(emulator: EmulatorListing): ListedEmulator {
+function listedEmulator(emulator: EmulatorListing): EmulatorListResult['emulators'][number] {
   return {
     kind: emulator.kind,
     running: emulator.running,
@@ -101,7 +96,6 @@ function unlistedDiagnostic(emulator: EmulatorListing): Diagnostic[] {
 
 export const createEmulatorListCommand = (list: ListEmulators) =>
   defineCommand({
-    outputSchema: '@prisma/composer-cli/cli/emulator-list-output.schema.json',
     help: {
       summary:
         'List the local emulators on this machine — the programs `prisma dev` starts to run ' +

@@ -482,6 +482,61 @@ describe('settlement', () => {
   });
 });
 
+describe('the run report', () => {
+  const unwritable = new CliStructuredError(
+    'DEPLOY.REPORT_UNWRITABLE',
+    'Could not write the run report to /ci/run.json: EACCES',
+    { meta: { path: '/ci/run.json' } },
+  );
+
+  test('a deploy that converged but could not write its report exits 2 with DEPLOY.REPORT_UNWRITABLE', async () => {
+    const { cli } = composerCli({ fixtures: { deploy: notOk(unwritable) } });
+    const result = await cli.run(
+      ['deploy', '--entry', 'src/service.ts', '--report', '/ci/run.json', '--json'],
+      AS_TTY,
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: 'DEPLOY.REPORT_UNWRITABLE', meta: { path: '/ci/run.json' } },
+    });
+  });
+
+  test('a failed deploy whose report could not be written either carries that as an accompanying diagnostic', async () => {
+    const { cli } = composerCli({
+      fixtures: {
+        deploy: notOk(
+          new CliStructuredError('DEPLOY.ENGINE_FAILED', 'Alchemy could not deploy the app.'),
+        ),
+        deployEvents: [
+          {
+            kind: 'report-unwritable',
+            failure: {
+              code: 'DEPLOY.REPORT_UNWRITABLE',
+              severity: 'error',
+              summary: unwritable.message,
+              nextActions: [],
+              meta: { path: '/ci/run.json' },
+            },
+          },
+        ],
+      },
+    });
+    const result = await cli.run(
+      ['deploy', '--entry', 'src/service.ts', '--report', '/ci/run.json', '--json'],
+      AS_TTY,
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: 'DEPLOY.ENGINE_FAILED' },
+      diagnostics: [{ code: 'DEPLOY.REPORT_UNWRITABLE', meta: { path: '/ci/run.json' } }],
+    });
+  });
+});
+
 describe('Ctrl-C', () => {
   /** A deploy that runs until the run is aborted, then reports DEPLOY.INTERRUPTED as the real operation does. */
   function interruptedCli(controller: AbortController) {

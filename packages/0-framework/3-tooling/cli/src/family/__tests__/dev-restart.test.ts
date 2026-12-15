@@ -23,7 +23,9 @@ const RESTARTING = 'prisma.config.ts changed. Restarting dev.';
 const STOP_STEP = "Stopping the app's services — emulators and data stay up";
 
 const tmpDirs: string[] = [];
+const timers: ReturnType<typeof setTimeout>[] = [];
 afterEach(() => {
+  for (const timer of timers.splice(0)) clearTimeout(timer);
   for (const dir of tmpDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -142,6 +144,27 @@ describe('dev — restarting itself', () => {
     expect(result.envelope).toMatchObject({ ok: true, exitCode: 130, result: {} });
   });
 
+  test('a restarted dev that fails while Ctrl-C stops it ends ok: false with DEV.STOP_FAILED and exit 130', async () => {
+    const interrupt = new AbortController();
+    const { cli } = setUp([CONFIG_CHANGED], () => {
+      interrupt.abort();
+      return { exitCode: 2, signal: null };
+    });
+
+    const result = await cli.run(['dev', '--entry', 'src/service.ts', '--json'], {
+      isTty: { stdout: true, stderr: true },
+      cwd: '/repo/shop',
+      abort: interrupt.signal,
+    });
+
+    expect(result.exitCode).toBe(130);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      exitCode: 130,
+      error: { code: 'DEV.STOP_FAILED', meta: { exitCode: 2 } },
+    });
+  });
+
   test('a restart that fails is reported, and dev runs again when a file of the app changes', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-restart-test-'));
     tmpDirs.push(dir);
@@ -153,11 +176,16 @@ describe('dev — restarting itself', () => {
       return { exitCode: runs === 1 ? 2 : 130, signal: null };
     });
 
+    // The run can end before the timer fires, and afterEach then removes the directory.
     const result = await run(cli, [], {
       cwd: dir,
       abortOn: (event) => {
         if (event.kind === 'message' && event.text.startsWith('dev could not restart')) {
-          setTimeout(() => fs.writeFileSync(path.join(dir, 'service.ts'), 'fixed'), 50);
+          timers.push(
+            setTimeout(() => {
+              if (fs.existsSync(dir)) fs.writeFileSync(path.join(dir, 'service.ts'), 'fixed');
+            }, 50),
+          );
         }
         return false;
       },

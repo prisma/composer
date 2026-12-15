@@ -4,7 +4,7 @@ import { CliStructuredError } from '@internal/foundation/errors';
 import { notOk, ok, type Result } from '@internal/foundation/result';
 import { readDeployedEnvironment } from '@internal/lowering/deployed';
 import type { ManagementApiClient } from '@prisma/cli-engine';
-import { type DeployedNode, deployedNodes } from './deployed-nodes.ts';
+import { type DeployListNode, deployListNodes } from './deploy-list-nodes.ts';
 
 export interface ListDeployedInput {
   readonly config: ComposerConfigSource;
@@ -35,7 +35,7 @@ function lookupFailed(error: unknown): CliStructuredError {
 /** Every node the app has deployed in the environment, or `DEPLOY.TARGET_NOT_FOUND` when the environment has no Project, Branch or topology. */
 export async function listDeployed(
   input: ListDeployedInput,
-): Promise<Result<readonly DeployedNode[], CliStructuredError>> {
+): Promise<Result<readonly DeployListNode[], CliStructuredError>> {
   let app: string;
   try {
     validateEnvironmentName(input.environment);
@@ -58,7 +58,7 @@ export async function listDeployed(
   } catch (error) {
     return notOk(lookupFailed(error));
   }
-  const nodes = deployed === undefined ? [] : deployedNodes(deployed);
+  const nodes = deployed === undefined ? [] : deployListNodes(deployed);
   if (nodes.length === 0) return notOk(notFound(app, input.environment));
   return ok(nodes);
 }
