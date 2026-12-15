@@ -6,6 +6,10 @@ export interface DeployedNode {
   readonly kind: string;
   readonly platformId: string | null;
   readonly url: string | null;
+  /** A public URL's hostname, when it has a RoutingUrl. */
+  readonly hostname?: string;
+  /** What a person needs to know that the other fields do not say. */
+  readonly note?: string;
 }
 
 type TopologyNode = DeployedEnvironment['nodes'][number];
@@ -23,6 +27,40 @@ function kindOf(node: TopologyNode): string {
 
 function rowId(rows: readonly { id: string; logicalId: string | null }[], logicalId: string) {
   return rows.find((row) => row.logicalId === logicalId)?.id ?? null;
+}
+
+const NO_ROUTING_URL =
+  'No RoutingUrl on the Branch has this address. A public URL on its service’s prisma.build ' +
+  'address has none. One with a hostname that an earlier Composer deployed as a custom domain ' +
+  'gets one on its next deploy.';
+
+function publicUrlNode(deployed: DeployedEnvironment, address: string): DeployedNode {
+  const kind = 'public-url';
+  const row = deployed.urls.find((url) => url.logicalId === address);
+  if (row === undefined)
+    return { address, kind, platformId: null, url: null, note: NO_ROUTING_URL };
+  if (row.status === 'active') {
+    return {
+      address,
+      kind,
+      platformId: row.id,
+      url: `https://${row.hostname}`,
+      hostname: row.hostname,
+    };
+  }
+  const waitingOn = row.firstUnmetCondition === null ? '' : ` on ${row.firstUnmetCondition}`;
+  const setup =
+    row.setupUrl === null
+      ? ''
+      : ` Publish its DNS records, then press Check once at ${row.setupUrl}.`;
+  return {
+    address,
+    kind,
+    platformId: row.id,
+    url: null,
+    hostname: row.hostname,
+    note: `${row.hostname} is pending, waiting${waitingOn}.${setup}`,
+  };
 }
 
 function deployedNode(deployed: DeployedEnvironment, node: TopologyNode): DeployedNode {
@@ -44,6 +82,8 @@ function deployedNode(deployed: DeployedEnvironment, node: TopologyNode): Deploy
       return { address, kind, platformId: rowId(deployed.databases, address), url: null };
     case 'bucket':
       return { address, kind, platformId: rowId(deployed.buckets, address), url: null };
+    case 'public-url':
+      return publicUrlNode(deployed, address);
     default:
       return { address, kind, platformId: null, url: null };
   }

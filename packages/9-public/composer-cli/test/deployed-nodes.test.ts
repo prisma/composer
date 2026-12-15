@@ -9,6 +9,7 @@ const empty: DeployedEnvironment = {
   services: [],
   databases: [],
   buckets: [],
+  urls: [],
 };
 
 describe('deployedNodes', () => {
@@ -111,6 +112,82 @@ describe('deployedNodes', () => {
       { address: 'shop.api', kind: 'service', platformId: null, url: null },
       { address: 'shop.db', kind: 'postgres', platformId: null, url: null },
     ]);
+  });
+
+  describe('a public URL', () => {
+    const site = {
+      logicalId: 'shop.site',
+      parentLogicalId: 'shop',
+      kind: 'resource',
+      type: 'public-url',
+    } as const;
+    const row = {
+      id: 'url_1',
+      logicalId: 'shop.site',
+      hostname: 'shop.com',
+      firstUnmetCondition: null,
+      setupUrl: null,
+    };
+
+    test('that serves is its RoutingUrl, at https://<hostname>', () => {
+      expect(
+        deployedNodes({ ...empty, nodes: [site], urls: [{ ...row, status: 'active' }] }),
+      ).toEqual([
+        {
+          address: 'shop.site',
+          kind: 'public-url',
+          platformId: 'url_1',
+          url: 'https://shop.com',
+          hostname: 'shop.com',
+        },
+      ]);
+    });
+
+    test('that is pending has no URL, and its note says what it waits on and where to check it', () => {
+      expect(
+        deployedNodes({
+          ...empty,
+          nodes: [site],
+          urls: [
+            {
+              id: 'url_other',
+              logicalId: 'shop.other',
+              hostname: 'other.com',
+              status: 'active',
+              firstUnmetCondition: null,
+              setupUrl: null,
+            },
+            {
+              ...row,
+              status: 'pending',
+              firstUnmetCondition: 'ownershipVerified',
+              setupUrl: 'https://console.prisma.io/urls/url_1',
+            },
+          ],
+        }),
+      ).toEqual([
+        {
+          address: 'shop.site',
+          kind: 'public-url',
+          platformId: 'url_1',
+          url: null,
+          hostname: 'shop.com',
+          note: 'shop.com is pending, waiting on ownershipVerified. Publish its DNS records, then press Check once at https://console.prisma.io/urls/url_1.',
+        },
+      ]);
+    });
+
+    test('with no RoutingUrl of its address says so, as one an earlier Composer deployed has none', () => {
+      const [node] = deployedNodes({
+        ...empty,
+        nodes: [site],
+        urls: [{ ...row, logicalId: null, status: 'active' }],
+      });
+
+      expect(node).toMatchObject({ address: 'shop.site', platformId: null, url: null });
+      expect(node?.note).toContain('No RoutingUrl on the Branch has this address.');
+      expect(node?.note).toContain('earlier Composer deployed as a custom domain');
+    });
   });
 
   test('no topology lists nothing', () => {

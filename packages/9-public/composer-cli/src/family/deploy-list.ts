@@ -33,8 +33,9 @@ export const createDeployListCommand = (list: ListDeployed) =>
         'List every node the app has deployed in an environment, with its platform ID and URL.',
       description:
         'Reads the application topology the last deploy recorded for the environment, and finds ' +
-        'each node’s service, database or bucket on Prisma Cloud. The root node is the ' +
-        'Project. A node with nothing on the platform, such as a module, has no platform ID.',
+        'each node’s service, database, bucket or RoutingUrl on Prisma Cloud. The root node is ' +
+        'the Project. A node with nothing on the platform, such as a module, has no platform ID. ' +
+        'A public URL whose hostname is not serving yet has no URL, and its note says what to do.',
       examples: [
         '{bin} deploy list',
         '{bin} deploy list --environment staging',
@@ -80,18 +81,22 @@ export const createDeployListCommand = (list: ListDeployed) =>
         ctx.present(
           { data: nodes },
           {
-            human: () => [
-              {
-                kind: 'table',
-                columns: ['Address', 'Kind', 'Platform ID', 'URL'],
-                rows: nodes.map((node) => [
-                  node.address,
-                  node.kind,
-                  node.platformId ?? '',
-                  node.url ?? '',
-                ]),
-              },
-            ],
+            human: () => {
+              const noted = nodes.some((node) => node.note !== undefined);
+              return [
+                {
+                  kind: 'table',
+                  columns: ['Address', 'Kind', 'Platform ID', 'URL', ...(noted ? ['Note'] : [])],
+                  rows: nodes.map((node) => [
+                    node.address,
+                    node.kind,
+                    node.platformId ?? '',
+                    node.url ?? '',
+                    ...(noted ? [node.note ?? ''] : []),
+                  ]),
+                },
+              ];
+            },
             stdout: () =>
               nodes.map((node) => dataLine([node.address, node.kind, node.platformId, node.url])),
             json: () => nodes,

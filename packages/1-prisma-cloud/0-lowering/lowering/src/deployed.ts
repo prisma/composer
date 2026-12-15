@@ -21,6 +21,14 @@ export interface DeployedServiceRow extends DeployedRow {
   readonly appEndpointDomain: string;
 }
 
+/** A RoutingUrl on the Branch: a hostname a public URL serves. */
+export interface DeployedUrlRow extends DeployedRow {
+  readonly hostname: string;
+  readonly status: 'pending' | 'active';
+  readonly firstUnmetCondition: string | null;
+  readonly setupUrl: string | null;
+}
+
 /** What one environment has on Prisma Cloud: its application topology and the platform rows on its Branch. With no topology (none written, or no nodes) every list is empty. */
 export interface DeployedEnvironment {
   readonly projectId: string;
@@ -32,6 +40,7 @@ export interface DeployedEnvironment {
   readonly services: readonly DeployedServiceRow[];
   readonly databases: readonly DeployedRow[];
   readonly buckets: readonly DeployedRow[];
+  readonly urls: readonly DeployedUrlRow[];
 }
 
 const program = (input: ReadDeployedInput) =>
@@ -62,6 +71,7 @@ const program = (input: ReadDeployedInput) =>
         services: [],
         databases: [],
         buckets: [],
+        urls: [],
       };
       return empty;
     }
@@ -76,6 +86,12 @@ const program = (input: ReadDeployedInput) =>
     );
     const buckets = yield* collectPages(`buckets of branch ${branchId}`, (cursor) =>
       call(() => client.GET('/v1/buckets', { params: { query: query(cursor) } })),
+    );
+
+    const urls = yield* call(() =>
+      client.GET('/v1/projects/{projectId}/branches/{branchId}/urls', {
+        params: { path: { projectId, branchId } },
+      }),
     );
 
     const deployed: DeployedEnvironment = {
@@ -94,6 +110,14 @@ const program = (input: ReadDeployedInput) =>
       })),
       databases: databases.map(({ id, logicalId }) => ({ id, logicalId })),
       buckets: buckets.map(({ id, logicalId }) => ({ id, logicalId })),
+      urls: urls.data.map(({ id, logicalId, hostname, status, firstUnmetCondition, setupUrl }) => ({
+        id,
+        logicalId,
+        hostname,
+        status,
+        firstUnmetCondition,
+        setupUrl,
+      })),
     };
     return deployed;
   });
@@ -101,7 +125,7 @@ const program = (input: ReadDeployedInput) =>
 /**
  * Reads what an environment has deployed: its Project and Branch by the same
  * find-only lookup `destroy` uses, the application topology the last deploy
- * wrote, and the Branch's services, databases and buckets. `undefined` when
+ * wrote, and the Branch's services, databases, buckets and RoutingUrls. `undefined` when
  * there is no Project or no Branch. Rejects on any other Management API
  * failure.
  */

@@ -35,6 +35,7 @@ interface FakeApi {
   readonly services?: readonly unknown[];
   readonly databases?: readonly unknown[];
   readonly buckets?: readonly unknown[];
+  readonly urls?: readonly unknown[];
 }
 
 interface Request {
@@ -61,6 +62,7 @@ function fakeClient(api: FakeApi, requests: Request[]): ManagementApiClient {
     '/v1/services': () => respond(200, page(api.services)),
     '/v1/databases': () => respond(200, page(api.databases)),
     '/v1/buckets': () => respond(200, page(api.buckets)),
+    '/v1/projects/{projectId}/branches/{branchId}/urls': () => respond(200, page(api.urls)),
   };
   return {
     GET: async (route: string, options: { params: unknown }) => {
@@ -293,6 +295,51 @@ describe('deploy list', () => {
     expect(lines).toContainEqual(
       expect.stringMatching(/^shop\.api +service +svc_1 +https:\/\/api\.prisma\.app$/),
     );
+  });
+
+  test('lists a public URL by its RoutingUrl, and says what a pending one waits on', async () => {
+    const requests: Request[] = [];
+    const cli = cliWith(
+      {
+        ...deployed,
+        topology: {
+          nodes: [
+            ...(deployed.topology?.nodes ?? []),
+            {
+              logicalId: 'shop.site',
+              parentLogicalId: 'shop',
+              kind: 'resource',
+              type: 'public-url',
+            },
+          ],
+        },
+        urls: [
+          {
+            id: 'url_1',
+            logicalId: 'shop.site',
+            hostname: 'shop.com',
+            status: 'pending',
+            firstUnmetCondition: 'ownershipVerified',
+            setupUrl: 'https://console.prisma.io/urls/url_1',
+          },
+        ],
+      },
+      requests,
+    );
+
+    const result = await cli.run(['deploy', 'list', '--format', 'human'], { cwd: CWD });
+
+    expect(result.exitCode).toBe(0);
+    const lines = result.stderr.split('\n');
+    expect(lines[0]).toMatch(/^Address +Kind +Platform ID +URL +Note$/);
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^shop\.site +public-url +url_1 +— +shop\.com is pending, waiting on ownershipVerified\./,
+      ),
+    );
+    expect(
+      requests.find((r) => r.path === '/v1/projects/{projectId}/branches/{branchId}/urls')?.params,
+    ).toEqual({ path: { projectId: 'proj_1', branchId: 'br_default' } });
   });
 
   test('fails like deploy when the credential names no workspace', async () => {
