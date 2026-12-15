@@ -52,7 +52,7 @@ A service that reads `process.env.DATABASE_URL` behind the framework's back sees
 
 ## The resource inventory
 
-Each row is a resource type the lowering binds. The `Prisma.*` classes come from `@internal/prisma-provider`, and Composer registers them in its provider collection. Composer's other resources, such as `PrismaComposer.ServiceKey`, have no Management API behind them.
+Each row is a resource type the lowering binds. The `Prisma.*` classes come from `@internal/prisma-provider`, and Composer registers them in its provider collection. Composer's other resources, such as `PrismaCloud.ServiceKey`, have no Management API behind them.
 
 | Resource (`@internal/prisma-provider`) | PDP entity it manages | Props (in) | Outputs (out) | Notes |
 | --- | --- | --- | --- | --- |

@@ -40,7 +40,7 @@ underneath.
 // inside @prisma/composer-prisma-cloud — illustrative shape
 export const postgres = ({ client }) => ({
   kind: "resource",
-  provider: /* the prisma-alchemy Prisma Postgres provider (deploy entry) */,
+  provider: /* the Database provider from @internal/prisma-provider (deploy entry) */,
   connection: /* what it needs ({ url }, secret) + hydrate: resolved config →
                  client(...) — the app passed the driver factory in */,
 })
@@ -48,7 +48,7 @@ export const postgres = ({ client }) => ({
 export const compute = (deps, handler) => ({
   kind: "service",
   deps, handler,
-  host: /* the prisma-alchemy Compute provider */,
+  host: /* the App and Deployment providers from @internal/prisma-provider */,
 })
 ```
 
@@ -109,7 +109,7 @@ target pack and nothing in `@prisma/composer` changes — not the abstract model
 router, not the boot pipeline. Everything a platform is idiosyncratic about — its
 compute unit, its managed Postgres, how it injects config, its artifact format —
 lives in the pack, as data the core routes rather than code the core contains. A
-core that imported prisma-alchemy, or owned bundling, would fail that test; both are
+core that imported `@internal/prisma-provider`, or owned bundling, would fail that test; both are
 target/tooling concerns the core must not absorb.
 
 ## Open questions

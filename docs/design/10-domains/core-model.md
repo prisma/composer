@@ -992,7 +992,7 @@ import type { ExtensionDescriptor } from "@prisma/composer/config"
 
 export interface PrismaCloudOptions {
   workspaceId?: string             // defaults to PRISMA_WORKSPACE_ID
-  region?: Prisma.ComputeRegion    // the pack imports prisma-alchemy freely — use its union
+  region?: Prisma.ComputeRegion    // the pack imports @internal/lowering freely — use its union
 }
 
 // The application's own product, typed by THIS extension because it is the only
@@ -1338,7 +1338,7 @@ producer from a resource — one mechanism.
    neither `@internal/lowering` nor any `prisma-*` package — checked by a test.
 2. **Authoring imports stay lean**: bundling a module that imports `@prisma/composer`,
    `@prisma/composer-prisma-cloud`, and a build-adapter descriptor (authoring entries
-   only) contains no `alchemy`/`effect`/`prisma-alchemy`/`new SQL(`/`node:fs`
+   only) contains no `alchemy`/`effect`/`@internal/prisma-provider`/`new SQL(`/`node:fs`
    tokens — the import-split guard test, extended to the pack and the adapters'
    descriptor entries. Every extension's `/control` entry is loaded only by the
    config and is deploy-only, so it is exempt (ADR-0017).
