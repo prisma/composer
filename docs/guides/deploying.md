@@ -430,6 +430,7 @@ shop.site: shop.com is pending, waiting on ownershipVerified.
     TXT    _prisma-verification.shop.com  prisma-verification=…
     CNAME  shop.com                       switchboard.ewr.prisma.build
   Then press Check once at https://console.prisma.io/…
+  This is as of the last change this deploy made to it; that page shows the current state.
 ```
 
 Publish the records at your DNS host, then press Check once on that page. The platform looks the records up, and the hostname goes live a few minutes later, once its certificate is issued. You do not need to deploy again. A hostname whose zone apex cannot have a CNAME, such as `shop.com` at some DNS hosts, can publish it as an ALIAS, ANAME or flattened CNAME.
@@ -532,7 +533,7 @@ The root's platform ID is the Project's. A module has no platform ID, and
 nor does a resource with no row of its own on the platform, such as S3
 credentials.
 
-A public URL with a named hostname lists the platform's record for it, a RoutingUrl, by its ID. Its URL is `https://<hostname>` once the hostname serves. While it is pending it has no URL, and a Note column says what it waits on and the page to press Check on. A public URL with no RoutingUrl has a note saying so: one served at its service's `prisma.build` hostname has none, and one an earlier Composer version attached as a custom domain gets one on its next deploy. The list is the topology the last deploy recorded: if that
+A public URL with a named hostname lists the platform's record for it, a RoutingUrl, by its ID. Its URL is `https://<hostname>` once the hostname serves. While it is pending it has no URL, and a Note column says what it waits on and the page to press Check on. A public URL with no RoutingUrl has the note "No RoutingUrl has this address yet.": one served at its service's `prisma.build` hostname has none, and one an earlier Composer version attached as a custom domain gets one on its next deploy. If the platform's list of RoutingUrls cannot be read, every other node is still listed, and each public URL's note says why. The list is the topology the last deploy recorded: if that
 deploy stopped before a node's resource was created, the node is listed
 with no platform ID.
 

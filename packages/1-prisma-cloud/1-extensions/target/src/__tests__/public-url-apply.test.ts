@@ -5,8 +5,6 @@ import { Load, module } from '@internal/core';
 import type { ContainerInstance } from '@internal/core/config';
 import type { LowerContext } from '@internal/core/deploy';
 import { rawHttpContract } from '@internal/http';
-import { localTargetProviders } from '@internal/local-target';
-import { customDomainMoveCheck } from '@internal/lowering';
 import * as Prisma from '@internal/prisma-provider';
 import {
   data,
@@ -23,7 +21,9 @@ import * as Layer from 'effect/Layer';
 import * as Redacted from 'effect/Redacted';
 import { compute } from '../compute.ts';
 import { publicUrlDescriptor, routingUrlEntity } from '../descriptors/public-url.ts';
+import { localTargetDescriptor } from '../local-target/descriptor.ts';
 import { publicUrl } from '../public-url.ts';
+import { routingUrlTakeoverCheck } from '../routing-url-takeover.ts';
 
 // The providers look up the hostname's authoritative nameservers. With none found, they do not wait and touch no network.
 const realDns = await import('node:dns/promises');
@@ -237,7 +237,7 @@ function stackOver(platform: ReturnType<typeof fakePlatform>, name: string) {
       ),
     ),
     Layer.provideMerge(platform.api),
-    Layer.merge(customDomainMoveCheck),
+    Layer.merge(routingUrlTakeoverCheck),
   );
   return scratchStack({ providers, dev: false }, name);
 }
@@ -257,8 +257,8 @@ const apps = Effect.gen(function* () {
   return { web: yield* declare('web'), admin: yield* declare('admin') };
 });
 
-/** The deploy as P1 Composer made it: one custom domain per named hostname. */
-function p1Program(hostname: string) {
+/** The deploy as Composer 0.43.0 made it: one custom domain per named hostname. */
+function customDomainProgram(hostname: string) {
   return Effect.gen(function* () {
     const { web } = yield* apps;
     yield* Prisma.CustomDomain(`shop.site.domain.${hostname}`, { app: web.appId, hostname });
@@ -352,10 +352,10 @@ describe('a hostname public URL under the Alchemy apply engine', () => {
     ]);
   });
 
-  test('moving from a P1 custom domain takes over its row and sends no custom domain delete', async () => {
+  test('an app deployed with a custom domain moves: the RoutingUrl takes over its row and no custom domain delete is sent', async () => {
     const platform = fakePlatform();
-    const stack = stackOver(platform, 'public-url-from-p1');
-    await runScratch(stack.deploy(p1Program('shop.com')));
+    const stack = stackOver(platform, 'public-url-from-custom-domain');
+    await runScratch(stack.deploy(customDomainProgram('shop.com')));
     const [backfilled] = platform.urls.keys();
     platform.writes.length = 0;
 
@@ -369,25 +369,25 @@ describe('a hostname public URL under the Alchemy apply engine', () => {
     expect(entities).toMatchObject([{ id: backfilled, url: 'https://shop.com' }]);
   });
 
-  test('the first deploy after P1 refuses a hostname change before applying anything', async () => {
+  test('the first deploy of an app deployed with a custom domain refuses a hostname change before applying anything', async () => {
     const platform = fakePlatform();
-    const stack = stackOver(platform, 'public-url-p1-hostname');
-    await runScratch(stack.deploy(p1Program('shop.com')));
+    const stack = stackOver(platform, 'public-url-custom-domain-hostname');
+    await runScratch(stack.deploy(customDomainProgram('shop.com')));
     platform.writes.length = 0;
 
     const exit = await runScratch(Effect.exit(stack.deploy(program('new.shop.com'))));
 
-    expect(failureText(exit)).toContain('CustomDomainMoveRefused');
+    expect(failureText(exit)).toContain('RoutingUrlTakeoverRefused');
     expect(failureText(exit)).toContain("its hostname from 'shop.com' to 'new.shop.com'");
     expect(failureText(exit)).toContain('Deploy once with the hostname and target it had before');
     expect(platform.writes).toEqual([]);
     expect(platform.domains.size).toBe(1);
   });
 
-  test('the first deploy after P1 refuses a service change before applying anything', async () => {
+  test('the first deploy of an app deployed with a custom domain refuses a service change before applying anything', async () => {
     const platform = fakePlatform();
-    const stack = stackOver(platform, 'public-url-p1-service');
-    await runScratch(stack.deploy(p1Program('shop.com')));
+    const stack = stackOver(platform, 'public-url-custom-domain-service');
+    await runScratch(stack.deploy(customDomainProgram('shop.com')));
     platform.writes.length = 0;
 
     const exit = await runScratch(Effect.exit(stack.deploy(program('shop.com', 'admin'))));
@@ -408,6 +408,9 @@ describe('a hostname public URL under the Alchemy apply engine', () => {
     const exit = await runScratch(Effect.exit(stack.deploy(program('new.shop.com'))));
 
     expect(failureText(exit)).toContain('RoutingUrlHostnameChangeRefused');
+    expect(failureText(exit)).toContain(
+      "Prisma RoutingUrl 'shop.com' is serving, and 'new.shop.com' cannot be shown to serve yet.",
+    );
     expect(platform.writes).toEqual([]);
     expect(platform.urls.get('url_1')?.hostname).toBe('shop.com');
   });
@@ -438,16 +441,16 @@ describe('a hostname public URL under the local providers', () => {
     input: { appName: 'shop', environment: 'dev' },
     serialize: () => 'x',
   };
-  const providers = localTargetProviders({
+  const providers = localTargetDescriptor().providers({
     container,
     devDir: '/nonexistent/.prisma-composer/dev/dev',
     plainVariableText: {},
     namedSecrets: {},
   });
 
-  test('moving from P1 local state, even with a new hostname, replaces the custom domain row and calls nothing', async () => {
+  test('an app deployed with a custom domain moves under prisma dev, even with a new hostname, and replaces the custom domain row and calls nothing', async () => {
     const fetch = spyOn(globalThis, 'fetch');
-    const stack = scratchStack({ providers, dev: false }, 'local-public-url-from-p1');
+    const stack = scratchStack({ providers, dev: false }, 'local-public-url-from-custom-domain');
     await runScratch(
       stack.deploy(
         Prisma.CustomDomain('shop.site.domain.shop.com', {

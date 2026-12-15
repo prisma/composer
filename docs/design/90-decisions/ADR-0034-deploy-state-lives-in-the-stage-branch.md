@@ -2,7 +2,7 @@
 
 > Superseded in part by [ADR-0045](ADR-0045-deploy-state-lives-behind-the-platform-state-api.md): the container and lifetime reasoning stands — state is still a child of the stage's Branch, deleted with it — but the storage mechanism is replaced. State lives behind the platform state API; the visible per-stage `prisma-composer-state` database is gone.
 
-Amended 2026-12-15: two consequences below no longer hold as written, because of public URLs with a named hostname ([ADR-0060](ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md)). Destroying a stage leaves each such hostname's domain ownership in the workspace, and changing the hostname of a serving public URL needs workspace-level reach. Both consequences carry a note saying so.
+Amended 2026-12-15: two consequences below no longer hold as written, because of public URLs with a named hostname ([ADR-0060](ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md)). Destroying an environment leaves each such hostname's domain ownership in the workspace, and changing the hostname of a serving public URL needs workspace-level reach. Both consequences carry a note saying so.
 
 ## Decision
 
@@ -97,7 +97,7 @@ across the workspace.
 
 ## Consequences
 
-- **Zero-residue teardown.** Destroying a stage leaves nothing: resources, state, Branch. Destroying production removes its state database before the best-effort Project removal, so empty Projects still get cleaned up. Deleting a Branch or Project from the Console (or any platform surface) cleans up state without the platform knowing the framework exists, and a recreated stage of the same name starts from genuinely fresh state. Amended 2026-12-15: one thing stays. A public URL with a named hostname asks the platform to create a domain ownership for it, which belongs to the workspace, not the stage, so destroying the stage leaves it ([ADR-0060](ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md)).
+- **Zero-residue teardown.** Destroying a stage leaves nothing: resources, state, Branch. Destroying production removes its state database before the best-effort Project removal, so empty Projects still get cleaned up. Deleting a Branch or Project from the Console (or any platform surface) cleans up state without the platform knowing the framework exists, and a recreated stage of the same name starts from genuinely fresh state. Amended 2026-12-15: one thing stays. A public URL with a named hostname asks the platform to create a domain ownership for it, which belongs to the workspace, not the environment, so destroying the environment leaves it ([ADR-0060](ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md)).
 - **One extra small database per stage**, visible in the Console next to the
   user's own databases. A user can delete it, orphaning live resources from
   their state (a later deploy re-provisions from scratch and may duplicate).

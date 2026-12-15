@@ -2,13 +2,13 @@
 
 import type { NodeDescriptor } from '@internal/core/config';
 import type { DeployedEntity, LowerContext, Lowering } from '@internal/core/deploy';
-import { CustomDomainMoveCheck } from '@internal/lowering';
+import { routingUrlDetails } from '@internal/lowering/routing-url-details';
 import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
-import * as Option from 'effect/Option';
 import { resolvedStrategy } from '../public-url.ts';
 import { resourceId } from '../resource-ids.ts';
+import { RoutingUrlTakeoverCheck } from '../routing-url-takeover.ts';
 
 function outputString(
   outputs: Readonly<Record<string, unknown>>,
@@ -44,15 +44,11 @@ export function routingUrlEntity(
     'routingUrlId' | 'hostname' | 'status' | 'firstUnmetCondition' | 'setupUrl' | 'records'
   >,
 ): DeployedEntity {
-  const details: Record<string, string> = { hostname: url.hostname, status: url.status };
-  if (url.firstUnmetCondition !== null) details['firstUnmetCondition'] = url.firstUnmetCondition;
-  if (url.setupUrl !== null) details['setupUrl'] = url.setupUrl;
-  for (const record of url.records) details[`${record.type} ${record.name}`] = record.value;
   return {
     kind: 'public-url',
     id: url.routingUrlId,
     ...(url.status === 'active' ? { url: `https://${url.hostname}` } : {}),
-    details,
+    details: routingUrlDetails(url),
   };
 }
 
@@ -72,14 +68,8 @@ export function publicUrlDescriptor(): NodeDescriptor {
         };
       }
       const { hostname } = strategy;
-      const check = yield* Effect.serviceOption(CustomDomainMoveCheck);
-      if (Option.isSome(check)) {
-        yield* check.value.refuseChangedCustomDomain({
-          address,
-          hostname,
-          targetAddress: service.address,
-        });
-      }
+      const check = yield* RoutingUrlTakeoverCheck;
+      yield* check.refuseUnsafeTakeover({ address, hostname, targetAddress: service.address });
       const url = yield* Prisma.RoutingUrl(resourceId(address), {
         app: service.serviceId,
         hostname,

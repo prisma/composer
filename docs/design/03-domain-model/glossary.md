@@ -424,6 +424,14 @@ otherwise found by `gitName` or created). The
 deploy CLI resolves and ensures both; Alchemy provisions only the resources
 inside them and never creates or destroys a container itself.
 
+### RoutingUrl
+
+The Prisma Cloud record that sends one hostname to one service, several per service, on the service's Branch. A public URL with a named hostname lowers to one, whose `logicalId` is the public URL's address. It is `pending` until its conditions are met, among them a verified domain ownership and a CNAME to the platform's switchboard, then `active` ([ADR-0060](../90-decisions/ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md)).
+
+### Domain ownership
+
+The workspace's record that it owns a domain, proved by a TXT record at `_prisma-verification.<domain>`: `unverified` until the platform finds the record, then `verified`, and `expiring` for a while if the record goes. It may cover one hostname or, as `*.example.com`, the hostnames one label below a domain. A RoutingUrl serves only under a verified one. It belongs to the workspace, not to an app or environment: a deploy asks the platform to create one for a new hostname, and Composer never records or deletes it ([ADR-0060](../90-decisions/ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md)).
+
 ### Caller credentials
 
 What the caller of a deploy or destroy has already authenticated: a workspace and a platform API client (`CallerCredentials`). For `prisma deploy` they are the active credential's workspace and the engine's `ctx.api`. The framework hands them unchanged to every extension hook that talks to the platform: the container lifecycle, `preflight`, reporters, `providers` and the state store. When the caller has none, each extension uses its own credential protocol, for Prisma Cloud `PRISMA_SERVICE_TOKEN` and `PRISMA_WORKSPACE_ID` ([ADR-0066](../90-decisions/ADR-0066-deploy-runs-alchemy-in-process.md)).

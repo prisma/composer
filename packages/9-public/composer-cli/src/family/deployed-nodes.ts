@@ -1,4 +1,5 @@
 import { type DeployedEnvironment, RESOURCE_ROW_KINDS } from '@internal/lowering/deployed';
+import { pendingPublicUrlLines } from './pending-public-url-text.ts';
 
 /** One row of `deploy list`: a topology node and the platform row it deployed to. */
 export interface DeployedNode {
@@ -29,38 +30,21 @@ function rowId(rows: readonly { id: string; logicalId: string | null }[], logica
   return rows.find((row) => row.logicalId === logicalId)?.id ?? null;
 }
 
-const NO_ROUTING_URL =
-  'No RoutingUrl on the Branch has this address. A public URL on its service’s prisma.build ' +
-  'address has none. One with a hostname that an earlier Composer deployed as a custom domain ' +
-  'gets one on its next deploy.';
-
 function publicUrlNode(deployed: DeployedEnvironment, address: string): DeployedNode {
   const kind = 'public-url';
-  const row = deployed.urls.find((url) => url.logicalId === address);
-  if (row === undefined)
-    return { address, kind, platformId: null, url: null, note: NO_ROUTING_URL };
-  if (row.status === 'active') {
+  const base = { address, kind, platformId: null, url: null };
+  if (deployed.routingUrlsFailure !== undefined) {
     return {
-      address,
-      kind,
-      platformId: row.id,
-      url: `https://${row.hostname}`,
-      hostname: row.hostname,
+      ...base,
+      note: `Could not read the Branch's RoutingUrls: ${deployed.routingUrlsFailure}`,
     };
   }
-  const waitingOn = row.firstUnmetCondition === null ? '' : ` on ${row.firstUnmetCondition}`;
-  const setup =
-    row.setupUrl === null
-      ? ''
-      : ` Publish its DNS records, then press Check once at ${row.setupUrl}.`;
-  return {
-    address,
-    kind,
-    platformId: row.id,
-    url: null,
-    hostname: row.hostname,
-    note: `${row.hostname} is pending, waiting${waitingOn}.${setup}`,
-  };
+  const row = deployed.routingUrls.find((url) => url.logicalId === address);
+  if (row === undefined) return { ...base, note: 'No RoutingUrl has this address yet.' };
+  const found = { ...base, platformId: row.id, hostname: row.hostname };
+  return row.status === 'active'
+    ? { ...found, url: `https://${row.hostname}` }
+    : { ...found, note: pendingPublicUrlLines(row).join(' ') };
 }
 
 function deployedNode(deployed: DeployedEnvironment, node: TopologyNode): DeployedNode {

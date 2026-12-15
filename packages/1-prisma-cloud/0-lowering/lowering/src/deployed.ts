@@ -4,6 +4,8 @@ import { type ManagementApiClient, ManagementClient, withComposerIdentity } from
 import { resolveContainer } from './container.ts';
 import { call, callOptional } from './http.ts';
 import { collectPages } from './pagination.ts';
+import { ROUTING_URL_NODE_TYPES } from './resource-rows.ts';
+import type { RoutingUrlCondition, RoutingUrlStatus } from './routing-url-details.ts';
 
 export interface ReadDeployedInput {
   readonly workspaceId: string;
@@ -22,10 +24,10 @@ export interface DeployedServiceRow extends DeployedRow {
 }
 
 /** A RoutingUrl on the Branch: a hostname a public URL serves. */
-export interface DeployedUrlRow extends DeployedRow {
+export interface DeployedRoutingUrlRow extends DeployedRow {
   readonly hostname: string;
-  readonly status: 'pending' | 'active';
-  readonly firstUnmetCondition: string | null;
+  readonly status: RoutingUrlStatus;
+  readonly firstUnmetCondition: RoutingUrlCondition;
   readonly setupUrl: string | null;
 }
 
@@ -40,7 +42,10 @@ export interface DeployedEnvironment {
   readonly services: readonly DeployedServiceRow[];
   readonly databases: readonly DeployedRow[];
   readonly buckets: readonly DeployedRow[];
-  readonly urls: readonly DeployedUrlRow[];
+  /** Empty when the topology has no node that deploys to a RoutingUrl. */
+  readonly routingUrls: readonly DeployedRoutingUrlRow[];
+  /** Why the Branch's RoutingUrls could not be read; the rest of the environment was. */
+  readonly routingUrlsFailure?: string;
 }
 
 const program = (input: ReadDeployedInput) =>
@@ -71,7 +76,7 @@ const program = (input: ReadDeployedInput) =>
         services: [],
         databases: [],
         buckets: [],
-        urls: [],
+        routingUrls: [],
       };
       return empty;
     }
@@ -88,11 +93,30 @@ const program = (input: ReadDeployedInput) =>
       call(() => client.GET('/v1/buckets', { params: { query: query(cursor) } })),
     );
 
-    const urls = yield* call(() =>
-      client.GET('/v1/projects/{projectId}/branches/{branchId}/urls', {
-        params: { path: { projectId, branchId } },
-      }),
-    );
+    const routingUrls: { readonly rows: DeployedRoutingUrlRow[]; readonly failure?: string } =
+      topology.data.nodes.some(({ type }) => type !== undefined && ROUTING_URL_NODE_TYPES.has(type))
+        ? yield* call(() =>
+            client.GET('/v1/projects/{projectId}/branches/{branchId}/urls', {
+              params: { path: { projectId, branchId } },
+            }),
+          ).pipe(
+            Effect.map(({ data }) => ({
+              rows: data.map(
+                ({ id, logicalId, hostname, status, firstUnmetCondition, setupUrl }) => ({
+                  id,
+                  logicalId,
+                  hostname,
+                  status,
+                  firstUnmetCondition,
+                  setupUrl,
+                }),
+              ),
+            })),
+            Effect.catchTag('PrismaApiError', (error) =>
+              Effect.succeed({ rows: [], failure: error.message }),
+            ),
+          )
+        : { rows: [] };
 
     const deployed: DeployedEnvironment = {
       projectId,
@@ -110,14 +134,8 @@ const program = (input: ReadDeployedInput) =>
       })),
       databases: databases.map(({ id, logicalId }) => ({ id, logicalId })),
       buckets: buckets.map(({ id, logicalId }) => ({ id, logicalId })),
-      urls: urls.data.map(({ id, logicalId, hostname, status, firstUnmetCondition, setupUrl }) => ({
-        id,
-        logicalId,
-        hostname,
-        status,
-        firstUnmetCondition,
-        setupUrl,
-      })),
+      routingUrls: routingUrls.rows,
+      ...(routingUrls.failure === undefined ? {} : { routingUrlsFailure: routingUrls.failure }),
     };
     return deployed;
   });

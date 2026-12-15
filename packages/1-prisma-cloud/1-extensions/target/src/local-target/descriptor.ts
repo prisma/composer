@@ -19,6 +19,7 @@ import { GeneratedParamProvider } from '../generated-param-resource.ts';
 import { MigrateCommandProvider } from '../migrate-command-resource.ts';
 import { OrmMigrationProvider } from '../orm-migration-resource.ts';
 import { PgWarmProvider } from '../pg-warm-resource.ts';
+import { noRoutingUrlTakeoverCheck } from '../routing-url-takeover.ts';
 import { S3CredentialsProvider } from '../s3-credentials-resource.ts';
 import { devAttach } from './attach.ts';
 import { devContainerDescriptor } from './container.ts';
@@ -52,6 +53,7 @@ export function localTargetDescriptor(): LocalTargetDescriptor {
           S3CredentialsProvider(),
           GeneratedParamProvider(),
           Prisma.ServiceKeyProvider(),
+          noRoutingUrlTakeoverCheck,
         ),
       ),
     preflight: (input) => runDevPreflight(input),

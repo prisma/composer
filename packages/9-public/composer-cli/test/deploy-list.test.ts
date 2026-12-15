@@ -35,7 +35,7 @@ interface FakeApi {
   readonly services?: readonly unknown[];
   readonly databases?: readonly unknown[];
   readonly buckets?: readonly unknown[];
-  readonly urls?: readonly unknown[];
+  readonly routingUrls?: readonly unknown[] | 'failing';
 }
 
 interface Request {
@@ -62,7 +62,8 @@ function fakeClient(api: FakeApi, requests: Request[]): ManagementApiClient {
     '/v1/services': () => respond(200, page(api.services)),
     '/v1/databases': () => respond(200, page(api.databases)),
     '/v1/buckets': () => respond(200, page(api.buckets)),
-    '/v1/projects/{projectId}/branches/{branchId}/urls': () => respond(200, page(api.urls)),
+    '/v1/projects/{projectId}/branches/{branchId}/urls': () =>
+      api.routingUrls === 'failing' ? respond(500) : respond(200, page(api.routingUrls)),
   };
   return {
     GET: async (route: string, options: { params: unknown }) => {
@@ -313,7 +314,7 @@ describe('deploy list', () => {
             },
           ],
         },
-        urls: [
+        routingUrls: [
           {
             id: 'url_1',
             logicalId: 'shop.site',
@@ -340,6 +341,48 @@ describe('deploy list', () => {
     expect(
       requests.find((r) => r.path === '/v1/projects/{projectId}/branches/{branchId}/urls')?.params,
     ).toEqual({ path: { projectId: 'proj_1', branchId: 'br_default' } });
+  });
+
+  test('reads no RoutingUrls for an app with no public URL', async () => {
+    const requests: Request[] = [];
+    const cli = cliWith(deployed, requests);
+
+    await cli.run(['deploy', 'list', '--json'], { cwd: CWD });
+
+    expect(requests.map((r) => r.path)).not.toContain(
+      '/v1/projects/{projectId}/branches/{branchId}/urls',
+    );
+  });
+
+  test('lists everything else, and says why on each public URL, when the RoutingUrls cannot be read', async () => {
+    const cli = cliWith({
+      ...deployed,
+      topology: {
+        nodes: [
+          ...(deployed.topology?.nodes ?? []),
+          { logicalId: 'shop.site', parentLogicalId: 'shop', kind: 'resource', type: 'public-url' },
+        ],
+      },
+      routingUrls: 'failing',
+    });
+
+    const result = await cli.run(['deploy', 'list', '--json'], { cwd: CWD });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.json.at(-1)).toMatchObject({
+      envelope: {
+        ok: true,
+        result: [
+          ...listed,
+          {
+            address: 'shop.site',
+            kind: 'public-url',
+            platformId: null,
+            note: expect.stringContaining("Could not read the Branch's RoutingUrls"),
+          },
+        ],
+      },
+    });
   });
 
   test('fails like deploy when the credential names no workspace', async () => {

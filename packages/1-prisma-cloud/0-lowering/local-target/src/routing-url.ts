@@ -3,7 +3,7 @@ import { type RoutingUrl, RoutingUrlResources } from '@internal/prisma-provider'
 import * as Provider from 'alchemy/Provider';
 import * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
-import { appIdOfInput } from './custom-domain.ts';
+import { appIdOfInput } from './local-attributes.ts';
 
 const [RoutingUrlRow] = RoutingUrlResources;
 

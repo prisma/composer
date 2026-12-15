@@ -384,6 +384,7 @@ const { composeApplicationTopology } = await import('@internal/lowering/builds')
 const { lowering } = await import('@internal/core/deploy');
 const { RPC_PEER_KEY } = await import('@internal/service-rpc');
 const { STREAMS_API_KEY } = await import('../streams-keys.ts');
+const { noRoutingUrlTakeoverCheck } = await import('../routing-url-takeover.ts');
 const { dataContract, postgres } = await import('../exports/orm.ts');
 const { default: widgetContractJson } = await import(
   './fixtures/widget-contract/emitted/contract.json'
@@ -3824,20 +3825,26 @@ describe("prismaCloud().nodes['public-url'] — the public URL descriptor", () =
       opts: {},
     } as unknown as LowerContext;
     return run<LoweredResult>(
-      resourceDescriptorOf(prismaCloud({ workspaceId: 'ws_1' }), 'public-url')(ctx),
+      resourceDescriptorOf(
+        prismaCloud({ workspaceId: 'ws_1' }),
+        'public-url',
+      )(ctx).pipe(Effect.provide(noRoutingUrlTakeoverCheck)),
     );
   };
 
   const lowerThroughCore = (root: ReturnType<typeof shop>, bundles: Record<string, string>) =>
     run<undefined>(
-      lowering(root, configFor(prismaCloud({ workspaceId: 'ws_1' })), {
-        ...lowerInputs('shop-project#cloud-id'),
-        name: 'shop',
-        environment: 'production',
-        bundles: Object.fromEntries(
-          Object.entries(bundles).map(([address, dir]) => [address, { dir, entry: 'server.js' }]),
-        ),
-      }),
+      Effect.provide(
+        lowering(root, configFor(prismaCloud({ workspaceId: 'ws_1' })), {
+          ...lowerInputs('shop-project#cloud-id'),
+          name: 'shop',
+          environment: 'production',
+          bundles: Object.fromEntries(
+            Object.entries(bundles).map(([address, dir]) => [address, { dir, entry: 'server.js' }]),
+          ),
+        }),
+        noRoutingUrlTakeoverCheck,
+      ),
     );
 
   test('prisma-build declares no resource and reports the target service URL', () => {

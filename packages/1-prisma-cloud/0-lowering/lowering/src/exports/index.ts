@@ -20,5 +20,4 @@ export * from '../live-resources.ts';
 export * from '../migrate-command.ts';
 export * from '../pagination.ts';
 export * from '../providers.ts';
-export * from '../state/custom-domain-move.ts';
 export * from './compute.ts';

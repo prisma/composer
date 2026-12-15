@@ -84,6 +84,9 @@
       "@internal/lowering/deployed": [
         "./packages/1-prisma-cloud/0-lowering/lowering/src/exports/deployed.ts"
       ],
+      "@internal/lowering/routing-url-details": [
+        "./packages/1-prisma-cloud/0-lowering/lowering/src/exports/routing-url-details.ts"
+      ],
       "@internal/lowering/state": [
         "./packages/1-prisma-cloud/0-lowering/lowering/src/exports/state.ts"
       ],

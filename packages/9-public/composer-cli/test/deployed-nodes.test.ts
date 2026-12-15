@@ -9,7 +9,7 @@ const empty: DeployedEnvironment = {
   services: [],
   databases: [],
   buckets: [],
-  urls: [],
+  routingUrls: [],
 };
 
 describe('deployedNodes', () => {
@@ -131,7 +131,7 @@ describe('deployedNodes', () => {
 
     test('that serves is its RoutingUrl, at https://<hostname>', () => {
       expect(
-        deployedNodes({ ...empty, nodes: [site], urls: [{ ...row, status: 'active' }] }),
+        deployedNodes({ ...empty, nodes: [site], routingUrls: [{ ...row, status: 'active' }] }),
       ).toEqual([
         {
           address: 'shop.site',
@@ -148,7 +148,7 @@ describe('deployedNodes', () => {
         deployedNodes({
           ...empty,
           nodes: [site],
-          urls: [
+          routingUrls: [
             {
               id: 'url_other',
               logicalId: 'shop.other',
@@ -177,16 +177,33 @@ describe('deployedNodes', () => {
       ]);
     });
 
-    test('with no RoutingUrl of its address says so, as one an earlier Composer deployed has none', () => {
+    test('with no RoutingUrl of its address says so in one sentence', () => {
+      expect(
+        deployedNodes({
+          ...empty,
+          nodes: [site],
+          routingUrls: [{ ...row, logicalId: null, status: 'active' }],
+        }),
+      ).toEqual([
+        {
+          address: 'shop.site',
+          kind: 'public-url',
+          platformId: null,
+          url: null,
+          note: 'No RoutingUrl has this address yet.',
+        },
+      ]);
+    });
+
+    test("whose Branch's RoutingUrls could not be read says why", () => {
       const [node] = deployedNodes({
         ...empty,
         nodes: [site],
-        urls: [{ ...row, logicalId: null, status: 'active' }],
+        routingUrlsFailure: 'status 500',
       });
 
-      expect(node).toMatchObject({ address: 'shop.site', platformId: null, url: null });
-      expect(node?.note).toContain('No RoutingUrl on the Branch has this address.');
-      expect(node?.note).toContain('earlier Composer deployed as a custom domain');
+      expect(node).toMatchObject({ platformId: null, url: null });
+      expect(node?.note).toBe("Could not read the Branch's RoutingUrls: status 500");
     });
   });
 

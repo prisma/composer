@@ -9,3 +9,6 @@ export const RESOURCE_ROW_KINDS: ReadonlyMap<string, ResourceRowKind> = new Map<
   ['raw-postgres', 'database'],
   ['s3', 'bucket'],
 ]);
+
+/** The resource types that deploy to a RoutingUrl, found by its `logicalId` on the Branch. */
+export const ROUTING_URL_NODE_TYPES: ReadonlySet<string> = new Set(['public-url']);

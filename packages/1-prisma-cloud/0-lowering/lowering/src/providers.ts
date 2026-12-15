@@ -9,7 +9,6 @@ import type { ManagementApiClient } from './client.ts';
 import * as client from './client.ts';
 import { suppliedClientOrigin, tokenClientOrigin } from './credentials.ts';
 import { managementApiHttpClientLayer } from './management-api-http-client.ts';
-import { customDomainMoveCheck } from './state/custom-domain-move.ts';
 
 /** The collection a Composer deploy registers: the Prisma Cloud resources from `@internal/prisma-provider`. */
 export class Providers extends Provider.ProviderCollection<Providers>()('PrismaComposer') {}
@@ -80,10 +79,7 @@ const livePrismaProviders = (baseUrl: string, clientSupplied: boolean) =>
     Layer.provideMerge(Layer.succeed(Retry.Retry, DeployRetry.policy)),
   );
 
-/**
- * The live providers, with the check that refuses a public URL's first deploy as a RoutingUrl when it also changes its custom domain's hostname or service.
- * Throws `DEPLOY.MANAGEMENT_API_URL_CONFLICT` when the caller supplies a client and `PRISMA_API_URL` names another host.
- */
+/** Throws `DEPLOY.MANAGEMENT_API_URL_CONFLICT` when the caller supplies a client and `PRISMA_API_URL` names another host. */
 export const providers = (credentials?: Pick<CallerCredentials<ManagementApiClient>, 'client'>) => {
   const suppliedOrigin =
     credentials?.client === undefined ? undefined : suppliedClientOrigin(process.env);
@@ -111,5 +107,5 @@ export const providers = (credentials?: Pick<CallerCredentials<ManagementApiClie
           Layer.provideMerge(client.suppliedOrFromEnv(credentials, origin)),
         ),
     ),
-  ).pipe(Layer.orDie, Layer.merge(customDomainMoveCheck));
+  ).pipe(Layer.orDie);
 };
