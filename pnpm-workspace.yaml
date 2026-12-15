@@ -27,10 +27,10 @@ catalog:
   # alchemy's own @alchemy.run/* packages move with it, at one release. The two
   # @distilled.cloud packages move together: @distilled.cloud/prisma depends on
   # @distilled.cloud/core at that exact version. See the upgrade-alchemy-effect skill.
-  alchemy: 2.0.0-beta.87
-  '@distilled.cloud/core': 1.0.0-rc.20
-  '@distilled.cloud/prisma': 1.0.0-rc.20
-  effect: 4.1.4
-  '@effect/platform-bun': 4.1.4
-  '@effect/platform-node': 4.1.4
-  '@effect/platform-node-shared': 4.1.4
+  alchemy: 2.0.0-beta.88
+  '@distilled.cloud/core': 1.0.0-rc.24
+  '@distilled.cloud/prisma': 1.0.0-rc.24
+  effect: 4.2.0
+  '@effect/platform-bun': 4.2.0
+  '@effect/platform-node': 4.2.0
+  '@effect/platform-node-shared': 4.2.0

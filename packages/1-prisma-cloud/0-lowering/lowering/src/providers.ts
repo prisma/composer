@@ -1,6 +1,7 @@
-import { Credentials } from '@distilled.cloud/prisma';
+import { Credentials, Retry } from '@distilled.cloud/prisma';
 import type { CallerCredentials } from '@internal/core/config';
 import * as Prisma from '@internal/prisma-provider';
+import * as DeployRetry from 'alchemy/DeployRetry';
 import * as Provider from 'alchemy/Provider';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -53,6 +54,8 @@ const managementApiHttpLayer = (origin: string) =>
  * over the provider package's management clients, configured by
  * {@link prismaEnvironment}.
  *
+ * Uses Alchemy's deploy retry policy: Distilled's default gives up too soon to ride out a short Management API outage.
+ *
  * Composed without Alchemy's profile store
  * (`AlchemyProfile`/`CredentialsStore`): Composer deliberately runs without
  * one — no TTY prompt, no non-interactive hard-fail.
@@ -72,6 +75,7 @@ const livePrismaProviders = (baseUrl: string, clientSupplied: boolean) =>
     Layer.provideMerge(Prisma.PrismaClientLive),
     Layer.provideMerge(prismaEnvironment(baseUrl, clientSupplied)),
     Layer.provideMerge(operationCredentials(baseUrl)),
+    Layer.provideMerge(Layer.succeed(Retry.Retry, DeployRetry.policy)),
   );
 
 /** Throws `DEPLOY.MANAGEMENT_API_URL_CONFLICT` when the caller supplies a client and `PRISMA_API_URL` names another host. */

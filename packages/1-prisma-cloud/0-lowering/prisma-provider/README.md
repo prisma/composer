@@ -4,7 +4,7 @@ The Alchemy resources Composer uses to manage Prisma Cloud: Project, Database, C
 
 In Alchemy, a resource declares one thing, such as a database, and its provider creates, updates and deletes it.
 
-The resources here are copied from Alchemy's package [`@alchemy.run/prisma`](https://www.npmjs.com/package/@alchemy.run/prisma), version 2.0.0-beta.87 (commit `33c10dd55f5559beee2ec96b155c3a6429e44a93`, `packages/prisma/src`). Composer deploys with this copy, so a bug fix or a new field goes here and ships with the next Composer release. [ADR-0071](../../../../docs/design/90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md) explains why.
+The resources here are copied from Alchemy's package [`@alchemy.run/prisma`](https://www.npmjs.com/package/@alchemy.run/prisma), version 2.0.0-beta.88 (commit `2de9f7785a9089e270d93730e3172e7e50094e6c`, `packages/prisma/src`). Composer deploys with this copy, so a bug fix or a new field goes here and ships with the next Composer release. [ADR-0071](../../../../docs/design/90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md) explains why.
 
 ## Changing a resource
 
@@ -14,7 +14,7 @@ The resources here are copied from Alchemy's package [`@alchemy.run/prisma`](htt
 
 **Never change what deploy state stores.** The state of every deployed app holds each resource's type id, such as `Prisma.App`, and its attribute names. If you rename either, the app's next deploy breaks. It also holds a fingerprint made with the string `alchemy/Prisma.Deployment/triggers/v1`, and if you change that string, every deployment is replaced. `persisted-state.test.ts` fails if you do any of this. Adding an attribute is safe; add it to the list in that test.
 
-**Check that the API client has the field you need.** All the resources except CustomDomain call the Management API through `@distilled.cloud/prisma`, which is generated from the API's description. If its types lack the field, it needs a release first.
+**Check that the API client has the field you need.** All the resources except CustomDomain call the Management API through `@distilled.cloud/prisma`, which is generated from the API's description. If its types lack the field, it needs a release first. An operation the platform marks experimental is under `@distilled.cloud/prisma/unstable/management`.
 
 **If you change what a resource does, check the design docs.** Search `docs/design/05-prisma-cloud/` for the old behaviour.
 
@@ -22,7 +22,7 @@ The resources here are copied from Alchemy's package [`@alchemy.run/prisma`](htt
 
 ```sh
 node scripts/compare-prisma-provider.mjs                               # what we changed
-node scripts/compare-prisma-provider.mjs 2.0.0-beta.87 2.0.0-beta.88   # what they changed between two versions
+node scripts/compare-prisma-provider.mjs 2.0.0-beta.88 2.0.0-beta.89   # what they changed between two versions
 ```
 
 The [upgrade skill](../../../../skills-contrib/upgrade-alchemy-effect/SKILL.md) says which of their changes to take, and how to send them one of ours.
