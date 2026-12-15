@@ -129,16 +129,12 @@ registry). What we deliberately didn't do:
   `assemble/src/assemble-services.ts`. Replace them with one in-memory client
   that performs control-plane operations, not a state map. Open design.
 
-# Upstream alchemy — asks (2026-08, provider adoption)
+# Prisma Cloud resources — deferred (2026-08, provider adoption)
 
-- **Raise or make configurable `destroyApp`'s 409 retry budget, or drain the
-  App's deployments before deleting it.** It retries for about 3.75 seconds in
-  total; Composer's old provider retried for up to 5 minutes. See
-  `docs/design/05-prisma-cloud/alchemy-lowering.md`.
-- **Export `PrismaUploadClient` / open `@alchemy.run/prisma`'s `internal/*`.** The
-  package export is `null`, so an outside stack cannot compose the scoped
-  upload client; the only alternative is overriding the ambient
-  `HttpClient`.
+Both are changes to our own copy, `packages/1-prisma-cloud/0-lowering/prisma-provider`.
+
+- **Make App deletion wait longer for a 409, or drain the App's deployments before deleting it.** `destroyApp` in `src/ComputeLifecycle.ts` waits about 3.75 seconds in total; the provider Composer wrote before it used Alchemy's retried for up to 5 minutes. See `docs/design/05-prisma-cloud/alchemy-lowering.md`.
+- **Export `PrismaUploadClient` from `src/exports/index.ts`.** It is the HTTP client the deployment resource uses for artifact uploads only, and it is internal to the package. So `@internal/lowering` can change how uploads are sent only by overriding the `HttpClient` that every request uses. With the export, it can give uploads their own client.
 
 # Build reporting — deferred (2026-10, ADR-0051 follow-ups)
 
@@ -287,10 +283,9 @@ ADR-0053 (the commands). What we deliberately didn't do:
 
 # Alchemy footprint — deferred (2026-10-30)
 
-- **`@alchemy.run/prisma` still installs `@distilled.cloud/aws` (143 MB).** Only its S3 bucket bindings use it, and Composer never calls them. The fix first proposed to Alchemy (a small Prisma Cloud bucket client inside Alchemy's `packages/prisma`) was rejected upstream. The plan now is a standalone `@distilled.cloud/s3` package, merged in Distilled on 2026-11-05. As of 2026-11-14 it is not published, and Alchemy's Prisma provider does not use it yet. Composer has nothing to do until it does; then bump `alchemy` and `@alchemy.run/prisma` together.
+Installed weight, largest first:
 
-The other installed weight, largest first:
-
+- **Our published source maps, 24 MB of the 36 MB `@prisma/composer-prisma-cloud` (0.43.0).** They are deliberate: [#447](https://github.com/prisma/composer/pull/447) made them lead from a stack trace in an installed package to our TypeScript, with the source embedded, and `scripts/check-published-source-maps.mjs` fails when one is missing. Before removing any, find out who relies on them, and whether declaration maps or the embedded sources can go without losing readable stack traces.
 - **`@prisma/dev` ships PGlite files that `@electric-sql/pglite` also ships**, about 14.5 MB. That is an earlier count, not re-measured. The fix belongs in `@prisma/dev`'s packaging.
 - **`prettier`, 11.4 MB.** It is installed because the Prisma ORM toolchain imports it eagerly. The fix is a change in the ORM repository.
 - **`esbuild`, 10.6 MB.** Composer uses it only to build the boot wrapper. Switching to rolldown would pin rolldown to the version Alchemy uses; not decided.
