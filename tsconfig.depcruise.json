@@ -55,6 +55,9 @@
       "@internal/cli/app-identity": [
         "./packages/0-framework/3-tooling/cli/src/exports/app-identity.ts"
       ],
+      "@internal/cli/composer-advice": [
+        "./packages/0-framework/3-tooling/cli/src/exports/composer-advice.ts"
+      ],
       "@internal/cli/config": ["./packages/0-framework/3-tooling/cli/src/exports/config.ts"],
       "@internal/cli/converge": ["./packages/0-framework/3-tooling/cli/src/exports/converge.ts"],
       "@internal/cli/converge-contract": [
@@ -87,6 +90,9 @@
       "@internal/lowering": ["./packages/1-prisma-cloud/0-lowering/lowering/src/exports/index.ts"],
       "@internal/local-target": [
         "./packages/1-prisma-cloud/0-lowering/local-target/src/exports/index.ts"
+      ],
+      "@internal/prisma-provider": [
+        "./packages/1-prisma-cloud/0-lowering/prisma-provider/src/exports/index.ts"
       ],
       "@internal/s3-protocol": [
         "./packages/1-prisma-cloud/0-lowering/s3-protocol/src/exports/index.ts"

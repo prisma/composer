@@ -1,3 +1,4 @@
+// Modified by Prisma: an App reference no longer accepts `Prisma.Compute`, which is not part of this copy.
 import { Unowned } from "alchemy/AdoptPolicy";
 import { isResolved } from "alchemy/Diff";
 import * as ProviderLayer from "alchemy/Local/ProviderLayer";
@@ -15,7 +16,6 @@ import {
   isNotFound,
   type PrismaManagementClient,
 } from "./Client.ts";
-import type { Compute } from "./Compute.ts";
 import { DEV_TIMESTAMP, attrOrString, devId, devProvider } from "./internal/DevStub.ts";
 import { concreteIdOf, concreteIdsChanged, isInputObject, isPrismaDevId } from "./internal/Refs.ts";
 import type { Providers } from "./Providers.ts";
@@ -43,7 +43,7 @@ export class CustomDomainUnexpectedResponse extends Data.TaggedError(
   readonly cause?: unknown;
 }> {}
 
-type AppReference = string | App | Compute;
+type AppReference = string | App;
 
 export interface CustomDomainProps {
   /**

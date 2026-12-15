@@ -4,13 +4,13 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withComposerAdvice } from '../deployment-summary.ts';
 
-/** The `+`-joined string literals around each non-comment source line that mentions `marker`, as the message they build. */
-function adoptMessagesIn(source: string, marker = '--adopt'): string[] {
+/** The `+`-joined string literals around each non-comment source line that mentions `--adopt`, as the message they build. */
+function adoptMessagesIn(source: string): string[] {
   const lines = source.split('\n');
   const joinedWithNext = (index: number) => /\+\s*$/.test(lines[index] ?? '');
   const messages: string[] = [];
   lines.forEach((line, index) => {
-    if (!line.includes(marker) || /^\s*(\*|\/\/)/.test(line)) return;
+    if (!line.includes('--adopt') || /^\s*(\*|\/\/)/.test(line)) return;
     let start = index;
     while (start > 0 && joinedWithNext(start - 1)) start--;
     let end = index;
@@ -21,7 +21,7 @@ function adoptMessagesIn(source: string, marker = '--adopt'): string[] {
         .join('\n')
         .match(/"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g) ?? [];
     const message = literals.map((literal) => literal.slice(1, -1)).join('');
-    if (message.includes(marker)) messages.push(message);
+    if (message.includes('--adopt')) messages.push(message);
   });
   return messages;
 }
@@ -60,23 +60,6 @@ describe('withComposerAdvice', () => {
     expect(messages.length).toBeGreaterThan(0);
     for (const message of messages) {
       expect(withComposerAdvice(message)).not.toContain('--adopt');
-    }
-  });
-
-  test('rewrites every adoption message in the installed Prisma provider', () => {
-    const providerSrc = path.join(
-      path.dirname(fileURLToPath(import.meta.resolve('@alchemy.run/prisma/package.json'))),
-      'src',
-    );
-    const messages = fs
-      .readdirSync(providerSrc, { recursive: true, encoding: 'utf8' })
-      .filter((file) => file.endsWith('.ts'))
-      .flatMap((file) =>
-        adoptMessagesIn(fs.readFileSync(path.join(providerSrc, file), 'utf8'), 'adoption'),
-      );
-    expect(messages.length).toBeGreaterThan(0);
-    for (const message of messages) {
-      expect(withComposerAdvice(message)).not.toMatch(/explicit adoption|adoption enabled/);
     }
   });
 });

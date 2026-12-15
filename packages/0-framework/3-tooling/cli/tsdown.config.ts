@@ -2,6 +2,7 @@ import { defineConfig } from '@internal/tsdown-config';
 
 export default defineConfig({
   entry: {
+    'composer-advice': 'src/exports/composer-advice.ts',
     'app-identity': 'src/exports/app-identity.ts',
     config: 'src/exports/config.ts',
     control: 'src/exports/control.ts',
