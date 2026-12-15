@@ -42,9 +42,9 @@
     "@biomejs/biome": "2.5.4",
     "@clack/prompts": "^1.7.0",
     "@prisma/cli-engine": "https://pkg.pr.new/@prisma/cli-engine@449",
-    "@prisma/composer": "workspace:0.43.0",
-    "@prisma/composer-cli": "workspace:0.43.0",
-    "@prisma/composer-prisma-cloud": "workspace:0.43.0",
+    "@prisma/composer": "workspace:0.44.0",
+    "@prisma/composer-cli": "workspace:0.44.0",
+    "@prisma/composer-prisma-cloud": "workspace:0.44.0",
     "dependency-cruiser": "^17.4.3",
     "husky": "^9.1.7",
     "lint-staged": "^17.0.7",
@@ -66,5 +66,5 @@
       "@prisma/engines"
     ]
   },
-  "version": "0.43.0"
+  "version": "0.44.0"
 }
