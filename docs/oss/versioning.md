@@ -4,22 +4,16 @@ This page covers the **version contract** Prisma Composer offers, and the
 **mechanism** that delivers it. The first half is the policy you can rely on; the
 second half is the procedure maintainers follow to honour it.
 
-## Pre-1.0: deliberately unstable
+## Pre-1.0: not Generally Available yet
 
-The framework is in early access and deliberately pre-`1.0`. Per
-[SemVer §4](https://semver.org/#spec-item-4), the `0.x` range carries no
-backwards-compatibility promise, and we use that latitude:
+Composer is not Generally Available (GA) and stays at `0.x` versions until it is. From its first GA release it follows the [Prisma versioning and support policy](https://www.prisma.io/docs/versioning-and-support), as Prisma ORM does. [ADR-0072](../design/90-decisions/ADR-0072-composer-follows-prismas-versioning-policy-from-its-first-ga-release.md) says what that will cover and what must be true first. Until then:
 
-- **Breaking changes ship in regular minor bumps.** A `0.1.0` → `0.2.0` upgrade may
-  include API removals, semantic changes, or authoring-contract changes.
-- **Releases are frequent.** The cadence is "ship a minor whenever the next batch of
-  work is cohesive enough to warrant one", not a fixed schedule.
-- **There are no patch releases of older minors.** Once `0.2.0` ships, `0.1.x`
-  receives no further updates. You are expected to keep up rather than pin and wait.
+- **Any minor may contain breaking changes.** A `0.43.0` → `0.44.0` upgrade may remove APIs, change behaviour, the `deploy` section of `prisma.config.ts`, the commands, the deploy state or the identity of deployed resources.
+- **Fixes go into the newest release only.** Once `0.44.0` ships, `0.43.x` receives no further updates.
+- **Every release's notes list each breaking change and what to do,** including whether deployed environments must be destroyed and deployed again. The release pull request carries them in `docs/releases/v<version>.md`; see [Cut the next minor](#procedure-cut-the-next-minor).
+- **Install matching versions.** Each release names one exact Prisma ORM version, and each `prisma` release depends on one exact Composer version. An application lists its Composer packages at the version its `prisma` carries, and its ORM packages at the version that Composer release names.
 
-The promise we make instead: you can always read a single number — the root
-[`package.json`](../../package.json) `version` of any commit — and know exactly what
-you have.
+You can always read a single number, the root [`package.json`](../../package.json) `version` of any commit, and know exactly what you have.
 
 ## Lockstep across the workspace
 
@@ -83,10 +77,11 @@ publish trigger** — there is no separate dispatch step for a normal release.
 
 ## Procedure: cut the next minor
 
-1. From a clean `main`, run **`pnpm bump-minor`** in a fresh branch. It reads the root version at `HEAD`, computes the next minor (`0.1.0` → `0.2.0`), stamps every workspace `package.json`, and regenerates `pnpm-lock.yaml` (CI installs with `--frozen-lockfile`, so a bump committed without the lockfile fails every job).
-2. Open a PR titled `chore(release): v<version>`. CI runs normally.
-3. **Merge it.** The push to `main` changes the root version, so the `Publish to npm` workflow recognises a release bump. It publishes every package at `<version>` under `next`, cuts a GitHub Release with auto-generated notes, notifies prisma-cli (whose `update-product-versions` workflow reads Composer's `next` tag first), and publishes a `<version>-dev.1` build under `dev`.
-4. **Promote it** when users should get it: see [Promote a release to `latest`](#promote-a-release-to-latest).
+1. From a clean `main`, run **`pnpm bump-minor`** in a fresh branch. It reads the root version at `HEAD`, computes the next minor (`0.1.0` → `0.2.0`), stamps every workspace `package.json`, regenerates `pnpm-lock.yaml` (CI installs with `--frozen-lockfile`, so a bump committed without the lockfile fails every job), and writes `docs/releases/v<version>.md` with a placeholder.
+2. **Write the release notes** in `docs/releases/v<version>.md`: each breaking change since the previous release and what a user does about it, including whether deployed environments must be destroyed and deployed again, or "None.". Read the pull requests merged since the previous tag to find them. CI's `check:release-notes` step fails a release pull request while the file is missing or still holds the placeholder.
+3. Open a PR titled `chore(release): v<version>`. CI runs normally.
+4. **Merge it.** The push to `main` changes the root version, so the `Publish to npm` workflow recognises a release bump. It publishes every package at `<version>` under `next`, cuts a GitHub Release whose notes are the release notes file followed by GitHub's list of merged pull requests, notifies prisma-cli (whose `update-product-versions` workflow reads Composer's `next` tag first), and publishes a `<version>-dev.1` build under `dev`.
+5. **Promote it** when users should get it: see [Promote a release to `latest`](#promote-a-release-to-latest).
 
 If a release's publish fails, re-run the failed workflow run. If that is not possible, run **Actions → Publish to npm → Run workflow** from `main` with the dist-tag `next` and dry-run unchecked: it re-publishes the release under `next` and skips packages already on npm. Manual runs refuse `latest` and `dev`.
 
