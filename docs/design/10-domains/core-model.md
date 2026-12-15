@@ -58,7 +58,7 @@ A module can also give a node a value that differs between environments, such as
 
 Each node names the extension it came from and its type within that extension. At deploy, core uses that extension and type to look up the code that handles the node, in the list of extensions in `prisma.config.ts` ([ADR-0017](../90-decisions/ADR-0017-control-plane-loads-through-the-app-config.md)). The same lookup finds the code that assembles a service's build, so support for another web framework is an extension too, and needs no change to core.
 
-By this point the extension has already found or created the app's place on the platform, which on Prisma Cloud is a Project ([ADR-0038](../90-decisions/ADR-0038-the-control-plane-never-resolves-an-address-it-doesnt-hold.md)). From here it creates nothing itself. It describes *resources*, such as a database, to [Alchemy](../03-domain-model/layering.md), the engine that creates and updates them. Alchemy starts once core has been through the whole graph.
+By this point the extension has already found or created the app's place on the platform, which on Prisma Cloud is a Project and a Branch ([ADR-0038](../90-decisions/ADR-0038-containers-are-an-extension-descriptor.md)). From here it creates nothing on the platform itself. It describes *resources*, such as a database, to [Alchemy](../03-domain-model/layering.md), the engine that creates and updates them. Alchemy starts once core has been through the whole graph.
 
 Core calls the extension once for each database, bucket or other resource node. For each service, it calls the extension in these steps:
 
