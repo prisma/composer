@@ -118,8 +118,8 @@ target/tooling concerns the core must not absorb.
   provisioning substrate (`@prisma/composer/deploy` imports it); the principle forbids
   knowledge of deployment *targets*, and Alchemy is the target-neutral engine
   `layering.md` already commits to. Target packs supply only data (providers +
-  lowerings). See the decision note in
-  [`core-model.md`](../10-domains/core-model.md).
+  lowerings). See
+  [`core-model.md`](../10-domains/core-model.md#core-decides-the-order-and-an-extension-does-the-work).
 - **Where connection types route.** — *Resolved* for service-to-service connections:
   service RPC and raw HTTP are core vocabulary, shipped with `@prisma/composer`,
   because they are protocols between services rather than things a target
@@ -129,12 +129,12 @@ target/tooling concerns the core must not absorb.
 - **A serializable neutral plan.** Routing can walk the in-memory graph directly. A
   serialized, target-neutral plan would also feed the inspectable-topology goal, at
   the cost of an IR to maintain. (The graph's topology view is JSON-safe by
-  construction — see `core-model.md` — so the emit step is additive.)
+  construction, so the emit step is additive.)
 
 ## Related
 
-- [`../10-domains/core-model.md`](../10-domains/core-model.md) — the complete
-  class/data-structure design implementing this split.
+- [`../10-domains/core-model.md`](../10-domains/core-model.md) — how core
+  and an extension work together to check, deploy and start an app.
 - [`authoring-surface.md`](authoring-surface.md) — what the developer writes on top of this split.
 - [`layering.md`](layering.md) — the three planes (authoring → provisioning → hosting).
 - [`../01-principles/guiding-principles.md`](../01-principles/guiding-principles.md) — thin core, fat targets; compose, don't special-case.

@@ -170,6 +170,6 @@ Local dev creates no platform rows. Its per-directory record of which emulator i
 - [ADR-0024](ADR-0024-a-stage-is-a-deploy-time-environment-resolved-to-project-and-branch.md) — container resolution finds the Project.
 - [ADR-0048](ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md) — Prisma Cloud resources come from the upstream Alchemy provider.
 - [ADR-0052](ADR-0052-composer-maps-its-nodes-to-emulator-instances-per-directory.md) — local dev's per-directory record, keyed by address.
-- [core-model.md](../10-domains/core-model.md), "Deployment identity" — the address.
+- [core-model.md](../10-domains/core-model.md#a-running-service-learns-its-address-from-its-artifact): how a running service learns its address.
 - [alchemy-lowering.md](../05-prisma-cloud/alchemy-lowering.md#a-resource-can-be-traced-back-to-its-node) — what each node becomes.
 - [glossary.md § Address and logical ID](../03-domain-model/glossary.md#address-and-logical-id).

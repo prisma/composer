@@ -228,8 +228,7 @@ this repo owns.
   prerequisite. Restart latency is bounded by assemble + package + converge;
   the local `Deployment` provider owns artifact caching (unpack once per hash).
   Measured at 3.24s median for one edit-rebuild-converge cycle against
-  `examples/store` (5 runs, Apple M3 Max) — full context in the local-dev
-  domain doc's "Known limitations".
+  `examples/store` (5 runs, Apple M3 Max).
 - **The extension factory must not require platform environment for dev.** The
   hosted factory's required workspace variable stays deploy-only; the `dev`
   path resolves no credentials at all.
@@ -254,8 +253,7 @@ this repo owns.
 - **Hot reload is deliberately absent from this decision.** The dev loop's unit
   of change is a rebuilt artifact, not a source edit. A per-service opt-in that
   runs a user-supplied dev command (`next dev`) with framework-injected
-  bindings is designed as an extension in
-  [local-dev.md](../10-domains/local-dev.md), not part of this decision. *(Amended by
+  bindings is not part of this decision. *(Amended by
   ADR-0056: the build adapter declares the dev server, and `prisma dev` runs it.)*
 
 ## Alternatives considered

@@ -326,8 +326,8 @@ them:
 
 ## Related
 
-- [`core-model.md`](core-model.md) — the lowering machinery the CLI drives;
-  its Extension points section names this doc.
+- [`core-model.md`](core-model.md) — how core loads an app and calls the
+  extensions, which the CLI drives.
 - [`../03-domain-model/core-and-targets.md`](../03-domain-model/core-and-targets.md)
   — the core/pack split the pack CLI seam extends.
 - [`../90-decisions/`](../90-decisions/) — ADR-0003 … ADR-0006.

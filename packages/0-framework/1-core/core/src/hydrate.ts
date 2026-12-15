@@ -1,6 +1,6 @@
 /**
- * The boot-side half of the runtime split (see core-model.md § Runtime:
- * booting a service). Core's job at boot is structural only: turn a
+ * The boot-side half of the runtime split (see core-model.md § A service
+ * is a description). Core's job at boot is structural only: turn a
  * concrete, typed Config into hydrated deps by calling each input's
  * connection.hydrate with its value slice. No environment read, no
  * validation, no strings — the pack's `load()` already read the process-local
@@ -13,8 +13,8 @@ import type { Deps, HydratedDeps, ServiceNode } from './node.ts';
  * Given a service and a concrete typed Config, hydrate every input
  * (connection.hydrate with its typed value slice). A resource dep and a
  * connection dep hydrate through identical machinery — the loaded client is
- * indistinguishable. The service's own params ride alongside in
- * `config.service`; the node's `load()` merges the two.
+ * indistinguishable. The service's own params are in
+ * `config.service`, which this ignores.
  */
 export async function hydrate(root: ServiceNode, config: Config): Promise<HydratedDeps<Deps>> {
   const deps: Record<string, unknown> = {};
