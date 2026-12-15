@@ -14,7 +14,7 @@ The resources here are copied from Alchemy's package [`@alchemy.run/prisma`](htt
 
 **Never change what deploy state stores.** The state of every deployed app holds each resource's type id, such as `Prisma.App`, and its attribute names. If you rename either, the app's next deploy breaks. It also holds a fingerprint made with the string `alchemy/Prisma.Deployment/triggers/v1`, and if you change that string, every deployment is replaced. `persisted-state.test.ts` fails if you do any of this. Adding an attribute is safe; add it to the list in that test.
 
-**Check that the API client has the field you need.** All the resources except CustomDomain call the Management API through `@distilled.cloud/prisma`, which is generated from the API's description. If its types lack the field, it needs a release first.
+**Check that the API client has the field you need.** All the resources except CustomDomain call the Management API through `@distilled.cloud/prisma`, which is generated from the API's description. If its types lack the field, it needs a release first. An operation the platform marks experimental is under `@distilled.cloud/prisma/unstable/management`.
 
 **If you change what a resource does, check the design docs.** Search `docs/design/05-prisma-cloud/` for the old behaviour.
 

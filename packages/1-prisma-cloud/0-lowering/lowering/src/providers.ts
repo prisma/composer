@@ -54,9 +54,7 @@ const managementApiHttpLayer = (origin: string) =>
  * over the provider package's management clients, configured by
  * {@link prismaEnvironment}.
  *
- * Distilled's own retry policy suits runtime calls and gives up after two
- * retries; a deploy uses Alchemy's, which retries a transient failure up to
- * eight times over about 20 seconds.
+ * Uses Alchemy's deploy retry policy: Distilled's default gives up too soon to ride out a short Management API outage.
  *
  * Composed without Alchemy's profile store
  * (`AlchemyProfile`/`CredentialsStore`): Composer deliberately runs without
