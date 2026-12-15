@@ -24,10 +24,30 @@ export function versionOf(packageJson: string): string {
 }
 
 function hasText(notes: string): boolean {
-  return notes
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .split('\n')
-    .some((line) => line.trim() !== '' && !line.trimStart().startsWith('#'));
+  let inComment = false;
+  for (const line of notes.split('\n')) {
+    let rest = line;
+    let text = '';
+    while (rest.length > 0) {
+      if (inComment) {
+        const end = rest.indexOf('-->');
+        if (end === -1) break;
+        rest = rest.slice(end + 3);
+        inComment = false;
+      } else {
+        const start = rest.indexOf('<!--');
+        if (start === -1) {
+          text += rest;
+          break;
+        }
+        text += rest.slice(0, start);
+        rest = rest.slice(start + 4);
+        inComment = true;
+      }
+    }
+    if (text.trim() !== '' && !text.trimStart().startsWith('#')) return true;
+  }
+  return false;
 }
 
 export interface ReleaseNotesInput {

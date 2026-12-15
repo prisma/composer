@@ -36,6 +36,16 @@ describe('releaseNotesProblems', () => {
     assert.equal(releaseNotesProblems({ ...release, notes: '' }).length, 1);
   });
 
+  it('refuses notes whose only text is inside comments', () => {
+    const notes = '## Breaking changes\n\n<!-- a note\nfor maintainers -->\n<!-- another -->\n';
+    assert.equal(releaseNotesProblems({ ...release, notes }).length, 1);
+  });
+
+  it('accepts text beside a comment', () => {
+    const notes = '## Breaking changes\n\n<!-- a note -->None.\n';
+    assert.deepEqual(releaseNotesProblems({ ...release, notes }), []);
+  });
+
   it('accepts written notes', () => {
     const notes = '## Breaking changes\n\nNone.\n';
     assert.deepEqual(releaseNotesProblems({ ...release, notes }), []);
