@@ -37,6 +37,10 @@ ADR-0048 rejected copying because a copy "inherits its dependencies and permanen
 
 **Existing environments see no change.** Deploy state records each resource under its type id, such as `Prisma.App`, with its attributes by name, and records a fingerprint of a deployment's `triggers` made with a fixed string, the *salt*. The copy keeps the type ids, the attribute names and the salt. A test fails when one of them changes, because a changed type id or attribute name breaks existing state, and a changed salt replaces every deployment.
 
+**A resource for something the Management API manages is `Prisma.<Entity>`, whoever wrote it.** A resource we add ourselves before Alchemy has one follows this too, so the RoutingUrl resource is `Prisma.RoutingUrl`. Composer's resources with no Management API behind them keep ids outside `Prisma.`, such as `PrismaCloud.ServiceKey`, a generated key. Ids that start with `PrismaComposer.` belong to resources Composer has retired; the state store rewrites them on read, so a new resource never takes one. If Alchemy later publishes a resource with the same type id and other attributes, ours does not change: our users' deploy state holds our shape, and they never run Alchemy's.
+
+**This is an exception to a guiding principle.** ["Don't reinvent the wheel"](../01-principles/guiding-principles.md#dont-reinvent-the-wheel) says to use Alchemy for provisioning and not build our own. That still holds for the engine: planning, ordering, state and the resource lifecycle stay Alchemy's. The resources are different because they call our own platform's API and have to change when it does, so waiting for someone else's copy is what costs us. This is not a reason to copy the engine or another cloud's resources.
+
 ## Consequences
 
 - A change to a Prisma Cloud resource is a change to this repository, reviewed and released with Composer.

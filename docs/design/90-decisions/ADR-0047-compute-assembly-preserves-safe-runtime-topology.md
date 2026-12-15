@@ -34,7 +34,7 @@ Frameworks also exercise details of the Compute runtime that a plain HTTP server
 - Safe package-manager and framework symlinks remain links in both cloud and local artifacts, including peer-context targets longer than USTAR's fixed field; escaping or unresolved dangling links fail before upload.
 - Runtime compatibility code is isolated in the generated bootstrap and covered by framework deployment tests.
 - Framework servers receive a listen-all host default without overriding an author-configured host.
-- These mechanisms are compatibility ownership, not permanent duplication. When the upstream Alchemy Compute provider supplies an equivalent archive, build staging, or runtime bootstrap guarantee, Composer deletes the corresponding local mechanism rather than keeping two implementations.
+- These mechanisms are compatibility ownership, not permanent duplication. When the Prisma Compute platform, or a resource in Composer's own copy of the provider ([ADR-0071](ADR-0071-composer-owns-its-prisma-cloud-resources.md)), supplies an equivalent archive, build staging, or runtime bootstrap guarantee, Composer deletes the corresponding local mechanism rather than keeping two implementations.
 
 ## Alternatives considered
 

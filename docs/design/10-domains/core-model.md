@@ -1011,8 +1011,8 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
     id: "@prisma/composer-prisma-cloud",   // what a node's `extension` field is matched against
 
     // Merged across every configured extension in config order (a commented cast
-    // bridges prisma-alchemy's provider collection to Stack's Layer — an upstream
-    // typings gap, kept in the pack, never in core).
+    // bridges `@internal/lowering`'s provider collection to Stack's Layer — a gap
+    // in Alchemy's typings, kept in the pack, never in core).
     providers: () => Prisma.providers() as unknown as Layer.Layer<never>,
 
     // Deploy-time prerequisite check (ADR-0029): the CLI runs it once, after the
