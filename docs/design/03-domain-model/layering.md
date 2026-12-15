@@ -57,12 +57,7 @@ resource graph, which deploys to the cloud.
    desired graph as a portable artifact" step. The framework adds that — the
    topology artifact an external orchestrator consumes.
 
-3. **Definition language *and* engine.** The framework adopts Alchemy/Effect for the
-   *definition* of resources, bindings, and ports, **and** uses Alchemy's *engine*
-   (plan→apply + state) for provisioning — run from the client or a privileged CD
-   environment. Prisma services are provisioned by Alchemy providers that call
-   Prisma's Management API (Prisma already ships Postgres/Compute wrappers). There
-   is **no bespoke orchestrator**; a server-side one is deferred, not precluded.
+3. **Definition language *and* engine.** The framework adopts Alchemy/Effect for the *definition* of resources, bindings, and ports, **and** uses Alchemy's *engine* (plan→apply + state) for provisioning — run from the client or a privileged CD environment. Prisma services are provisioned by Alchemy providers that call Prisma's Management API; Composer owns those providers, as a copy of Alchemy's ([ADR-0071](../90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md)). There is **no bespoke orchestrator**; a server-side one is deferred, not precluded.
 
 ## What the platform actually provides today
 

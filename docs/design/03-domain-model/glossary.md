@@ -507,7 +507,7 @@ substituted at any dependency) and a real deployment.
 
 ## Provisioning plane — the compile target (Alchemy / Effect)
 
-The exact substrate the authoring nouns lower **down to**, grounded in what our providers already use (`packages/alchemy`, `alchemy@2.0.0-beta.78`, `effect@4.0.0-rc.115`). Building the next layer of abstraction means defining each authoring noun as *the compile-target terms it emits*. Two families: Alchemy's IaC definition language, and the Effect primitives Alchemy is itself built on.
+The exact substrate the authoring nouns lower **down to**, grounded in what our providers already use (`packages/1-prisma-cloud/0-lowering`, with the `alchemy` and `effect` versions pinned in `pnpm-workspace.yaml`). Building the next layer of abstraction means defining each authoring noun as *the compile-target terms it emits*. Two families: Alchemy's IaC definition language, and the Effect primitives Alchemy is itself built on.
 
 For each term: what it is, and — where it applies — `→` the the framework authoring
 noun that lowers onto it. The reverse table (authoring → provisioning → hosting)
@@ -520,10 +520,7 @@ is in `layering.md`; this is the term-by-term catalogue.
   emits one Stack for the whole app; `prisma deploy` drives it over the
   app module the config's `entry` names (no hand-written stack file — ADR-0003).
   `→` **Topology / app root**.
-- **Resource\<Type, Props, Attributes>** — a managed entity with a string type
-  tag, desired-input **Props**, and cloud-returned **Attributes**. Declared, then
-  `yield*`-ed. Composer binds upstream alchemy's: `Prisma.Project`, `Database`,
-  `Connection`, `App`, `Deployment`, `EnvironmentVariable`.
+- **Resource\<Type, Props, Attributes>** — a managed entity with a string type tag, desired-input **Props**, and cloud-returned **Attributes**. Declared, then `yield*`-ed. Composer's Prisma Cloud resources are its own copy of Alchemy's, in `@internal/prisma-provider` ([ADR-0071](../90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md)): `Prisma.Project`, `Database`, `Connection`, `App`, `Deployment`, `EnvironmentVariable`, `Bucket`, `BucketAccessKey` and `CustomDomain`.
   `→` a **Service** lowers to `App` + `Deployment` (+ `EnvironmentVariable`); a
   first-class **Resource** (Postgres) lowers to `Database` + `Connection`.
 - **Props** — the desired configuration passed at declare time; diffed against
@@ -536,11 +533,7 @@ is in `layering.md`; this is the term-by-term catalogue.
   **connection** (exposed interface→dependency) lowers to Output→Props, plus an
   `EnvironmentVariable` when the consumer reads it at runtime (what `AUTH_URL`
   does today).
-- **Provider** — implements a Resource type's lifecycle; an Effect `Layer`. We
-  author one per Prisma resource with `Provider.effect(Resource, reconcile)`,
-  bundled via `Provider.collection([…])` into a `Provider.ProviderCollection`
-  (`Prisma.providers()`). The framework reuses these unchanged — the next layer sits
-  *above* providers, not inside them.
+- **Provider** — implements a Resource type's lifecycle; an Effect `Layer`. `@internal/prisma-provider` has one per Prisma Cloud resource, and `@internal/lowering` bundles them with Composer's other providers into one `Provider.ProviderCollection`, named `PrismaComposer`. The framework layer sits *above* providers, not inside them.
 - **Stage** — an isolated instance of a Stack (`dev`, `staging`, `prod`,
   `pr-42`) with its own state and physical names. `→` **Environment**.
 - **State store** — persists each Resource's state per stack+stage so the engine can diff the next deploy. `prismaCloud()` defaults every deploy to platform-hosted state behind the Management API, scoped to the stage's Branch (`@internal/lowering/state`, ADR-0045); an explicit state layer always overrides it. Control-plane infra, never a topology node.
