@@ -33,6 +33,7 @@ import { LocalCustomDomainProvider } from './custom-domain.ts';
 import { LocalConnectionProvider, LocalDatabaseProvider } from './postgres.ts';
 import { LocalRoutingUrlProvider } from './routing-url.ts';
 
+// Composer never sets `dns` on a RoutingUrl, so `RoutingUrlRequiredRecords` is never declared and has no local stand-in.
 const [RoutingUrl] = RoutingUrlResources;
 
 export const localTargetProviders = (input: LocalTargetProvidersInput): Layer.Layer<never> =>
