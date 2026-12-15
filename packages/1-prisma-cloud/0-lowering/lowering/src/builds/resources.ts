@@ -25,9 +25,9 @@ interface PlatformResource {
 }
 
 /**
- * Alchemy resource type → platform resource type, keyed by upstream
- * `@alchemy.run/prisma`'s type-ids and attribute names — the shapes the state
- * store actually writes since the upstream provider adoption.
+ * Alchemy resource type → platform resource type, keyed by
+ * `@internal/prisma-provider`'s type-ids and attribute names — the shapes the
+ * state store writes.
  *
  * Two resources are deliberately absent. `Prisma.BucketAccessKey` has no
  * platform resource type to map onto. `PrismaCloud.ServiceKey` is a value

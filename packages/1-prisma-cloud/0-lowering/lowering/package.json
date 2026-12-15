@@ -18,13 +18,13 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@alchemy.run/prisma": "catalog:",
     "@distilled.cloud/prisma": "catalog:",
     "@effect/platform-node": "catalog:",
     "@internal/bundle-paths": "workspace:0.43.0",
     "@internal/core": "workspace:0.43.0",
     "@internal/foundation": "workspace:0.43.0",
     "@internal/node": "workspace:0.43.0",
+    "@internal/prisma-provider": "workspace:0.43.0",
     "@prisma/compute-sdk": "0.53.0",
     "@prisma/management-api-sdk": "^1.110.0",
     "alchemy": "catalog:",

@@ -1,11 +1,10 @@
 /** A hostname public URL under the real Alchemy apply engine and the real `Prisma.CustomDomain` provider, against a fake Management API. */
 import { describe, expect, mock, test } from 'bun:test';
-import * as Prisma from '@alchemy.run/prisma';
-import type { CustomDomain } from '@alchemy.run/prisma/Types';
 import { Load, module } from '@internal/core';
 import type { LowerContext } from '@internal/core/deploy';
 import { rawHttpContract } from '@internal/http';
 import { runScratch, scratchStack } from '@internal/lowering/scratch-stack';
+import * as Prisma from '@internal/prisma-provider';
 import * as Provider from 'alchemy/Provider';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -31,11 +30,11 @@ const BRANCH_ID = 'br_default';
 
 interface FakePlatform {
   readonly requests: string[];
-  readonly domains: Map<string, CustomDomain>;
+  readonly domains: Map<string, Prisma.Types.CustomDomain>;
   readonly refuse: Set<string>;
 }
 
-function customDomain(id: string, hostname: string): CustomDomain {
+function customDomain(id: string, hostname: string): Prisma.Types.CustomDomain {
   return {
     id,
     type: 'custom-domain',
@@ -191,7 +190,7 @@ function failureText(exit: Exit.Exit<unknown, unknown>): string {
 }
 
 describe('a hostname public URL under the Alchemy apply engine', () => {
-  test('a hostname the platform refuses fails the deploy with the upstream error unchanged', async () => {
+  test('a hostname the platform refuses fails the deploy with the platform error unchanged', async () => {
     const { platform, options } = fakePlatform(['shop.com']);
     const stack = scratchStack(options, 'public-url-refused');
 

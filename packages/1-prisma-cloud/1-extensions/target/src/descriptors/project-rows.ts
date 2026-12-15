@@ -1,6 +1,6 @@
-import * as Prisma from '@alchemy.run/prisma';
 import type { LowerContext } from '@internal/core/deploy';
 import type { ProjectRegion } from '@internal/lowering';
+import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import { resourceId } from '../resource-ids.ts';

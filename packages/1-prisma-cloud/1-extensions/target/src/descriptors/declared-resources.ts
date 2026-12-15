@@ -1,7 +1,7 @@
 /** A database's and a bucket's resources, declared once per lowering, whichever node asks first. */
 
-import * as Prisma from '@alchemy.run/prisma';
 import type { ProjectRegion } from '@internal/lowering';
+import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';

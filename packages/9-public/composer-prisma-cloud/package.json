@@ -32,7 +32,8 @@
   },
   "files": [
     "dist",
-    "src"
+    "src",
+    "NOTICE"
   ],
   "scripts": {
     "build": "tsdown && node scripts/rewrite-internal-dts.mjs",
@@ -41,7 +42,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p test"
   },
   "dependencies": {
-    "@alchemy.run/prisma": "catalog:",
+    "@distilled.cloud/core": "catalog:",
     "@distilled.cloud/prisma": "catalog:",
     "@effect/platform-bun": "catalog:",
     "@effect/platform-node": "catalog:",
@@ -62,7 +63,13 @@
   "peerDependencies": {
     "@prisma/orm-postgres": "8.0.0-rc.28",
     "@types/pg": "^8.20.0",
-    "pg": "^8.22.0"
+    "pg": "^8.22.0",
+    "ws": "^8.21.0"
+  },
+  "peerDependenciesMeta": {
+    "ws": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@internal/auth": "workspace:0.43.0",
@@ -78,6 +85,7 @@
     "@internal/nextjs": "workspace:0.43.0",
     "@internal/node": "workspace:0.43.0",
     "@internal/prisma-cloud": "workspace:0.43.0",
+    "@internal/prisma-provider": "workspace:0.43.0",
     "@internal/s3-protocol": "workspace:0.43.0",
     "@internal/service-rpc": "workspace:0.43.0",
     "@internal/storage": "workspace:0.43.0",

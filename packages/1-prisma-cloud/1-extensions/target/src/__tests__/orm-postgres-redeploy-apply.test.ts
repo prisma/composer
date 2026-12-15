@@ -1,7 +1,6 @@
 // Two services that read an ORM database, deployed more than once under the real Alchemy apply engine and the real `Prisma.App`, `Prisma.Deployment` and `Prisma.EnvironmentVariable` providers, against a fake Management API. The database, its warm-up and its migration have in-test providers; the migration keeps its real diff.
 import { expect, test } from 'bun:test';
 import * as path from 'node:path';
-import * as Prisma from '@alchemy.run/prisma';
 import type { LowerContext, LoweredResult } from '@internal/core/deploy';
 import {
   data,
@@ -10,6 +9,7 @@ import {
   runScratch,
   scratchStack,
 } from '@internal/lowering/scratch-stack';
+import * as Prisma from '@internal/prisma-provider';
 import * as Provider from 'alchemy/Provider';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';

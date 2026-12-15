@@ -1,11 +1,11 @@
 /**
  * A deployment's `app` prop, ordered after its environment rows and after the
- * producer outputs the caller passes. The edges ride `app` because upstream
+ * producer outputs the caller passes. The edges ride `app` because the provider
  * treats an unresolved `app` as unchanged, while an unresolved artifact prop
  * would skip the artifact comparison.
  */
 
-import type { EnvironmentVariable } from '@alchemy.run/prisma';
+import type { EnvironmentVariable } from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 
 export const appAfter = (

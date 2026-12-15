@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import * as Prisma from '@alchemy.run/prisma';
+import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Provider from 'alchemy/Provider';
 import * as Deferred from 'effect/Deferred';
