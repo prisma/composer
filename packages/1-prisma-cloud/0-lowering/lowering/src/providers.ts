@@ -9,7 +9,7 @@ import * as client from './client.ts';
 import { suppliedClientOrigin, tokenClientOrigin } from './credentials.ts';
 import { managementApiHttpClientLayer } from './management-api-http-client.ts';
 
-/** The collection of Prisma resource providers. */
+/** The collection a Composer deploy registers: the Prisma Cloud resources from `@internal/prisma-provider`. */
 export class Providers extends Provider.ProviderCollection<Providers>()('PrismaComposer') {}
 
 /**

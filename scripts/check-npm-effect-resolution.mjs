@@ -7,13 +7,14 @@
 // `@distilled.cloud/core` too, and a second copy of it would give the bundled
 // provider error classes the client does not share.
 //
-// Why: alchemy declares floating peer ranges on the effect ecosystem (`effect` itself, optional platform peers). Without exact,
-// mutually consistent pins of the whole constellation in the public packages,
-// npm installs a second `effect` and hoists it where alchemy resolves it — the
-// first `prisma deploy` then dies inside a provider it never asked
-// for, with a `TypeError` naming a combinator that version removed. pnpm in
-// this workspace only warns, so the break is invisible in-repo; this check
-// installs the real tarballs with real npm against the real registry.
+// Why: alchemy declares floating peer ranges on the effect ecosystem (`effect`
+// itself, optional platform peers). Without exact, mutually consistent pins of
+// the whole constellation in the public packages, npm installs a second
+// `effect` and hoists it where alchemy resolves it — the first `prisma deploy`
+// then dies inside a provider it never asked for, with a `TypeError` naming a
+// combinator that version removed. pnpm in this workspace only warns, so the
+// break is invisible in-repo; this check installs the real tarballs with real
+// npm against the real registry.
 //
 // A third, adversarial shape puts an `effect` we did not pin where alchemy
 // resolves it. In the field (0.6.0) that happened by hoisting: an app
@@ -132,7 +133,7 @@ function collectVersions(node, pkg, found = new Map()) {
 // Packages no consumer install may contain: nothing Composer or alchemy loads
 // at runtime needs them, and each one drags its own tree in (`vitest` brings
 // `vite`, and `@alchemy.run/prisma`, which Composer carries its own copy of,
-// brings the 143 MB `@distilled.cloud/aws`). They arrive only if a public
+// brings the 149 MB `@distilled.cloud/aws`). They arrive only if a public
 // package depends on them again.
 const KEPT_OUT = [
   '@effect/vitest',
