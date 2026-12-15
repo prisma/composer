@@ -35,6 +35,6 @@ node scripts/compare-prisma-provider.mjs                               # what we
 node scripts/compare-prisma-provider.mjs 2.0.0-beta.87 2.0.0-beta.88   # what Alchemy changed between two versions
 ```
 
-The first compares with the version named by the `upstream` field in `package.json`, where our changes are the `+` lines. The second covers only the files we copied, and lists the files Alchemy added. The diffs are patches: `git apply` accepts them in Alchemy's repository. Tests are left out, because the published package has none.
+The first compares with the version named by the `upstream` field in `package.json`, where our changes are the `+` lines. The second covers only the files we copied, and lists the files Alchemy added. The diffs use the file paths of Alchemy's repository; the upgrade skill says what to remove before you send one. Tests are left out, because the published package has none.
 
 The [upgrade skill](../../../../skills-contrib/upgrade-alchemy-effect/SKILL.md) says how to take a change from Alchemy and how to send one.

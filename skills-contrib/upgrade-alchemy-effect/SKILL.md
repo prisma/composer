@@ -23,6 +23,7 @@ You will not see this break in the workspace. pnpm only warns about a peer misma
    ```bash
    npm view alchemy dist-tags
    npm view alchemy@<version> peerDependencies
+   npm view alchemy time
    npm view effect time
    ```
 
@@ -67,6 +68,7 @@ You will not see this break in the workspace. pnpm only warns about a peer misma
 **See what they changed** between the version our copy came from (`upstream.version` in the package's `package.json`) and the target:
 
 ```bash
+mkdir -p wip
 node scripts/compare-prisma-provider.mjs <our version> <target version> > wip/alchemy-changes.patch
 ```
 
@@ -95,9 +97,9 @@ gh api repos/alchemy-run/alchemy/commits/v<version> --jq .sha
 
 ### Send one of our changes to Alchemy
 
-1. Run `node scripts/compare-prisma-provider.mjs > wip/ours.patch`. It compares our copy with the version it came from, so what Alchemy changed since then is not in it. If you have already taken some of their newer changes, those are: remove them.
-2. Remove what is only ours: the `// Modified by Prisma:` lines, `Providers.ts`, and changes you are not sending.
-3. In a clone of their repository on an up-to-date `main`, run `git apply --check <patch>`. If it fails because they changed the same lines, apply it with `git apply --3way` and resolve the conflicts.
+1. Run `mkdir -p wip && node scripts/compare-prisma-provider.mjs > wip/ours.patch`. It compares our copy with the version named by `upstream.version`, so what Alchemy changed after that version is not in the patch. It already leaves out our `// Modified by Prisma:` lines and `Providers.ts`, which are never sent.
+2. Delete the changes you are not sending: whole hunks, from one `@@` line to the next, or a whole file's diff. Never delete single lines, because each `@@` line counts the lines of its hunk and git rejects the patch when the count is wrong. In the middle of an upgrade, changes you have taken from a newer Alchemy version show up as ours until `upstream.version` names that version. Delete those too, or finish the upgrade first.
+3. In a clone of their repository on an up-to-date `main`, run `git apply --check <absolute path of wip/ours.patch>`. If it fails because they changed the same lines, apply it with `git apply --3way` and resolve the conflicts.
 4. Open it from a session in their repository, following the [`upstream-alchemy-distilled`](../upstream-alchemy-distilled/SKILL.md) skill. Leave our tests out: Alchemy wants a test against the live platform, which that session writes.
 
 Do not wait for their answer before releasing Composer.
