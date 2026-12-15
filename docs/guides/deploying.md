@@ -420,6 +420,22 @@ line for that reason.
 A node that deployed but published nothing reportable is still listed, marked
 `(no entities reported)`, so a node is never silently missing from the tree.
 
+### A public URL whose hostname is not serving yet
+
+A deploy with a [named hostname](building-an-app.md#making-a-service-public) succeeds before the hostname's DNS records exist. The hostname is then pending: it has no URL in the report, and the deploy prints a warning for it with every record still to publish and the page to check it on:
+
+```text
+shop.site: shop.com is pending, waiting on ownershipVerified.
+  Publish these DNS records at your DNS host:
+    TXT    _prisma-verification.shop.com  prisma-verification=…
+    CNAME  shop.com                       switchboard.ewr.prisma.build
+  Then press Check once at https://console.prisma.io/…
+```
+
+Publish the records at your DNS host, then press Check once on that page. The platform looks the records up, and the hostname goes live a few minutes later, once its certificate is issued. You do not need to deploy again. A hostname whose zone apex cannot have a CNAME, such as `shop.com` at some DNS hosts, can publish it as an ALIAS, ANAME or flattened CNAME.
+
+The report shows the hostname as it was when the deploy last changed it. A redeploy that changes nothing does not look again, so it can still say `pending` for a hostname that has gone live. The page in the Console, and [`prisma deploy list`](#listing-what-is-deployed), show the current state. With `--json`, the public URL's entity in `summary` carries the same values in its `details`: `hostname`, `status`, `firstUnmetCondition`, `setupUrl` and one `<TYPE> <name>` entry per record.
+
 **If you're wondering where the JSON went:** deploys used to end with a raw
 `{ outputs: {} }` blob from the underlying deploy engine — always empty, never
 about your app. It's gone, replaced by the tree above. Nothing you can
@@ -494,7 +510,7 @@ A name is an upper-case letter followed by upper-case letters, digits and unders
 ## Listing what is deployed
 
 `prisma deploy list` shows every node the app has deployed in an environment,
-the platform ID each one deployed to and, for a service, its URL. It reads the
+the platform ID each one deployed to and, for a service or a public URL that serves, its URL. It reads the
 environment on Prisma Cloud, so it works from any machine and does not need the
 terminal that ran the deploy:
 
@@ -514,7 +530,9 @@ entry's root module, so run it where you run `prisma deploy`, or pass
 
 The root's platform ID is the Project's. A module has no platform ID, and
 nor does a resource with no row of its own on the platform, such as S3
-credentials. The list is the topology the last deploy recorded: if that
+credentials.
+
+A public URL with a named hostname lists the platform's record for it, a RoutingUrl, by its ID. Its URL is `https://<hostname>` once the hostname serves. While it is pending it has no URL, and a Note column says what it waits on and the page to press Check on. A public URL with no RoutingUrl has a note saying so: one served at its service's `prisma.build` hostname has none, and one an earlier Composer version attached as a custom domain gets one on its next deploy. The list is the topology the last deploy recorded: if that
 deploy stopped before a node's resource was created, the node is listed
 with no platform ID.
 
@@ -523,7 +541,7 @@ deployed, and with `DEPLOY.ENVIRONMENT_INVALID` when the environment name is
 not a valid git ref name. Piped, it writes one line per node: address, kind, platform ID and URL,
 with an empty field for a missing value. With `--json` the result is an
 array of `{ address, kind, platformId, url }`, with `null` for a missing
-value. `prisma deploy list` needs a `prisma` CLI release that includes it;
+value; a public URL's entry also has `hostname` when it has a RoutingUrl, and `note` when it has one. `prisma deploy list` needs a `prisma` CLI release that includes it;
 8.0.0-rc.26 does not.
 
 ### Using an address with platform commands
@@ -736,7 +754,11 @@ What deployed apps actually run into, and what to do about it:
   ingress) buffers a response until it completes, so an open SSE tail
   delivers nothing and times out at 60s. Don't build on streamed HTTP
   responses.
-- **A new named hostname adds a DNS wait to the deploy.** Before it attaches the hostname, the deploy asks the hostname's authoritative nameservers for its CNAME record, every 3 seconds for up to a minute, and waits 10 more seconds once they all answer. The machine that runs the deploy needs DNS access; if the lookups fail, the deploy goes ahead and the platform reports any missing record.
+- **Changing a serving hostname checks the new one's DNS from the deploy machine.** Before it changes the hostname of a public URL that serves, the deploy asks the new hostname's authoritative nameservers for its records and reads the workspace's domain ownerships. If the new hostname cannot be shown to serve yet, the deploy fails before changing anything, names both hostnames and the records to publish, and the old hostname keeps serving. If the deploy machine cannot reach the nameservers, the deploy fails the same way and says the records could not be checked. A new hostname needs no DNS check: it deploys pending.
+- **A deploy with a token limited to one project cannot change a serving hostname.** That check reads the workspace's domain ownerships, which needs workspace access. Creating a public URL, and every other change, works with such a token.
+- **Each hostname leaves a domain ownership in the workspace.** The deploy asks the platform to create one for a new hostname when none covers it. It belongs to the workspace, not the app: it shows on the workspace's Domains page, destroying the environment leaves it, and only a workspace admin can delete it.
+- **Platform limits on hostnames.** A service can have at most 3 hostnames; a deploy that declares a fourth fails with the platform's `RoutingUrlQuotaExceeded`. A workspace can order about 10 new certificates an hour, counting every new hostname and every hostname change. Above that, a hostname stays pending, and it continues on its own once the limit resets; count CI runs that create preview environments with hostnames.
+- **Don't name production's hostname in another environment.** A preview that names it deploys and reports the hostname in use, and production keeps serving. But if production then changes or removes that hostname, the platform can hand it to the preview, which then serves the preview's code there.
 - **Next.js: pages that call `service.load()` need
   `export const dynamic = 'force-dynamic'`.** The runtime environment doesn't
   exist at build time, and Next won't re-read it for prerendered routes.
@@ -858,6 +880,20 @@ Legacy leftovers are inert and safe to remove whenever convenient — nothing re
 
 - Branch-hosted generation: destroying on the old version already removed the environment's `prisma-composer-state` database. If you skipped that and deleted Branches by hand instead, each Branch took its database with it — but production's, on the default Branch, survives: delete it in the Console.
 - Workspace-hosted generation: delete the workspace-level `prisma-composer-state` project from the Console.
+
+## Upgrading to hostnames that deploy before their DNS
+
+Composer 0.43.0 and earlier attached a named hostname to its service as a custom domain, which the platform refused until the hostname's DNS records were published. This version declares the platform's routing record for it, a RoutingUrl, which a deploy creates before DNS exists ([A public URL whose hostname is not serving yet](#a-public-url-whose-hostname-is-not-serving-yet)).
+
+The first deploy with this version takes over the record the platform already keeps for each custom domain, and leaves the custom domain in place, so the hostname keeps serving throughout. There is nothing to do yourself, with one condition: **that first deploy must not also change a public URL's hostname or the service it targets.** A deploy that does fails before changing anything, naming the public URL and the old and new values:
+
+```text
+shop.site: this is the first deploy of this public URL since Composer moved hostnames from custom domains to RoutingUrls, and it also changes its hostname from 'shop.com' to 'www.shop.com'. Making both changes in one deploy would take the serving hostname out of service. Deploy once with the hostname and target it had before, then change them in a later deploy.
+```
+
+Deploy once with the hostname and target unchanged, then make the change in a later deploy. `prisma dev` needs nothing: its local state moves on the next run, whatever you changed.
+
+Going back to Composer 0.43.0 after a deploy with this version fails safely: the older version refuses the hostname's existing record and deletes nothing.
 
 ## Upgrading to the `Prisma.*` resources
 
