@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { compareSources, patchOf } from './compare-prisma-provider.mjs';
+import {
+  compareSources,
+  patchOf,
+  reportOurChanges,
+  reportTheirChanges,
+} from './compare-prisma-provider.mjs';
 
 describe('compare-prisma-provider', () => {
   let root;
@@ -43,5 +49,36 @@ describe('compare-prisma-provider', () => {
     assert.ok(lines.includes('--- a/packages/prisma/src/internal/Refs.ts'));
     assert.ok(lines.includes('+++ b/packages/prisma/src/internal/Refs.ts'));
     assert.deepEqual(lines.slice(-4, -1), ['@@ -1 +1 @@', '-old', '+new']);
+  });
+
+  const applyTo = (side, report, ...flags) =>
+    spawnSync('git', ['apply', ...flags, '-'], {
+      cwd: join(root, side),
+      input: report,
+      encoding: 'utf-8',
+    });
+
+  it('prints patches git accepts when the last context line is blank', () => {
+    write('a', 'Bucket.ts', 'old\n\n');
+    write('b', 'Bucket.ts', 'new\n\n');
+    const report = reportTheirChanges(root, '1 to 2', ['Bucket.ts', 'internal/Refs.ts']);
+    assert.ok(report.includes('\n+new\n \n'));
+    const { status, stderr } = applyTo('a', report, '--check');
+    assert.equal(status, 0, stderr);
+  });
+
+  it('leaves our notice and Providers.ts out of the patches, and says so in the list', () => {
+    write('a', 'Project.ts', 'one\ntwo\n');
+    write('b', 'Project.ts', '// Modified by Prisma: why.\none\nTWO\n');
+    write('a', 'Providers.ts', 'wiring\n');
+    write('b', 'Providers.ts', 'tag\n');
+    const report = reportOurChanges(root, 'theirs@1');
+    assert.match(report, /^ {2}Project\.ts \(our notice line is left out of the diff\)$/m);
+    assert.match(report, /^ {2}Providers\.ts \(no diff: /m);
+    assert.ok(!report.includes('Modified by Prisma'));
+    assert.ok(!report.includes('+++ b/packages/prisma/src/Providers.ts'));
+    const { status, stderr } = applyTo('a', report);
+    assert.equal(status, 0, stderr);
+    assert.equal(readFileSync(join(tree('a'), 'Project.ts'), 'utf-8'), 'one\nTWO\n');
   });
 });
