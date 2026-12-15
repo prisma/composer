@@ -443,7 +443,7 @@ A package that adds support for something core does not know about: a deployment
 
 ### Build adapter
 
-The part of a service's description that says how the service is built, such as `node(...)` or `nextjs(...)`. The extension it comes from assembles the built files for a deploy, and can declare a dev server for `prisma dev` to run instead ([ADR-0056](../90-decisions/ADR-0056-prisma-dev-runs-a-service-with-its-build-adapters-dev-server.md)).
+The part of a service's description that says how the service is built, such as `node(...)` or `nextjs(...)`. The extension it comes from assembles the built files for a deploy. A build adapter can also declare a dev server, which `prisma dev` runs instead ([ADR-0056](../90-decisions/ADR-0056-prisma-dev-runs-a-service-with-its-build-adapters-dev-server.md)).
 
 ### Target pack
 

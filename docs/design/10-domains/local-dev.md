@@ -25,7 +25,7 @@ The services, databases and buckets are run by *emulators*, which the next secti
 | Bucket, BucketAccessKey | a folder of files, served over the S3 protocol by the bucket emulator |
 | CustomDomain | nothing: each service is reached at its `localhost` URL |
 
-On Prisma Cloud, an app is a Project and an environment is a Branch of it. Neither is an Alchemy resource, so neither is in the table. Locally, their names are enough.
+On Prisma Cloud, an app is a Project and an environment is a Branch of it. Neither is an Alchemy resource, so neither is in the table. Locally, nothing is created for them.
 
 Some of Composer's own resources need no stand-in. Migrations run for real against the local database, every time the app is applied, and the keys that Composer generates are generated locally.
 
@@ -71,7 +71,7 @@ If two checkouts use different Composer versions, each replaces the emulators th
 
 A *platform variable* is one the user sets on the platform, for services to read when they start. Secrets are platform variables. Under `prisma dev` their values come from the sources above, and when one changes, the next `prisma dev` restarts the services that read it. To notice the change, Composer compares a keyed hash of the value, and Alchemy's local state holds the hash instead of the value. The Compute emulator does store each service's environment, secrets included, in a file only the user can read, so that it can restart the service.
 
-This is one place where a local app differs from a deployed one. On Prisma Cloud, every service in an environment gets every platform variable. Locally, a service that runs its artifact gets only the ones its own input names, while a dev server gets those and everything in the developer's shell ([ADR-0064](../90-decisions/ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md)).
+Which platform variables a service gets is one place where a local app differs from a deployed one. On Prisma Cloud, every service in an environment gets every platform variable. Locally, a service that runs its artifact gets only the ones its own input names, while a dev server gets those and everything in the developer's shell ([ADR-0064](../90-decisions/ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md)).
 
 ## An edit is applied to the running app, or restarts `prisma dev`
 

@@ -47,7 +47,7 @@ An app is made of modules. A module's body creates services, databases and other
 A dependency is connected to an [interface](../03-domain-model/glossary.md#interface) that another node exposes, such as a Postgres database or a set of methods that a service offers. In code, an interface is a `Contract`. Loading fails, with an error that names the problem, unless:
 
 - every dependency is connected to an interface of a node in the app,
-- that interface is the one the dependency asks for, if it asks for one, and
+- that interface satisfies the one the dependency asks for, if it asks for one, and
 - no two nodes depend on each other, directly or through others, because neither could then be deployed first.
 
 Core does not treat a database differently from a service here. Only the interface decides whether a connection is valid ([ADR-0013](../90-decisions/ADR-0013-resources-are-provisioned-by-modules-deps-are-declarations.md)).
@@ -58,7 +58,7 @@ A module can also give a node a value that differs between environments, such as
 
 Each node names the extension it came from and its type within that extension. At deploy, core uses that extension and type to look up the code that handles the node, in the list of extensions in `prisma.config.ts` ([ADR-0017](../90-decisions/ADR-0017-control-plane-loads-through-the-app-config.md)). The same lookup finds the code that assembles a service's build, so support for another web framework is an extension too, and needs no change to core.
 
-The extension does not create anything on the platform itself. It describes *resources*, such as a database, to [Alchemy](../03-domain-model/layering.md), the engine that creates and updates them. Alchemy starts once core has been through the whole graph.
+By this point the extension has already found or created the app's place on the platform, which on Prisma Cloud is a Project ([ADR-0038](../90-decisions/ADR-0038-the-control-plane-never-resolves-an-address-it-doesnt-hold.md)). From here it creates nothing itself. It describes *resources*, such as a database, to [Alchemy](../03-domain-model/layering.md), the engine that creates and updates them. Alchemy starts once core has been through the whole graph.
 
 Core calls the extension once for each database, bucket or other resource node. For each service, it calls the extension in these steps:
 

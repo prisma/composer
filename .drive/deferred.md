@@ -28,9 +28,6 @@
   the standing concern).
 - **Deterministic Next-standalone artifact** (BUILD_ID non-determinism →
   Next services re-version on unchanged redeploys).
-- **Finding a service by name at runtime.** If Prisma Cloud lets a service look
-  up another by name, the deploy no longer has to write URLs into a consumer's
-  configuration. Consumers would not change.
 
 # RPC service keys — deferred at project close (2026-07-16)
 
