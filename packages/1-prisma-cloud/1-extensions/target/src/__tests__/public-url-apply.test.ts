@@ -369,6 +369,23 @@ describe('a hostname public URL under the Alchemy apply engine', () => {
     expect(entities).toMatchObject([{ id: backfilled, url: 'https://shop.com' }]);
   });
 
+  test('each deploy through the same providers reads the deploy state afresh, so the deploy after the move may change the hostname', async () => {
+    const platform = fakePlatform();
+    const stack = stackOver(platform, 'public-url-after-move');
+    await runScratch(stack.deploy(customDomainProgram('shop.com')));
+    await runScratch(stack.deploy(program('shop.com')));
+    const [backfilled] = platform.urls.keys();
+    const row = platform.urls.get(String(backfilled));
+    if (row === undefined) throw new Error('the custom domain left no row');
+    platform.urls.set(row.id, { ...row, status: 'pending', state: 'not_verified' });
+    platform.writes.length = 0;
+
+    await runScratch(stack.deploy(program('new.shop.com')));
+
+    expect(platform.writes).toEqual([`PATCH /v1/urls/${row.id}`]);
+    expect(platform.urls.get(row.id)?.hostname).toBe('new.shop.com');
+  });
+
   test('the first deploy of an app deployed with a custom domain refuses a hostname change before applying anything', async () => {
     const platform = fakePlatform();
     const stack = stackOver(platform, 'public-url-custom-domain-hostname');

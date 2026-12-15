@@ -36,15 +36,16 @@ function publicUrlNode(deployed: DeployedEnvironment, address: string): Deployed
   if (deployed.routingUrlsFailure !== undefined) {
     return {
       ...base,
-      note: `Could not read the Branch's RoutingUrls: ${deployed.routingUrlsFailure}`,
+      note: `Could not read this Branch's custom domains: ${deployed.routingUrlsFailure}`,
     };
   }
   const row = deployed.routingUrls.find((url) => url.logicalId === address);
-  if (row === undefined) return { ...base, note: 'No RoutingUrl has this address yet.' };
+  if (row === undefined)
+    return { ...base, note: 'No custom domain on this Branch has this address yet.' };
   const found = { ...base, platformId: row.id, hostname: row.hostname };
   return row.status === 'active'
     ? { ...found, url: `https://${row.hostname}` }
-    : { ...found, note: pendingPublicUrlLines(row).join(' ') };
+    : { ...found, note: pendingPublicUrlLines(row, 'sentence').join(' ') };
 }
 
 function deployedNode(deployed: DeployedEnvironment, node: TopologyNode): DeployedNode {

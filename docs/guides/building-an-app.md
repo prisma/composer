@@ -1040,7 +1040,7 @@ export default appRoot('shop', ({ provision }) => {
 - `publicUrl.prismaBuild()` serves the service at its `prisma.build`
   hostname, the one the platform gives every service. It creates nothing on
   the platform, and the deploy reports the service's URL for the public URL.
-- `publicUrl.hostname('shop.com')` serves the service at a hostname you name. A bare string, `url: 'shop.com'`, means the same. On Prisma Cloud the deploy creates the platform's routing record for the hostname, a RoutingUrl, once the service's new deployment is live. The hostname serves once its DNS records are published ([Before a hostname serves](#before-a-hostname-serves)).
+- `publicUrl.hostname('shop.com')` serves the service at a hostname you name. A bare string, `url: 'shop.com'`, means the same. On Prisma Cloud the deploy creates the platform's record for the hostname, its custom domain, once the service's new deployment is live. The hostname serves once its DNS records are published ([Before a hostname serves](#before-a-hostname-serves)).
 
 One public URL serves one hostname. To serve `shop.com` and `www.shop.com`,
 provision two public URLs wired to the same interface. Two public URLs in one
@@ -1099,7 +1099,7 @@ The deploy asks the platform to create the hostname's domain ownership, the work
 
 Changing the hostname of a public URL that serves to one whose records are not published fails the deploy before changing anything. The error names both hostnames and the records to publish first, and the old hostname keeps serving. Publish them, then deploy again. A deploy with a token limited to one project cannot make that change at all, because the check reads the workspace's domain ownerships.
 
-To move a hostname to another service, change the public URL's `target` and deploy: the same routing record moves to the new service.
+To move a hostname to another service, change the public URL's `target` and deploy: the same custom domain moves to the new service.
 
 Some limits come from the platform. A service can have at most 3 hostnames. A workspace can order about 10 new certificates an hour; above that a new hostname stays pending, and it continues on its own once the limit resets. Don't name production's hostname in another environment: if production later changes or removes it, the other environment can take it over. [Deploying § Production behavior](deploying.md#production-behavior) has the details.
 

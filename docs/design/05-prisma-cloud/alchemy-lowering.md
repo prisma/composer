@@ -23,6 +23,8 @@ Composer finds or creates the Project and the Branch before Alchemy runs, and ne
 
 A module becomes no resource, because it only groups other nodes. Some values, such as the key that lets one service call another, are generated during the deploy. Composer has small resources of its own for those, with nothing behind them on the platform.
 
+A descriptor that must check deploy state before anything is applied reads it through a service the extension supplies to its live providers, with a no-op for `prisma dev`'s, and the descriptor requires that service; the RoutingUrl takeover check (`routing-url-takeover.ts` in the target) is the example.
+
 The resources for Prisma Cloud are Composer's own copy of Alchemy's ([ADR-0071](../90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md)), and their types document what each accepts and returns.
 
 ## A resource can be traced back to its node

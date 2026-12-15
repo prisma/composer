@@ -5,7 +5,11 @@ import { resolveContainer } from './container.ts';
 import { call, callOptional } from './http.ts';
 import { collectPages } from './pagination.ts';
 import { ROUTING_URL_NODE_TYPES } from './resource-rows.ts';
-import type { RoutingUrlCondition, RoutingUrlStatus } from './routing-url-details.ts';
+import type {
+  RoutingUrlCondition,
+  RoutingUrlRecord,
+  RoutingUrlStatus,
+} from './routing-url-details.ts';
 
 export interface ReadDeployedInput {
   readonly workspaceId: string;
@@ -29,6 +33,8 @@ export interface DeployedRoutingUrlRow extends DeployedRow {
   readonly status: RoutingUrlStatus;
   readonly firstUnmetCondition: RoutingUrlCondition;
   readonly setupUrl: string | null;
+  /** The DNS records still to publish. */
+  readonly records: readonly RoutingUrlRecord[];
 }
 
 /** What one environment has on Prisma Cloud: its application topology and the platform rows on its Branch. With no topology (none written, or no nodes) every list is empty. */
@@ -102,13 +108,14 @@ const program = (input: ReadDeployedInput) =>
           ).pipe(
             Effect.map(({ data }) => ({
               rows: data.map(
-                ({ id, logicalId, hostname, status, firstUnmetCondition, setupUrl }) => ({
+                ({ id, logicalId, hostname, status, firstUnmetCondition, setupUrl, records }) => ({
                   id,
                   logicalId,
                   hostname,
                   status,
                   firstUnmetCondition,
                   setupUrl,
+                  records: records.map(({ type, name, value }) => ({ type, name, value })),
                 }),
               ),
             })),

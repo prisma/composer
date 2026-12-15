@@ -430,8 +430,10 @@ shop.site: shop.com is pending, waiting on ownershipVerified.
     TXT    _prisma-verification.shop.com  prisma-verification=…
     CNAME  shop.com                       switchboard.ewr.prisma.build
   Then press Check once at https://console.prisma.io/…
-  This is as of the last change this deploy made to it; that page shows the current state.
+  This is as of the last change this deploy made to it; its page shows the current state.
 ```
+
+When nothing is left to publish, for example while the certificate is issued, the warning says what the hostname waits on and points at its page instead.
 
 Publish the records at your DNS host, then press Check once on that page. The platform looks the records up, and the hostname goes live a few minutes later, once its certificate is issued. You do not need to deploy again. A hostname whose zone apex cannot have a CNAME, such as `shop.com` at some DNS hosts, can publish it as an ALIAS, ANAME or flattened CNAME.
 
@@ -533,7 +535,7 @@ The root's platform ID is the Project's. A module has no platform ID, and
 nor does a resource with no row of its own on the platform, such as S3
 credentials.
 
-A public URL with a named hostname lists the platform's record for it, a RoutingUrl, by its ID. Its URL is `https://<hostname>` once the hostname serves. While it is pending it has no URL, and a Note column says what it waits on and the page to press Check on. A public URL with no RoutingUrl has the note "No RoutingUrl has this address yet.": one served at its service's `prisma.build` hostname has none, and one an earlier Composer version attached as a custom domain gets one on its next deploy. If the platform's list of RoutingUrls cannot be read, every other node is still listed, and each public URL's note says why. The list is the topology the last deploy recorded: if that
+A public URL with a named hostname lists its custom domain, the platform's record for the hostname, by its ID. Its URL is `https://<hostname>` once the hostname serves. While it is pending it has no URL, and a Note column lists the records still to publish and the page to press Check on, or, with nothing left to publish, what it waits on and its page. A public URL with no custom domain has the note "No custom domain on this Branch has this address yet.": one served at its service's `prisma.build` hostname has none, and one an earlier Composer version deployed gets one on its next deploy. If the Branch's custom domains cannot be read, every other node is still listed, and each public URL's note says why. The list is the topology the last deploy recorded: if that
 deploy stopped before a node's resource was created, the node is listed
 with no platform ID.
 
@@ -542,7 +544,7 @@ deployed, and with `DEPLOY.ENVIRONMENT_INVALID` when the environment name is
 not a valid git ref name. Piped, it writes one line per node: address, kind, platform ID and URL,
 with an empty field for a missing value. With `--json` the result is an
 array of `{ address, kind, platformId, url }`, with `null` for a missing
-value; a public URL's entry also has `hostname` when it has a RoutingUrl, and `note` when it has one. `prisma deploy list` needs a `prisma` CLI release that includes it;
+value; a public URL's entry also has `hostname` when it has a custom domain, and `note` when it has one. `prisma deploy list` needs a `prisma` CLI release that includes it;
 8.0.0-rc.26 does not.
 
 ### Using an address with platform commands
@@ -884,12 +886,12 @@ Legacy leftovers are inert and safe to remove whenever convenient — nothing re
 
 ## Upgrading to hostnames that deploy before their DNS
 
-Composer 0.43.0 and earlier attached a named hostname to its service as a custom domain, which the platform refused until the hostname's DNS records were published. This version declares the platform's routing record for it, a RoutingUrl, which a deploy creates before DNS exists ([A public URL whose hostname is not serving yet](#a-public-url-whose-hostname-is-not-serving-yet)).
+Composer 0.43.0 and earlier set up a named hostname through the platform's older custom domain routes, which refused it until the hostname's DNS records were published. This version uses the platform's newer custom domain records, which a deploy creates before DNS exists ([A public URL whose hostname is not serving yet](#a-public-url-whose-hostname-is-not-serving-yet)).
 
-The first deploy with this version takes over the record the platform already keeps for each custom domain, and leaves the custom domain in place, so the hostname keeps serving throughout. There is nothing to do yourself, with one condition: **that first deploy must not also change a public URL's hostname or the service it targets.** A deploy that does fails before changing anything, naming the public URL and the old and new values:
+The first deploy with this version takes over the record the platform already keeps for each of these hostnames, and deletes nothing, so the hostname keeps serving throughout. There is nothing to do yourself, with one condition: **that first deploy must not also change a public URL's hostname or the service it targets.** A deploy that does fails before changing anything, naming the public URL and the old and new values:
 
 ```text
-shop.site: this is the first deploy of this public URL since Composer moved hostnames from custom domains to RoutingUrls, and it also changes its hostname from 'shop.com' to 'www.shop.com'. Making both changes in one deploy would take the serving hostname out of service. Deploy once with the hostname and target it had before, then change them in a later deploy.
+shop.site: this is the first deploy of this public URL since Composer changed how it sets up hostnames, and it also changes its hostname from 'shop.com' to 'www.shop.com'. Making both changes in one deploy would take the serving hostname out of service. Deploy once with the hostname and target it had before, then change them in a later deploy.
 ```
 
 Deploy once with the hostname and target unchanged, then make the change in a later deploy. `prisma dev` needs nothing: its local state moves on the next run, whatever you changed.

@@ -68,10 +68,10 @@ const refusal = (
             ? []
             : [`its service from '${only.serviceId}' to ${declaredService}`]),
         ].join(' and ')
-      : `its hostname or service: its custom domains are ${rows.map((row) => `'${row.hostname}' on '${row.serviceId}'`).join(', ')}, and it now declares '${declared.hostname}' on ${declaredService}`;
+      : `its hostname or service: it was deployed with ${rows.map((row) => `'${row.hostname}' on '${row.serviceId}'`).join(', ')}, and it now declares '${declared.hostname}' on ${declaredService}`;
   return new RoutingUrlTakeoverRefused({
     address: declared.address,
-    message: `${declared.address}: this is the first deploy of this public URL since Composer moved hostnames from custom domains to RoutingUrls, and it also changes ${changes}. Making both changes in one deploy would take the serving hostname out of service. Deploy once with the hostname and target it had before, then change them in a later deploy.`,
+    message: `${declared.address}: this is the first deploy of this public URL since Composer changed how it sets up hostnames, and it also changes ${changes}. Making both changes in one deploy would take the serving hostname out of service. Deploy once with the hostname and target it had before, then change them in a later deploy.`,
   });
 };
 

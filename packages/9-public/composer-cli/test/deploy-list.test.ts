@@ -322,6 +322,15 @@ describe('deploy list', () => {
             status: 'pending',
             firstUnmetCondition: 'ownershipVerified',
             setupUrl: 'https://console.prisma.io/urls/url_1',
+            records: [
+              {
+                condition: 'ownershipVerified',
+                type: 'TXT',
+                name: '_prisma-verification.shop.com',
+                value: 'prisma-verification=token',
+                ttl: 300,
+              },
+            ],
           },
         ],
       },
@@ -335,7 +344,7 @@ describe('deploy list', () => {
     expect(lines[0]).toMatch(/^Address +Kind +Platform ID +URL +Note$/);
     expect(lines).toContainEqual(
       expect.stringMatching(
-        /^shop\.site +public-url +url_1 +— +shop\.com is pending, waiting on ownershipVerified\./,
+        /^shop\.site +public-url +url_1 +— +shop\.com is pending, waiting on ownershipVerified\. Publish TXT _prisma-verification\.shop\.com = prisma-verification=token, then/,
       ),
     );
     expect(
@@ -378,7 +387,7 @@ describe('deploy list', () => {
             address: 'shop.site',
             kind: 'public-url',
             platformId: null,
-            note: expect.stringContaining("Could not read the Branch's RoutingUrls"),
+            note: expect.stringContaining("Could not read this Branch's custom domains"),
           },
         ],
       },

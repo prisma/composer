@@ -426,7 +426,7 @@ inside them and never creates or destroys a container itself.
 
 ### RoutingUrl
 
-The Prisma Cloud record that sends one hostname to one service, several per service, on the service's Branch. A public URL with a named hostname lowers to one, whose `logicalId` is the public URL's address. It is `pending` until its conditions are met, among them a verified domain ownership and a CNAME to the platform's switchboard, then `active` ([ADR-0060](../90-decisions/ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md)).
+The Prisma Cloud record that sends one hostname to one service, several per service, on the service's Branch. The Prisma Console calls it a **custom domain**, and so does text a Composer user reads. A public URL with a named hostname lowers to one, whose `logicalId` is the public URL's address. It is `pending` until its conditions are met, among them a verified domain ownership and a CNAME to the platform's switchboard, then `active` ([ADR-0060](../90-decisions/ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md)).
 
 ### Domain ownership
 

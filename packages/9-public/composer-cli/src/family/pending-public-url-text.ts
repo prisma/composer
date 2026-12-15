@@ -4,22 +4,37 @@ export interface PendingPublicUrl {
   readonly hostname: string;
   readonly firstUnmetCondition: string | null;
   readonly setupUrl: string | null;
+  readonly records: readonly RoutingUrlRecord[];
 }
 
-/** What to do for a pending public URL. With `records`, one line per record to publish; without, one line saying to publish them. */
+/**
+ * What to do for a pending public URL: publish its records and press Check, or, with none to
+ * publish, what it waits on and where to look. `lines` lays the records out one per line; `sentence`
+ * keeps everything to sentences, for a table cell.
+ */
 export function pendingPublicUrlLines(
   pending: PendingPublicUrl,
-  records?: readonly RoutingUrlRecord[],
+  layout: 'lines' | 'sentence',
 ): string[] {
   const waitingOn =
     pending.firstUnmetCondition === null ? '' : `, waiting on ${pending.firstUnmetCondition}`;
-  const check =
-    pending.setupUrl === null
-      ? 'press Check once on its page in the Prisma Console.'
-      : `press Check once at ${pending.setupUrl}.`;
   const headline = `${pending.hostname} is pending${waitingOn}.`;
-  if (records === undefined || records.length === 0) {
-    return [headline, `Publish its DNS records, then ${check}`];
+  const { records, setupUrl } = pending;
+  if (records.length === 0) {
+    return [
+      headline,
+      setupUrl === null
+        ? 'See its page in the Prisma Console for what to do.'
+        : `See its page for what to do: ${setupUrl}.`,
+    ];
+  }
+  const check =
+    setupUrl === null
+      ? 'press Check once on its page in the Prisma Console.'
+      : `press Check once at ${setupUrl}.`;
+  if (layout === 'sentence') {
+    const list = records.map((record) => `${record.type} ${record.name} = ${record.value}`);
+    return [headline, `Publish ${list.join(' and ')}, then ${check}`];
   }
   const typeWidth = Math.max(...records.map((record) => record.type.length));
   const nameWidth = Math.max(...records.map((record) => record.name.length));

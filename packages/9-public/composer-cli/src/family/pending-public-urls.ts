@@ -10,7 +10,7 @@ type DeploySummary = NonNullable<
 >;
 
 const AS_OF_THIS_DEPLOY =
-  'This is as of the last change this deploy made to it; that page shows the current state.';
+  'This is as of the last change this deploy made to it; its page shows the current state.';
 
 /** One block per pending public URL in the summary, or none. */
 export function pendingPublicUrlTexts(summary: DeploySummary): readonly string[] {
@@ -19,7 +19,7 @@ export function pendingPublicUrlTexts(summary: DeploySummary): readonly string[]
       if (entity.kind !== 'public-url' || entity.details === undefined) return [];
       const report = routingUrlReportOf(entity.details);
       if (report?.status !== 'pending') return [];
-      const [headline, ...rest] = pendingPublicUrlLines(report, report.records);
+      const [headline, ...rest] = pendingPublicUrlLines(report, 'lines');
       return [
         [
           `${node.address}: ${headline}`,

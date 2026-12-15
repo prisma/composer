@@ -69,12 +69,39 @@ const SHOP_SITE = [
   '    CNAME  shop.com                       switchboard.cdg.prisma.build',
   '    A      shop.com                       198.51.100.7',
   '  Then press Check once at https://console.prisma.io/urls/url_1.',
-  '  This is as of the last change this deploy made to it; that page shows the current state.',
+  '  This is as of the last change this deploy made to it; its page shows the current state.',
 ].join('\n');
 
 describe('a pending public URL after deploy', () => {
   test('from the details the deploy writes, lists every record to publish, the page to press Check on and that it may be out of date, and nothing of other entities', () => {
     expect(pendingPublicUrlTexts(summary)).toEqual([SHOP_SITE]);
+  });
+
+  test('with nothing left to publish, says what it waits on and where to look, and nothing about publishing', () => {
+    const certificate = {
+      kind: 'public-url',
+      id: 'url_3',
+      details: routingUrlDetails({
+        hostname: 'www.shop.com',
+        status: 'pending',
+        firstUnmetCondition: 'certificateActive',
+        setupUrl: 'https://console.prisma.io/urls/url_3',
+        records: [],
+      }),
+    };
+
+    expect(
+      pendingPublicUrlTexts({
+        ...summary,
+        nodes: [{ address: 'shop.www', entities: [certificate] }],
+      }),
+    ).toEqual([
+      [
+        'shop.www: www.shop.com is pending, waiting on certificateActive.',
+        '  See its page for what to do: https://console.prisma.io/urls/url_3.',
+        '  This is as of the last change this deploy made to it; its page shows the current state.',
+      ].join('\n'),
+    ]);
   });
 
   test('a summary with no pending public URL says nothing', () => {

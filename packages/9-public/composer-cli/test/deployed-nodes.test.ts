@@ -127,9 +127,10 @@ describe('deployedNodes', () => {
       hostname: 'shop.com',
       firstUnmetCondition: null,
       setupUrl: null,
+      records: [],
     };
 
-    test('that serves is its RoutingUrl, at https://<hostname>', () => {
+    test('that serves is its custom domain, at https://<hostname>', () => {
       expect(
         deployedNodes({ ...empty, nodes: [site], routingUrls: [{ ...row, status: 'active' }] }),
       ).toEqual([
@@ -156,12 +157,21 @@ describe('deployedNodes', () => {
               status: 'active',
               firstUnmetCondition: null,
               setupUrl: null,
+              records: [],
             },
             {
               ...row,
               status: 'pending',
               firstUnmetCondition: 'ownershipVerified',
               setupUrl: 'https://console.prisma.io/urls/url_1',
+              records: [
+                {
+                  type: 'TXT',
+                  name: '_prisma-verification.shop.com',
+                  value: 'prisma-verification=token',
+                },
+                { type: 'CNAME', name: 'shop.com', value: 'switchboard.ewr.prisma.build' },
+              ],
             },
           ],
         }),
@@ -172,9 +182,28 @@ describe('deployedNodes', () => {
           platformId: 'url_1',
           url: null,
           hostname: 'shop.com',
-          note: 'shop.com is pending, waiting on ownershipVerified. Publish its DNS records, then press Check once at https://console.prisma.io/urls/url_1.',
+          note: 'shop.com is pending, waiting on ownershipVerified. Publish TXT _prisma-verification.shop.com = prisma-verification=token and CNAME shop.com = switchboard.ewr.prisma.build, then press Check once at https://console.prisma.io/urls/url_1.',
         },
       ]);
+    });
+
+    test('that is pending with nothing to publish says what it waits on and where to look', () => {
+      const [node] = deployedNodes({
+        ...empty,
+        nodes: [site],
+        routingUrls: [
+          {
+            ...row,
+            status: 'pending',
+            firstUnmetCondition: 'certificateActive',
+            setupUrl: 'https://console.prisma.io/urls/url_1',
+          },
+        ],
+      });
+
+      expect(node?.note).toBe(
+        'shop.com is pending, waiting on certificateActive. See its page for what to do: https://console.prisma.io/urls/url_1.',
+      );
     });
 
     test('with no RoutingUrl of its address says so in one sentence', () => {
@@ -190,7 +219,7 @@ describe('deployedNodes', () => {
           kind: 'public-url',
           platformId: null,
           url: null,
-          note: 'No RoutingUrl has this address yet.',
+          note: 'No custom domain on this Branch has this address yet.',
         },
       ]);
     });
@@ -203,7 +232,7 @@ describe('deployedNodes', () => {
       });
 
       expect(node).toMatchObject({ platformId: null, url: null });
-      expect(node?.note).toBe("Could not read the Branch's RoutingUrls: status 500");
+      expect(node?.note).toBe("Could not read this Branch's custom domains: status 500");
     });
   });
 

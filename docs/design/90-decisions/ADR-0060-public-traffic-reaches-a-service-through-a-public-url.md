@@ -68,9 +68,9 @@ provision(publicUrl({ id: 'authUrl', url, target: identity.api }));
 
 `identity.admin` is a service RPC connection, not HTTP, so wiring a public URL to it fails the type check.
 
-**Two strategies, no implicit default.** `publicUrl.hostname(…)` and `publicUrl.prismaBuild()` are both requests the author makes. What is ruled out is omission: there is no "leave it out and see what happens". A preview environment whose `resolve()` returns `publicUrl.prismaBuild()` is reachable at the platform's hostname with no configuration and no ownership claim; one that names a hostname is reachable once that hostname is verified and set up.
+**Two strategies, no implicit default.** `publicUrl.hostname(…)` and `publicUrl.prismaBuild()` are both requests the author makes. What is ruled out is omission: there is no "leave it out and see what happens". A preview environment whose `resolve()` returns `publicUrl.prismaBuild()` is reachable at the platform's hostname with no configuration and no domain ownership; one that names a hostname is reachable once that hostname is verified and set up.
 
-**One hostname per public URL.** Each hostname has its own ownership claim, setup state and certificate on the platform, so `www.shop.com` and `shop.com` are two public URLs wired to the same connection.
+**One hostname per public URL.** Each hostname has its own setup state and certificate on the platform, and needs a domain ownership that covers it, so `www.shop.com` and `shop.com` are two public URLs wired to the same connection.
 
 **`publicUrl()` says nothing about the graph's structure.** It builds an ordinary node whose edge to `target` sits where every edge sits, and Load reads it like any other. Core can build a node with its edge already set; nothing about that is specific to public URLs.
 
@@ -102,7 +102,7 @@ provision(publicUrl({ id: 'authUrl', url, target: identity.api }));
 - **A hostname option on `compute()`.** Rejected: a reusable service would carry one environment's hostname, and every copy would claim it.
 - **Exposing the public URL from its module.** Rejected: exposed connections are for consumers inside the graph, and a public URL has none.
 - **`origin()` returns the custom hostname.** Rejected: it reverses the service-origin decision and needs a rule for several URLs on one service.
-- **One public URL with several hostnames.** Rejected: each hostname has its own ownership claim, state and certificate; two nodes say so plainly.
+- **One public URL with several hostnames.** Rejected: each hostname has its own state and certificate, and needs a domain ownership that covers it; two nodes say so plainly.
 - **A Composer-owned domain resource.** Rejected: Prisma Cloud resources come from the upstream Alchemy provider, which we extend.
 - **Other names.** "Ingress" (Kubernetes vocabulary; no hosting platform uses it), "endpoint" (AWS vocabulary, and what an API offers), "hostname" (wrong once paths exist), "public address" (collides with a node's address), "custom domain" (names only one of the two cases). Users see "domain" and "URL" everywhere; "public URL" fits both cases.
 

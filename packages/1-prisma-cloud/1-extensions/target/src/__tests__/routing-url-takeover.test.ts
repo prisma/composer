@@ -95,7 +95,7 @@ describe('the RoutingUrl takeover check', () => {
     );
 
     expect(failureOf(exit)).toContain(
-      "shop.site: this is the first deploy of this public URL since Composer moved hostnames from custom domains to RoutingUrls, and it also changes its hostname from 'shop.com' to 'new.shop.com'.",
+      "shop.site: this is the first deploy of this public URL since Composer changed how it sets up hostnames, and it also changes its hostname from 'shop.com' to 'new.shop.com'.",
     );
     expect(failureOf(exit)).not.toContain('its service');
   });
@@ -120,9 +120,36 @@ describe('the RoutingUrl takeover check', () => {
     expect(Exit.isSuccess((await check(rows, site('shop.com'))).exit)).toBe(true);
     const refused = failureOf((await check(rows, site('www.shop.com'))).exit);
     expect(refused).toContain(
-      "its custom domains are 'old.shop.com' on 'app_1', 'shop.com' on 'app_1'",
+      "it was deployed with 'old.shop.com' on 'app_1', 'shop.com' on 'app_1'",
     );
     expect(refused).toContain("it now declares 'www.shop.com' on 'app_1'");
+  });
+
+  test('lists the deploy state again each time its layer is built, which each deploy does', async () => {
+    const rows = withApp({});
+    const stackService = { name: STACK, stage: STAGE, resources: {}, bindings: {}, actions: {} };
+    const build = () =>
+      Effect.runPromiseExit(
+        Effect.gen(function* () {
+          const service = yield* RoutingUrlTakeoverCheck;
+          yield* service.refuseUnsafeTakeover({
+            address: 'shop.site',
+            hostname: 'new.shop.com',
+            targetAddress: 'shop.web',
+          });
+        }).pipe(
+          Effect.provide(routingUrlTakeoverCheck),
+          Effect.provideService(State, InMemoryService(rows)),
+          Effect.provideService(Stack, stackService),
+        ),
+      );
+
+    expect(Exit.isSuccess(await build())).toBe(true);
+    const stage = rows[STACK]?.[STAGE];
+    if (stage === undefined) throw new Error('no stage');
+    stage['shop.site.domain.shop.com'] = customDomain('shop.com');
+
+    expect(failureOf(await build())).toContain('RoutingUrlTakeoverRefused');
   });
 
   test('lists the deploy state once per deploy, however many public URLs it checks', async () => {

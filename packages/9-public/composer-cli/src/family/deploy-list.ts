@@ -33,7 +33,7 @@ export const createDeployListCommand = (list: ListDeployed) =>
         'List every node the app has deployed in an environment, with its platform ID and URL.',
       description:
         'Reads the application topology the last deploy recorded for the environment, and finds ' +
-        'each node’s service, database, bucket or RoutingUrl on Prisma Cloud. The root node is ' +
+        'each node’s service, database, bucket or custom domain on Prisma Cloud. The root node is ' +
         'the Project. A node with nothing on the platform, such as a module, has no platform ID. ' +
         'A public URL whose hostname is not serving yet has no URL, and its note says what to do.',
       examples: [
