@@ -32,6 +32,7 @@
       // be sent upstream as a patch. Providers.ts is ours.
       "!packages/1-prisma-cloud/0-lowering/prisma-provider/src/*.ts",
       "!packages/1-prisma-cloud/0-lowering/prisma-provider/src/internal",
+      "!packages/1-prisma-cloud/0-lowering/prisma-provider/src/__tests__/upstream",
       "packages/1-prisma-cloud/0-lowering/prisma-provider/src/Providers.ts",
       "!**/pnpm-lock.yaml"
     ]
