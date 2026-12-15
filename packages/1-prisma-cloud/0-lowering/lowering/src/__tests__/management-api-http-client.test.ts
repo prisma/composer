@@ -412,6 +412,24 @@ describe('providers({ client }) and the generated operations', () => {
   });
 });
 
+describe('providers({ client }) and transient failures', () => {
+  test('a Distilled operation is retried more than twice, as a deploy needs', async () => {
+    let failuresLeft = 3;
+    const { client, requests } = fakeEngineClient(() =>
+      failuresLeft-- > 0
+        ? Response.json(
+            { error: { code: 'service_unavailable', message: 'Try again' } },
+            { status: 503 },
+          )
+        : Response.json({ data: [], pagination: { hasMore: false, nextCursor: null } }),
+    );
+
+    await Effect.runPromise(getWorkspaces({}).pipe(Effect.scoped, Effect.provide(bundle(client))));
+
+    expect(requests).toHaveLength(4);
+  });
+});
+
 /** A loopback Management API that records each request's path and Authorization header. */
 function recordingServer(respond: (path: string) => unknown) {
   const received: { path: string; authorization: string | undefined }[] = [];
