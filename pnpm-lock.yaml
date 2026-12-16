@@ -71,6 +71,9 @@ importers:
       pkg-pr-new:
         specifier: 0.0.78
         version: 0.0.78
+      semver:
+        specifier: ^7.8.5
+        version: 7.8.5
       skills:
         specifier: ^1.5.17
         version: 1.5.19

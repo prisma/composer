@@ -23,6 +23,7 @@
     "check:skill-packaging": "node scripts/check-skill-packaging.mjs",
     "check:orm-pins": "node scripts/check-orm-pins.mjs",
     "check:orm-engine": "node scripts/check-orm-engine.mjs",
+    "check:orm-engine:release-pr": "node scripts/check-orm-engine.mjs --release-pr",
     "contracts:emit": "node scripts/emit-contracts.mjs",
     "check:contracts-emitted": "node scripts/emit-contracts.mjs --check",
     "check:family-static-graph": "node scripts/check-family-static-graph.mjs",
@@ -50,6 +51,7 @@
     "lint-staged": "^17.0.7",
     "pathe": "^2.0.3",
     "pkg-pr-new": "0.0.78",
+    "semver": "^7.8.5",
     "skills": "^1.5.17",
     "turbo": "^2.10.5",
     "typescript": "^6.0.3"
