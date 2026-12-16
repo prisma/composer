@@ -4,7 +4,7 @@ import { PRISMA_CLOUD_EXTENSION_ID } from './extension-id.ts';
 
 const URL_VARIABLE_NODE_TYPE = 'url-variable';
 
-/** A project variable that holds a sibling Service's URL, written by the deploy. */
+/** A template variable that holds a sibling Service's URL. */
 export type UrlVariableNode = ResourceNode<
   undefined,
   Record<never, never>,
