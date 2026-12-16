@@ -80,16 +80,16 @@ Follow a compute service `web` in the app `shop`, with a `rawPostgres()` depende
 Config = { service: { port: 3000 }, inputs: { db: { url: 'postgres://…' } } }
 ```
 
-**Deploy: serialize and store (the target).** `@prisma/composer-prisma-cloud` encodes each value as one environment variable on the platform, keyed `COMPOSER_` plus the full address, upper-cased, with `.` and `-` turned into `_`, then the owner and name. Every generated key carries the `COMPOSER_` prefix, the framework's reserved namespace, kept clear of the platform variables the operator sets:
+**Deploy: serialize and store (the target).** `@prisma/composer-prisma-cloud` encodes each value as one environment variable, keyed `COMPOSER_` plus the full address, upper-cased, with `.` and `-` turned into `_`, then the owner and name. Every generated key carries the `COMPOSER_` prefix, the framework's reserved namespace, kept clear of the platform variables the operator sets:
 
 ```
 COMPOSER_SHOP_WEB_PORT   = '3000'
 COMPOSER_SHOP_WEB_DB_URL = '"postgres://…"'
 ```
 
-The service's deployment depends on these variables, so it is created after the writes and replaced when a value changes.
+The deploy sends them with the request that creates the service's deployment, and the platform stores them on that service ([ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)). A changed value replaces the deployment.
 
-**Boot: deserialize (the target).** The service's bootstrap reads the rows back and reverses the encoding: `port` is validated into a number, and the dependency's params into its connection values.
+**Boot: deserialize (the target).** The service's bootstrap reads the variables back and reverses the encoding: `port` is validated into a number, and the dependency's params into its connection values.
 
 **Runtime.** The service reads the port through `service.port()` and its dependencies through `service.load()`, which hydrates them. Its input comes separately, from its input document, through `service.input()` ([ADR-0042](../90-decisions/ADR-0042-service-input-is-one-standard-schema.md)).
 
@@ -123,7 +123,7 @@ signingKey.expose();                     // the one door to the value
 The round trip carries only the name, never the value:
 
 1. **Bind.** The app root provisions a platform secret node and binds its value, and each module on the way passes it on as a field of its input. Load records each service's input binding and each read in `valueReads`, and preflight collects every platform secret, also one no service reads.
-2. **Set.** The operator sets the variable on the platform with `prisma project env add`, for production, for every preview environment, or for one. The deploy does not copy a value from the app secrets to the platform.
+2. **Set.** The operator sets the variable on the platform with `prisma project env add`, for production or for every preview environment. The deploy does not copy a value from the app secrets to the platform.
 3. **Preflight.** Before Alchemy runs, the deploy checks whether each name has a row the environment sees, and writes none. A missing name that a service's schema requires fails the deploy, with its readers and the command that sets it; a missing name nothing requires is listed and the deploy goes on.
 4. **Marker.** The target writes the service's input document with a marker in place of each secret field, naming the variable, not its value:
    ```json

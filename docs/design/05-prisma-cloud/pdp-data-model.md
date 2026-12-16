@@ -54,8 +54,8 @@ Edge semantics, with the properties that matter to us:
   `(project, branch, class, key)`. `branchId NULL` is a project-level template;
   a set `branchId` is a branch-scoped override, **allowed only for the preview
   class** (CHECK constraint).
-- **App → Deployment.** A Deployment is one immutable version of the app
-  (`ComputeVersion` table); `foundryVersionId` links it to the runner's record.
+- **App → service variable.** A service can also have variables of its own, stored on its App. They are written only by the request that creates a deployment (`variables` in `POST /v1/services/{serviceId}/deployments`, where `null` removes one), and stay for later deployments. A service has at most 50. `GET /v1/services/{serviceId}/variables` lists the names a service receives and where each comes from: its branch's group, an override on the branch, or the service itself. A service variable is used before an override, and an override before the group's value. The variables Composer sets are stored this way ([ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)).
+- **App → Deployment.** A Deployment is one immutable version of the app (`ComputeVersion` table); `foundryVersionId` links it to the runner's record.
 - **App → Promotion → Deployment.** Promotion points the app's stable endpoint
   (`serviceEndpointDomain`) at a deployment; kinds `build_promote` and
   `rollback`; records `coldStartPerformed`.
@@ -83,30 +83,16 @@ This is the timing model Prisma Composer's graph must respect:
 | --- | --- | --- |
 | default DB provisioned | nothing since December 2026; before, the Management API **wrote** `DATABASE_URL` and `DATABASE_URL_POOLED` as system-managed project-level production-class ConfigVariable **templates** (user-set values won), and older projects keep them | (removed) |
 | any time | ConfigVariable rows are created/updated/deleted via the environment-variables API — **rows only; no effect on any existing version** | `routes/v1/environment-variables.ts` |
-| **version create** | `materializeBranchEnvVars(app.branchId)` resolves the complete map — production branch → production templates; preview branch → preview templates merged with that branch's overrides (override wins) — decrypts it, and hands the **plain map to Foundry with the version**. The env is **frozen into the version** | `routes/v1/versions.ts` → `resolveDeployEnvVars.ts` → `compute-config/materializeBranchEnvVars.ts` |
+| **version create** | saves the service variables sent with the request, then resolves the complete map — the branch's variables (production branch → production templates; preview branch → preview templates merged with that branch's overrides) with the service's own on top — decrypts it, and hands the **plain map to Foundry with the version**. The env is **frozen into the version** | `interactors/compute/saveServiceVariablesAndDeploy.ts`, `compute-config/` |
 | version start | boots the version; **no env re-resolution** | `routes/v1/version-handlers.ts` |
 | promote | endpoint routed to the version; `serviceEndpointDomain` persisted. The domain returned at *create* names the domain the service will serve on | `interactors/compute/service.ts` |
 
 Consequences Prisma Composer designs around:
 
-1. **A version's environment is a snapshot taken at version creation.** A config
-   value that must be visible to a service's code has to exist as a
-   ConfigVariable row *before* that service's version-create call (the failure
-   mode when it doesn't is documented as PRO-211 in `gotchas.md`).
-2. **Changing config requires a new version to take effect.** There is no
-   restart-on-config-change and no live re-resolution; a late-written variable
-   never reaches an existing version. Propagating a changed value (e.g. a
-   producer's new URL) into a consumer therefore means creating a new consumer
-   version — which Composer does: a deploy whose environment changed replaces
-   the deployment, so the change reaches the running service (see the
-   change-propagation note in
-   [alchemy-lowering.md](alchemy-lowering.md#a-service-is-redeployed-only-when-its-code-or-configuration-changes)).
-3. **`DATABASE_URL` is not a separate mechanism.** Where it exists it flows through the same materialization as user variables. The platform wrote it, system-managed, for a project's default database until December 2026; older projects keep it, and new ones do not get it. Prisma Composer refuses to bind or manage the name and creates no default database (see [alchemy-lowering.md](alchemy-lowering.md#an-app-written-in-code-never-uses-database_url)); every database URL a service consumes is an explicit, service-named variable.
-4. **Branch + class is the platform's environments model** (production
-   templates vs preview templates + per-branch overrides) — the substrate
-   [an environment as a Branch](../10-domains/deploy-cli.md#environments-and-containers) is
-   built on: an environment other than `production` is a Branch, and its config is written
-   preview-class with that Branch's overrides.
+1. **A version's environment is a snapshot taken at version creation.** A value a service's code reads has to be known *before* that service's version-create call. Composer sends its own values in that call. A variable on the branch has to exist by then (the failure mode when it doesn't is documented as PRO-211 in `gotchas.md`).
+2. **Changing config requires a new version to take effect.** There is no restart-on-config-change and no live re-resolution; a late-written variable never reaches an existing version. Propagating a changed value (e.g. a producer's new URL) into a consumer therefore means creating a new consumer version — which Composer does: a deploy whose variables changed replaces the deployment, so the change reaches the running service (see the change-propagation note in [alchemy-lowering.md](alchemy-lowering.md#a-service-is-redeployed-only-when-its-code-or-configuration-changes)).
+3. **`DATABASE_URL` is not a separate mechanism.** Where it exists it flows through the same materialization as user variables. The platform wrote it, system-managed, for a project's default database until December 2026; older projects keep it, and new ones do not get it. Prisma Composer refuses to bind the name, never changes the platform's variable, and creates no default database (see [alchemy-lowering.md](alchemy-lowering.md#an-app-written-in-code-never-uses-database_url)); every database URL a service written in code consumes is an explicit, service-named variable.
+4. **Branch + class is the platform's environments model** (production templates vs preview templates) — the substrate [an environment as a Branch](../10-domains/deploy-cli.md#environments-and-containers) is built on: an environment other than `production` is a Branch, and it receives the preview-class variables the user has set. Composer writes none of its own there. The platform is removing per-branch overrides; existing ones still apply.
 
 ## Related
 
