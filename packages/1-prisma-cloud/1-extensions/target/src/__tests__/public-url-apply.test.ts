@@ -258,7 +258,7 @@ const apps = Effect.gen(function* () {
   return { web: yield* declare('web'), admin: yield* declare('admin') };
 });
 
-/** The deploy as Composer 0.43.0 made it: one custom domain per named hostname. */
+/** The deploy as Composer 0.44.0 and earlier made it: one custom domain per named hostname. */
 function customDomainProgram(hostname: string) {
   return Effect.gen(function* () {
     const { web } = yield* apps;
@@ -410,7 +410,7 @@ describe('a hostname public URL under the Alchemy apply engine', () => {
 
     const exit = await runScratch(Effect.exit(stack.deploy(program('shop.com', 'admin'))));
 
-    expect(failureText(exit)).toContain("its service from 'app_1' to 'app_2'");
+    expect(failureText(exit)).toContain("its service from 'shop.web' to 'shop.admin'");
     expect(platform.writes).toEqual([]);
   });
 

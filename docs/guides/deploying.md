@@ -800,7 +800,7 @@ What deployed apps actually run into, and what to do about it:
   ingress) buffers a response until it completes, so an open SSE tail
   delivers nothing and times out at 60s. Don't build on streamed HTTP
   responses.
-- **Changing a serving hostname checks the new one's DNS from the deploy machine.** Before it changes the hostname of a public URL that serves, the deploy asks the new hostname's authoritative nameservers for its records and reads the workspace's domain ownerships. If the new hostname cannot be shown to serve yet, the deploy fails before changing anything, names both hostnames and the records to publish, and the old hostname keeps serving. If the deploy machine cannot reach the nameservers, the deploy fails the same way and says the records could not be checked. A new hostname needs no DNS check: it deploys pending.
+- **Changing a serving hostname checks the new one's DNS from the deploy machine.** Before it changes the hostname of a public URL that serves, the deploy asks the new hostname's authoritative nameservers for its records and reads the workspace's domain ownerships. If the new hostname cannot be shown to serve yet, the deploy fails and leaves the public URL unchanged, names both hostnames and the records to publish, and the old hostname keeps serving. Other changes in the same deploy, such as a new deployment of a service, may already have been made. If the deploy machine cannot reach the nameservers, the deploy fails the same way and says the records could not be checked. A new hostname needs no DNS check: it deploys pending.
 - **A deploy with a token limited to one project cannot change a serving hostname.** That check reads the workspace's domain ownerships, which needs workspace access. Creating a public URL, and every other change, works with such a token.
 - **Each hostname leaves a domain ownership in the workspace.** The deploy asks the platform to create one for a new hostname when none covers it. It belongs to the workspace, not the app: it shows on the workspace's Domains page, destroying the environment leaves it, and only a workspace admin can delete it.
 - **Errors name the record RoutingUrl.** The platform's API calls a custom domain a RoutingUrl, and errors that come from the platform or from the resource that manages it use that name, for example `RoutingUrlHostnameTaken` and `RoutingUrlQuotaExceeded`.
@@ -951,7 +951,7 @@ Legacy leftovers are inert and safe to remove whenever convenient — nothing re
 
 ## Upgrading to hostnames that deploy before their DNS
 
-Composer 0.43.0 and earlier set up a named hostname through the platform's older custom domain routes, which refused it until the hostname's DNS records were published. This version uses the platform's newer custom domain records, which a deploy creates before DNS exists ([A public URL whose hostname is not serving yet](#a-public-url-whose-hostname-is-not-serving-yet)).
+Composer 0.44.0 and earlier set up a named hostname through the platform's older custom domain routes, which refused it until the hostname's DNS records were published. This version uses the platform's newer custom domain records, which a deploy creates before DNS exists ([A public URL whose hostname is not serving yet](#a-public-url-whose-hostname-is-not-serving-yet)).
 
 The first deploy with this version takes over the record the platform already keeps for each of these hostnames, and deletes nothing, so the hostname keeps serving throughout. There is nothing to do yourself, with one condition: **that first deploy must not also change a public URL's hostname or the service it targets.** A deploy that does fails before changing anything, naming the public URL and the old and new values:
 
@@ -961,7 +961,7 @@ shop.site: this is the first deploy of this public URL since Composer changed ho
 
 Deploy once with the hostname and target unchanged, then make the change in a later deploy. `prisma dev` needs nothing: its local state moves on the next run, whatever you changed.
 
-Going back to Composer 0.43.0 after a deploy with this version fails safely: the older version refuses the hostname's existing record and deletes nothing.
+Going back to Composer 0.44.0 or earlier after a deploy with this version fails safely: the older version refuses the hostname's existing record and deletes nothing.
 
 ## Upgrading to the `Prisma.*` resources
 

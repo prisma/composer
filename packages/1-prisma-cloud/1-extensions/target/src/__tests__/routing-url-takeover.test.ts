@@ -107,8 +107,21 @@ describe('the RoutingUrl takeover check', () => {
     );
 
     expect(failureOf(exit)).toContain(
-      "its service from 'app_1' to 'shop.web', which is not deployed yet",
+      "its service from 'app_1' (no service in the deploy state has this ID) to 'shop.web', which is not deployed yet",
     );
+  });
+
+  test('names a service change by the addresses of both services', async () => {
+    const { exit } = await check(
+      withApp({
+        'shop.site.domain.shop.com': customDomain('shop.com', 'app_2'),
+        'shop.api': app('app_2'),
+      }),
+      site('shop.com'),
+    );
+
+    expect(failureOf(exit)).toContain("its service from 'shop.api' to 'shop.web'.");
+    expect(failureOf(exit)).not.toContain('app_');
   });
 
   test('passes when one of several custom domains under the address matches, as a hostname change left half done does', async () => {
@@ -120,9 +133,9 @@ describe('the RoutingUrl takeover check', () => {
     expect(Exit.isSuccess((await check(rows, site('shop.com'))).exit)).toBe(true);
     const refused = failureOf((await check(rows, site('www.shop.com'))).exit);
     expect(refused).toContain(
-      "it was deployed with 'old.shop.com' on 'app_1', 'shop.com' on 'app_1'",
+      "it was deployed with 'old.shop.com' on 'shop.web', 'shop.com' on 'shop.web'",
     );
-    expect(refused).toContain("it now declares 'www.shop.com' on 'app_1'");
+    expect(refused).toContain("it now declares 'www.shop.com' on 'shop.web'");
   });
 
   test('lists the deploy state again each time its layer is built, which each deploy does', async () => {

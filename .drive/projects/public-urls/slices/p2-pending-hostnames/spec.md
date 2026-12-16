@@ -73,7 +73,7 @@ Deliberately out:
 
 | Case | What happens |
 | --- | --- |
-| A deploy with a token limited to one project changes a serving hostname | The resource's check reads the workspace's domain ownerships and is refused; the deploy fails before changing anything. Documented; deferred. |
+| A deploy with a token limited to one project changes a serving hostname | The resource's check reads the workspace's domain ownerships and is refused; the deploy fails without changing the public URL. Documented; deferred. |
 | A preview names production's hostname | The platform saves the preview's row and reports the hostname in use; production keeps serving. If production later changes or removes that hostname, the platform syncs the other rows naming it, and the preview's row can take the hostname and serve the preview's code. That is the platform's model of one hostname, several rows; the guide warns against naming production's hostname in other environments. |
 | More than 3 RoutingUrls on one service | The platform refuses the fourth; the deploy fails with `RoutingUrlQuotaExceeded` under the node's address. P3 adds one row per service. |
 | A workspace starts more than 10 certificates an hour (for example preview CI) | The hostname stays `pending` with the limit in `customDomainSyncError`, and the platform continues when it resets. The guide says it. |

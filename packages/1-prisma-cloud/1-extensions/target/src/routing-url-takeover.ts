@@ -48,15 +48,24 @@ const rowOfType = (row: unknown, resourceType: string) =>
 
 const normalized = (hostname: string) => hostname.trim().replace(/\.$/, '').toLowerCase();
 
+interface DeployedCustomDomain extends CustomDomainRow {
+  readonly serviceAddress: string | undefined;
+}
+
+const deployedService = (row: DeployedCustomDomain) =>
+  row.serviceAddress === undefined
+    ? `'${row.serviceId}' (no service in the deploy state has this ID)`
+    : `'${row.serviceAddress}'`;
+
 const refusal = (
   declared: DeclaredPublicUrl,
   serviceId: string | undefined,
-  rows: readonly CustomDomainRow[],
+  rows: readonly DeployedCustomDomain[],
 ) => {
   const declaredService =
     serviceId === undefined
       ? `'${declared.targetAddress}', which is not deployed yet`
-      : `'${serviceId}'`;
+      : `'${declared.targetAddress}'`;
   const [only] = rows;
   const changes =
     rows.length === 1 && only !== undefined
@@ -66,9 +75,9 @@ const refusal = (
             : [`its hostname from '${only.hostname}' to '${declared.hostname}'`]),
           ...(only.serviceId === serviceId
             ? []
-            : [`its service from '${only.serviceId}' to ${declaredService}`]),
+            : [`its service from ${deployedService(only)} to ${declaredService}`]),
         ].join(' and ')
-      : `its hostname or service: it was deployed with ${rows.map((row) => `'${row.hostname}' on '${row.serviceId}'`).join(', ')}, and it now declares '${declared.hostname}' on ${declaredService}`;
+      : `its hostname or service: it was deployed with ${rows.map((row) => `'${row.hostname}' on ${deployedService(row)}`).join(', ')}, and it now declares '${declared.hostname}' on ${declaredService}`;
   return new RoutingUrlTakeoverRefused({
     address: declared.address,
     message: `${declared.address}: this is the first deploy of this public URL since Composer changed how it sets up hostnames, and it also changes ${changes}. Making both changes in one deploy would take the serving hostname out of service. Deploy once with the hostname and target it had before, then change them in a later deploy.`,
@@ -106,7 +115,21 @@ export const routingUrlTakeoverCheck = Layer.effect(
         const unchanged = rows.some(
           (row) => normalized(row.hostname) === declared.hostname && row.serviceId === serviceId,
         );
-        if (!unchanged) return yield* refusal(declared, serviceId, rows);
+        if (unchanged) return;
+        const apps = yield* Effect.forEach(
+          fqns,
+          (fqn) =>
+            Effect.map(rowAt(fqn), (row) => ({
+              address: fqn,
+              id: stringField(rowOfType(row, 'Prisma.App')?.attr, 'appId'),
+            })),
+          { concurrency: 16 },
+        );
+        const addressOf = new Map(
+          apps.flatMap(({ address, id }) => (id === undefined ? [] : [[id, address] as const])),
+        );
+        const named = rows.map((row) => ({ ...row, serviceAddress: addressOf.get(row.serviceId) }));
+        return yield* refusal(declared, serviceId, named);
       });
 
     return { refuseUnsafeTakeover };
