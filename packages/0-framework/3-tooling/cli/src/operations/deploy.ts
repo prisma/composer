@@ -39,6 +39,7 @@ export class DeployFailure extends CliStructuredError {
       ...(error.docsUrl === undefined ? {} : { docsUrl: error.docsUrl }),
       ...(error.cause === undefined ? {} : { cause: error.cause }),
     });
+    if (error.stack !== undefined) this.stack = error.stack;
     if (reportFailure !== undefined) this.reportFailure = reportFailure;
   }
 }
