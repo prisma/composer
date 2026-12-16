@@ -34,18 +34,21 @@ const graph = () =>
     }),
   );
 
-/** A platform holding only STRIPE_SECRET_KEY, last written at `updatedAt`, or no row when `updatedAt` is undefined. Its VALUE is never returned — the API returns none. */
+/** A platform where the branch receives only STRIPE_SECRET_KEY, last written at `updatedAt`, or no variable when `updatedAt` is undefined. Its VALUE is never returned: the API returns none. */
 const fakePlatform = (updatedAt: string | undefined): ManagementApiClient =>
   ({
-    GET: async (_path: string, init: { params: { query: { key?: string } } }) => ({
-      data: {
-        data:
-          updatedAt === undefined || init.params.query.key !== 'STRIPE_SECRET_KEY'
-            ? []
-            : [{ branchId: null, updatedAt }],
-        pagination: { nextCursor: null, hasMore: false },
-      },
-      error: undefined,
+    GET: async (path: string) => ({
+      data: path.endsWith('/variables')
+        ? {
+            data:
+              updatedAt === undefined
+                ? []
+                : [{ key: 'STRIPE_SECRET_KEY', updatedAt, isManagedBySystem: false }],
+            pagination: { nextCursor: null, hasMore: false },
+          }
+        : {
+            data: { variableGroup: { id: 'production', name: 'production', class: 'production' } },
+          },
       response: new Response(null, { status: 200 }),
     }),
     POST: async () => {
@@ -66,6 +69,7 @@ const preflightAgainst = (updatedAt: string | undefined) =>
         { appName: 'app', environment: 'production' },
         'proj',
         undefined,
+        'br-default',
       ),
       environment: 'production',
     },
