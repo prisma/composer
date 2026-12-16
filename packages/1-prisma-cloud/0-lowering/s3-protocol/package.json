@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./dist/index.mjs",
+    "./contract-tests": "./dist/contract-tests.mjs",
     "./package.json": "./package.json"
   },
   "scripts": {

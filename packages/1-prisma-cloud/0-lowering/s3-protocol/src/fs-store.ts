@@ -2,9 +2,13 @@
  * A disk-backed `ObjectStore` (local-dev spec § 1) — the bucket emulator's
  * backing, and independently the seam a developer can drop files into. Object
  * bytes live at `<bucketDir>/<key>`; a JSON sidecar at
- * `<bucketDir>/.meta/<key>.json` carries `{ contentType, etag }`. Writes go
+ * `<bucketDir>/.meta/<key>.json` carries `{ contentType, etag, size, mtimeMs }`,
+ * the last two describing the object file the ETag was computed from; a file
+ * that no longer matches them gets its ETag recomputed. Writes go
  * temp-then-rename through `<bucketDir>/.tmp/<uuid>` so a concurrent read
- * never observes a partial object.
+ * never observes a partial object; `create` hard-links the temp file into
+ * place instead, because a link fails when the target already exists. An
+ * object's last-modified time is its file's mtime.
  *
  * `resolveBucketDir` maps a wire bucket name to its directory; `undefined`
  * means an unknown bucket. Reads of an unknown bucket degrade exactly like a
@@ -45,6 +49,9 @@ const BUCKET_NAME_RE = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 interface Sidecar {
   readonly contentType: string;
   readonly etag: string;
+  /** Absent in sidecars written before this was recorded. */
+  readonly size?: number;
+  readonly mtimeMs?: number;
 }
 
 function etagOf(bytes: Uint8Array): string {
@@ -94,13 +101,75 @@ function sidecarPath(bucketDir: string, key: string): string {
   return path.join(bucketDir, META_DIR_NAME, ...dirs, `${last}.json`);
 }
 
-/** Write-temp-then-rename: never leaves a reader observing a partial file. */
-async function writeAtomic(finalPath: string, tmpRoot: string, bytes: Uint8Array): Promise<void> {
+/** Write-temp-then-rename: never leaves a reader observing a partial file. Returns the written file's mtime. */
+async function replaceAtomically(
+  finalPath: string,
+  tmpRoot: string,
+  bytes: Uint8Array,
+): Promise<number> {
   await fs.mkdir(tmpRoot, { recursive: true });
   const tmpPath = path.join(tmpRoot, randomUUID());
   await fs.writeFile(tmpPath, bytes);
+  const { mtimeMs } = await fs.stat(tmpPath);
   await fs.mkdir(path.dirname(finalPath), { recursive: true });
   await fs.rename(tmpPath, finalPath);
+  return mtimeMs;
+}
+
+const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'ENOSYS']);
+/** Tries in all when the file a link collided with is deleted before it can be checked. */
+const CREATE_ATTEMPTS = 3;
+
+/** Like `replaceAtomically`, but `null`, writing nothing, when a file exists at `finalPath`: a hard link fails if its target exists. */
+async function createAtomically(
+  finalPath: string,
+  tmpRoot: string,
+  bytes: Uint8Array,
+): Promise<number | null> {
+  await fs.mkdir(tmpRoot, { recursive: true });
+  await fs.mkdir(path.dirname(finalPath), { recursive: true });
+  const tmpPath = path.join(tmpRoot, randomUUID());
+  try {
+    await fs.writeFile(tmpPath, bytes);
+    const { mtimeMs } = await fs.stat(tmpPath);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await placeExclusively(tmpPath, finalPath);
+        return mtimeMs;
+      } catch (err) {
+        if (!isErrnoException(err) || err.code !== 'EEXIST') throw err;
+      }
+      const existing = await fs.lstat(finalPath).catch((err: unknown) => {
+        if (isEnoent(err) && attempt < CREATE_ATTEMPTS) return null;
+        throw err;
+      });
+      if (existing === null) continue;
+      if (existing.isFile()) return null;
+      throw new Error(`cannot create "${finalPath}": something other than a file is there`);
+    }
+  } finally {
+    await fs.rm(tmpPath, { force: true });
+  }
+}
+
+async function placeExclusively(tmpPath: string, finalPath: string): Promise<void> {
+  try {
+    await fs.link(tmpPath, finalPath);
+  } catch (err) {
+    if (!isErrnoException(err) || !NO_HARD_LINKS.has(err.code ?? '')) throw err;
+    await claimThenRename(tmpPath, finalPath);
+  }
+}
+
+/** For filesystems without hard links: claim the path with an exclusive open, then move the bytes in. */
+async function claimThenRename(tmpPath: string, finalPath: string): Promise<void> {
+  await (await fs.open(finalPath, 'wx')).close();
+  try {
+    await fs.rename(tmpPath, finalPath);
+  } catch (err) {
+    await fs.rm(finalPath, { force: true });
+    throw err;
+  }
 }
 
 function isSidecar(value: unknown): value is Sidecar {
@@ -114,48 +183,71 @@ function isSidecar(value: unknown): value is Sidecar {
   );
 }
 
-async function readSidecar(sidecar: string): Promise<Sidecar | null> {
-  let raw: string;
+async function readSidecarText(sidecar: string): Promise<string | null> {
   try {
-    raw = await fs.readFile(sidecar, 'utf8');
+    return await fs.readFile(sidecar, 'utf8');
   } catch (err) {
     if (isEnoent(err)) return null;
     throw err;
   }
+}
+
+function parseSidecar(raw: string): Sidecar | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (isSidecar(parsed)) return parsed;
   } catch {
-    // Falls through to treat a corrupt sidecar the same as a missing one —
-    // dropped-file adoption already has to tolerate an absent sidecar, so
-    // tolerating an unreadable one is the same policy, not a new one.
+    // An unparseable sidecar is repaired.
   }
   return null;
 }
 
-/** Read the object's bytes plus its metadata — adopting a sidecar-less file (dropped in by a developer) by computing and lazily persisting one. `null` when the object is missing. */
+/**
+ * The object's bytes and metadata, `null` when missing. A missing sidecar is
+ * created exclusively; a corrupt or stale one is replaced only if no writer changed it meanwhile.
+ */
 async function readObject(
   bucketDir: string,
   key: string,
-): Promise<{ readonly bytes: Buffer; readonly meta: Sidecar } | null> {
+): Promise<{ readonly bytes: Buffer; readonly meta: Sidecar; readonly lastModified: Date } | null> {
   const target = objectPath(bucketDir, key);
-  let bytes: Buffer;
+  let handle: fs.FileHandle;
   try {
-    bytes = await fs.readFile(target);
+    handle = await fs.open(target);
   } catch (err) {
     if (isEnoent(err)) return null;
     throw err;
   }
-  const existing = await readSidecar(sidecarPath(bucketDir, key));
-  if (existing) return { bytes, meta: existing };
+  let bytes: Buffer;
+  let mtimeMs: number;
+  try {
+    mtimeMs = (await handle.stat()).mtimeMs;
+    bytes = await handle.readFile();
+  } finally {
+    await handle.close();
+  }
+  const lastModified = new Date(mtimeMs);
+  const sidecar = sidecarPath(bucketDir, key);
+  const tmpRoot = path.join(bucketDir, TMP_DIR_NAME);
+  const raw = await readSidecarText(sidecar);
+  const stored = raw === null ? null : parseSidecar(raw);
+  if (stored !== null && stored.size === bytes.byteLength && stored.mtimeMs === mtimeMs) {
+    return { bytes, meta: stored, lastModified };
+  }
 
-  const meta: Sidecar = { contentType: DEFAULT_CONTENT_TYPE, etag: etagOf(bytes) };
-  await writeAtomic(
-    sidecarPath(bucketDir, key),
-    path.join(bucketDir, TMP_DIR_NAME),
-    Buffer.from(JSON.stringify(meta)),
-  );
-  return { bytes, meta };
+  const meta: Sidecar = {
+    contentType: stored?.contentType ?? DEFAULT_CONTENT_TYPE,
+    etag: etagOf(bytes),
+    size: bytes.byteLength,
+    mtimeMs,
+  };
+  const repaired = Buffer.from(JSON.stringify(meta));
+  if (raw === null) {
+    await createAtomically(sidecar, tmpRoot, repaired);
+  } else if ((await readSidecarText(sidecar)) === raw) {
+    await replaceAtomically(sidecar, tmpRoot, repaired);
+  }
+  return { bytes, meta, lastModified };
 }
 
 /** Remove now-empty directories from `startDir` up to (never including) `root`. */
@@ -219,6 +311,27 @@ export function fsStore(resolveBucketDir: (bucket: string) => string | undefined
     return resolveBucketDir(bucket);
   }
 
+  async function write(
+    bucket: string,
+    key: string,
+    bytes: Uint8Array,
+    sidecar: Sidecar,
+    mode: 'replace' | 'create',
+  ): Promise<boolean> {
+    const dir = resolveDir(bucket);
+    if (dir === undefined) throw new Error(`no such bucket: "${bucket}"`);
+    const tmpRoot = path.join(dir, TMP_DIR_NAME);
+    const target = objectPath(dir, key);
+    const mtimeMs =
+      mode === 'create'
+        ? await createAtomically(target, tmpRoot, bytes)
+        : await replaceAtomically(target, tmpRoot, bytes);
+    if (mtimeMs === null) return false;
+    const meta: Sidecar = { ...sidecar, size: bytes.byteLength, mtimeMs };
+    await replaceAtomically(sidecarPath(dir, key), tmpRoot, Buffer.from(JSON.stringify(meta)));
+    return true;
+  }
+
   return {
     async put(
       bucket: string,
@@ -226,20 +339,22 @@ export function fsStore(resolveBucketDir: (bucket: string) => string | undefined
       bytes: Uint8Array,
       opts: { contentType?: string } = {},
     ): Promise<PutResult> {
-      const dir = resolveDir(bucket);
-      if (dir === undefined) throw new Error(`no such bucket: "${bucket}"`);
-      const target = objectPath(dir, key);
-      const tmpRoot = path.join(dir, TMP_DIR_NAME);
       const etag = etagOf(bytes);
       const contentType = opts.contentType ?? DEFAULT_CONTENT_TYPE;
-
-      await writeAtomic(target, tmpRoot, bytes);
-      await writeAtomic(
-        sidecarPath(dir, key),
-        tmpRoot,
-        Buffer.from(JSON.stringify({ contentType, etag } satisfies Sidecar)),
-      );
+      await write(bucket, key, bytes, { contentType, etag }, 'replace');
       return { etag };
+    },
+
+    async create(
+      bucket: string,
+      key: string,
+      bytes: Uint8Array,
+      opts: { contentType?: string } = {},
+    ): Promise<PutResult | null> {
+      const etag = etagOf(bytes);
+      const contentType = opts.contentType ?? DEFAULT_CONTENT_TYPE;
+      const written = await write(bucket, key, bytes, { contentType, etag }, 'create');
+      return written ? { etag } : null;
     },
 
     async get(
@@ -251,16 +366,17 @@ export function fsStore(resolveBucketDir: (bucket: string) => string | undefined
       if (dir === undefined) return null;
       const found = await readObject(dir, key);
       if (!found) return null;
-      const { bytes, meta } = found;
+      const { bytes, meta, lastModified } = found;
       const size = bytes.byteLength;
+      const common = { etag: meta.etag, contentType: meta.contentType, size, lastModified };
 
       if (opts.range) {
         const start = opts.range.start;
         const end = opts.range.end === undefined ? size - 1 : Math.min(opts.range.end, size - 1);
         const slice = start > end ? new Uint8Array(0) : bytes.subarray(start, end + 1);
-        return { bytes: slice, etag: meta.etag, contentType: meta.contentType, size };
+        return { ...common, bytes: slice };
       }
-      return { bytes: new Uint8Array(bytes), etag: meta.etag, contentType: meta.contentType, size };
+      return { ...common, bytes: new Uint8Array(bytes) };
     },
 
     async head(bucket: string, key: string): Promise<HeadResult | null> {
@@ -272,6 +388,7 @@ export function fsStore(resolveBucketDir: (bucket: string) => string | undefined
         etag: found.meta.etag,
         size: found.bytes.byteLength,
         contentType: found.meta.contentType,
+        lastModified: found.lastModified,
       };
     },
 

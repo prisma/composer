@@ -23,6 +23,7 @@ interface Entry {
   readonly bytes: Uint8Array;
   readonly etag: string;
   readonly contentType: string;
+  readonly lastModified: Date;
 }
 
 export class MemoryObjectStore implements ObjectStore {
@@ -44,8 +45,19 @@ export class MemoryObjectStore implements ObjectStore {
       bytes: copy,
       etag,
       contentType: opts.contentType ?? 'application/octet-stream',
+      lastModified: new Date(),
     });
     return { etag };
+  }
+
+  async create(
+    bucket: string,
+    key: string,
+    bytes: Uint8Array,
+    opts: { contentType?: string } = {},
+  ): Promise<PutResult | null> {
+    if (this.entries.has(this.id(bucket, key))) return null;
+    return this.put(bucket, key, bytes, opts);
   }
 
   async get(
@@ -60,15 +72,19 @@ export class MemoryObjectStore implements ObjectStore {
       const start = opts.range.start;
       const end = opts.range.end === undefined ? size - 1 : Math.min(opts.range.end, size - 1);
       const slice = start > end ? new Uint8Array(0) : entry.bytes.slice(start, end + 1);
-      return { bytes: slice, etag: entry.etag, contentType: entry.contentType, size };
+      return { ...this.meta(entry), bytes: slice, size };
     }
-    return { bytes: entry.bytes.slice(), etag: entry.etag, contentType: entry.contentType, size };
+    return { ...this.meta(entry), bytes: entry.bytes.slice(), size };
   }
 
   async head(bucket: string, key: string): Promise<HeadResult | null> {
     const entry = this.entries.get(this.id(bucket, key));
     if (!entry) return null;
-    return { etag: entry.etag, size: entry.bytes.byteLength, contentType: entry.contentType };
+    return { ...this.meta(entry), size: entry.bytes.byteLength };
+  }
+
+  private meta(entry: Entry): { etag: string; contentType: string; lastModified: Date } {
+    return { etag: entry.etag, contentType: entry.contentType, lastModified: entry.lastModified };
   }
 
   async delete(bucket: string, key: string): Promise<void> {
