@@ -61,7 +61,7 @@ export const optionalVariablesText = (
 ): string =>
   [
     names.length === 1
-      ? '1 more platform variable has no value, but no service needs it:'
-      : `${names.length} more platform variables have no value, but no service needs them:`,
+      ? '1 more platform variable has no value, but no service requires it:'
+      : `${names.length} more platform variables have no value, but no service requires them:`,
     ...names.map((name) => `  - ${name}${readersText(readers.get(name) ?? [])}`),
   ].join('\n');

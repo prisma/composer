@@ -655,7 +655,7 @@ describe('the deploy check reads which variables the branch receives and sets no
         '  - STRIPE_SECRET_KEY  (read by service "app.billing", field "stripeKey")\n\n' +
         'Set it on the platform, then deploy again:\n' +
         "  - prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --role production\n\n" +
-        '1 more platform variable has no value, but no service needs it:\n' +
+        '1 more platform variable has no value, but no service requires it:\n' +
         '  - STRIPE_WEBHOOK_SECRET  (read by service "app.billing", field "webhookSecret")',
     );
   });
