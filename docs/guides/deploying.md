@@ -951,7 +951,7 @@ Legacy leftovers are inert and safe to remove whenever convenient — nothing re
 
 ## Upgrading to hostnames that deploy before their DNS
 
-Composer 0.43.0 and earlier set up a named hostname through the platform's older custom domain routes, which refused it until the hostname's DNS records were published. This version uses the platform's newer custom domain records, which a deploy creates before DNS exists ([A public URL whose hostname is not serving yet](#a-public-url-whose-hostname-is-not-serving-yet)).
+Composer 0.44.0 and earlier set up a named hostname through the platform's older custom domain routes, which refused it until the hostname's DNS records were published. This version uses the platform's newer custom domain records, which a deploy creates before DNS exists ([A public URL whose hostname is not serving yet](#a-public-url-whose-hostname-is-not-serving-yet)).
 
 The first deploy with this version takes over the record the platform already keeps for each of these hostnames, and deletes nothing, so the hostname keeps serving throughout. There is nothing to do yourself, with one condition: **that first deploy must not also change a public URL's hostname or the service it targets.** A deploy that does fails before changing anything, naming the public URL and the old and new values:
 
@@ -961,7 +961,7 @@ shop.site: this is the first deploy of this public URL since Composer changed ho
 
 Deploy once with the hostname and target unchanged, then make the change in a later deploy. `prisma dev` needs nothing: its local state moves on the next run, whatever you changed.
 
-Going back to Composer 0.43.0 after a deploy with this version fails safely: the older version refuses the hostname's existing record and deletes nothing.
+Going back to Composer 0.44.0 or earlier after a deploy with this version fails safely: the older version refuses the hostname's existing record and deletes nothing.
 
 ## Upgrading to the `Prisma.*` resources
 

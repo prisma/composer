@@ -258,7 +258,7 @@ const apps = Effect.gen(function* () {
   return { web: yield* declare('web'), admin: yield* declare('admin') };
 });
 
-/** The deploy as Composer 0.43.0 made it: one custom domain per named hostname. */
+/** The deploy as Composer 0.44.0 and earlier made it: one custom domain per named hostname. */
 function customDomainProgram(hostname: string) {
   return Effect.gen(function* () {
     const { web } = yield* apps;
