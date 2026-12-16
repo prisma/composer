@@ -457,7 +457,7 @@ export default appRoot('shop', ({ provision }) => {
 
 You set its value on the platform as text. A variable declared with a `schema`, such as `variable({ name: 'SMTP_PORT', schema: type('number') })`, is decoded and validated when the service boots, not when you deploy: a text that does not fit fails the service at boot, the deploy still succeeds, and the error is in `prisma service logs <service>` ([Building an app § A typed platform variable](building-an-app.md#a-typed-platform-variable)). The node creates nothing: the deploy report has no line for it. The deploy does not copy a value from `.env` or your shell to the platform, because that could push a local value into a remote environment by accident, and today it creates, changes and deletes no platform variable.
 
-Prisma Cloud keeps a project's variables in **variable groups**. Every project has a `production` group, which the `production` environment receives, and a `preview` group, which every other environment receives unless you add a [group of its own](#give-an-environment-its-own-values). Set a variable in either with the `prisma` CLI:
+Prisma Cloud keeps a project's variables in **variable groups**. Every project has a `production` group, which the `production` environment normally receives, and a `preview` group, which every other environment receives unless you add a [group of its own](#give-an-environment-its-own-values). Set a variable in either with the `prisma` CLI:
 
 ```sh
 # production
@@ -476,9 +476,13 @@ To give `staging` other values than your other preview environments, add a custo
 
 1. In the Prisma Console, open the project's Variables page and choose **New group**. Name the group, for example `staging`, and set its rule to the branch name `staging`. A rule can also match every branch name that starts with some text, such as `pr-`.
 2. Add **every** variable the app needs to the group, also the ones whose value is the same as in `preview`. Groups do not combine: from its next deploy, every environment the rule matches receives this group and nothing from `preview`.
+
+   Fill the group before anything deploys to a branch it matches. A deploy before then receives an empty or half-filled group: it stops if a variable a service needs is missing, but a missing optional one is dropped with only a warning. If CI may deploy in the meantime, as with a `pr-` rule, first give the group a rule that matches no branch, fill it, and then change the rule.
 3. Run `prisma deploy --environment staging`. It replaces the services that read a changed variable, and stops if a variable a service needs is not in the group.
 
-When several custom groups match a branch, an exact name wins over the start of one, and a longer start wins over a shorter one. `production` always receives the `production` group.
+When several custom groups match a branch, an exact name wins over the start of one, and a longer start wins over a shorter one. `production` normally receives the `production` group. The exception is a project whose default branch has the preview role: it receives what any preview branch does, and the deploy's messages name that group.
+
+**To see what an environment receives**, don't use `prisma project env list --branch`: it doesn't know custom groups, and shows the `preview` variables for a branch that receives one. Ask the Management API: `GET /v1/projects/{projectId}/branches?gitName=staging` returns the branch with its `id` and its `variableGroup`, and `GET /v1/branches/{branchId}/variables` lists the name of each variable it receives and where it comes from. The project's Variables page in the Console shows which branches each group matches.
 
 The `prisma` CLI has no command for custom groups yet. A script can use the Management API: `POST /v1/projects/{projectId}/variable-groups` with `{ "name": "staging", "rule": { "type": "equals", "value": "staging" } }` (or `startsWith`), then `PUT /v1/projects/{projectId}/variable-groups/staging/variables/{key}` with `{ "value": "…" }`, which overwrites the value if the group already has that variable.
 
@@ -498,7 +502,7 @@ The `check environment variables` step asks Prisma Cloud which variables the env
     - prisma project env add 'EMAIL_API_KEY=<value>' --project 'proj_…' --role preview
   ```
 
-  The command sets the variable in the group the environment receives: `--role production` or `--role preview`. For a custom group, the message names the group instead: `Add it to the variable group "staging" in the Prisma Console, then deploy again.`
+  The command sets the variable in the group the environment receives: `--role production` or `--role preview`. For a custom group, the message names the group instead: `Add it to the variable group "staging" in the Prisma Console, then deploy again.` The error then lists the other variables with no value, which no service needs, so you can set them at the same time.
 - **A variable nothing needs that has no value is listed, and the deploy goes on.** The list prints right after the step:
 
   ```text
