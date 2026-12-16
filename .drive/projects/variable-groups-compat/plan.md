@@ -65,7 +65,7 @@ It stays one pull request, because moving only some of the variables would leave
 
 ## Slice 2: Composer works with custom variable groups
 
-**Status:** after slice 1. The two do not depend on each other, but they change the same deploy check, so they are built one at a time. If slice 1 is ready and still waiting for the platform, slice 2 can merge first.
+**Status:** in progress, on top of the branch of slice 1, because both change the same deploy check. The two ship together, so neither waits for long on the other.
 
 **What changes**
 
