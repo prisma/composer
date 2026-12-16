@@ -10,7 +10,7 @@ Composer identifies itself on every Management API call, and no longer writes a 
 
 ## Slice 1: Composer stops using branch overrides
 
-**Status:** built; in code review and manual QA.
+**Status:** merged, in [prisma/composer#523](https://github.com/prisma/composer/pull/523). Not yet released.
 
 **What changes**
 
