@@ -46,16 +46,10 @@ export interface ServiceProvisionedAttributes {
   readonly endpointDomain: Output.Output<string | undefined>;
 }
 
-/**
- * Every env-var value goes to the platform wrapped in `Redacted`: the
- * Management API never reads a value back, so alchemy persists the desired one
- * in state to repair drift, and `Redacted` is what keeps it out of the
- * serialized state row. A value that is still an unresolved deploy-time
- * reference is wrapped inside the map, at the same point it becomes a string.
- */
-export const envValue = (
-  value: string | Output.Output<string>,
-): Redacted.Redacted<string> | Output.Output<Redacted.Redacted<string>> =>
+/** A variable's value, possibly known only once its resource exists. `Redacted` keeps it out of logs; Alchemy still stores it in deploy state in plain text. */
+export type VariableValue = Redacted.Redacted<string> | Output.Output<Redacted.Redacted<string>>;
+
+export const variableValue = (value: string | Output.Output<string>): VariableValue =>
   Output.isOutput(value) ? Output.map(value, Redacted.make) : Redacted.make(value);
 
 export function endpointDomainOf(
@@ -183,20 +177,24 @@ export function cloudApplicationOf(application: unknown): CloudApplication {
   return application;
 }
 
-/** One environment row and its trigger member: the resource AND the value it writes, so a row cannot exist without joining the deployment's replacement triggers. */
-export interface EnvRow {
-  readonly record: Prisma.EnvironmentVariable;
-  readonly key: string;
-  readonly value: Redacted.Redacted<string> | Output.Output<Redacted.Redacted<string>>;
-}
-
-/** The class, and on a preview environment the branch, of a variable a service writes. */
-export function variableClassAndBranch(
+/**
+ * Writes a variable to `prisma dev`'s `env.json`, where a service that runs a dev server reads it.
+ * On Prisma Cloud a service's variables go with its deployment, so any other application is a bug.
+ */
+export const localVariable = (
   application: unknown,
-): { readonly class: 'preview'; readonly branchId: string } | { readonly class: 'production' } {
-  const { branchId } = cloudApplicationOf(application);
-  return branchId ? { class: 'preview', branchId } : { class: 'production' };
-}
+  id: string,
+  key: string,
+  value: VariableValue,
+) => {
+  const { projectId, branchless } = cloudApplicationOf(application);
+  if (!branchless) {
+    throw new Error(
+      `prisma-cloud: refused to store the variable ${key} in the project. Only prisma dev writes variables this way; this is a bug in Composer.`,
+    );
+  }
+  return Prisma.EnvironmentVariable(id, { project: projectId, key, value, class: 'production' });
+};
 
 export function projectIdOf(application: unknown): string {
   return cloudApplicationOf(application).projectId;
@@ -211,11 +209,10 @@ export function logicalIdProp(
 }
 
 /**
- * Declares one of the app's own App, Database, Bucket or `COMPOSER_` variable rows. On the app's
- * Project and branch, the row holding a node's logicalId (or a variable's key) is that node's row,
- * so a deploy resuming an interrupted create uses it instead of refusing it (ADR-0057). Only for
- * resources declared with their identity: `logicalIdProp` on App, Database and Bucket, a
- * `COMPOSER_` key on variables. Without one, the provider falls back to matching by display name.
+ * Declares one of the app's own App, Database or Bucket rows. On the app's Project and branch, the
+ * row holding a node's logicalId is that node's row, so a deploy resuming an interrupted create
+ * uses it instead of refusing it (ADR-0057). Only for resources declared with `logicalIdProp`.
+ * Without it, the provider falls back to matching by display name.
  */
 export const asOwnRow = adopt(true);
 

@@ -387,8 +387,8 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
       s3: bucketDescriptor(o),
       'public-url': publicUrlDescriptor(),
       'platform-variable': platformVariableDescriptor(),
-      'url-variable': templateVariablesDescriptor(o),
-      'resource-variables': templateVariablesDescriptor(o),
+      'url-variable': templateVariablesDescriptor(),
+      'resource-variables': templateVariablesDescriptor(),
       [Prisma.COMMANDS_BUILD_TYPE]: {
         kind: 'build',
         assemble: (input) => Prisma.assembleCommands(input, TEMPLATE_SERVICE_MODULE),

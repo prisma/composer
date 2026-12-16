@@ -16,30 +16,28 @@ import { preflightView } from '../control/preflight-payload.ts';
 import { GeneratedParam } from '../generated-param-resource.ts';
 import {
   fromLegacyId,
-  legacyConfigKey,
-  legacyEnvVarId,
   legacyGeneratedParamId,
-  legacyGeneratedParamVarName,
-  legacyInputKey,
   legacyNodeResourceId,
 } from '../legacy-resource-ids.ts';
 import { provisionedEdges } from '../provisioned-edges.ts';
 import { resourceId } from '../resource-ids.ts';
 import { encode, type InputDocumentRow, paramEntries, serializeInput } from '../serializer.ts';
-import { projectRows } from './project-rows.ts';
+import { declareTemplateVariableNames } from '../template-variable-names.ts';
+import { COMPOSER_NAME_PREFIX } from '../variable-name.ts';
 import {
   asOwnRow,
   cloudApplicationOf,
-  type EnvRow,
   endpointDomainOf,
-  envValue,
   isServiceProvisioned,
+  localVariable,
   logicalIdProp,
   projectIdOf,
   type ResolvedCloudOptions,
+  type VariableValue,
   validatePlatformName,
-  variableClassAndBranch,
+  variableValue,
 } from './shared.ts';
+import { templateVariableValues, writeLocalTemplateVariables } from './template-variable-values.ts';
 
 /** `compute({ listens: false })`, read structurally: the node may be a copy made by another bundle of this package, so `instanceof` cannot be relied on. */
 function declaresNoListening(node: unknown): boolean {
@@ -62,26 +60,24 @@ export interface ComputeProvisioned {
   readonly endpointDomain: Output.Output<string | undefined>;
 }
 
-/** compute's serialize → deploy handoff: the env-var rows deploy must depend on, the deployment's replacement triggers, the resolved port it routes to, and the serialized input document (when the service declares one) for the deploy report. */
+/** compute's serialize → deploy handoff. */
 export interface ComputeSerialized {
-  readonly environment: readonly Prisma.EnvironmentVariable[];
-  /**
-   * What the deploy hook declares as `Prisma.Deployment.triggers` — one member
-   * per row of `environment`, carrying the SAME value the row writes (Redacted,
-   * possibly still an unresolved Output). The platform materializes env rows
-   * into a deployment only at create (PRO-211), so a changed value must replace
-   * the deployment; the provider compares a salted hash of these to plan that
-   * replacement. Alchemy also writes the members to its state as given,
-   * `Redacted` values in plain text included. Because the provider resolves the actual
-   * values, a value re-issued under a stable resource identity (a connection
-   * rotated in place, a re-minted service key) moves the fingerprint too.
-   */
-  readonly triggers: Readonly<Record<string, unknown>>;
+  /** The `COMPOSER_` variables the service reads at boot. One with no value is left out. */
+  readonly variables: Readonly<Record<string, VariableValue>>;
   /** Platform variables the service reads and Composer does not write; each joins the triggers as `<name>:updatedAt`. */
   readonly platformVariables: readonly string[];
+  /** The port the service listens on, which its deployment routes to. */
   readonly port: number;
   readonly input?: InputDocumentRow;
 }
+
+/** How many variables Prisma Cloud stores on one service. */
+const MAX_SERVICE_VARIABLES = 50;
+
+const tooManyVariablesError = (address: string, count: number) =>
+  new Error(
+    `The service "${address}" needs ${count} variables, but Prisma Cloud stores at most ${MAX_SERVICE_VARIABLES} on one service. Give it fewer dependencies, or split the app.`,
+  );
 
 /** The value of a `serviceOrigin(target)` leaf: the target service's endpoint domain. */
 function originOf(
@@ -156,30 +152,19 @@ export function computeDescriptor(
       Effect.gen(function* () {
         const { address, node, graph } = ctx;
         const app = graph.root.id;
-        const classAndBranch = variableClassAndBranch(ctx.application);
-        const projectId = provisioned.projectId;
         if (node.kind !== 'service') {
           throw new Error(`prisma-cloud: cannot serialize non-service node "${address}".`);
         }
         const svc = node;
-        const rows: EnvRow[] = [];
+        const variables: Record<string, VariableValue> = {};
 
         for (const d of paramEntries(svc)) {
           const value =
             d.owner === 'service' ? config.service[d.name] : config.inputs[d.owner.input]?.[d.name];
-          // An unprovisioned optional connection param has no value yet — write
-          // no row (boot's coerce() reads a missing var as absent → undefined).
+          // Boot's coerce() reads a missing variable as absent → undefined.
           // Mirrors stash(), keeping writer and reader consistent.
           if (value === undefined) continue;
-          const key = configKey(address, d);
-          const wrapped = envValue(encode(d.owner, value));
-          const record = yield* Prisma.EnvironmentVariable(resourceId(address, 'env', key), {
-            project: projectId,
-            key,
-            value: wrapped,
-            ...classAndBranch,
-          }).pipe(asOwnRow, fromLegacyId(legacyEnvVarId(legacyConfigKey(app, address, d))));
-          rows.push({ record, key, value: wrapped });
+          variables[configKey(address, d)] = variableValue(encode(d.owner, value));
         }
 
         const inputRow = serializeInput(
@@ -202,23 +187,7 @@ export function computeDescriptor(
                 : (yield* GeneratedParam(resourceId(address, 'generated', leaf.path), {
                     bytes: leaf.bytes,
                   }).pipe(fromLegacyId(legacyGeneratedParamId(app, address, leaf.path)))).value;
-            // The generated value is mint-once-stable (the resource returns
-            // its persisted output), so this trigger member holds still across
-            // redeploys and moves exactly when the value is re-generated.
-            const generatedValue = envValue(value);
-            rows.push({
-              record: yield* Prisma.EnvironmentVariable(resourceId(address, 'env', leaf.varName), {
-                project: projectId,
-                key: leaf.varName,
-                value: generatedValue,
-                ...classAndBranch,
-              }).pipe(
-                asOwnRow,
-                fromLegacyId(legacyEnvVarId(legacyGeneratedParamVarName(app, address, leaf.path))),
-              ),
-              key: leaf.varName,
-              value: generatedValue,
-            });
+            variables[leaf.varName] = variableValue(value);
           }
         }
 
@@ -265,37 +234,17 @@ export function computeDescriptor(
                 ? entry.value(refsByBrand.get(brand) ?? [])
                 : undefined;
           if (raw === undefined) continue;
-          const key = configKey(address, { owner: 'service', name: entry.name });
           // The value may still be an unresolved deploy-time Output (a
           // minted key or the provisioned endpoint domain isn't known until
           // Alchemy applies it) or already a plain value (e.g. a zero-refs
           // deny-all literal) — either way it is JSON-encoded through the
           // same `encode` a declared param's own literal takes, never a
           // brand-invented format.
-          const value = Output.isOutput(raw)
-            ? Output.map(raw, (v) => encode('service', v))
-            : encode('service', raw);
-          // May be a minted key (rpc, streams). Redacted keeps it out of logs;
-          // Alchemy state still stores it in plain text, on the row and the
-          // trigger member.
-          const providerValue = envValue(value);
-          rows.push({
-            record: yield* Prisma.EnvironmentVariable(resourceId(address, 'env', key), {
-              project: projectId,
-              key,
-              value: providerValue,
-              ...classAndBranch,
-            }).pipe(
-              asOwnRow,
-              fromLegacyId(
-                legacyEnvVarId(
-                  legacyConfigKey(app, address, { owner: 'service', name: entry.name }),
-                ),
-              ),
-            ),
-            key,
-            value: providerValue,
-          });
+          variables[configKey(address, { owner: 'service', name: entry.name })] = variableValue(
+            Output.isOutput(raw)
+              ? Output.map(raw, (v) => encode('service', v))
+              : encode('service', raw),
+          );
         }
 
         // Carries the resolved port to deploy(); falls back to 3000 if unset.
@@ -303,9 +252,7 @@ export function computeDescriptor(
         // only place the fallback belongs — from here on `port` is a number.
         const port = typeof config.service['port'] === 'number' ? config.service['port'] : 3000;
         return {
-          environment: rows.map((r) => r.record),
-          // Keys are unique per row (one env var each), so no member collides.
-          triggers: Object.fromEntries(rows.map((r) => [r.key, r.value])),
+          variables,
           platformVariables: inputRow !== undefined ? sortedMarkerNames(inputRow.markers) : [],
           port,
           ...(inputRow !== undefined ? { input: inputRow } : {}),
@@ -330,51 +277,41 @@ export function computeDescriptor(
 
     deploy: (ctx, provisioned, artifact, serialized) =>
       Effect.gen(function* () {
-        const { id, address, graph, lowered, preflight } = ctx;
-        // Only to order this deployment after its producers are live; their values reach it through the rows and triggers.
+        const { id, address, application, graph, lowered, preflight } = ctx;
+        // Only to order this deployment after its producers are live; their values reach it through its variables.
         const producerOutputs = graph.edges
           .filter((edge) => edge.kind === 'dependency' && edge.to === id)
           .flatMap((edge) => Object.values(lowered.get(edge.from) ?? {}))
           .filter(Output.isOutput);
         const { platformVariableVersion } = preflightView(preflight);
-        // Env keys never contain ':', so a `<name>:updatedAt` member cannot
-        // collide with a row's own trigger member. The key name is historical:
-        // under `prisma dev` the member holds an HMAC of the value, and
-        // renaming it would redeploy every hosted deployment once.
-        const rows = yield* projectRows(ctx, o().region);
-        const triggers = {
-          ...serialized.triggers,
-          ...Object.fromEntries(rows.map((row) => [row.key, row.value])),
-          ...Object.fromEntries(
-            serialized.platformVariables.map((name) => [
-              `${name}:updatedAt`,
-              platformVariableVersion(name) ?? '?',
-            ]),
-          ),
-        };
+        const template = yield* templateVariableValues(ctx, o().region);
+        const variables = { ...serialized.variables, ...template.variables };
+        const count = Object.keys(variables).length;
+        if (count > MAX_SERVICE_VARIABLES && !cloudApplicationOf(application).branchless) {
+          throw tooManyVariablesError(address, count);
+        }
+        const templateNames = yield* declareTemplateVariableNames(address, Object.keys(variables));
         const app = graph.root.id;
         const deployment = yield* Prisma.Deployment(resourceId(address, 'deployment'), {
           // `app` carries the ordering edges as well as the app id — see
           // `appAfter` for why it is the only prop that can.
-          app: appAfter(
-            provisioned.serviceId,
-            [...serialized.environment, ...rows.map((row) => row.record)],
-            // A Deployment reads every template variable, so it consumes each database one holds.
-            [
-              ...producerOutputs,
-              ...rows.flatMap(({ migration }) => (migration === undefined ? [] : [migration])),
-            ],
-          ),
+          app: appAfter(provisioned.serviceId, [...producerOutputs, ...template.migrations]),
           artifactPath: artifact.path,
           // The artifact IS a gzipped tar (see @internal/lowering's packager);
           // the provider sends this as the upload's Content-Type and folds it into
           // the fingerprint that decides whether a new deployment is needed.
           artifactContentType: ARTIFACT_CONTENT_TYPE,
-          // The provider plans a replacement exactly when a member moved (or cannot
-          // be proven unmoved), because the platform materializes env rows into
-          // a deployment only at create (PRO-211). Alchemy writes the members
-          // to its state as given.
-          triggers,
+          // The key name is historical: under `prisma dev` the member holds an
+          // HMAC of the value, and renaming it would redeploy every hosted
+          // deployment once.
+          triggers: Object.fromEntries(
+            serialized.platformVariables.map((name) => [
+              `${name}:updatedAt`,
+              platformVariableVersion(name) ?? '?',
+            ]),
+          ),
+          variables,
+          removableVariables: { prefix: COMPOSER_NAME_PREFIX, names: templateNames.names },
           // Route to the port the app actually binds (the service's `port`
           // param, resolved by serialize) — not a hardcoded constant.
           portMapping: { http: serialized.port },
@@ -406,20 +343,20 @@ export function computeDescriptor(
       }),
 
     // ADR-0056: a service that runs its build adapter's dev server under
-    // `prisma dev` has no artifact. What `deploy` returns, with the
-    // `Deployment` removed. With no artifact to carry it, the input document
-    // is a variable.
-    reserve: ({ address, application, graph }, provisioned, serialized) =>
+    // `prisma dev` has no artifact and no deployment. It reads its input
+    // document and its variables from `env.json`.
+    reserve: (ctx, provisioned, serialized) =>
       Effect.gen(function* () {
+        const { address, application } = ctx;
         const { input } = serialized;
-        if (input !== undefined) {
-          yield* Prisma.EnvironmentVariable(resourceId(address, 'env', input.key), {
-            project: provisioned.projectId,
-            key: input.key,
-            value: envValue(input.value),
-            ...variableClassAndBranch(application),
-          }).pipe(asOwnRow, fromLegacyId(legacyEnvVarId(legacyInputKey(graph.root.id, address))));
+        const variables = {
+          ...serialized.variables,
+          ...(input !== undefined ? { [input.key]: variableValue(input.value) } : {}),
+        };
+        for (const [key, value] of Object.entries(variables)) {
+          yield* localVariable(application, resourceId(address, 'env', key), key, value);
         }
+        yield* writeLocalTemplateVariables(ctx, o().region);
         const url = endpointDomainOf(provisioned, address);
         return {
           outputs: { url, projectId: provisioned.projectId, serviceId: provisioned.serviceId },

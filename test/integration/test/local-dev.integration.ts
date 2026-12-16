@@ -547,31 +547,14 @@ async function main(): Promise<void> {
     assert(typeof webInfo.pid === 'number', 'web service must report a pid');
     assert(typeof bkgInfo.pid === 'number', 'bkg service must report a pid');
 
-    // 10. env store correct: every row lives in the COMPOSER_ namespace.
-    // Composer writes no unprefixed variable — an unprefixed name is a
-    // platform-owned one (DATABASE_URL and friends), and the platform manages
-    // those itself. The port-override row
-    // (COMPOSER_<ADDRESS>_PORT) is deliberately NEVER persisted to env.json
-    // (local-dev spec § 4: "Ports live nowhere here" — the Deployment
-    // provider materializes it fresh into each deployment's own env, in
-    // memory, and never writes it back) — so it is verified through the
-    // fixture's own /health response (captured above, before webInfo existed
-    // to compare against) rather than by reading env.json for a key it never
-    // receives.
-    const envRaw = readJson(path.join(devDir, 'env.json'));
-    assert(
-      typeof envRaw === 'object' && envRaw !== null,
-      'env.json exists and parses to an object',
-    );
-    const env = envRaw as Record<string, string>;
-    // Non-empty first: an empty object would vacuously pass every check below.
-    assert(Object.keys(env).length > 0, 'env.json carries the deploy-written rows');
-    assertEqual(env['DATABASE_URL'], undefined, 'env.json holds no DATABASE_URL row');
-    assertEqual(env['DATABASE_URL_POOLED'], undefined, 'env.json holds no DATABASE_URL_POOLED row');
+    // 10. Both services run their artifacts, so their variables come with their
+    // deployments and nothing is written to env.json, which only a dev server reads.
+    // The port variable is the emulator's, not the one the deployment carries, so it is
+    // checked through the fixture's own /health response (captured above).
     assertEqual(
-      Object.keys(env).every((key) => key.startsWith('COMPOSER_')),
-      true,
-      'every env.json row lives in the COMPOSER_ namespace',
+      fs.existsSync(path.join(devDir, 'env.json')),
+      false,
+      'env.json is not written when no service runs a dev server',
     );
     assertEqual(
       health.portEnv,
@@ -583,11 +566,6 @@ async function main(): Promise<void> {
       fs.existsSync(path.join(devDir, 'secrets.json')),
       false,
       'dev stores no secret values on disk',
-    );
-    assertEqual(
-      Object.values(env).some((value) => value.includes('test-api-key')),
-      false,
-      'env.json holds no secret value',
     );
 
     // 11. The database the directory's record names for `appdb`, as the

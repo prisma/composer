@@ -19,13 +19,18 @@ export interface ScratchStackOptions<ROut> {
   readonly providers: Layer.Layer<ROut, never, StackServices>;
   readonly dev?: boolean;
   readonly adopt?: boolean;
+  /** Wraps the in-memory state, as a hosted deploy converts old rows when it reads them. */
+  readonly wrapState?: (service: State.StateService) => Effect.Effect<State.StateService>;
 }
 
 const STAGE = 'test';
 
 export const scratchStack = <ROut>(options: ScratchStackOptions<ROut>, name: string) => {
   const stored: Parameters<typeof InMemoryService>[0] = {};
-  const stateLayer: Layer.Layer<State.State> = Layer.succeed(State.State, InMemoryService(stored));
+  const stateLayer: Layer.Layer<State.State> = Layer.succeed(
+    State.State,
+    Effect.flatMap(InMemoryService(stored), options.wrapState ?? Effect.succeed),
+  );
 
   const providers = blindCast<
     Layer.Layer<never, never, StackServices>,

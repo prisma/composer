@@ -84,7 +84,7 @@ export const prismaStateLayer = (
  * has its own copy of the variable, so deleting the variable need not wait for an
  * old deployment to stop.
  */
-const migrateRowsOnRead = (service: StateService) =>
+export const migrateRowsOnRead = (service: StateService) =>
   Effect.gen(function* () {
     const deployments = yield* Cache.make({
       capacity: Number.POSITIVE_INFINITY,
