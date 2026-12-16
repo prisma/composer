@@ -1,6 +1,6 @@
 # Slice 5: Composer's six commands follow ADR 0008
 
-The project `project-toolchain` lives in prisma/prisma-cli (`.drive/projects/project-toolchain/plan.md`). Its rules are prisma-cli's ADR 0008, "What a script may depend on". This slice brings Composer's commands in line: `deploy`, `deploy list`, `dev`, `dev url`, `dev stop` and `emulator list`. One pull request in prisma/composer, then a Composer release on `@prisma/cli-engine` 0.11.0.
+The project `project-toolchain` lives in prisma/prisma-cli (`.drive/projects/project-toolchain/plan.md`). Its rules are prisma-cli's ADR 0008, "What a script may depend on". This slice brings Composer's commands in line: `deploy`, `deploy list`, `dev`, `dev url`, `dev stop` and `emulator list`. One pull request in prisma/composer, then a Composer release on `@prisma/cli-engine` 0.12.1 (the slice was built on 0.11.0; no release went out on it before the engine moved).
 
 ## At a glance
 
@@ -49,4 +49,4 @@ Out: readers in other repositories (create-prisma, `prisma/cloud-deploy-action`)
 
 ## Done when
 
-The pull request is merged with its drive code review fixed, and a Composer release on engine 0.11.0 is published.
+The pull request is merged with its drive code review fixed, and a Composer release on engine 0.12.1 is published.
