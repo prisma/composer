@@ -474,17 +474,24 @@ The platform copies the variables into a deployment when it creates it. A value 
 
 To give `staging` other values than your other preview environments, add a custom variable group whose rule matches its branch. The branch of an environment other than `production` has the environment's name.
 
-1. In the Prisma Console, open the project's Variables page and choose **New group**. Name the group, for example `staging`, and set its rule to the branch name `staging`. A rule can also match every branch name that starts with some text, such as `pr-`.
-2. Add **every** variable the app needs to the group, also the ones whose value is the same as in `preview`. Groups do not combine: from its next deploy, every environment the rule matches receives this group and nothing from `preview`.
+1. In the Prisma Console, open the project's Variables page and choose **New group**. Name the group, for example `staging`, and give it a rule that matches no branch yet, such as the branch name `not-in-use`. The group takes effect as soon as its rule matches a branch, so fill it first.
+2. Add **every** variable the app needs to the group, also the ones whose value is the same as in `preview`. Groups do not combine: an environment that receives this group receives nothing from `preview`. `prisma project env list --role preview` lists the names to compare with.
+3. Change the rule to the branch name `staging`. A rule can also match every branch name that starts with some text, such as `pr-`, which gives all those environments this one group.
+4. Run `prisma deploy --environment staging`. It replaces the services that read a changed variable. It stops if a variable a service needs is not in the group. If an optional one is missing, it only warns. It says nothing about a variable that the code reads from `process.env` and the app does not declare.
 
-   Fill the group before anything deploys to a branch it matches. A deploy before then receives an empty or half-filled group: it stops if a variable a service needs is missing, but a missing optional one is dropped with only a warning. If CI may deploy in the meantime, as with a `pr-` rule, first give the group a rule that matches no branch, fill it, and then change the rule.
-3. Run `prisma deploy --environment staging`. It replaces the services that read a changed variable, and stops if a variable a service needs is not in the group.
+From then on, a variable you add to `preview` has to be added to this group as well.
 
 When several custom groups match a branch, an exact name wins over the start of one, and a longer start wins over a shorter one. `production` normally receives the `production` group. The exception is a project whose default branch has the preview role: it receives what any preview branch does, and the deploy's messages name that group.
 
 **To see what an environment receives**, don't use `prisma project env list --branch`: it doesn't know custom groups, and shows the `preview` variables for a branch that receives one. Ask the Management API: `GET /v1/projects/{projectId}/branches?gitName=staging` returns the branch with its `id` and its `variableGroup`, and `GET /v1/branches/{branchId}/variables` lists the name of each variable it receives and where it comes from. The project's Variables page in the Console shows which branches each group matches.
 
-The `prisma` CLI has no command for custom groups yet. A script can use the Management API: `POST /v1/projects/{projectId}/variable-groups` with `{ "name": "staging", "rule": { "type": "equals", "value": "staging" } }` (or `startsWith`), then `PUT /v1/projects/{projectId}/variable-groups/staging/variables/{key}` with `{ "value": "…" }`, which overwrites the value if the group already has that variable.
+The `prisma` CLI has no command for custom groups yet. A script can use the Management API, at `https://api.prisma.io`, with a service token as the bearer token, in the same order:
+
+1. `POST /v1/projects/{projectId}/variable-groups` with `{ "name": "staging", "rule": { "type": "equals", "value": "not-in-use" } }`.
+2. `PUT /v1/projects/{projectId}/variable-groups/staging/variables/{key}` with `{ "value": "…" }` for each variable. It overwrites the value if the group already has that variable.
+3. `PATCH /v1/projects/{projectId}/variable-groups/staging` with `{ "rule": { "type": "equals", "value": "staging" } }`, or with the type `startsWith`.
+
+**To give one service its own value**, for example another `STRIPE_KEY` for `billing`, declare a second variable such as `BILLING_STRIPE_KEY` in the app and pass it to `billing`. Set it in every group the app's environments receive.
 
 Don't add branch overrides, the older way to give one environment its own value, because Prisma Cloud is removing them. An override you already have still applies, in a custom group too, and is used before the group's value.
 
