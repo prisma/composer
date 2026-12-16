@@ -1,3 +1,4 @@
+// Modified by Prisma: adds `ReceivedVariable`.
 import type * as Redacted from "effect/Redacted";
 
 export const KNOWN_REGION_IDS = [
@@ -488,6 +489,17 @@ export type CustomDomainCreateResult =
   | { status: 201; domain: CustomDomain };
 
 export type EnvironmentVariableClass = "production" | "preview";
+
+/** A variable a service receives at its next deployment. Its value is never returned. */
+export interface ReceivedVariable {
+  key: string;
+  isManagedBySystem: boolean;
+  updatedAt: string;
+  source:
+    | { type: "group"; group: string }
+    | { type: "override" }
+    | { type: "service"; serviceId: string };
+}
 
 export interface EnvironmentVariable {
   id: string;
