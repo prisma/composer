@@ -53,8 +53,8 @@ import { resourceId } from '../resource-ids.ts';
 import { routingUrlTakeoverCheck } from '../routing-url-takeover.ts';
 import { S3CredentialsProvider } from '../s3-credentials-resource.ts';
 import type { ProviderParamEntry } from '../serializer.ts';
+import { ServiceVariableNamesProvider } from '../service-variable-names.ts';
 import { STREAMS_API_KEY } from '../streams-keys.ts';
-import { TemplateVariableNamesProvider } from '../template-variable-names.ts';
 import { serializeDeployPreflightPayload } from './preflight-payload.ts';
 
 /**
@@ -340,7 +340,7 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
           S3CredentialsProvider(),
           GeneratedParamProvider(),
           Prisma.ServiceKeyProvider(),
-          TemplateVariableNamesProvider(),
+          ServiceVariableNamesProvider(),
           routingUrlTakeoverCheck,
         ),
       ),

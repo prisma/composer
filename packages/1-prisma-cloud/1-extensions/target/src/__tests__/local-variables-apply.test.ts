@@ -181,17 +181,29 @@ describe.skipIf(process.platform === 'win32')('variables under prisma dev', () =
       for (const service of Object.keys(app.services)) {
         reads[service] = await (await fetch(String(urls[service]))).json();
       }
-      return { urls, reads, stored: Object.keys(await envStore(devDir).read()).sort() };
+      return {
+        urls,
+        reads,
+        stored: Object.keys(await envStore(devDir).read()).sort(),
+        resourceTypes: new Set(
+          Object.values(stack.stored[stack.name]?.[stack.stage] ?? {}).map(
+            ({ resourceType }) => resourceType,
+          ),
+        ),
+      };
     };
   }
 
   test('a service that runs its artifact and one that runs a dev server both get the template variables, and only the second uses env.json', async () => {
     const converge = await session();
 
-    const { urls, reads, stored } = await converge({
+    const { urls, reads, stored, resourceTypes } = await converge({
       services: { api: 'its artifact', web: 'a dev server' },
     });
 
+    expect(resourceTypes).toEqual(
+      new Set(['Prisma.App', 'Prisma.Deployment', 'Prisma.EnvironmentVariable']),
+    );
     const template = { API_URL: urls['api'], WEB_URL: urls['web'] };
     expect(reads).toEqual({
       api: { ...template, COMPOSER_MIXED_API_BILLING_URL: 'http://billing' },

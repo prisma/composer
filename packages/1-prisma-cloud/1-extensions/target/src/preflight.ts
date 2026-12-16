@@ -29,7 +29,7 @@ import { templateVariableMarkerKey } from './template-variables.ts';
 
 type EnvClass = 'production' | 'preview';
 
-/** production for the environment `production`; preview for any other — matching how the pack writes config rows. */
+/** The variable group the platform gives a branch: production for the environment `production`, preview for any other. */
 const classFor = (branchId: string | undefined): EnvClass =>
   branchId === undefined ? 'production' : 'preview';
 

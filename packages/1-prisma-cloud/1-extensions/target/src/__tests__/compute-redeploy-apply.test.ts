@@ -24,11 +24,12 @@ import * as Layer from 'effect/Layer';
 import * as Redacted from 'effect/Redacted';
 import { compute } from '../compute.ts';
 import { computeDescriptor } from '../descriptors/compute.ts';
+import { legacyNodeResourceId } from '../legacy-resource-ids.ts';
 import { MigrateCommand } from '../migrate-command-resource.ts';
 import { PgWarm } from '../pg-warm-resource.ts';
 import { rawPostgresNode } from '../raw-postgres.ts';
 import { resourceId } from '../resource-ids.ts';
-import { TemplateVariableNamesProvider } from '../template-variable-names.ts';
+import { ServiceVariableNamesProvider } from '../service-variable-names.ts';
 import { resourceVariables, templateVariables } from '../template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
 
@@ -56,6 +57,8 @@ interface FakePlatform {
   /** Deployments that keep a connection open, so a stop never finishes. */
   readonly neverStop: Set<string>;
   failMigration: boolean;
+  /** The branch variable whose deletion the platform refuses. */
+  refuseDeleteOf: string | undefined;
 }
 
 function record(body: unknown): Record<string, unknown> {
@@ -228,6 +231,7 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
   if (variable !== undefined && method === 'GET') return data(variable);
   if (variable !== undefined && method === 'PATCH') return data(variable);
   if (variable !== undefined && method === 'DELETE') {
+    if (variable['key'] === platform.refuseDeleteOf) return refused('delete refused');
     platform.variables.delete(String(variable['id']));
     platform.events.push(`delete-variable:${String(variable['key'])}`);
     return data(variable);
@@ -271,6 +275,7 @@ function fakePlatform() {
     failStartOf: undefined,
     neverStop: new Set(),
     failMigration: false,
+    refuseDeleteOf: undefined,
   };
   const api = fakeManagementApi(({ method, path, body }) =>
     Effect.gen(function* () {
@@ -353,7 +358,7 @@ function fakePlatform() {
         Prisma.AppProvider(),
         Prisma.DeploymentProvider(),
         Prisma.EnvironmentVariableProvider(),
-        TemplateVariableNamesProvider(),
+        ServiceVariableNamesProvider(),
         databaseProviders,
       ),
     ),
@@ -388,7 +393,7 @@ function fakePlatform() {
     },
     destroy: () => runScratch(stack.destroy()),
     savedNames: (address: string) =>
-      stack.stored[stack.name]?.[stack.stage]?.[resourceId(address, 'template-variable-names')]
+      stack.stored[stack.name]?.[stack.stage]?.[resourceId(address, 'service-variable-names')]
         ?.attr?.['names'],
   };
 }
@@ -446,6 +451,8 @@ interface Shape {
   readonly webArtifact?: typeof artifact;
   /** The branch of a preview environment. Production when absent. */
   readonly branchId?: string | undefined;
+  /** The state was written before 0.35.0, when resource IDs and variable names left out the app name. */
+  readonly legacyIds?: boolean;
 }
 
 const applicationOf = ({ branchId }: Shape) => ({
@@ -640,14 +647,15 @@ test('a service with more than 50 variables is refused, with its count and the l
   expect(Object.keys(atLimit.storedOn('shop.web'))).toHaveLength(50);
 });
 
-test('every service has its list of template variable names in deploy state, empty for one written in code', async () => {
+test('the list of variable names of every service is in deploy state', async () => {
   const { deploy, savedNames } = fakePlatform();
 
   await deploy(program());
-  expect([savedNames('shop.auth'), savedNames('shop.web')]).toEqual([[], []]);
+  expect(savedNames('shop.auth')).toEqual(Object.keys(authVariables));
+  expect(savedNames('shop.web')).toEqual(Object.keys(webVariables));
 
   await deploy(program({ template: [authUrl] }));
-  expect([savedNames('shop.auth'), savedNames('shop.web')]).toEqual([['AUTH_URL'], ['AUTH_URL']]);
+  expect(savedNames('shop.auth')).toEqual(['AUTH_URL', ...Object.keys(authVariables)]);
 });
 
 describe('a template app', () => {
@@ -710,8 +718,12 @@ describe('a template app', () => {
   });
 });
 
-describe('the upgrade from 0.44.0, which stored every variable on the branch or in the production group', () => {
+describe('the upgrade from 0.44.0 or earlier, which stored every variable on the branch or in the production group', () => {
   const codeValues = { 'shop.auth': authVariables, 'shop.web': webVariables };
+  const legacyCodeValues = {
+    'shop.auth': { COMPOSER_AUTH_PORT: '3000' },
+    'shop.web': { COMPOSER_WEB_AUTH_URL: AUTH_URL, COMPOSER_WEB_PORT: '3000' },
+  };
   const templateValues = {
     'shop.auth': authVariables,
     'shop.web': { COMPOSER_SHOP_WEB_PORT: '3000' },
@@ -719,6 +731,7 @@ describe('the upgrade from 0.44.0, which stored every variable on the branch or 
 
   /** What 0.44.0 declared: a stored variable per key, a marker per template variable, and deployments that wait for them and repeat their values as triggers. */
   function previousReleaseProgram(shape: Shape) {
+    const { legacyIds = false } = shape;
     return Effect.gen(function* () {
       const graph = graphOf(shape);
       const isTemplate = graph.nodes.length > 0;
@@ -727,7 +740,7 @@ describe('the upgrade from 0.44.0, which stored every variable on the branch or 
           ? { class: 'production' as const }
           : { class: 'preview' as const, branchId: shape.branchId };
       const store = (id: string, key: string, value: string | Output.Output<string>) =>
-        Prisma.EnvironmentVariable(resourceId(id, 'env', key), {
+        Prisma.EnvironmentVariable(legacyIds ? `${key}-var` : resourceId(id, 'env', key), {
           project: PROJECT_ID,
           key,
           value: Output.isOutput(value) ? Output.map(value, Redacted.make) : Redacted.make(value),
@@ -740,21 +753,33 @@ describe('the upgrade from 0.44.0, which stored every variable on the branch or 
         const value = Output.map(marker.environmentVariableId, () => `value of ${name}`);
         shared.push({ key: name, value, stored: yield* store(address, name, value) });
       }
-      for (const [address, values] of Object.entries(isTemplate ? templateValues : codeValues)) {
-        const provisioned = yield* descriptor.provision({
-          address,
-          graph,
-          application: applicationOf(shape),
-        } as unknown as LowerContext);
+      const values: Record<string, Record<string, string>> = isTemplate
+        ? templateValues
+        : legacyIds
+          ? legacyCodeValues
+          : codeValues;
+      for (const [address, ownValues] of Object.entries(values)) {
+        const { appId } = yield* Prisma.App(
+          legacyIds ? legacyNodeResourceId('shop', address, 'svc') : resourceId(address),
+          {
+            project: PROJECT_ID,
+            displayName: address,
+            logicalId: address,
+            ...(shape.branchId === undefined ? {} : { branchId: shape.branchId }),
+          },
+        );
         const own = [];
-        for (const [key, value] of Object.entries(values)) {
+        for (const [key, value] of Object.entries(ownValues)) {
           own.push({ key, value, stored: yield* store(address, key, value) });
         }
         const variables = [...own, ...shared];
-        yield* Prisma.Deployment(resourceId(address, 'deployment'), {
+        const deploymentId = legacyIds
+          ? legacyNodeResourceId('shop', address, 'deploy')
+          : resourceId(address, 'deployment');
+        yield* Prisma.Deployment(deploymentId, {
           app: Output.flatMap(
-            Output.all(provisioned.serviceId, ...variables.map(({ stored }) => Output.of(stored))),
-            () => provisioned.serviceId,
+            Output.all(appId, ...variables.map(({ stored }) => Output.of(stored))),
+            () => appId,
           ),
           artifactPath: artifact.path,
           artifactContentType: 'application/gzip',
@@ -796,6 +821,13 @@ describe('the upgrade from 0.44.0, which stored every variable on the branch or 
         keys: templateKeys,
         auth: { ...authVariables, ...templateUrl },
         web: { COMPOSER_SHOP_WEB_PORT: '3000', ...templateUrl },
+      },
+      {
+        name: `an app written in code with resource IDs from before 0.35.0, on ${where}`,
+        shape: { branchId, legacyIds: true },
+        keys: ['COMPOSER_AUTH_PORT', 'COMPOSER_WEB_AUTH_URL', 'COMPOSER_WEB_PORT'],
+        auth: authVariables,
+        web: webVariables,
       },
     ];
   });
@@ -882,6 +914,32 @@ describe('the upgrade from 0.44.0, which stored every variable on the branch or 
       expect(sentTo('shop.auth')).toHaveLength(2);
       expect(variableKeys()).toEqual([]);
       expect(platform.deployments.size).toBe(2);
+    },
+  );
+
+  test.each(shapes)(
+    'finishes on the next deploy, without replacing a service, when the platform refuses to delete an old variable: $name',
+    async ({ shape, keys, auth, web }) => {
+      const { platform, deploy, failToDeploy, sentTo, storedOn, variableKeys } = fakePlatform();
+      await deploy(previousReleaseProgram(shape));
+      platform.refuseDeleteOf = keys[0];
+
+      expect(await failToDeploy(program(shape))).toContain('delete refused');
+
+      expect(variableKeys()).toContain(String(keys[0]));
+      expect(sentTo('shop.auth')).toHaveLength(2);
+      expect(sentTo('shop.web')).toHaveLength(2);
+
+      platform.refuseDeleteOf = undefined;
+      await deploy(program(shape));
+
+      expect(variableKeys()).toEqual([]);
+      expect(sentTo('shop.auth')).toHaveLength(2);
+      expect(sentTo('shop.web')).toHaveLength(2);
+      expect<ServiceVariables[]>([storedOn('shop.auth'), storedOn('shop.web')]).toEqual([
+        auth,
+        web,
+      ]);
     },
   );
 

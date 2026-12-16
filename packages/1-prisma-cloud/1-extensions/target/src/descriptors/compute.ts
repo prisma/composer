@@ -22,8 +22,7 @@ import {
 import { provisionedEdges } from '../provisioned-edges.ts';
 import { resourceId } from '../resource-ids.ts';
 import { encode, type InputDocumentRow, paramEntries, serializeInput } from '../serializer.ts';
-import { declareTemplateVariableNames } from '../template-variable-names.ts';
-import { COMPOSER_NAME_PREFIX } from '../variable-name.ts';
+import { declareServiceVariableNames } from '../service-variable-names.ts';
 import {
   asOwnRow,
   cloudApplicationOf,
@@ -287,10 +286,19 @@ export function computeDescriptor(
         const template = yield* templateVariableValues(ctx, o().region);
         const variables = { ...serialized.variables, ...template.variables };
         const count = Object.keys(variables).length;
-        if (count > MAX_SERVICE_VARIABLES && !cloudApplicationOf(application).branchless) {
+        const { branchless } = cloudApplicationOf(application);
+        if (count > MAX_SERVICE_VARIABLES && !branchless) {
           throw tooManyVariablesError(address, count);
         }
-        const templateNames = yield* declareTemplateVariableNames(address, Object.keys(variables));
+        // `prisma dev` stores no variables on a service, so it has none to remove.
+        const removable = branchless
+          ? {}
+          : {
+              removableVariables: (yield* declareServiceVariableNames(
+                address,
+                Object.keys(variables),
+              )).names,
+            };
         const app = graph.root.id;
         const deployment = yield* Prisma.Deployment(resourceId(address, 'deployment'), {
           // `app` carries the ordering edges as well as the app id — see
@@ -311,7 +319,7 @@ export function computeDescriptor(
             ]),
           ),
           variables,
-          removableVariables: { prefix: COMPOSER_NAME_PREFIX, names: templateNames.names },
+          ...removable,
           // Route to the port the app actually binds (the service's `port`
           // param, resolved by serialize) — not a hardcoded constant.
           portMapping: { http: serialized.port },

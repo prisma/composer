@@ -45,7 +45,7 @@ import * as RealMigrateCommand from '../migrate-command-resource.ts';
 import * as RealOrmMigration from '../orm-migration-resource.ts';
 import * as RealPgWarm from '../pg-warm-resource.ts';
 import * as RealS3Credentials from '../s3-credentials-resource.ts';
-import * as RealTemplateVariableNames from '../template-variable-names.ts';
+import * as RealServiceVariableNames from '../service-variable-names.ts';
 import { resourceVariables } from '../template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
 import { scopedFakes } from './scoped-fakes.ts';
@@ -340,9 +340,9 @@ mock.module('../orm-migration-resource.ts', () => ({
 }));
 
 // Reads the deploy state, which the lowering has none of here.
-mock.module('../template-variable-names.ts', () => ({
-  ...RealTemplateVariableNames,
-  declareTemplateVariableNames: (address: string, sending: readonly string[]) =>
+mock.module('../service-variable-names.ts', () => ({
+  ...RealServiceVariableNames,
+  declareServiceVariableNames: (address: string, sending: readonly string[]) =>
     Effect.succeed({ names: [`names-of:${address}`, ...sending] }),
 }));
 
@@ -1715,10 +1715,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
           portMapping: { http: 8080 },
           triggers: { 'STRIPE_SECRET_KEY:updatedAt': '?' },
           variables: serialized.variables,
-          removableVariables: {
-            prefix: 'COMPOSER_',
-            names: ['names-of:shop.auth', 'COMPOSER_AUTH_DB_URL'],
-          },
+          removableVariables: ['names-of:shop.auth', 'COMPOSER_AUTH_DB_URL'],
           start: true,
           promote: true,
         },

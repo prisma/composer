@@ -22,7 +22,7 @@ import { postgresDescriptor } from '../descriptors/orm-postgres.ts';
 import { OrmMigration, ormMigrationProviderService } from '../orm-migration-resource.ts';
 import { dataContract, postgres } from '../orm-postgres.ts';
 import { PgWarm } from '../pg-warm-resource.ts';
-import { TemplateVariableNamesProvider } from '../template-variable-names.ts';
+import { ServiceVariableNamesProvider } from '../service-variable-names.ts';
 import widgetContractJson from './fixtures/widget-contract/emitted/contract.json' with {
   type: 'json',
 };
@@ -236,7 +236,7 @@ function fakePlatform() {
       Layer.mergeAll(
         Prisma.AppProvider(),
         Prisma.DeploymentProvider(),
-        TemplateVariableNamesProvider(),
+        ServiceVariableNamesProvider(),
         database,
         connection,
         warm,

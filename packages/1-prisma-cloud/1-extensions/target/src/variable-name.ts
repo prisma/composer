@@ -1,6 +1,3 @@
-/** Starts the name of every variable Composer sets for its own code. An app cannot declare one. */
-export const COMPOSER_NAME_PREFIX = 'COMPOSER_';
-
 const VARIABLE_NAME = /^[A-Z][A-Z0-9_]*$/;
 
 const DATABASE_URL_REASON =
@@ -35,7 +32,7 @@ export function assertVariableName(
       `${factory} name "${name}" is not a platform variable name: it must be an upper-case letter followed by upper-case letters, digits and underscores, for example API_KEY.`,
     );
   }
-  if (name.startsWith(COMPOSER_NAME_PREFIX)) {
+  if (name.startsWith('COMPOSER_')) {
     throw new Error(
       `${factory} name "${name}" is reserved: names starting with COMPOSER_ are Composer's own variables on the platform.`,
     );

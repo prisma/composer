@@ -159,12 +159,11 @@ export interface DeploymentProps {
    */
   variables?: Record<string, string | Redacted.Redacted<string>>;
   /**
-   * The variables stored on the App that a create removes when `variables`
-   * leaves them out: each one whose name starts with `prefix` or is in
-   * `names`. Any other stored variable is left alone. A change here alone does
-   * not replace the deployment.
+   * The names of the variables stored on the App that a create removes when
+   * `variables` leaves them out. Any other stored variable is left alone. A
+   * change here alone does not replace the deployment.
    */
-  removableVariables?: { prefix: string; names: readonly string[] };
+  removableVariables?: readonly string[];
 }
 
 export interface Deployment extends Resource<
@@ -514,25 +513,6 @@ const requestVariables = (variables: NonNullable<DeploymentProps["variables"]>) 
     ]),
   );
 
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** The platform's refusal may quote a value it was sent. */
-const hideVariableValues = <E>(error: E, variables: DeploymentProps["variables"]) => {
-  const secrets = Object.values(variables ?? {})
-    .flatMap((value) => (Redacted.isRedacted(value) ? [Redacted.value(value)] : []))
-    .filter((secret) => secret.length > 0)
-    .sort((a, b) => b.length - a.length);
-  const details = JSON.stringify(error) ?? "";
-  return secrets.some((secret) => details.includes(JSON.stringify(secret).slice(1, -1)))
-    ? new DeploymentOperationFailed({
-        message: secrets.reduce(
-          (message, secret) => message.replaceAll(secret, "<hidden>"),
-          errorMessage(error),
-        ),
-      })
-    : error;
-};
-
 export const uploadArtifact = (
   uploadUrl: string,
   artifact: Uint8Array | ArtifactFile,
@@ -572,18 +552,14 @@ const ProviderLive = () =>
     Effect.gen(function* () {
       const client = yield* PrismaClient;
 
-      const variablesToRemove = Effect.fn(function* (
-        appId: string,
-        { variables, removableVariables }: Pick<DeploymentProps, "variables" | "removableVariables">,
-      ) {
-        if (variables === undefined || removableVariables === undefined) return [];
-        const { prefix, names } = removableVariables;
+      // The platform also limits how many removals one request holds, so names
+      // the App does not store are left out of it.
+      const storedAmong = Effect.fn(function* (appId: string, names: readonly string[]) {
+        if (names.length === 0) return [];
         const received = yield* client.listServiceVariables(appId);
         return received
-          .filter(({ source }) => source.type === "service")
-          .map(({ key }) => key)
-          .filter((key) => !Object.hasOwn(variables, key))
-          .filter((key) => key.startsWith(prefix) || names.includes(key));
+          .filter(({ key, source }) => source.type === "service" && names.includes(key))
+          .map(({ key }) => key);
       });
 
       return {
@@ -743,15 +719,19 @@ const ProviderLive = () =>
           }
           let variablesHash = output?.variablesHash;
           let variableNames = output?.variableNames;
-          let removedVariables: readonly string[] = [];
-          const explainRemovedVariables = <E>(error: E) =>
-            removedVariables.length === 0
+          const { variables } = news;
+          const droppedVariables =
+            variables === undefined
+              ? []
+              : (news.removableVariables ?? []).filter((name) => !Object.hasOwn(variables, name));
+          let createdDeploymentId: string | undefined;
+          const explainDroppedVariables = <E>(error: E) =>
+            createdDeploymentId === undefined || droppedVariables.length === 0
               ? error
               : new DeploymentOperationFailed({
-                  message: `${errorMessage(error)} Creating this deployment already removed variables from the service that the app no longer uses. Run \`prisma deploy\` again before you redeploy the service from Console: the deployment that is serving now keeps its own copy of them, but a redeploy would start it without them.`,
+                  message: `${error instanceof Error ? error.message : String(error)} Variables that the service no longer uses were already removed from it. The deployment that is serving now keeps its own copy of them, but a redeploy from Console would start without them. Deploy the service successfully again before you redeploy it from Console.`,
                   cause: error,
                 });
-          let createdDeploymentId: string | undefined;
           const cleanupCreatedDeploymentOnFailure = <E>(failedDeploymentId: string, error: E) =>
             createdDeploymentId === failedDeploymentId
               ? destroyDeployment(failedDeploymentId).pipe(
@@ -765,22 +745,22 @@ const ProviderLive = () =>
                     ),
                   ),
                   Effect.andThen(() => Effect.fail(error)),
-                  Effect.mapError(explainRemovedVariables),
+                  Effect.mapError(explainDroppedVariables),
                 )
               : Effect.fail(error);
 
           if (!deployment) {
-            const toRemove = yield* variablesToRemove(appId, news);
+            const toRemove = yield* storedAmong(appId, droppedVariables);
             const created = yield* createServiceDeployment({
               serviceId: appId,
               ...(news.portMapping === undefined ? {} : { portMapping: news.portMapping }),
               ...(news.skipCodeUpload === undefined ? {} : { skipCodeUpload: news.skipCodeUpload }),
-              ...(news.variables === undefined
+              ...(variables === undefined
                 ? {}
                 : {
                     variables: {
                       ...Object.fromEntries(toRemove.map((name) => [name, null])),
-                      ...requestVariables(news.variables),
+                      ...requestVariables(variables),
                     },
                   }),
             }).pipe(
@@ -788,16 +768,14 @@ const ProviderLive = () =>
               // policy cannot see the request, so opt out explicitly.
               Retry.none,
               Effect.map((response) => response.data),
-              Effect.mapError((error) => hideVariableValues(error, news.variables)),
             );
             createdDeploymentId = created.id;
-            removedVariables = toRemove;
-            if (news.variables === undefined) {
+            if (variables === undefined) {
               variablesHash = undefined;
               variableNames = undefined;
             } else {
-              variablesHash = Redacted.make(yield* variablesHashOf(news.variables));
-              variableNames = Object.keys(news.variables).sort();
+              variablesHash = Redacted.make(yield* variablesHashOf(variables));
+              variableNames = Object.keys(variables).sort();
             }
             if (artifact !== undefined && !created.uploadUrl) {
               return yield* cleanupCreatedDeploymentOnFailure(
@@ -865,7 +843,7 @@ const ProviderLive = () =>
             // record already names this deployment. The endpoint operation also
             // repairs provider routing and custom-domain assignment drift.
             const promoted = yield* promoteAppObserved(appId, deployment.id).pipe(
-              Effect.mapError(explainRemovedVariables),
+              Effect.mapError(explainDroppedVariables),
             );
             appEndpointDomain = promoted.appEndpointDomain;
           }
