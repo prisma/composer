@@ -38,17 +38,13 @@ import {
   redactUnsetPlatformVariable,
   SecretRedaction,
 } from '../redaction.ts';
-import {
-  RUN_REPORT_FILE_ENV,
-  resolveRunReportPath,
-  toRunReport,
-  writeRunReport,
-} from '../run-report.ts';
+import { RUN_REPORT_FILE_ENV, recordRunReport, resolveRunReportPath } from '../run-report.ts';
 import { refuseSecretsInRootInput } from '../secret-as-plain-value.ts';
 import { validateEnvironmentName } from '../validate-environment.ts';
 import {
   DEFAULT_DEPLOY_ENVIRONMENT,
   type DeployEvent,
+  DeployFailure,
   type DeployInput,
   type DeployStep,
   type DeploySuccess,
@@ -69,7 +65,7 @@ import {
   stepTracker,
 } from './steps.ts';
 
-type PreflightFindingsEvent = Extract<DeployEvent, { readonly kind: 'preflight-findings' }>;
+type DeployOtherEvent = Extract<DeployEvent, { readonly kind: 'preflight-findings' }>;
 
 const ALCHEMY_STATE_DIR = '.alchemy';
 
@@ -98,7 +94,7 @@ function stackSteps<Step extends DeployStep, OtherEvent>(
 type ActionSteps =
   | {
       readonly action: 'deploy';
-      readonly steps: StepTracker<DeployStep, PreflightFindingsEvent>;
+      readonly steps: StepTracker<DeployStep, DeployOtherEvent>;
     }
   | {
       readonly action: 'destroy';
@@ -128,7 +124,7 @@ export async function executeDeploy(
   input: DeployInput,
   deps: OperationDeps,
   cwd: string,
-): Promise<Result<Omit<DeploySuccess, 'durationMs'>, CliStructuredError>> {
+): Promise<Result<Omit<DeploySuccess, 'durationMs'>, DeployFailure>> {
   const outcome = await runStackPipeline(
     { action: 'deploy', steps: stackSteps(input.onEvent) },
     {
@@ -144,8 +140,18 @@ export async function executeDeploy(
       redaction: deps.redaction ?? new SecretRedaction(process.env),
     },
   );
-  if (!outcome.ok) return outcome;
-  return ok({ summary: outcome.value });
+  const { result, reportFailure } = outcome;
+  if (!result.ok) {
+    return notOk(
+      reportFailure === undefined
+        ? result.failure
+        : new DeployFailure(result.failure, reportFailure),
+    );
+  }
+  return ok({
+    summary: result.value,
+    ...(reportFailure === undefined ? {} : { reportFailure }),
+  });
 }
 
 export async function executeDestroy(
@@ -168,7 +174,7 @@ export async function executeDestroy(
       redaction: deps.redaction ?? new SecretRedaction(process.env),
     },
   );
-  if (!outcome.ok) return outcome;
+  if (!outcome.result.ok) return outcome.result;
   return okVoid();
 }
 
@@ -305,12 +311,20 @@ async function finishReporters(
  * once it knows which extensions are configured, and this closes them on
  * every exit path — a returned failure, a success, or a thrown defect — as
  * the `record` step, which also writes the run report.
- * Nothing here can change what the pipeline returns.
  */
+function runStackPipeline(
+  run: Extract<ActionSteps, { readonly action: 'deploy' }>,
+  opts: StackPipelineOptions,
+): Promise<PipelineEnd<DeploymentSummary>>;
+function runStackPipeline(
+  run: Extract<ActionSteps, { readonly action: 'destroy' }>,
+  opts: StackPipelineOptions,
+): Promise<PipelineEnd<undefined>>;
+// A deploy's value is its summary: convergeStack fails an apply that did not run the report hook.
 async function runStackPipeline(
   run: ActionSteps,
   opts: StackPipelineOptions,
-): Promise<Result<DeploymentSummary | undefined, CliStructuredError>> {
+): Promise<PipelineEnd<DeploymentSummary | undefined>> {
   const steps: SharedSteps = run.steps;
   const reporters: ExtensionReporter[] = [];
   let outcome: Result<DeploymentSummary | undefined, CliStructuredError>;
@@ -322,16 +336,10 @@ async function runStackPipeline(
     const thrown = redactThrown(error, opts.redaction);
     // A defect, not a structured failure — still the end of the run, and the
     // only chance to record that it ended at all.
-    await finishReporters(
-      reporters,
-      {
-        ok: false,
-        cancelled: false,
-        failure: new CliStructuredError('DEPLOY.UNEXPECTED', thrown.message),
-      },
-      opts.redaction,
-    );
-    steps.finish({ name: 'record' });
+    const failure = new CliStructuredError('DEPLOY.UNEXPECTED', thrown.message);
+    await finishReporters(reporters, { ok: false, cancelled: false, failure }, opts.redaction);
+    if (recordReport(opts, undefined, failure) === undefined) steps.finish({ name: 'record' });
+    else steps.fail({ name: 'record' });
     throw thrown;
   }
   if (!outcome.ok) outcome = notOk(redactError(outcome.failure, opts.redaction));
@@ -348,26 +356,38 @@ async function runStackPipeline(
         },
     opts.redaction,
   );
-  // Best-effort: an unwritable report fails the step, never the deploy.
-  const reportWritten =
-    opts.reportPath === undefined ||
-    writeRunReport(
-      opts.reportPath,
-      toRunReport({
-        summary: outcome.ok ? outcome.value : undefined,
-        environment: opts.environment,
-        failure: outcome.ok
-          ? undefined
-          : {
-              code: outcome.failure.code,
-              message: outcome.failure.message,
-              reasons: failureReasonsIn(outcome.failure.meta),
-            },
-      }),
-    );
-  if (reportWritten) steps.finish({ name: 'record' });
-  else steps.fail({ name: 'record' });
-  return outcome;
+  const unwritable = recordReport(
+    opts,
+    outcome.ok ? outcome.value : undefined,
+    outcome.ok ? undefined : outcome.failure,
+  );
+  if (unwritable === undefined) {
+    steps.finish({ name: 'record' });
+    return { result: outcome };
+  }
+  steps.fail({ name: 'record' });
+  if (outcome.ok) return { result: outcome, reportFailure: unwritable };
+  return { result: outcome, reportFailure: unwritable };
+}
+
+/** How the pipeline ended, and why the run report could not be written, if it could not. */
+interface PipelineEnd<Value> {
+  readonly result: Result<Value, CliStructuredError>;
+  readonly reportFailure?: CliStructuredError;
+}
+
+/** Writes the run report when one was asked for, and returns why it could not be written. */
+function recordReport(
+  opts: StackPipelineOptions,
+  summary: DeploymentSummary | undefined,
+  failure: CliStructuredError | undefined,
+): CliStructuredError | undefined {
+  if (opts.reportPath === undefined) return undefined;
+  return recordRunReport(
+    opts.reportPath,
+    { summary, environment: opts.environment, failure },
+    (text) => opts.redaction.redact(text),
+  );
 }
 
 /** The pipeline both actions share: validate, load, assemble, resolve
@@ -788,6 +808,9 @@ async function convergeStack(
     output.end();
   }
   if (outcome.kind !== 'applied') return notOk(convergeFailure(action, outcome, redact));
+  if (action === 'deploy' && summary === undefined) {
+    throw new InternalError('the apply finished without running the deployment report');
+  }
   steps.finish({ name: 'apply' });
   return ok(redactSummary(summary, opts.redaction));
 }

@@ -1,61 +1,41 @@
-/**
- * The run report: one deploy's outcome as JSON, for tools that consume a
- * deploy rather than watch one — the Prisma GitHub Action reads it to build a
- * pull-request comment carrying preview links.
- *
- * Deliberately separate from `deployment-summary.ts`, the summary the
- * operation returns as a value. This one is written where the operator asked
- * for it, survives the run, is written on the failure path too, and carries a
- * version so a consumer can depend on its shape.
- */
+/** The run report: the file `prisma deploy --report` writes, one deploy's outcome as JSON for a tool that reads a deploy rather than watching it. */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { ConvergeFailureReason } from './converge-in-process.ts';
+import { CliStructuredError, type StructuredError } from '@internal/foundation/errors';
 import type { DeployedNodeSummary, DeploymentSummary } from './deployment-summary.ts';
+import { type Diagnostic, toDiagnostic } from './diagnostic.ts';
 
 /** Bump when a change would break a consumer that reads the current shape. */
-export const RUN_REPORT_VERSION = 2;
+export const RUN_REPORT_VERSION = 3;
 
 /** Names the file to write the run report to, when `--report` is not passed. */
 export const RUN_REPORT_FILE_ENV = 'PRISMA_COMPOSER_REPORT_FILE';
 
-export interface RunReportFailure {
-  /** The deploy's own error code, e.g. `DEPLOY.PREFLIGHT_FAILED`. */
-  readonly code: string;
-  readonly message: string;
-  /** The errors a failed converge ended with, structured fields and causes included; empty for any other failure. */
-  readonly reasons: readonly ConvergeFailureReason[];
-}
-
-/**
- * Every field is always present, and absent scalars are `null` rather than
- * omitted — a consumer can read `report.failure` without first testing
- * whether the key exists.
- */
+/** `app` is absent when the run failed before it knew what it deployed, and `failure` when it succeeded. */
 export interface RunReport {
-  readonly version: number;
+  readonly version: typeof RUN_REPORT_VERSION;
   readonly outcome: 'succeeded' | 'failed';
-  /** Null when the run failed before it produced a deployment summary. */
-  readonly app: string | null;
+  readonly app?: { readonly name: string };
   readonly environment: string;
   readonly nodes: readonly DeployedNodeSummary[];
-  readonly failure: RunReportFailure | null;
+  /** The deploy's error in the CLI engine's diagnostic shape, always with its docs link. A failed converge's reasons are in `meta.reasons`. */
+  readonly failure?: Diagnostic & { readonly docsUrl: string };
 }
 
 export interface RunReportInput {
   readonly summary: DeploymentSummary | undefined;
   readonly environment: string;
-  readonly failure: RunReportFailure | undefined;
+  readonly failure: StructuredError | undefined;
 }
 
 export function toRunReport(input: RunReportInput): RunReport {
   return {
     version: RUN_REPORT_VERSION,
     outcome: input.failure === undefined ? 'succeeded' : 'failed',
-    app: input.summary?.app ?? null,
+    ...(input.summary === undefined ? {} : { app: { name: input.summary.app } }),
     environment: input.environment,
     nodes: input.summary?.nodes ?? [],
-    failure: input.failure ?? null,
+    ...(input.failure === undefined ? {} : { failure: toDiagnostic(input.failure) }),
   };
 }
 
@@ -74,20 +54,35 @@ export function resolveRunReportPath(
   return path.resolve(cwd, requested);
 }
 
-/**
- * Writes the report, creating the parent directory if needed. A write failure
- * warns and returns false rather than failing a deploy that already
- * converged — but it is never silent, because the operator asked for this
- * file and a consumer is waiting on it.
- */
-export function writeRunReport(filePath: string, report: RunReport): boolean {
+/** Writes the report, creating the parent directory if needed. Returns why it could not be written, or undefined once it is. */
+export function writeRunReport(filePath: string, report: RunReport): string | undefined {
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, `${JSON.stringify(report, null, 2)}\n`);
-    return true;
+    return undefined;
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    console.warn(`\nCould not write the run report to ${filePath}: ${detail}`);
-    return false;
+    return error instanceof Error ? error.message : String(error);
   }
+}
+
+/** Writes the report, and returns `DEPLOY.REPORT_UNWRITABLE` when it could not be written. */
+export function recordRunReport(
+  filePath: string,
+  input: RunReportInput,
+  redact: (text: string) => string,
+): CliStructuredError | undefined {
+  const detail = writeRunReport(filePath, toRunReport(input));
+  if (detail === undefined) return undefined;
+  return new CliStructuredError(
+    'DEPLOY.REPORT_UNWRITABLE',
+    `Could not write the run report to ${filePath}: ${redact(detail)}`,
+    {
+      why:
+        input.failure === undefined
+          ? 'The deploy finished, but a tool waiting for the run report would not find it.'
+          : 'A tool waiting for the run report would not find it.',
+      fix: 'Make the report path writable, or name another one with --report or PRISMA_COMPOSER_REPORT_FILE, then deploy again.',
+      meta: { path: filePath },
+    },
+  );
 }

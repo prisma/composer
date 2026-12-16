@@ -29,8 +29,8 @@ and
 Two commands, mounted by the `prisma` CLI from `@prisma/composer-cli`'s
 command family, plus one operation with no command. The family also carries
 `prisma deploy list`, below, and `dev url`, `dev stop` and `emulator list`,
-which act on the local app and the local emulators; [local-dev.md](local-dev.md)
-covers those three
+which act on the local app and the local emulators; the
+[local dev guide](../../guides/running-locally.md) covers those three
 ([ADR-0053](../90-decisions/ADR-0053-dev-url-dev-stop-and-emulator-list.md)).
 
 - **`prisma deploy`** — deploy the application whose root node is the default
@@ -45,10 +45,13 @@ covers those three
 - **`prisma deploy list`** — list every node the app has deployed in an
   environment (default: `production`), one row per node of the application topology the
   last deploy wrote, in topology order. Each row has the node's address, its
-  kind (`project` for the root, `service`, `postgres`, `bucket`, `module`, or
-  another resource's type), its platform ID and, for a service, its URL. The
-  root's ID is the Project's; every other ID is the Branch's service, database
-  or bucket row with the node's `logicalId`. A node with no row has no ID. It
+  kind (`module`, `service`, `database`, `bucket`, or another resource's
+  type) and the platform resources it deployed to, in the shape `deploy`
+  reports entities: the root's is the Project (`project`), and every other
+  node's is the Branch's service, database or bucket row with the node's
+  `logicalId` (`compute-service`, with its URL, `postgres-database` or
+  `bucket`). A node with no row has no entities. These are what is on the
+  platform now, so they can differ from what the last deploy reported. It
   finds the environment with the find-only lookup `destroy` uses and creates
   nothing. It reads the topology, not the deploy state, so it never contends
   for the deploy lease. Flags: `--environment`, `--name` and `--entry`, as on
@@ -326,8 +329,8 @@ them:
 
 ## Related
 
-- [`core-model.md`](core-model.md) — the lowering machinery the CLI drives;
-  its Extension points section names this doc.
+- [`core-model.md`](core-model.md) — how core loads an app and calls the
+  extensions, which the CLI drives.
 - [`../03-domain-model/core-and-targets.md`](../03-domain-model/core-and-targets.md)
   — the core/pack split the pack CLI seam extends.
 - [`../90-decisions/`](../90-decisions/) — ADR-0003 … ADR-0006.

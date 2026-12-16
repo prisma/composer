@@ -109,11 +109,11 @@ function splitFlagCase(invocation: string): { command: string; flag: string } {
 }
 
 function failedEnvelope(result: Awaited<ReturnType<TestCli['run']>>) {
-  const last = result.json.at(-1);
-  if (last?.kind !== 'result' || last.envelope.ok) {
-    throw new Error(`expected a failed result frame, got: ${JSON.stringify(last)}`);
+  const envelope = result.envelope;
+  if (envelope === undefined || envelope.ok) {
+    throw new Error(`expected a failed envelope, got: ${JSON.stringify(envelope)}`);
   }
-  return last.envelope;
+  return envelope;
 }
 
 describe('Prisma 7 dev subcommands', () => {

@@ -5,6 +5,7 @@ import { Load, module } from '@internal/core';
 import type { ContainerInstance } from '@internal/core/config';
 import type { LowerContext } from '@internal/core/deploy';
 import { rawHttpContract } from '@internal/http';
+import { routingUrlEntity } from '@internal/lowering/routing-url-details';
 import * as Prisma from '@internal/prisma-provider';
 import {
   data,
@@ -20,7 +21,7 @@ import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as Redacted from 'effect/Redacted';
 import { compute } from '../compute.ts';
-import { publicUrlDescriptor, routingUrlEntity } from '../descriptors/public-url.ts';
+import { publicUrlDescriptor } from '../descriptors/public-url.ts';
 import { localTargetDescriptor } from '../local-target/descriptor.ts';
 import { publicUrl } from '../public-url.ts';
 import { routingUrlTakeoverCheck } from '../routing-url-takeover.ts';
@@ -436,7 +437,7 @@ describe('a hostname public URL under the Alchemy apply engine', () => {
 describe('a public URL entity', () => {
   test('has a url only once the hostname is active, and no records then', () => {
     const active = {
-      routingUrlId: 'url_1',
+      id: 'url_1',
       hostname: 'shop.com',
       status: 'active',
       firstUnmetCondition: null,

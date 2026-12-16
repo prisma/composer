@@ -2,9 +2,12 @@
  * `deploy` — a result command that runs Alchemy's plan and apply in this
  * process and reports its progress as step events.
  */
+import { platformVariableReaderText, type UnsetPlatformVariable } from '@internal/core/config';
 import type { EngineEvent } from '@prisma/cli-engine';
 import { defineCommand, flag } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
+import type { DeployedNodeSummary } from '../../deployment-summary.ts';
+import { type Diagnostic, toDiagnostic } from '../../diagnostic.ts';
 import {
   DEFAULT_DEPLOY_ENVIRONMENT,
   type DeployEvent,
@@ -13,7 +16,6 @@ import {
 import { SecretRedaction } from '../../redaction.ts';
 import { unsetPlatformVariablesText } from '../../unset-platform-variables.ts';
 import { withConsoleOnStderr } from '../console-to-stderr.ts';
-import { dataLine } from '../data-lines.ts';
 import type { ComposerOperations } from '../family.ts';
 import { composerSection } from '../section.ts';
 import { toEngineError } from '../translate-error.ts';
@@ -101,8 +103,40 @@ function toEngineEvent(event: DeployEvent): EngineEvent | undefined {
   };
 }
 
+/** The exit status of a deploy that succeeded but could not write its run report. */
+const REPORT_UNWRITABLE_EXIT = 4;
+
+/** What `deploy` returns: the app, and what each of its nodes became on the platform. */
+export interface DeployResult {
+  readonly app: { readonly name: string };
+  readonly environment: string;
+  readonly nodes: readonly DeployedNodeSummary[];
+  readonly durationMs: number;
+}
+
+/** A platform variable no deploy step set: the deploy still converged, so it is a warning. */
+function unsetVariableDiagnostic(variable: UnsetPlatformVariable): Diagnostic {
+  return {
+    code: 'DEPLOY.PLATFORM_VARIABLE_UNSET',
+    severity: 'warn',
+    summary: `The platform variable ${variable.name} has no value.`,
+    ...(variable.readers.length === 0
+      ? {}
+      : { why: `It is ${variable.readers.map(platformVariableReaderText).join('; ')}.` }),
+    nextActions: variable.commands.map((command) => ({
+      kind: 'run-command',
+      label: `Set ${variable.name}`,
+      command,
+    })),
+    meta: { name: variable.name, readers: variable.readers },
+  };
+}
+
 export const createDeployCommand = (operations: ComposerOperations) =>
   defineCommand({
+    streams: true,
+    // A script must not read a deploy that is live as failed: retrying or rolling back would be wrong.
+    exitCodes: { [REPORT_UNWRITABLE_EXIT]: 'Deployed, but the run report could not be written' },
     help: {
       summary: "Deploy the application whose root node is the entry module's default export.",
       examples: [
@@ -186,27 +220,24 @@ export const createDeployCommand = (operations: ComposerOperations) =>
           ),
       );
       if (!result.ok) {
-        // An interrupted run settles as the signal it is: the engine exits
-        // 130/143 only for its own abort, not for a returned error. The
-        // structured error still reaches the output, as a message.
-        if (result.failure.code === 'DEPLOY.INTERRUPTED' && ctx.signal.aborted) {
-          const { code, message, why, fix } = result.failure;
-          ctx.report({
-            kind: 'message',
-            severity: 'warn',
-            text: `${message} ${fix ?? ''}`.trim(),
-            data: { code, message, why, fix },
-          });
-          throw ctx.signal.reason;
-        }
-        return notOk(toEngineError(result.failure));
+        const { reportFailure } = result.failure;
+        return notOk(
+          toEngineError(
+            result.failure,
+            reportFailure === undefined ? [] : [toDiagnostic(reportFailure)],
+          ),
+        );
       }
 
-      const { summary, durationMs } = result.value;
-      const unsetText =
-        summary === undefined ? undefined : unsetPlatformVariablesText(summary.findings.unset);
-      const target = `to ${args.flags.environment ?? DEFAULT_DEPLOY_ENVIRONMENT} in ${formatDuration(durationMs)}`;
-      for (const node of summary?.nodes ?? []) {
+      const { summary, durationMs, reportFailure } = result.value;
+      const environment = args.flags.environment ?? DEFAULT_DEPLOY_ENVIRONMENT;
+      const deployed: DeployResult = {
+        app: { name: summary.app },
+        environment,
+        nodes: summary.nodes,
+        durationMs,
+      };
+      for (const node of summary.nodes) {
         for (const entity of node.entities) {
           if (entity.url !== undefined) {
             ctx.report({ kind: 'endpoint', name: node.address, url: entity.url });
@@ -215,37 +246,35 @@ export const createDeployCommand = (operations: ComposerOperations) =>
       }
       return ok(
         ctx.present(
-          { data: { summary: summary ?? null, durationMs } },
+          {
+            data: deployed,
+            exitCode: reportFailure === undefined ? 0 : REPORT_UNWRITABLE_EXIT,
+            diagnostics: [
+              ...summary.findings.unset.map(unsetVariableDiagnostic),
+              ...(reportFailure === undefined ? [] : [toDiagnostic(reportFailure)]),
+            ],
+          },
           {
             human: (ui) => [
-              ...(summary === undefined
-                ? [{ kind: 'summary', status: 'ok', text: `Deployed ${target}.` } as const]
-                : [
-                    {
-                      kind: 'summary',
-                      status: 'ok',
-                      text: `Deployed ${ui.emphasize(summary.app)} ${target}.`,
-                    } as const,
-                    {
-                      kind: 'table',
-                      columns: ['Address', 'Deployed'],
-                      rows: summary.nodes.map((node) => [
-                        node.address,
-                        node.entities.map((entity) => `${entity.kind} ${entity.id}`).join(', '),
-                      ]),
-                    } as const,
-                  ]),
-              ...(unsetText === undefined
-                ? []
-                : [{ kind: 'drawing', lines: unsetText.split('\n') } as const]),
+              {
+                kind: 'summary',
+                status: 'ok',
+                text: `Deployed ${ui.emphasize(summary.app)} to ${environment} in ${formatDuration(durationMs)}.`,
+              },
+              {
+                kind: 'table',
+                columns: ['Address', 'Deployed'],
+                rows: summary.nodes.map((node) => [
+                  node.address,
+                  node.entities.map((entity) => `${entity.kind} ${entity.id}`).join(', '),
+                ]),
+              },
             ],
             stdout: () =>
-              (summary?.nodes ?? []).flatMap((node) =>
-                node.entities.map((entity) =>
-                  dataLine([node.address, entity.kind, entity.id, entity.url]),
-                ),
+              summary.nodes.flatMap((node) =>
+                node.entities.map((entity) => [node.address, entity.kind, entity.id, entity.url]),
               ),
-            json: () => ({ summary: summary ?? null, durationMs }),
+            json: () => deployed,
             next: () => [],
           },
         ),

@@ -150,11 +150,19 @@ const deployed: FakeApi = {
 };
 
 const listed = [
-  { address: 'shop', kind: 'project', platformId: 'proj_1', url: null },
-  { address: 'shop.api', kind: 'service', platformId: 'svc_1', url: 'https://api.prisma.app' },
-  { address: 'shop.catalog', kind: 'module', platformId: null, url: null },
-  { address: 'shop.catalog.db', kind: 'postgres', platformId: 'db_1', url: null },
-  { address: 'shop.files', kind: 'bucket', platformId: 'bkt_1', url: null },
+  { address: 'shop', kind: 'module', entities: [{ kind: 'project', id: 'proj_1' }] },
+  {
+    address: 'shop.api',
+    kind: 'service',
+    entities: [{ kind: 'compute-service', id: 'svc_1', url: 'https://api.prisma.app' }],
+  },
+  { address: 'shop.catalog', kind: 'module', entities: [] },
+  {
+    address: 'shop.catalog.db',
+    kind: 'database',
+    entities: [{ kind: 'postgres-database', id: 'db_1' }],
+  },
+  { address: 'shop.files', kind: 'bucket', entities: [{ kind: 'bucket', id: 'bkt_1' }] },
 ];
 
 describe('deploy list', () => {
@@ -162,14 +170,14 @@ describe('deploy list', () => {
     expect(Object.keys(createComposerFamily().commands)).toContain('deploy list');
   });
 
-  test('lists every node of production with its platform ID and URL as the JSON result', async () => {
+  test('lists every node of production with the platform resources it deployed to as the JSON result', async () => {
     const requests: Request[] = [];
     const cli = cliWith(deployed, requests);
 
     const result = await cli.run(['deploy', 'list', '--json'], { cwd: CWD });
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.at(-1)).toMatchObject({ envelope: { ok: true, result: listed } });
+    expect(result.envelope?.ok && result.envelope.result).toEqual({ nodes: listed });
     expect(requests.find((r) => r.path === '/v1/services')?.params).toEqual({
       query: { projectId: 'proj_1', branchId: 'br_default' },
     });
@@ -199,9 +207,7 @@ describe('deploy list', () => {
     const result = await cli.run(['deploy', 'list', '--stage', 'pr-42', '--json'], { cwd: CWD });
 
     expect(result.exitCode).toBe(2);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: { ok: false, error: { code: 'CLI.INVALID_ARGUMENTS' } },
-    });
+    expect(result.envelope).toMatchObject({ ok: false, error: { code: 'CLI.INVALID_ARGUMENTS' } });
     expect(requests).toEqual([]);
   });
 
@@ -213,13 +219,11 @@ describe('deploy list', () => {
     });
 
     expect(result.exitCode).not.toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: false,
-        error: {
-          code: 'DEPLOY.CONTAINER_FAILED',
-          summary: expect.stringContaining('Use the environment production for it'),
-        },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: 'DEPLOY.CONTAINER_FAILED',
+        summary: expect.stringContaining('Use the environment production for it'),
       },
     });
   });
@@ -233,8 +237,9 @@ describe('deploy list', () => {
     });
 
     expect(result.exitCode).not.toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: { ok: false, error: { code: 'DEPLOY.ENVIRONMENT_INVALID' } },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: 'DEPLOY.ENVIRONMENT_INVALID' },
     });
     expect(requests).toEqual([]);
   });
@@ -250,8 +255,8 @@ describe('deploy list', () => {
     });
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: { ok: true, result: [{ ...listed[0], platformId: 'proj_3' }, ...listed.slice(1)] },
+    expect(result.envelope?.ok && result.envelope.result).toEqual({
+      nodes: [{ ...listed[0], entities: [{ kind: 'project', id: 'proj_3' }] }, ...listed.slice(1)],
     });
   });
 
@@ -264,12 +269,12 @@ describe('deploy list', () => {
     const result = await cli.run(['deploy', 'list', '--name', 'shop-b', '--json'], { cwd: CWD });
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: { ok: true, result: [{ ...listed[0], platformId: 'proj_2' }, ...listed.slice(1)] },
+    expect(result.envelope?.ok && result.envelope.result).toEqual({
+      nodes: [{ ...listed[0], entities: [{ kind: 'project', id: 'proj_2' }] }, ...listed.slice(1)],
     });
   });
 
-  test('writes one tab-separated line per node to stdout: address, kind, platform ID and URL', async () => {
+  test('writes one tab-separated line per platform resource to stdout, as deploy does: address, kind, ID and URL', async () => {
     const cli = cliWith(deployed);
 
     const result = await cli.run(['deploy', 'list'], { cwd: CWD });
@@ -277,9 +282,8 @@ describe('deploy list', () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toBe(
       'shop\tproject\tproj_1\t\n' +
-        'shop.api\tservice\tsvc_1\thttps://api.prisma.app\n' +
-        'shop.catalog\tmodule\t\t\n' +
-        'shop.catalog.db\tpostgres\tdb_1\t\n' +
+        'shop.api\tcompute-service\tsvc_1\thttps://api.prisma.app\n' +
+        'shop.catalog.db\tpostgres-database\tdb_1\t\n' +
         'shop.files\tbucket\tbkt_1\t\n',
     );
   });
@@ -291,11 +295,16 @@ describe('deploy list', () => {
 
     expect(result.exitCode).toBe(0);
     const lines = result.stderr.split('\n');
-    expect(lines[0]).toMatch(/^Address +Kind +Platform ID +URL$/);
-    expect(lines).toContainEqual(expect.stringMatching(/^shop\.catalog\.db +postgres +db_1 +—$/));
+    expect(lines[0]).toMatch(/^Address +Kind +Deployed$/);
     expect(lines).toContainEqual(
-      expect.stringMatching(/^shop\.api +service +svc_1 +https:\/\/api\.prisma\.app$/),
+      expect.stringMatching(/^shop\.catalog\.db +database +postgres-database db_1$/),
     );
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^shop\.api +service +compute-service svc_1 https:\/\/api\.prisma\.app$/,
+      ),
+    );
+    expect(lines).toContainEqual(expect.stringMatching(/^shop\.catalog +module +—$/));
   });
 
   test('lists a public URL by its RoutingUrl, and says what a pending one waits on', async () => {
@@ -341,10 +350,10 @@ describe('deploy list', () => {
 
     expect(result.exitCode).toBe(0);
     const lines = result.stderr.split('\n');
-    expect(lines[0]).toMatch(/^Address +Kind +Platform ID +URL +Note$/);
+    expect(lines[0]).toMatch(/^Address +Kind +Deployed +Note$/);
     expect(lines).toContainEqual(
       expect.stringMatching(
-        /^shop\.site +public-url +url_1 +— +shop\.com is pending, waiting on ownershipVerified\. Publish TXT _prisma-verification\.shop\.com = prisma-verification=token, then/,
+        /^shop\.site +public-url +public-url url_1 +shop\.com is pending, waiting on ownershipVerified\. Publish TXT _prisma-verification\.shop\.com = prisma-verification=token, then/,
       ),
     );
     expect(
@@ -378,19 +387,16 @@ describe('deploy list', () => {
     const result = await cli.run(['deploy', 'list', '--json'], { cwd: CWD });
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: true,
-        result: [
-          ...listed,
-          {
-            address: 'shop.site',
-            kind: 'public-url',
-            platformId: null,
-            note: expect.stringContaining("Could not read this Branch's custom domains"),
-          },
-        ],
-      },
+    expect(result.envelope?.ok && result.envelope.result).toEqual({
+      nodes: [
+        ...listed,
+        {
+          address: 'shop.site',
+          kind: 'public-url',
+          entities: [],
+          note: expect.stringContaining("Could not read this Branch's custom domains"),
+        },
+      ],
     });
   });
 
@@ -447,8 +453,9 @@ describe('deploy list', () => {
       const result = await cli.run(['deploy', 'list', ...flags, '--json'], { cwd: CWD });
 
       expect(result.exitCode).not.toBe(0);
-      expect(result.json.at(-1)).toMatchObject({
-        envelope: { ok: false, error: { code: 'DEPLOY.TARGET_NOT_FOUND', summary: message } },
+      expect(result.envelope).toMatchObject({
+        ok: false,
+        error: { code: 'DEPLOY.TARGET_NOT_FOUND', summary: message },
       });
     },
   );

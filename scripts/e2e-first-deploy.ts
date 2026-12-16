@@ -45,7 +45,9 @@ function deployError(stdout: string): { readonly code: string; readonly summary:
   } catch {
     fail(`The first deploy's last output line is not JSON: ${last}`);
   }
-  const envelope = isRecord(frame) ? frame['envelope'] : undefined;
+  // A streaming `prisma deploy` ends with a `result` event holding the envelope; one that does
+  // not stream prints the envelope itself (prisma-cli's ADR 0008). Either can be installed.
+  const envelope = isRecord(frame) && frame['kind'] === 'result' ? frame['envelope'] : frame;
   const error = isRecord(envelope) ? envelope['error'] : undefined;
   if (
     !isRecord(error) ||

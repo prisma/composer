@@ -1,4 +1,6 @@
+import type { DeployedEntity } from '@internal/core/deploy';
 import type { paths } from '@prisma/management-api-sdk';
+import { ENTITY_KINDS } from './entity-kinds.ts';
 
 type BranchRoutingUrl =
   paths['/v1/projects/{projectId}/branches/{branchId}/urls']['get']['responses'][200]['content']['application/json']['data'][number];
@@ -53,5 +55,15 @@ export function routingUrlReportOf(
     firstUnmetCondition: firstUnmetCondition ?? null,
     setupUrl: setupUrl ?? null,
     records,
+  };
+}
+
+/** A RoutingUrl as a public URL entity: reachable at `url` only once active, otherwise with what is still to do in `details`. */
+export function routingUrlEntity(url: RoutingUrlReport & { readonly id: string }): DeployedEntity {
+  return {
+    kind: ENTITY_KINDS.publicUrl,
+    id: url.id,
+    ...(url.status === 'active' ? { url: `https://${url.hostname}` } : {}),
+    details: routingUrlDetails(url),
   };
 }

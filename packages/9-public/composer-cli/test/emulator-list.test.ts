@@ -70,35 +70,76 @@ describe('emulator list', () => {
     const moved = await cli.run(['dev', 'ls', '--json']);
 
     expect(moved.exitCode).toBe(2);
-    expect(moved.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: false,
-        error: { code: 'CLI.V7_COMMAND' },
-        nextActions: [
-          {
-            kind: 'run-command',
-            label: 'Use the replacement',
-            command: 'prisma-test emulator list',
-          },
-          {
-            kind: 'run-command',
-            label: 'Read its help',
-            command: 'prisma-test emulator list --help',
-          },
-        ],
-      },
+    expect(moved.envelope).toMatchObject({
+      ok: false,
+      error: { code: 'CLI.V7_COMMAND' },
+      nextActions: [
+        {
+          kind: 'run-command',
+          label: 'Use the replacement',
+          command: 'prisma-test emulator list',
+        },
+        {
+          kind: 'run-command',
+          label: 'Read its help',
+          command: 'prisma-test emulator list --help',
+        },
+      ],
     });
     const help = await cli.run(['emulator', 'list', '--help']);
     expect(help.exitCode).toBe(0);
   });
 
-  test('returns every emulator and its instances as the JSON result, with no config', async () => {
+  test('returns every emulator and its instances as the JSON result, with no config: no URL for one not running, and no instances for one that could not be listed', async () => {
     const cli = cliWith({ listEmulators: async () => ok(listing) });
 
     const result = await cli.run(['emulator', 'list', '--json']);
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.at(-1)).toMatchObject({ envelope: { ok: true, result: listing } });
+    expect(result.envelope?.ok && result.envelope.result).toEqual({
+      emulators: [
+        {
+          kind: 'service',
+          running: true,
+          url: 'http://127.0.0.1:4300',
+          instances: [
+            {
+              id: 'svc_0123456789abcdef',
+              kind: 'service',
+              url: 'http://localhost:3000',
+              status: 'running',
+              labels: {
+                'composer.directory': '/work/shop',
+                'composer.app': 'shop',
+                'composer.environment': 'dev',
+                'composer.address': 'gateway',
+              },
+            },
+          ],
+        },
+        { kind: 'database', running: false, instances: [] },
+        { kind: 'bucket', running: true, url: 'http://127.0.0.1:4301' },
+      ],
+    });
+  });
+
+  test('an emulator that runs but could not be listed is a warning with its own code and the emulator in meta', async () => {
+    const cli = cliWith({ listEmulators: async () => ok(listing) });
+
+    const result = await cli.run(['emulator', 'list', '--json']);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      diagnostics: [
+        {
+          code: 'DEV.EMULATOR_UNREACHABLE',
+          severity: 'warn',
+          summary: 'The bucket emulator could not list its instances: connection refused',
+          meta: { emulator: 'bucket' },
+        },
+      ],
+    });
   });
 
   test('shows each emulator and, under it, its instances with the node, directory and environment that started them', async () => {
@@ -117,7 +158,7 @@ describe('emulator list', () => {
     );
   });
 
-  test('writes one tab-separated line per instance to stdout: emulator kind, id, URL, state, node address, directory and environment, a tab inside a field escaped', async () => {
+  test('writes one tab-separated line per instance to stdout: emulator kind, id, URL, status, node address, directory and environment, with a backslash, tab, newline or carriage return inside a field escaped', async () => {
     const cli = cliWith({
       listEmulators: async () =>
         ok({
@@ -134,7 +175,7 @@ describe('emulator list', () => {
                   url: 'postgres://postgres:postgres@localhost:51300/template1?sslmode=disable',
                   state: 'stopped',
                   labels: {
-                    'composer.directory': '/work/shop\tlab',
+                    'composer.directory': '/work/shop\tlab\\n\nb\r',
                     'composer.app': 'shop',
                     'composer.environment': 'feature/x',
                     'composer.address': 'catalog',
@@ -167,7 +208,7 @@ describe('emulator list', () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toBe(
       'service\tsvc_0123456789abcdef\thttp://localhost:3000\trunning\tgateway\t/work/shop\tdev\n' +
-        'database\tdb_0123456789abcdef\tpostgres://postgres:postgres@localhost:51300/template1?sslmode=disable\tstopped\tcatalog\t/work/shop\\tlab\tfeature/x\n' +
+        'database\tdb_0123456789abcdef\tpostgres://postgres:postgres@localhost:51300/template1?sslmode=disable\tstopped\tcatalog\t/work/shop\\tlab\\\\n\\nb\\r\tfeature/x\n' +
         'bucket\tbkt-0123456789abcdef\thttp://127.0.0.1:4301/bkt-0123456789abcdef\trunning\t\t\t\n',
     );
   });
@@ -199,8 +240,9 @@ describe('emulator list', () => {
     const result = await cli.run(['emulator', 'list', '--json']);
 
     expect(result.exitCode).not.toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: { ok: false, error: { code: 'DEV.EMULATORS_DIR_INVALID' } },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: 'DEV.EMULATORS_DIR_INVALID' },
     });
   });
 });

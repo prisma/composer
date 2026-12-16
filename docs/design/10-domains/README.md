@@ -3,9 +3,8 @@
 Lower-level, per-domain deep dives live here. They are written in the
 architecture/design phase that comes *after* the high-level model is settled.
 
-- [`core-model.md`](core-model.md) — the complete class/data-structure design of
-  `@prisma/composer` and the target-pack contract, with `@prisma/composer-prisma-cloud` as
-  the worked instance.
+- [`core-model.md`](core-model.md) — how core and an extension work together: how an app is
+  described, checked, deployed and started.
 - [`deploy-cli.md`](deploy-cli.md) — Prisma Composer's deploy entrypoint
   (`prisma deploy`, and the `destroy` operation): the pipeline,
   environments and container (Project/Branch) resolution, the pack CLI seam and
@@ -19,8 +18,8 @@ architecture/design phase that comes *after* the high-level model is settled.
   storage by the target (over key/value string pairs), and read back at boot.
   Rests on ADR-0018 and ADR-0019.
 - [`local-dev.md`](local-dev.md) — the local dev loop (`prisma dev`):
-  the pipeline deltas vs deploy, the process table and supervisor, per-resource
-  stand-ins, value sourcing, and the dev error surface. Rests on ADR-0041 and
+  how it stays close to a deploy, what stands in for each Prisma Cloud
+  resource, and what outlives a session. Rests on ADR-0041 and
   ADR-0050.
 - [`email-module.md`](email-module.md) — why the `email` module is a
   separate service with consumer-side templates and separate `send`/`outbox`

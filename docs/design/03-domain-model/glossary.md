@@ -368,6 +368,10 @@ provisioned (Alchemy/Effect), what runs (Prisma Cloud). See `layering.md`.
 The deploy report calls a thing on the hosting plane a **Deployment entity**
 (`DeployedEntity`).
 
+### Run report
+
+The file `prisma deploy --report <path>` (or `PRISMA_COMPOSER_REPORT_FILE`) writes: one deploy's outcome as JSON, for a tool that reads a deploy rather than watching it, such as a pull-request comment. Its shape is versioned (`version: 3`) and published as `@prisma/composer-cli/cli/run-report.schema.json`. Not the *deploy report*, which is what a deploy prints and the result its report hook receives (`DeploymentResult`). In code: `RunReport`. Code: `DEPLOY.REPORT_UNWRITABLE`.
+
 ### Lowering
 
 The compilation from one plane to the next: authoring topology → provisioning
@@ -388,10 +392,10 @@ tree-shaking).
 
 Refined into **four import planes** — **authoring** (write the model),
 **control** (load/interrogate/mutate it at build time), **deploy** (convert it to
-Alchemy), **execution** (run it) — mapped to concrete package entries in
-[`core-model.md`](../10-domains/core-model.md#package-and-entry-map).
-`@prisma/composer/control` is reserved as the control surface's home once it
-outgrows the core root.
+Alchemy), **execution** (run it). Authoring and execution share the same package entries, listed in
+[`core-model.md`](../10-domains/core-model.md#deploy-code-never-reaches-the-running-app).
+`@prisma/composer/control` is the entry for running Composer's operations, such as deploy and dev, from code
+([ADR-0043](../90-decisions/ADR-0043-the-control-subpath-is-the-programmatic-deploy-surface.md)).
 
 ### Entrypoint
 
@@ -444,6 +448,14 @@ pack**; `@prisma/composer` is a target-agnostic router beneath it. Service-to-se
 connection kinds (service RPC, raw HTTP) are target-agnostic and ship with
 `@prisma/composer`. See [`core-and-targets.md`](core-and-targets.md) for that split and
 [`authoring-surface.md`](authoring-surface.md) for the full narrative.
+
+### Extension
+
+A package that adds support for something core does not know about: a deployment platform, or a way of building a service. An app lists its extensions in `prisma.config.ts`, and core finds the code that handles a node by the extension and type the node names ([ADR-0017](../90-decisions/ADR-0017-control-plane-loads-through-the-app-config.md)). An extension for a deployment platform is a [target pack](#target-pack).
+
+### Build adapter
+
+The part of a service's description that says how the service is built, such as `node(...)` or `nextjs(...)`. The extension it comes from assembles the built files for a deploy. A build adapter can also declare a dev server, which `prisma dev` runs instead ([ADR-0056](../90-decisions/ADR-0056-prisma-dev-runs-a-service-with-its-build-adapters-dev-server.md)).
 
 ### Target pack
 

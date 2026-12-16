@@ -19,8 +19,11 @@
     "check:publish-deps": "node scripts/check-publish-deps.mjs",
     "check:npm-effect-resolution": "node scripts/check-npm-effect-resolution.mjs",
     "check:cli-engine-pin": "node scripts/check-cli-engine-pin.mjs",
+    "check:cli-engine-released": "node scripts/check-cli-engine-released.mjs",
     "check:skill-packaging": "node scripts/check-skill-packaging.mjs",
     "check:orm-pins": "node scripts/check-orm-pins.mjs",
+    "check:orm-engine": "node scripts/check-orm-engine.mjs",
+    "check:orm-engine:release-pr": "node scripts/check-orm-engine.mjs --release-pr",
     "contracts:emit": "node scripts/emit-contracts.mjs",
     "check:contracts-emitted": "node scripts/emit-contracts.mjs --check",
     "check:family-static-graph": "node scripts/check-family-static-graph.mjs",
@@ -40,14 +43,15 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.4",
     "@clack/prompts": "^1.7.0",
-    "@prisma/composer": "workspace:0.43.0",
-    "@prisma/composer-cli": "workspace:0.43.0",
-    "@prisma/composer-prisma-cloud": "workspace:0.43.0",
+    "@prisma/composer": "workspace:0.44.0",
+    "@prisma/composer-cli": "workspace:0.44.0",
+    "@prisma/composer-prisma-cloud": "workspace:0.44.0",
     "dependency-cruiser": "^17.4.3",
     "husky": "^9.1.7",
     "lint-staged": "^17.0.7",
     "pathe": "^2.0.3",
     "pkg-pr-new": "0.0.78",
+    "semver": "^7.8.5",
     "skills": "^1.5.17",
     "turbo": "^2.10.5",
     "typescript": "^6.0.3"
@@ -57,12 +61,12 @@
       "@prisma/composer": "workspace:*",
       "@prisma/composer-cli": "workspace:*",
       "@prisma/composer-prisma-cloud": "workspace:*",
-      "@prisma/cli-engine": "0.10.4"
+      "@prisma/cli-engine": "0.11.0"
     },
     "onlyBuiltDependencies": [
       "prisma",
       "@prisma/engines"
     ]
   },
-  "version": "0.43.0"
+  "version": "0.44.0"
 }

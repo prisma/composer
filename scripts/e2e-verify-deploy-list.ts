@@ -103,4 +103,4 @@ if (problems.length > 0) {
   console.error(`deploy list disagrees with the platform:\n  ${problems.join('\n  ')}`);
   process.exit(1);
 }
-console.log('deploy list shows every topology node with its platform ID and URL.');
+console.log('deploy list shows every topology node with the platform resources it deployed to.');

@@ -71,7 +71,7 @@ describe('dev url', () => {
     expect(result.stdout).toBe('postgres://app:p\\\\w\\td@localhost:5432/app\n');
   });
 
-  test('returns address, kind, url and state as the JSON result', async () => {
+  test('returns address, kind, url and status as the JSON result', async () => {
     const { cli } = cliWith({
       devUrl: {
         ok: true,
@@ -81,12 +81,11 @@ describe('dev url', () => {
 
     const result = await cli.run(['dev', 'url', 'catalog', '--json']);
 
-    expect(result.json.at(-1)).toMatchObject({
-      kind: 'result',
-      envelope: {
-        ok: true,
-        result: { address: 'catalog', kind: 'database', url: 'postgres://x', state: 'running' },
-      },
+    expect(result.envelope?.ok && result.envelope.result).toEqual({
+      address: 'catalog',
+      kind: 'database',
+      url: 'postgres://x',
+      status: 'running',
     });
   });
 
@@ -102,12 +101,10 @@ describe('dev url', () => {
     const result = await cli.run(['dev', 'url', 'quotes', '--json']);
 
     expect(result.exitCode).not.toBe(0);
-    expect(result.json.at(-1)).toMatchObject({
-      envelope: {
-        ok: false,
-        error: { code: 'DEV.ADDRESS_UNKNOWN' },
-        nextActions: [{ kind: 'user-choice', label: 'Pass one of those addresses.' }],
-      },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: 'DEV.ADDRESS_UNKNOWN' },
+      nextActions: [{ kind: 'user-choice', label: 'Pass one of those addresses.' }],
     });
   });
 });
@@ -127,17 +124,27 @@ describe('dev stop', () => {
     ]);
   });
 
-  test('returns what it stopped as the JSON result', async () => {
-    const stopped = {
-      app: 'shop',
-      environment: 'dev',
-      stopped: [{ address: 'gateway', kind: 'service' }],
-    };
-    const { cli } = cliWith({ devStop: { ok: true, value: stopped } as never });
+  test('returns what it stopped as the JSON result, with the app as its name', async () => {
+    const { cli } = cliWith({
+      devStop: ok({
+        app: 'shop',
+        environment: 'dev',
+        stopped: [{ address: 'gateway', kind: 'service' }],
+      }),
+    });
 
     const result = await cli.run(['dev', 'stop', '--json']);
 
-    expect(result.json.at(-1)).toMatchObject({ envelope: { ok: true, result: stopped } });
+    expect(result.envelope).toEqual(
+      expect.objectContaining({
+        ok: true,
+        result: {
+          app: { name: 'shop' },
+          environment: 'dev',
+          stopped: [{ address: 'gateway', kind: 'service' }],
+        },
+      }),
+    );
   });
 
   test('piped, prints one line per stopped node: its address and kind', async () => {

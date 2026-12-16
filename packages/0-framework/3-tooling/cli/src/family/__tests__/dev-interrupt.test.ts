@@ -3,7 +3,7 @@
  * session is stopped before it does.
  *
  * The exit code is the engine's to state, not the handler's. `dev` stops the
- * session and returns `ok(undefined)` — an ordinary success — and the engine
+ * session and returns its empty result — an ordinary success — and the engine
  * settles the run at 128 + the signal it recorded. That arrangement is only
  * safe if the engine actually honours it, so this test pins the number: a
  * handler that went back to stating its own exit code, and an engine that
@@ -52,5 +52,35 @@ describe('dev, interrupted', () => {
       outcome: 'ok',
     });
     expect(double.calls.dev).toHaveLength(1);
+  });
+
+  test('under --json, Ctrl-C settles ok with an empty result and exit 130', async () => {
+    const double = createOperationsDouble({});
+    const family = createComposerFamily({ operations: double.operations });
+    const cli = createTestCli({
+      commandFamilies: [family],
+      ...mountAsHost(family),
+      config: { deploy: validComposerSection() },
+    });
+
+    const interrupt = new AbortController();
+    const result = await cli.run(['dev', '--entry', 'src/service.ts', '--json'], {
+      ...AS_TTY,
+      abort: interrupt.signal,
+      onEvent: (event: EngineEvent) => {
+        if (event.kind === 'status' && event.subject === 'dev' && event.status === 'ready') {
+          interrupt.abort();
+        }
+      },
+    });
+
+    expect(result.exitCode).toBe(130);
+    expect(result.envelope).toMatchObject({ ok: true, exitCode: 130, result: {} });
+    expect(
+      result.stdout
+        .split('\n')
+        .filter((line) => line.length > 0)
+        .at(-1),
+    ).toContain('"kind":"result"');
   });
 });

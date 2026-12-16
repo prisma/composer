@@ -87,5 +87,5 @@ fallback.
   hosted store the Prisma Cloud target supplies.
 - [`ADR-0003`](ADR-0003-deploy-derives-everything-from-the-root-node.md) — the
   same philosophy applied to the deploy entrypoint: derive, don't configure.
-- [`../10-domains/core-model.md`](../10-domains/core-model.md) — the `Target`
-  SPI this field lives on.
+- [`../10-domains/core-model.md`](../10-domains/core-model.md) — how core
+  calls an extension during a deploy.

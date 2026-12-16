@@ -1,8 +1,9 @@
 /** The `public-url` node kind's descriptor: a named hostname becomes one Prisma RoutingUrl on the target service; the prisma.build strategy declares nothing. */
 
 import type { NodeDescriptor } from '@internal/core/config';
-import type { DeployedEntity, LowerContext, Lowering } from '@internal/core/deploy';
-import { routingUrlDetails } from '@internal/lowering/routing-url-details';
+import type { LowerContext, Lowering } from '@internal/core/deploy';
+import { ENTITY_KINDS } from '@internal/lowering';
+import { routingUrlEntity } from '@internal/lowering/routing-url-details';
 import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
@@ -37,21 +38,6 @@ function targetService({ id, address, graph, lowered }: LowerContext) {
   };
 }
 
-/** A public URL's hostname as the report shows it: reachable at `url` only once active, otherwise with what is still to do. */
-export function routingUrlEntity(
-  url: Pick<
-    Prisma.RoutingUrl['Attributes'],
-    'routingUrlId' | 'hostname' | 'status' | 'firstUnmetCondition' | 'setupUrl' | 'records'
-  >,
-): DeployedEntity {
-  return {
-    kind: 'public-url',
-    id: url.routingUrlId,
-    ...(url.status === 'active' ? { url: `https://${url.hostname}` } : {}),
-    details: routingUrlDetails(url),
-  };
-}
-
 export function publicUrlDescriptor(): NodeDescriptor {
   const lowering: Lowering = (ctx) =>
     Effect.gen(function* () {
@@ -64,7 +50,9 @@ export function publicUrlDescriptor(): NodeDescriptor {
       if (strategy.strategy === 'prisma-build') {
         return {
           outputs: {},
-          entities: [{ kind: 'public-url', id: service.serviceId, url: service.url, details: {} }],
+          entities: [
+            { kind: ENTITY_KINDS.publicUrl, id: service.serviceId, url: service.url, details: {} },
+          ],
         };
       }
       const { hostname } = strategy;
@@ -87,7 +75,7 @@ export function publicUrlDescriptor(): NodeDescriptor {
         ),
         ([routingUrlId, hostname, status, firstUnmetCondition, setupUrl, records]) =>
           routingUrlEntity({
-            routingUrlId,
+            id: routingUrlId,
             hostname,
             status,
             firstUnmetCondition,

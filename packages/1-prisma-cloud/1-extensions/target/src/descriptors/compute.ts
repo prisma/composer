@@ -2,7 +2,12 @@
 
 import type { ServiceLowering } from '@internal/core/deploy';
 import { describeDocument, type PlatformMarkerUse } from '@internal/input-document';
-import { ARTIFACT_CONTENT_TYPE, appAfter, packageComputeArtifact } from '@internal/lowering';
+import {
+  ARTIFACT_CONTENT_TYPE,
+  appAfter,
+  ENTITY_KINDS,
+  packageComputeArtifact,
+} from '@internal/lowering';
 import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
@@ -391,7 +396,7 @@ export function computeDescriptor(
           },
           entities: [
             {
-              kind: 'compute-service',
+              kind: ENTITY_KINDS.computeService,
               id: provisioned.serviceId,
               url,
               ...inputDetails(serialized),
@@ -420,7 +425,7 @@ export function computeDescriptor(
           outputs: { url, projectId: provisioned.projectId, serviceId: provisioned.serviceId },
           entities: [
             {
-              kind: 'compute-service',
+              kind: ENTITY_KINDS.computeService,
               id: provisioned.serviceId,
               url,
               ...inputDetails(serialized),

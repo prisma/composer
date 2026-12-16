@@ -170,9 +170,8 @@ slot is a Load-time error pointing at deploying the composing module instead.
 
 ## Related
 
-- [`../10-domains/core-model.md`](../10-domains/core-model.md) — the type-level
-  design this decision shapes (ResourceNode/`provides`, DependencyEnd, the one
-  dependency-wiring mechanism, ModuleBuilder, lowering).
+- [`../10-domains/core-model.md`](../10-domains/core-model.md) — how core
+  loads and checks the graph this decision shapes.
 - [`ADR-0003`](ADR-0003-deploy-derives-everything-from-the-root-node.md) — the
   composing-module error surface this extends to dependency slots.
 - [`ADR-0006`](ADR-0006-every-node-is-named.md) — node naming; a provisioned

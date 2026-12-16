@@ -2,6 +2,7 @@
 
 import type { NodeDescriptor } from '@internal/core/config';
 import type { Lowering } from '@internal/core/deploy';
+import { ENTITY_KINDS } from '@internal/lowering';
 import * as Effect from 'effect/Effect';
 import { postgresDatabase } from './declared-resources.ts';
 import { databaseMigration } from './migrate-command.ts';
@@ -33,7 +34,7 @@ export function rawPostgresDescriptor(o: () => ResolvedCloudOptions): NodeDescri
       return {
         // A consumer's deployment waits on every output of its producers, so it waits for the migration.
         outputs: { url, ...(migration !== undefined ? { migration } : {}) },
-        entities: [{ kind: 'postgres-database', id: databaseId }],
+        entities: [{ kind: ENTITY_KINDS.postgresDatabase, id: databaseId }],
       };
     });
   return Object.assign(lowering, { kind: 'resource' as const });
