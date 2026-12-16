@@ -394,3 +394,32 @@ export const migrateLegacyResourceState = (value: unknown): unknown => {
   if (!isRecord(value) || value['kind'] === 'action') return value;
   return migrateResourceRow(value);
 };
+
+/** Whether a migrated row belongs to a deployment. */
+export const isDeploymentRow = (row: unknown): boolean =>
+  isRecord(row) && row['resourceType'] === CURRENT_TYPE.Deployment;
+
+const downstreamOf = (row: Record<string, unknown>): readonly string[] => {
+  const downstream = row['downstream'];
+  return Array.isArray(downstream)
+    ? downstream.filter((fqn): fqn is string => typeof fqn === 'string')
+    : [];
+};
+
+/** The resources that a stored variable's deletion waits for, over every generation in its row. Empty for a row of any other type. */
+export const variableDependents = (row: unknown): readonly string[] =>
+  isRecord(row) && row['resourceType'] === CURRENT_TYPE.EnvironmentVariable
+    ? [...downstreamOf(row), ...variableDependents(row['old'])]
+    : [];
+
+/** The row with `dependents` left out of every generation, so its deletion does not wait for them. */
+export const withoutDependents = (row: unknown, dependents: ReadonlySet<string>): unknown =>
+  !isRecord(row) || dependents.size === 0
+    ? row
+    : {
+        ...row,
+        ...('downstream' in row
+          ? { downstream: downstreamOf(row).filter((fqn) => !dependents.has(fqn)) }
+          : {}),
+        ...('old' in row ? { old: withoutDependents(row['old'], dependents) } : {}),
+      };

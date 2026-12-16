@@ -8,6 +8,7 @@ import {
   State,
   type StateService,
 } from 'alchemy/State';
+import * as Cache from 'effect/Cache';
 import * as Effect from 'effect/Effect';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import * as Layer from 'effect/Layer';
@@ -28,7 +29,12 @@ import {
   redactLeaseHeader,
   releaseDeployLease,
 } from './lease.ts';
-import { migrateLegacyResourceState } from './legacy-resources.ts';
+import {
+  isDeploymentRow,
+  migrateLegacyResourceState,
+  variableDependents,
+  withoutDependents,
+} from './legacy-resources.ts';
 
 /**
  * The hosted Alchemy state store: alchemy's stock HTTP state client pointed
@@ -73,28 +79,65 @@ export const prismaStateLayer = (
  * The stock service with legacy Composer resource rows rewritten to the
  * current shapes as they are read (see legacy-resources.ts) —
  * reads only; rows written by this version already have them.
+ *
+ * A stored variable's row also loses its dependency on deployments: a deployment
+ * has its own copy of the variable, so deleting the variable need not wait for an
+ * old deployment to stop.
  */
-const migrateRowsOnRead = (service: StateService): StateService => ({
-  ...service,
-  get: (request) =>
-    Effect.map(service.get(request), (value) =>
-      value === undefined
-        ? undefined
-        : blindCast<
-            PersistedState,
-            'migrateLegacyResourceState only rewrites legacy Composer resource rows to the current field names; every other value passes through unchanged, so the PersistedState shape is preserved'
-          >(migrateLegacyResourceState(value)),
-    ),
-  getReplacedResources: (request) =>
-    Effect.map(service.getReplacedResources(request), (rows) =>
-      rows.map((row) =>
-        blindCast<
-          ReplacedResourceState,
-          'migrateLegacyResourceState only rewrites legacy Composer resource rows to the current field names; the replaced status and envelope shape are preserved'
-        >(migrateLegacyResourceState(row)),
-      ),
-    ),
-});
+const migrateRowsOnRead = (service: StateService) =>
+  Effect.gen(function* () {
+    const deployments = yield* Cache.make({
+      capacity: Number.POSITIVE_INFINITY,
+      lookup: (key: string) =>
+        Effect.map(service.get(JSON.parse(key)), (row) =>
+          isDeploymentRow(migrateLegacyResourceState(row)),
+        ),
+    });
+
+    const migrateRow = (
+      scope: { readonly stack: string; readonly stage: string },
+      value: unknown,
+    ) =>
+      Effect.gen(function* () {
+        const row = migrateLegacyResourceState(value);
+        const dependents = yield* Effect.filter(
+          variableDependents(row),
+          (fqn) =>
+            Cache.get(deployments, JSON.stringify({ stack: scope.stack, stage: scope.stage, fqn })),
+          { concurrency: 'unbounded' },
+        );
+        return withoutDependents(row, new Set(dependents));
+      });
+
+    const migrated: StateService = {
+      ...service,
+      get: (request) =>
+        Effect.flatMap(service.get(request), (value) =>
+          value === undefined
+            ? Effect.undefined
+            : Effect.map(migrateRow(request, value), (row) =>
+                blindCast<
+                  PersistedState,
+                  'the migration only rewrites legacy Composer resource rows to the current field names and shortens a downstream list; every other value passes through unchanged, so the PersistedState shape is preserved'
+                >(row),
+              ),
+        ),
+      getReplacedResources: (request) =>
+        Effect.flatMap(service.getReplacedResources(request), (rows) =>
+          Effect.all(
+            rows.map((value) =>
+              Effect.map(migrateRow(request, value), (row) =>
+                blindCast<
+                  ReplacedResourceState,
+                  'the migration only rewrites legacy Composer resource rows to the current field names and shortens a downstream list; the replaced status and envelope shape are preserved'
+                >(row),
+              ),
+            ),
+          ),
+        ),
+    };
+    return migrated;
+  });
 
 /** `prismaStateLayer` with the API origin injectable — split out so tests can point it at a fake state API. */
 export const stateLayerAgainst = (
@@ -159,7 +202,7 @@ export const stateLayerAgainst = (
         id: 'prisma-postgres',
       }).pipe(Effect.provide(managementApiHttpClientLayer(mgmt, apiOrigin)));
 
-      const migrated = migrateRowsOnRead(service);
+      const migrated = yield* migrateRowsOnRead(service);
 
       // Report what this run touches to the build it belongs to, when there
       // is one. There is none when nothing created a build — a destroy, or a
