@@ -72,7 +72,7 @@ export class RoutingUrlInvalidProps extends Data.TaggedError("RoutingUrlInvalidP
 }> {}
 
 /**
- * A serving RoutingUrl's hostname change was refused before anything changed,
+ * A serving RoutingUrl's hostname change was refused before the RoutingUrl changed,
  * because the new hostname could not be shown to serve yet. Publish `records`,
  * then redeploy. When `ownership` is `noDomainOwnership`, no domain ownership
  * covers the new hostname: declare a `Prisma.DomainOwnership` for it and

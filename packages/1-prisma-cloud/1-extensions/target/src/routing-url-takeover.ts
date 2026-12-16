@@ -49,8 +49,14 @@ const rowOfType = (row: unknown, resourceType: string) =>
 const normalized = (hostname: string) => hostname.trim().replace(/\.$/, '').toLowerCase();
 
 interface DeployedCustomDomain extends CustomDomainRow {
-  readonly service: string;
+  /** The address of the service it was deployed on, when a service in the deploy state has its ID. */
+  readonly serviceAddress: string | undefined;
 }
+
+const deployedService = (row: DeployedCustomDomain) =>
+  row.serviceAddress === undefined
+    ? `'${row.serviceId}' (no service in the deploy state has this ID)`
+    : `'${row.serviceAddress}'`;
 
 const refusal = (
   declared: DeclaredPublicUrl,
@@ -70,9 +76,9 @@ const refusal = (
             : [`its hostname from '${only.hostname}' to '${declared.hostname}'`]),
           ...(only.serviceId === serviceId
             ? []
-            : [`its service from ${only.service} to ${declaredService}`]),
+            : [`its service from ${deployedService(only)} to ${declaredService}`]),
         ].join(' and ')
-      : `its hostname or service: it was deployed with ${rows.map((row) => `'${row.hostname}' on ${row.service}`).join(', ')}, and it now declares '${declared.hostname}' on ${declaredService}`;
+      : `its hostname or service: it was deployed with ${rows.map((row) => `'${row.hostname}' on ${deployedService(row)}`).join(', ')}, and it now declares '${declared.hostname}' on ${declaredService}`;
   return new RoutingUrlTakeoverRefused({
     address: declared.address,
     message: `${declared.address}: this is the first deploy of this public URL since Composer changed how it sets up hostnames, and it also changes ${changes}. Making both changes in one deploy would take the serving hostname out of service. Deploy once with the hostname and target it had before, then change them in a later deploy.`,
@@ -111,17 +117,19 @@ export const routingUrlTakeoverCheck = Layer.effect(
           (row) => normalized(row.hostname) === declared.hostname && row.serviceId === serviceId,
         );
         if (unchanged) return;
-        const serviceAddress = (id: string) =>
-          Effect.gen(function* () {
-            for (const fqn of fqns) {
-              const deployed = rowOfType(yield* rowAt(fqn), 'Prisma.App');
-              if (stringField(deployed?.attr, 'appId') === id) return `'${fqn}'`;
-            }
-            return `'${id}' (a service no longer in the app)`;
-          });
-        const named: DeployedCustomDomain[] = [];
-        for (const row of rows)
-          named.push({ ...row, service: yield* serviceAddress(row.serviceId) });
+        const apps = yield* Effect.forEach(
+          fqns,
+          (fqn) =>
+            Effect.map(rowAt(fqn), (row) => ({
+              address: fqn,
+              id: stringField(rowOfType(row, 'Prisma.App')?.attr, 'appId'),
+            })),
+          { concurrency: 16 },
+        );
+        const addressOf = new Map(
+          apps.flatMap(({ address, id }) => (id === undefined ? [] : [[id, address] as const])),
+        );
+        const named = rows.map((row) => ({ ...row, serviceAddress: addressOf.get(row.serviceId) }));
         return yield* refusal(declared, serviceId, named);
       });
 

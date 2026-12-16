@@ -107,7 +107,7 @@ describe('the RoutingUrl takeover check', () => {
     );
 
     expect(failureOf(exit)).toContain(
-      "its service from 'app_1' (a service no longer in the app) to 'shop.web', which is not deployed yet",
+      "its service from 'app_1' (no service in the deploy state has this ID) to 'shop.web', which is not deployed yet",
     );
   });
 
