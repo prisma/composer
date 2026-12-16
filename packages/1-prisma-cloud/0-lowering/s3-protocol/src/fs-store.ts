@@ -183,26 +183,28 @@ function isSidecar(value: unknown): value is Sidecar {
   );
 }
 
-async function readSidecar(sidecar: string): Promise<Sidecar | 'missing' | 'corrupt'> {
-  let raw: string;
+async function readSidecarText(sidecar: string): Promise<string | null> {
   try {
-    raw = await fs.readFile(sidecar, 'utf8');
+    return await fs.readFile(sidecar, 'utf8');
   } catch (err) {
-    if (isEnoent(err)) return 'missing';
+    if (isEnoent(err)) return null;
     throw err;
   }
+}
+
+function parseSidecar(raw: string): Sidecar | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (isSidecar(parsed)) return parsed;
   } catch {
-    // An unparseable sidecar is repaired like a missing one.
+    // An unparseable sidecar is repaired.
   }
-  return 'corrupt';
+  return null;
 }
 
 /**
  * The object's bytes and metadata, `null` when missing. A missing sidecar is
- * created, never over one a writer wrote meanwhile; a corrupt one is replaced.
+ * created exclusively; a corrupt or stale one is replaced only if no writer changed it meanwhile.
  */
 async function readObject(
   bucketDir: string,
@@ -226,28 +228,26 @@ async function readObject(
   }
   const lastModified = new Date(mtimeMs);
   const sidecar = sidecarPath(bucketDir, key);
-  const stored = await readSidecar(sidecar);
-  if (stored === 'missing' || stored === 'corrupt') {
-    const meta: Sidecar = {
-      contentType: DEFAULT_CONTENT_TYPE,
-      etag: etagOf(bytes),
-      size: bytes.byteLength,
-      mtimeMs,
-    };
-    const write = stored === 'missing' ? createAtomically : replaceAtomically;
-    await write(sidecar, path.join(bucketDir, TMP_DIR_NAME), Buffer.from(JSON.stringify(meta)));
-    return { bytes, meta, lastModified };
+  const tmpRoot = path.join(bucketDir, TMP_DIR_NAME);
+  const raw = await readSidecarText(sidecar);
+  const stored = raw === null ? null : parseSidecar(raw);
+  if (stored !== null && stored.size === bytes.byteLength && stored.mtimeMs === mtimeMs) {
+    return { bytes, meta: stored, lastModified };
   }
-  if (stored.size !== bytes.byteLength || stored.mtimeMs !== mtimeMs) {
-    const meta: Sidecar = { ...stored, etag: etagOf(bytes), size: bytes.byteLength, mtimeMs };
-    await replaceAtomically(
-      sidecar,
-      path.join(bucketDir, TMP_DIR_NAME),
-      Buffer.from(JSON.stringify(meta)),
-    );
-    return { bytes, meta, lastModified };
+
+  const meta: Sidecar = {
+    contentType: stored?.contentType ?? DEFAULT_CONTENT_TYPE,
+    etag: etagOf(bytes),
+    size: bytes.byteLength,
+    mtimeMs,
+  };
+  const repaired = Buffer.from(JSON.stringify(meta));
+  if (raw === null) {
+    await createAtomically(sidecar, tmpRoot, repaired);
+  } else if ((await readSidecarText(sidecar)) === raw) {
+    await replaceAtomically(sidecar, tmpRoot, repaired);
   }
-  return { bytes, meta: stored, lastModified };
+  return { bytes, meta, lastModified };
 }
 
 /** Remove now-empty directories from `startDir` up to (never including) `root`. */

@@ -414,6 +414,40 @@ test('a recomputed ETag is saved to the sidecar, so the next read does not write
   }
 });
 
+test('a repair never replaces the sidecar of a put that landed while the read was in progress', async () => {
+  await store.put(BUCKET, 'k', TEXT.encode('one'), { contentType: 'text/plain' });
+  const file = path.join(bucketDir, 'k');
+  const sidecar = path.join(bucketDir, '.meta', 'k.json');
+  fs.writeFileSync(file, TEXT.encode('two'));
+  const old = new Date('2000-01-01T00:00:00Z');
+  fs.utimesSync(file, old, old);
+
+  const readFile = fsp.readFile;
+  let putLanded = false;
+  const spy = spyOn(fsp, 'readFile').mockImplementation((async (
+    target: string,
+    ...rest: never[]
+  ) => {
+    const result = await (readFile as (f: string, ...r: never[]) => Promise<unknown>)(
+      target,
+      ...rest,
+    );
+    if (target === sidecar && !putLanded) {
+      putLanded = true;
+      await store.put(BUCKET, 'k', TEXT.encode('three'), { contentType: 'image/png' });
+    }
+    return result;
+  }) as typeof fsp.readFile);
+  try {
+    expect((await store.head(BUCKET, 'k'))?.etag).toBe(sha256Etag(TEXT.encode('two')));
+  } finally {
+    spy.mockRestore();
+  }
+  const after = await store.head(BUCKET, 'k');
+  expect(after?.contentType).toBe('image/png');
+  expect(after?.etag).toBe(sha256Etag(TEXT.encode('three')));
+});
+
 test('an object edited on disk after its sidecar was written reports the ETag of its new bytes', async () => {
   await store.put(BUCKET, 'k', TEXT.encode('one'), { contentType: 'text/plain' });
   const edited = TEXT.encode('two');
