@@ -7,7 +7,7 @@
  * the host.
  */
 import type { PreflightFindings } from '@internal/core/config';
-import type { CliStructuredError } from '@internal/foundation/errors';
+import { CliStructuredError } from '@internal/foundation/errors';
 import { notOk, ok, type Result } from '@internal/foundation/result';
 import type { ComposerConfigSource } from '../composer-config.ts';
 import type { DeploymentSummary } from '../deployment-summary.ts';
@@ -24,10 +24,24 @@ export type DeployEvent =
   /** Right after the preflight step, when it found platform variables with no value that no service needs. */
   | { readonly kind: 'preflight-findings'; readonly findings: PreflightFindings };
 
-/** A failed deploy. `accompanying` holds other failures of the same call: `DEPLOY.REPORT_UNWRITABLE` when its run report could not be written either. */
-export type DeployFailure = CliStructuredError & {
-  readonly accompanying?: readonly CliStructuredError[];
-};
+/** A failed deploy. `reportFailure` is `DEPLOY.REPORT_UNWRITABLE` when its run report could not be written either; like any field beyond the envelope's, `toEnvelope()` leaves it out. */
+export class DeployFailure extends CliStructuredError {
+  declare readonly reportFailure?: CliStructuredError;
+
+  /** The deploy's own failure, with the run report's when that could not be written either. */
+  constructor(error: CliStructuredError, reportFailure?: CliStructuredError) {
+    super(error.code, error.message, {
+      severity: error.severity,
+      ...(error.why === undefined ? {} : { why: error.why }),
+      ...(error.fix === undefined ? {} : { fix: error.fix }),
+      ...(error.where === undefined ? {} : { where: error.where }),
+      ...(error.meta === undefined ? {} : { meta: error.meta }),
+      ...(error.docsUrl === undefined ? {} : { docsUrl: error.docsUrl }),
+      ...(error.cause === undefined ? {} : { cause: error.cause }),
+    });
+    if (reportFailure !== undefined) this.reportFailure = reportFailure;
+  }
+}
 
 /** The environment `deploy` targets when none is named. */
 export const DEFAULT_DEPLOY_ENVIRONMENT = 'production';
@@ -51,7 +65,7 @@ export interface DeployInput {
    * against `cwd`. Absent falls back to `PRISMA_COMPOSER_REPORT_FILE`, and
    * absent from both writes no report. A report that cannot be written is
    * `DEPLOY.REPORT_UNWRITABLE`: the success's `reportFailure`, or beside a
-   * failure in its `accompanying`.
+   * failure as its `reportFailure`.
    */
   readonly reportPath?: string | undefined;
   /**
@@ -101,9 +115,7 @@ export async function deployWithDeps(
       redactError(failure, redaction),
       (text) => redaction.redact(text),
     );
-    return notOk(
-      unwritable === undefined ? failure : Object.assign(failure, { accompanying: [unwritable] }),
-    );
+    return notOk(unwritable === undefined ? failure : new DeployFailure(failure, unwritable));
   }
   const result = await executor.executeDeploy(input, deps, cwd);
   if (!result.ok) return result;

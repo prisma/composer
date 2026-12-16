@@ -44,7 +44,7 @@ import { validateEnvironmentName } from '../validate-environment.ts';
 import {
   DEFAULT_DEPLOY_ENVIRONMENT,
   type DeployEvent,
-  type DeployFailure,
+  DeployFailure,
   type DeployInput,
   type DeployStep,
   type DeploySuccess,
@@ -140,10 +140,17 @@ export async function executeDeploy(
       redaction: deps.redaction ?? new SecretRedaction(process.env),
     },
   );
-  if (!outcome.result.ok) return outcome.result;
+  const { result, reportFailure } = outcome;
+  if (!result.ok) {
+    return notOk(
+      reportFailure === undefined
+        ? result.failure
+        : new DeployFailure(result.failure, reportFailure),
+    );
+  }
   return ok({
-    summary: outcome.result.value,
-    ...(outcome.reportFailure === undefined ? {} : { reportFailure: outcome.reportFailure }),
+    summary: result.value,
+    ...(reportFailure === undefined ? {} : { reportFailure }),
   });
 }
 
@@ -360,10 +367,10 @@ async function runStackPipeline(
   }
   steps.fail({ name: 'record' });
   if (outcome.ok) return { result: outcome, reportFailure: unwritable };
-  return { result: notOk(Object.assign(outcome.failure, { accompanying: [unwritable] })) };
+  return { result: outcome, reportFailure: unwritable };
 }
 
-/** How the pipeline ended, and why the run report could not be written when the run itself succeeded. */
+/** How the pipeline ended, and why the run report could not be written, if it could not. */
 interface PipelineEnd<Value> {
   readonly result: Result<Value, CliStructuredError>;
   readonly reportFailure?: CliStructuredError;

@@ -1058,6 +1058,57 @@ describe('deploy()', () => {
       failure: { code: 'DEPS.EXECUTOR_UNLOADABLE' },
     });
   });
+
+  test('an executor that cannot load, with a run report that cannot be written either, carries the report failure beside its own', () => {
+    const dir = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'prisma-composer-cli-ops-executor-report-')),
+    );
+    tmpDirs.push(dir);
+    // A file where the report's directory should be, so the report cannot be written.
+    fs.writeFileSync(path.join(dir, 'blocked'), '');
+    const operationsPath = fileURLToPath(new URL('../deploy.ts', import.meta.url));
+    const breakerPath = path.join(dir, 'break-executor.ts');
+    fs.writeFileSync(
+      breakerPath,
+      'Bun.plugin({\n' +
+        "  name: 'break-executor',\n" +
+        '  setup(build) {\n' +
+        '    build.onLoad({ filter: /execute-deploy-destroy\\.ts$/ }, () => {\n' +
+        "      throw new Error('Schedule.either is not a function');\n" +
+        '    });\n' +
+        '  },\n' +
+        '});\n',
+    );
+    const probePath = path.join(dir, 'probe.ts');
+    const resultPath = path.join(dir, 'result.json');
+    fs.writeFileSync(
+      probePath,
+      `import { deploy } from ${JSON.stringify(operationsPath)};\n` +
+        `const result = await deploy({ entry: 'service.ts', cwd: ${JSON.stringify(dir)}, reportPath: 'blocked/run.json', config: { value: { extensions: [], state: { extension: 'x', create: () => undefined } }, file: 'prisma.config.ts' } });\n` +
+        "if (result.ok) throw new Error('expected a failure');\n" +
+        'await Bun.write(\n' +
+        `  ${JSON.stringify(resultPath)},\n` +
+        '  JSON.stringify({\n' +
+        '    code: result.failure.code,\n' +
+        '    reportFailure: result.failure.reportFailure?.toEnvelope(),\n' +
+        '  }),\n' +
+        ');\n',
+    );
+
+    const probe = spawnSync(process.execPath, ['--preload', breakerPath, probePath], {
+      cwd: dir,
+      encoding: 'utf-8',
+    });
+    expect(probe.stderr).toBe('');
+    expect(probe.status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(resultPath, 'utf-8'))).toMatchObject({
+      code: 'DEPS.EXECUTOR_UNLOADABLE',
+      reportFailure: {
+        code: 'DEPLOY.REPORT_UNWRITABLE',
+        meta: { path: path.join(dir, 'blocked', 'run.json') },
+      },
+    });
+  });
 });
 
 /** Each event as `kind name[:address] outcome`, for asserting order without timings. */
@@ -1663,7 +1714,7 @@ describe('deploy() step events', () => {
     expect(events.map(stepLine).slice(-2)).toEqual(['started record', 'finished record failed']);
   });
 
-  test('a deploy that failed keeps its own failure, with the report it could not write as an accompanying failure', async () => {
+  test('a deploy that failed keeps its own failure, with the report it could not write as its reportFailure', async () => {
     const app = makeAppDir('hello-steps-report-failed');
     const reportPath = path.join(app.dir, 'package.json', 'report.json');
 
@@ -1682,9 +1733,10 @@ describe('deploy() step events', () => {
 
     if (result.ok) throw new Error('expected the deploy to fail');
     expect(result.failure.code).toBe('DEPLOY.ENGINE_FAILED');
-    expect(result.failure.accompanying?.map(({ code, meta }) => ({ code, meta }))).toEqual([
-      { code: 'DEPLOY.REPORT_UNWRITABLE', meta: { path: reportPath } },
-    ]);
+    expect(result.failure.reportFailure).toMatchObject({
+      code: 'DEPLOY.REPORT_UNWRITABLE',
+      meta: { path: reportPath },
+    });
   });
 
   test('a deploy that throws a defect still writes its run report, then throws', async () => {

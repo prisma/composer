@@ -22,7 +22,7 @@ import type { NextAction } from '@prisma/cli-engine/protocol';
 import type { TestCli } from '@prisma/cli-engine/testing';
 import { createTestCli, mintTestJwt } from '@prisma/cli-engine/testing';
 import * as Layer from 'effect/Layer';
-import { deployWithDeps } from '../../operations/deploy.ts';
+import { DeployFailure, deployWithDeps } from '../../operations/deploy.ts';
 import { createOperationsDouble, type OperationsDouble } from '../../testing/operations-double.ts';
 import { reportingConvergeEntry } from '../../testing/reporting-converge-entry.ts';
 import { createComposerFamily } from '../family.ts';
@@ -523,13 +523,40 @@ describe('the run report', () => {
     });
   });
 
-  test('a failed deploy whose report could not be written either carries that as an accompanying diagnostic', async () => {
+  test('a person sees the deploy succeed, then the error that its report could not be written, and exit 4', async () => {
+    const { cli } = composerCli({
+      fixtures: {
+        deploy: ok({
+          summary: { app: 'shop', nodes: [], findings: { unset: [] } },
+          durationMs: 850,
+          reportFailure: unwritable,
+        }),
+      },
+    });
+    const result = await cli.run(
+      ['deploy', '--entry', 'src/service.ts', '--report', '/ci/run.json'],
+      AS_TTY,
+    );
+
+    expect(result.exitCode).toBe(4);
+    const lines = plain(result.stderr).split('\n');
+    const deployed = lines.findIndex((line) => line === '✔ Deployed shop to production in 850ms.');
+    const failed = lines.findIndex(
+      (line) =>
+        line ===
+        '✘ [DEPLOY.REPORT_UNWRITABLE] Could not write the run report to /ci/run.json: EACCES',
+    );
+    expect(deployed).toBeGreaterThan(-1);
+    expect(failed).toBeGreaterThan(deployed);
+  });
+
+  test('a failed deploy whose report could not be written either reports that beside its error in diagnostics', async () => {
     const { cli } = composerCli({
       fixtures: {
         deploy: notOk(
-          Object.assign(
+          new DeployFailure(
             new CliStructuredError('DEPLOY.ENGINE_FAILED', 'Alchemy could not deploy the app.'),
-            { accompanying: [unwritable] },
+            unwritable,
           ),
         ),
       },

@@ -220,8 +220,13 @@ export const createDeployCommand = (operations: ComposerOperations) =>
           ),
       );
       if (!result.ok) {
-        const accompanying = result.failure.accompanying ?? [];
-        return notOk(toEngineError(result.failure, accompanying.map(toDiagnostic)));
+        const { reportFailure } = result.failure;
+        return notOk(
+          toEngineError(
+            result.failure,
+            reportFailure === undefined ? [] : [toDiagnostic(reportFailure)],
+          ),
+        );
       }
 
       const { summary, durationMs, reportFailure } = result.value;
