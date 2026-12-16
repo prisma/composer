@@ -22,12 +22,14 @@ export interface GetResult {
   readonly contentType: string;
   /** TOTAL object size, for `Content-Range` — not the slice length. */
   readonly size: number;
+  readonly lastModified: Date;
 }
 
 export interface HeadResult {
   readonly etag: string;
   readonly size: number;
   readonly contentType: string;
+  readonly lastModified: Date;
 }
 
 export interface ListOptions {
@@ -49,6 +51,13 @@ export interface ObjectStore {
     bytes: Uint8Array,
     opts?: { contentType?: string },
   ): Promise<PutResult>;
+  /** Writes only if no object exists at the key, atomically against concurrent writers; `null` when one already does. */
+  create(
+    bucket: string,
+    key: string,
+    bytes: Uint8Array,
+    opts?: { contentType?: string },
+  ): Promise<PutResult | null>;
   /** `null` when the key is missing. */
   get(bucket: string, key: string, opts?: { range?: GetRange }): Promise<GetResult | null>;
   /** `null` when the key is missing. */

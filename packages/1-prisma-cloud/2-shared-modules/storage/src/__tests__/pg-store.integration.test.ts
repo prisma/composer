@@ -22,6 +22,8 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { describeObjectStoreContract } from '@internal/s3-protocol/contract-tests';
+import { SQL } from 'bun';
 import { createPgStore } from '../pg-store.ts';
 import { type StorageServer, startStorageServer } from '../storage-server.ts';
 import { createTestDatabase, startTestPostgres, type TestDatabase } from './pg-harness.ts';
@@ -63,7 +65,6 @@ suite('pg-store integration (local Postgres)', () => {
   afterAll(async () => {
     server?.stop();
     await db?.drop();
-    pg?.stop();
   });
 
   test('PUT then GET round-trips bytes exactly', async () => {
@@ -131,6 +132,81 @@ suite('pg-store integration (local Postgres)', () => {
     ).rejects.toThrow();
     const second = await client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: 'd' }));
     expect(second.$metadata.httpStatusCode).toBe(204);
+  });
+
+  test('PUT with If-None-Match: * fails with 412 on an existing key and leaves it unchanged', async () => {
+    await client.send(
+      new PutObjectCommand({ Bucket: BUCKET, Key: 'once', Body: TEXT.encode('first') }),
+    );
+    await expect(
+      client.send(
+        new PutObjectCommand({
+          Bucket: BUCKET,
+          Key: 'once',
+          Body: TEXT.encode('second'),
+          IfNoneMatch: '*',
+        }),
+      ),
+    ).rejects.toMatchObject({ $metadata: { httpStatusCode: 412 } });
+    const got = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: 'once' }));
+    expect(new TextDecoder().decode(await collect(got.Body))).toBe('first');
+  });
+
+  test('of conditional creates racing through two servers on two connections, the losers get 412', async () => {
+    const second = startStorageServer({
+      store: await createPgStore(db.url),
+      credentials: CREDENTIALS,
+      bucket: BUCKET,
+      port: 0,
+    });
+    const secondClient = new S3Client({
+      region: 'auto',
+      endpoint: second.url,
+      forcePathStyle: true,
+      credentials: CREDENTIALS,
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      maxAttempts: 1,
+    });
+    try {
+      const results = await Promise.allSettled(
+        Array.from({ length: 10 }, (_, i) =>
+          (i % 2 === 0 ? client : secondClient).send(
+            new PutObjectCommand({
+              Bucket: BUCKET,
+              Key: 'race',
+              Body: TEXT.encode(`writer ${i}`),
+              IfNoneMatch: '*',
+            }),
+          ),
+        ),
+      );
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const losers = results.flatMap((r) => (r.status === 'rejected' ? [r.reason] : []));
+      expect(losers).toHaveLength(9);
+      for (const loser of losers) {
+        expect(loser).toMatchObject({ $metadata: { httpStatusCode: 412 } });
+      }
+    } finally {
+      second.stop();
+    }
+  });
+
+  test('GET sends Last-Modified, which a later overwrite advances, and honors If-Modified-Since', async () => {
+    await client.send(new PutObjectCommand({ Bucket: BUCKET, Key: 'lm', Body: TEXT.encode('a') }));
+    const first = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: 'lm' }));
+    expect(first.LastModified).toBeInstanceOf(Date);
+    await expect(
+      client.send(
+        new GetObjectCommand({ Bucket: BUCKET, Key: 'lm', IfModifiedSince: first.LastModified }),
+      ),
+    ).rejects.toMatchObject({ $metadata: { httpStatusCode: 304 } });
+
+    await Bun.sleep(1100);
+    await client.send(new PutObjectCommand({ Bucket: BUCKET, Key: 'lm', Body: TEXT.encode('b') }));
+    const second = await client.send(
+      new GetObjectCommand({ Bucket: BUCKET, Key: 'lm', IfModifiedSince: first.LastModified }),
+    );
+    expect(new TextDecoder().decode(await collect(second.Body))).toBe('b');
   });
 
   test('GET / HEAD of a missing key is 404', async () => {
@@ -209,4 +285,48 @@ suite('pg-store integration (local Postgres)', () => {
     expect(Buffer.compare(await collect(slice.Body), big.subarray(1000000, 1000010))).toBe(0);
     expect(slice.ContentRange).toBe(`bytes 1000000-1000009/${big.byteLength}`);
   });
+
+  test('an objects table from before last_modified existed gains the column, keeping its rows', async () => {
+    const base = pg;
+    if (!base) throw new Error('no Postgres available');
+    const legacy = await createTestDatabase(base.url);
+    const sql = new SQL({ url: legacy.url, max: 1 });
+    try {
+      await sql`create table objects (
+        bucket text not null, key text not null, bytes bytea not null, size bigint not null,
+        etag text not null, content_type text not null,
+        created_at timestamptz not null default now(), primary key (bucket, key))`;
+      await sql`insert into objects (bucket, key, bytes, size, etag, content_type)
+        values ('b', 'k', ${TEXT.encode('old')}, 3, '"e"', 'text/plain')`;
+      const store = await createPgStore(legacy.url);
+      const head = await store.head('b', 'k');
+      expect(head?.etag).toBe('"e"');
+      expect(head?.lastModified).toBeInstanceOf(Date);
+    } finally {
+      await sql.close();
+      await legacy.drop();
+    }
+  });
+});
+
+let contractDb: TestDatabase | undefined;
+
+describeObjectStoreContract(
+  'Postgres store, two connections',
+  async () => {
+    const base = pg;
+    if (!base) throw new Error('no Postgres available');
+    contractDb = await createTestDatabase(base.url);
+    const stores = [
+      await createPgStore(contractDb.url),
+      await createPgStore(contractDb.url),
+    ] as const;
+    return { bucket: BUCKET, stores };
+  },
+  { skip: !pg },
+);
+
+afterAll(async () => {
+  await contractDb?.drop();
+  pg?.stop();
 });
