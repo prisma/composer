@@ -155,12 +155,7 @@ class PgObjectStore implements ObjectStore {
   }
 }
 
-/**
- * Tables created before conditional reads lack `last_modified`. The check
- * comes first because `alter table` takes an exclusive lock even when the
- * column exists, and the lock timeout keeps a start from queueing behind
- * long-running reads.
- */
+/** Checks first because `alter table` locks the table exclusively even when the column exists. */
 async function addLastModifiedColumn(sql: SQL): Promise<void> {
   const present = await sql`
     select 1 from information_schema.columns

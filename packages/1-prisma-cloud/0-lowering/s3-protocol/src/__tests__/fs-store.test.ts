@@ -312,6 +312,26 @@ describe('create', () => {
     expect((await store.head(BUCKET, 'k'))?.contentType).toBe('text/plain');
   });
 
+  test('without hard links, a failed move leaves no empty file at the key', async () => {
+    const target = path.join(bucketDir, 'k');
+    const rename = fsp.rename;
+    const spies = [
+      spyOn(fsp, 'link').mockImplementation(async () => {
+        throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+      }),
+      spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+        if (to === target) throw Object.assign(new Error('i/o error'), { code: 'EIO' });
+        return rename(from, to);
+      }),
+    ];
+    try {
+      await expect(store.create(BUCKET, 'k', TEXT.encode('x'))).rejects.toThrow('i/o error');
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(fs.existsSync(target)).toBe(false);
+  });
+
   test('without hard links, create still writes once and refuses an existing key', async () => {
     const link = spyOn(fsp, 'link').mockImplementation(async () => {
       throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
@@ -340,4 +360,42 @@ test('an object edited on disk after its sidecar was written reports the ETag of
   const head = await store.head(BUCKET, 'k');
   expect(head?.etag).toBe(sha256Etag(edited));
   expect(head?.contentType).toBe('text/plain');
+});
+
+describe('the ETag follows the object file, not the order writes landed in', () => {
+  test("bytes written before another put's sidecar but moved in after it", async () => {
+    const pending = path.join(root, 'pending');
+    fs.writeFileSync(pending, TEXT.encode('aaaa'));
+    await Bun.sleep(5);
+    await store.put(BUCKET, 'k', TEXT.encode('bbbb'));
+    fs.renameSync(pending, path.join(bucketDir, 'k'));
+    expect((await store.head(BUCKET, 'k'))?.etag).toBe(sha256Etag(TEXT.encode('aaaa')));
+  });
+
+  test('a claimed empty file adopted by a reader before the bytes moved in', async () => {
+    const pending = path.join(root, 'pending');
+    fs.writeFileSync(pending, TEXT.encode('full'));
+    await Bun.sleep(5);
+    fs.writeFileSync(path.join(bucketDir, 'k'), '');
+    expect((await store.head(BUCKET, 'k'))?.size).toBe(0);
+    fs.renameSync(pending, path.join(bucketDir, 'k'));
+    expect((await store.get(BUCKET, 'k'))?.etag).toBe(sha256Etag(TEXT.encode('full')));
+  });
+
+  test('a file copied in with an older mtime kept, as cp -p does', async () => {
+    await store.put(BUCKET, 'k', TEXT.encode('one'));
+    const file = path.join(bucketDir, 'k');
+    fs.writeFileSync(file, TEXT.encode('two'));
+    const old = new Date('2000-01-01T00:00:00Z');
+    fs.utimesSync(file, old, old);
+    expect((await store.head(BUCKET, 'k'))?.etag).toBe(sha256Etag(TEXT.encode('two')));
+  });
+});
+
+test('a corrupt sidecar is replaced', async () => {
+  await store.put(BUCKET, 'k', TEXT.encode('x'), { contentType: 'text/plain' });
+  const sidecar = path.join(bucketDir, '.meta', 'k.json');
+  fs.writeFileSync(sidecar, 'not json');
+  expect((await store.head(BUCKET, 'k'))?.contentType).toBe('application/octet-stream');
+  expect(JSON.parse(fs.readFileSync(sidecar, 'utf8')).etag).toBe(sha256Etag(TEXT.encode('x')));
 });

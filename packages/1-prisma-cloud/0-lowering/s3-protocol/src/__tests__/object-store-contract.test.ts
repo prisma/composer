@@ -2,9 +2,9 @@ import { afterAll } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { describeObjectStoreContract } from '../contract-tests/object-store-contract.ts';
 import { fsStore } from '../fs-store.ts';
 import { MemoryObjectStore } from '../memory-store.ts';
-import { describeObjectStoreContract } from '../testing/object-store-contract.ts';
 
 const BUCKET = 'bucket';
 

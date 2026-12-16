@@ -2,7 +2,9 @@
  * A disk-backed `ObjectStore` (local-dev spec § 1) — the bucket emulator's
  * backing, and independently the seam a developer can drop files into. Object
  * bytes live at `<bucketDir>/<key>`; a JSON sidecar at
- * `<bucketDir>/.meta/<key>.json` carries `{ contentType, etag }`. Writes go
+ * `<bucketDir>/.meta/<key>.json` carries `{ contentType, etag, size, mtimeMs }`,
+ * the last two describing the object file the ETag was computed from; a file
+ * that no longer matches them gets its ETag recomputed. Writes go
  * temp-then-rename through `<bucketDir>/.tmp/<uuid>` so a concurrent read
  * never observes a partial object; `create` hard-links the temp file into
  * place instead, because a link fails when the target already exists. An
@@ -47,6 +49,9 @@ const BUCKET_NAME_RE = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 interface Sidecar {
   readonly contentType: string;
   readonly etag: string;
+  /** Absent in sidecars written before this was recorded. */
+  readonly size?: number;
+  readonly mtimeMs?: number;
 }
 
 function etagOf(bytes: Uint8Array): string {
@@ -96,52 +101,59 @@ function sidecarPath(bucketDir: string, key: string): string {
   return path.join(bucketDir, META_DIR_NAME, ...dirs, `${last}.json`);
 }
 
-/** Write-temp-then-rename: never leaves a reader observing a partial file. */
+/** Write-temp-then-rename: never leaves a reader observing a partial file. Returns the written file's mtime. */
 async function replaceAtomically(
   finalPath: string,
   tmpRoot: string,
   bytes: Uint8Array,
-): Promise<void> {
+): Promise<number> {
   await fs.mkdir(tmpRoot, { recursive: true });
   const tmpPath = path.join(tmpRoot, randomUUID());
   await fs.writeFile(tmpPath, bytes);
+  const { mtimeMs } = await fs.stat(tmpPath);
   await fs.mkdir(path.dirname(finalPath), { recursive: true });
   await fs.rename(tmpPath, finalPath);
+  return mtimeMs;
 }
 
 const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'ENOSYS']);
 
-/**
- * Like `replaceAtomically`, but `false`, writing nothing, when a file already
- * exists at `finalPath`. A hard link fails when its target exists, so the
- * check and the write are one step. Where the filesystem has no hard links,
- * an exclusive open claims the path instead, and a reader may briefly see it
- * empty.
- */
+/** Like `replaceAtomically`, but `null`, writing nothing, when a file exists at `finalPath`: a hard link fails if its target exists. */
 async function createAtomically(
   finalPath: string,
   tmpRoot: string,
   bytes: Uint8Array,
-): Promise<boolean> {
+): Promise<number | null> {
   await fs.mkdir(tmpRoot, { recursive: true });
   await fs.mkdir(path.dirname(finalPath), { recursive: true });
   const tmpPath = path.join(tmpRoot, randomUUID());
   try {
     await fs.writeFile(tmpPath, bytes);
+    const { mtimeMs } = await fs.stat(tmpPath);
     try {
       await fs.link(tmpPath, finalPath);
     } catch (err) {
       if (!isErrnoException(err) || !NO_HARD_LINKS.has(err.code ?? '')) throw err;
-      await (await fs.open(finalPath, 'wx')).close();
-      await fs.rename(tmpPath, finalPath);
+      await claimThenRename(tmpPath, finalPath);
     }
-    return true;
+    return mtimeMs;
   } catch (err) {
     if (!isErrnoException(err) || err.code !== 'EEXIST') throw err;
-    if ((await fs.lstat(finalPath)).isFile()) return false;
+    if ((await fs.lstat(finalPath)).isFile()) return null;
     throw new Error(`cannot create "${finalPath}": something other than a file is there`);
   } finally {
     await fs.rm(tmpPath, { force: true });
+  }
+}
+
+/** For filesystems without hard links: claim the path with an exclusive open, then move the bytes in. */
+async function claimThenRename(tmpPath: string, finalPath: string): Promise<void> {
+  await (await fs.open(finalPath, 'wx')).close();
+  try {
+    await fs.rename(tmpPath, finalPath);
+  } catch (err) {
+    await fs.rm(finalPath, { force: true });
+    throw err;
   }
 }
 
@@ -156,36 +168,26 @@ function isSidecar(value: unknown): value is Sidecar {
   );
 }
 
-async function readSidecar(
-  sidecar: string,
-): Promise<{ readonly meta: Sidecar; readonly modifiedMs: number } | null> {
+async function readSidecar(sidecar: string): Promise<Sidecar | 'missing' | 'corrupt'> {
   let raw: string;
-  let modifiedMs: number;
   try {
-    [raw, modifiedMs] = await Promise.all([
-      fs.readFile(sidecar, 'utf8'),
-      fs.stat(sidecar).then((s) => s.mtimeMs),
-    ]);
+    raw = await fs.readFile(sidecar, 'utf8');
   } catch (err) {
-    if (isEnoent(err)) return null;
+    if (isEnoent(err)) return 'missing';
     throw err;
   }
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (isSidecar(parsed)) return { meta: parsed, modifiedMs };
+    if (isSidecar(parsed)) return parsed;
   } catch {
-    // Falls through to treat a corrupt sidecar the same as a missing one —
-    // dropped-file adoption already has to tolerate an absent sidecar, so
-    // tolerating an unreadable one is the same policy, not a new one.
+    // An unparseable sidecar is repaired like a missing one.
   }
-  return null;
+  return 'corrupt';
 }
 
 /**
- * Read the object's bytes plus its metadata. A sidecar-less file (dropped in
- * by a developer) gets one computed and persisted, but never over a sidecar a
- * writer has put there meanwhile. A file edited by hand after its sidecar was
- * written gets its ETag recomputed. `null` when the object is missing.
+ * The object's bytes and metadata, `null` when missing. A missing sidecar is
+ * created, never over one a writer wrote meanwhile; a corrupt one is replaced.
  */
 async function readObject(
   bucketDir: string,
@@ -200,28 +202,31 @@ async function readObject(
     throw err;
   }
   let bytes: Buffer;
-  let modifiedMs: number;
+  let mtimeMs: number;
   try {
-    modifiedMs = (await handle.stat()).mtimeMs;
+    mtimeMs = (await handle.stat()).mtimeMs;
     bytes = await handle.readFile();
   } finally {
     await handle.close();
   }
-  const lastModified = new Date(modifiedMs);
-  const stored = await readSidecar(sidecarPath(bucketDir, key));
-  if (stored === null) {
-    const meta: Sidecar = { contentType: DEFAULT_CONTENT_TYPE, etag: etagOf(bytes) };
-    await createAtomically(
-      sidecarPath(bucketDir, key),
-      path.join(bucketDir, TMP_DIR_NAME),
-      Buffer.from(JSON.stringify(meta)),
-    );
+  const lastModified = new Date(mtimeMs);
+  const sidecar = sidecarPath(bucketDir, key);
+  const stored = await readSidecar(sidecar);
+  if (stored === 'missing' || stored === 'corrupt') {
+    const meta: Sidecar = {
+      contentType: DEFAULT_CONTENT_TYPE,
+      etag: etagOf(bytes),
+      size: bytes.byteLength,
+      mtimeMs,
+    };
+    const write = stored === 'missing' ? createAtomically : replaceAtomically;
+    await write(sidecar, path.join(bucketDir, TMP_DIR_NAME), Buffer.from(JSON.stringify(meta)));
     return { bytes, meta, lastModified };
   }
-  if (modifiedMs > stored.modifiedMs) {
-    return { bytes, meta: { ...stored.meta, etag: etagOf(bytes) }, lastModified };
+  if (stored.size !== bytes.byteLength || stored.mtimeMs !== mtimeMs) {
+    return { bytes, meta: { ...stored, etag: etagOf(bytes) }, lastModified };
   }
-  return { bytes, meta: stored.meta, lastModified };
+  return { bytes, meta: stored, lastModified };
 }
 
 /** Remove now-empty directories from `startDir` up to (never including) `root`. */
@@ -296,12 +301,13 @@ export function fsStore(resolveBucketDir: (bucket: string) => string | undefined
     if (dir === undefined) throw new Error(`no such bucket: "${bucket}"`);
     const tmpRoot = path.join(dir, TMP_DIR_NAME);
     const target = objectPath(dir, key);
-    if (mode === 'create') {
-      if (!(await createAtomically(target, tmpRoot, bytes))) return false;
-    } else {
-      await replaceAtomically(target, tmpRoot, bytes);
-    }
-    await replaceAtomically(sidecarPath(dir, key), tmpRoot, Buffer.from(JSON.stringify(sidecar)));
+    const mtimeMs =
+      mode === 'create'
+        ? await createAtomically(target, tmpRoot, bytes)
+        : await replaceAtomically(target, tmpRoot, bytes);
+    if (mtimeMs === null) return false;
+    const meta: Sidecar = { ...sidecar, size: bytes.byteLength, mtimeMs };
+    await replaceAtomically(sidecarPath(dir, key), tmpRoot, Buffer.from(JSON.stringify(meta)));
     return true;
   }
 

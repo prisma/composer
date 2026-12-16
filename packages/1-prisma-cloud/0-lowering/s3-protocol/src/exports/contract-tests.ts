@@ -6,4 +6,4 @@
 export {
   describeObjectStoreContract,
   type ObjectStoreContractSubject,
-} from '../testing/object-store-contract.ts';
+} from '../contract-tests/object-store-contract.ts';

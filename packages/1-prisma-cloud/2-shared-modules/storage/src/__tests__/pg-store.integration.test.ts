@@ -22,7 +22,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { describeObjectStoreContract } from '@internal/s3-protocol/testing';
+import { describeObjectStoreContract } from '@internal/s3-protocol/contract-tests';
 import { SQL } from 'bun';
 import { createPgStore } from '../pg-store.ts';
 import { type StorageServer, startStorageServer } from '../storage-server.ts';
