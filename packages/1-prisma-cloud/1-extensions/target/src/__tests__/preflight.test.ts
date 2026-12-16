@@ -365,12 +365,12 @@ describe('the deploy check reads which variables exist and sets none', () => {
     );
   });
 
-  test('in any other environment the preview-wide command comes first and the branch command second, quoted to paste', async () => {
+  test('in any other environment the one command sets the variable for every preview, never for one branch', async () => {
     const message = await failureOf(
       preflightWith(
         {
           graph: requiredSecretGraph(),
-          container: fakeContainer('proj', 'br_1'),
+          container: fakeContainer('proj', 'br-1'),
           environment: `it's "$HOME" x`,
         },
         { client: fakeClient(state) },
@@ -379,8 +379,7 @@ describe('the deploy check reads which variables exist and sets none', () => {
 
     expect(message).toEndWith(
       'Set it on the platform, then deploy again:\n' +
-        "  - prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --role preview\n" +
-        `  - prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --branch 'it'\\''s "$HOME" x'`,
+        "  - prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --role preview",
     );
   });
 
@@ -397,7 +396,6 @@ describe('the deploy check reads which variables exist and sets none', () => {
           readers: [{ kind: 'field', service: 'app.ingest', path: 'stripeKey' }],
           commands: [
             "prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --role preview",
-            "prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --branch 'pr-1'",
           ],
         },
       ],
@@ -869,149 +867,6 @@ describe('the deploy check reads which variables exist and sets none', () => {
   });
 });
 
-describe('runPreflight — a COMPOSER_ key that changes owner in the move to full addresses (ADR-0057)', () => {
-  const clashGraph = () =>
-    Load(
-      module('shop', ({ provision }) => {
-        provision(compute({ name: 'x', deps: {}, build }), { id: 'x' });
-        provision(
-          module('shop', ({ provision: p }) => {
-            p(compute({ name: 'x', deps: {}, build }), { id: 'x' });
-          }),
-          { id: 'shop' },
-        );
-      }),
-    );
-  const row = (key: string): Row => ({
-    projectId: 'proj',
-    class: 'preview',
-    key,
-    branchId: 'br_1',
-  });
-  let state: FakeState;
-
-  beforeEach(() => {
-    state = { gets: [], posts: [], rows: [] };
-  });
-
-  const preflight = () =>
-    preflightWith(
-      { graph: clashGraph(), container: fakeContainer('proj', 'br_1'), environment: 'pr-1' },
-      { client: fakeClient(state) },
-    );
-
-  test('fails before any resource changes while the old owner still holds the key', async () => {
-    state.rows = [row('COMPOSER_SHOP_X_ORIGIN')];
-
-    const error = await preflight().catch((e: unknown) => e);
-
-    expect(error).toBeInstanceOf(Error);
-    expect(String(error)).toContain(
-      'COMPOSER_SHOP_X_ORIGIN belongs to "shop.shop.x" from the previous Composer release. ' +
-        'This release writes it for "shop.x"',
-    );
-    expect(String(error)).toContain(
-      "prisma project env delete 'COMPOSER_SHOP_X_ORIGIN' --project 'proj' --branch 'pr-1'",
-    );
-    expect(state.posts).toEqual([]);
-  });
-
-  test('quotes the environment so the printed command is safe to paste', async () => {
-    state.rows = [row('COMPOSER_SHOP_X_ORIGIN')];
-
-    const error = await preflightWith(
-      {
-        graph: clashGraph(),
-        container: fakeContainer('proj', 'br_1'),
-        environment: `it's "$HOME" x`,
-      },
-      { client: fakeClient(state) },
-    ).catch((e: unknown) => e);
-
-    expect(String(error)).toContain(`--branch 'it'\\''s "$HOME" x'`);
-  });
-
-  test('passes once that variable is deleted', async () => {
-    await preflight();
-  });
-
-  test("passes after the move, when the old owner's row has its new key", async () => {
-    state.rows = [row('COMPOSER_SHOP_X_ORIGIN'), row('COMPOSER_SHOP_SHOP_X_ORIGIN')];
-
-    await preflight();
-  });
-
-  test('ignores a row with that key in another scope', async () => {
-    state.rows = [{ ...row('COMPOSER_SHOP_X_ORIGIN'), branchId: null }];
-
-    await preflight();
-  });
-});
-
-describe('runPreflight — a chain of COMPOSER_ keys that change owner', () => {
-  /** `shop.x`, `shop.shop.x` and `shop.shop.shop.x`: each node's new key is the next one's old key. */
-  const chainGraph = () =>
-    Load(
-      module('shop', ({ provision }) => {
-        provision(compute({ name: 'x', deps: {}, build }), { id: 'x' });
-        provision(
-          module('shop', ({ provision: p }) => {
-            p(compute({ name: 'x', deps: {}, build }), { id: 'x' });
-            p(
-              module('shop', ({ provision: q }) => {
-                q(compute({ name: 'x', deps: {}, build }), { id: 'x' });
-              }),
-              { id: 'shop' },
-            );
-          }),
-          { id: 'shop' },
-        );
-      }),
-    );
-  const row = (key: string): Row => ({
-    projectId: 'proj',
-    class: 'production',
-    key,
-    branchId: null,
-  });
-  const preflight = (state: FakeState) =>
-    preflightWith(
-      {
-        graph: chainGraph(),
-        container: fakeContainer('proj', undefined),
-        environment: 'production',
-      },
-      { client: fakeClient(state) },
-    );
-
-  test('reports every link in one run', async () => {
-    const state: FakeState = {
-      gets: [],
-      posts: [],
-      rows: [row('COMPOSER_SHOP_X_ORIGIN'), row('COMPOSER_SHOP_SHOP_X_ORIGIN')],
-    };
-
-    const message = String(await preflight(state).catch((e: unknown) => e));
-
-    expect(message).toContain('COMPOSER_SHOP_X_ORIGIN belongs to "shop.shop.x"');
-    expect(message).toContain('COMPOSER_SHOP_SHOP_X_ORIGIN belongs to "shop.shop.shop.x"');
-  });
-
-  test('passes once every node has moved', async () => {
-    const state: FakeState = {
-      gets: [],
-      posts: [],
-      rows: [
-        row('COMPOSER_SHOP_X_ORIGIN'),
-        row('COMPOSER_SHOP_SHOP_X_ORIGIN'),
-        row('COMPOSER_SHOP_SHOP_SHOP_X_ORIGIN'),
-      ],
-    };
-
-    await preflight(state);
-  });
-});
-
 describe('preflight names', () => {
   test('a secret source that is not a platform variable fails preflight, naming the place and the service', async () => {
     const graph = Load(
@@ -1294,49 +1149,20 @@ describe('runPreflight — a URL variable a template Service writes', () => {
     state = { gets: [], posts: [], rows: [] };
   });
 
-  test("stops the deploy before any change when the user's own API_URL exists", async () => {
-    state.rows = [row('API_URL')];
-
-    const error = await preflightWith(
-      { graph: shopGraph(), ...production },
-      { client: fakeClient(state) },
-    ).catch((e: unknown) => e);
-
-    expect(error).toBeInstanceOf(Error);
-    expect(String(error)).toContain(
-      'Deploy failed before any resource was created, changed or deleted.',
-    );
-    expect(String(error)).toContain('API_URL: the service "shop.api" writes its URL there.');
-    expect(String(error)).toContain(
-      "prisma project env delete 'API_URL' --project 'proj' --role production",
-    );
-    expect(state.posts).toEqual([]);
-  });
-
-  test('names both scopes for a preview environment', async () => {
+  test('passes when the user, Prisma Cloud or an older Composer set API_URL on the branch: the deploy leaves it alone', async () => {
+    for (const rows of [
+      [],
+      [row('API_URL')],
+      [{ ...row('API_URL'), isManagedBySystem: true }],
+      [row('API_URL'), row('COMPOSER__OWNS_API_URL')],
+    ]) {
+      state.rows = rows;
+      await preflightWith({ graph: shopGraph(), ...production }, { client: fakeClient(state) });
+    }
     state.rows = [row('API_URL', 'br-1')];
+    await preflightWith({ graph: shopGraph(), ...preview }, { client: fakeClient(state) });
 
-    const error = await preflightWith(
-      { graph: shopGraph(), ...preview },
-      { client: fakeClient(state) },
-    ).catch((e: unknown) => e);
-
-    expect(String(error)).toContain(
-      "prisma project env delete 'API_URL' --project 'proj' --role preview",
-    );
-    expect(String(error)).toContain(
-      "prisma project env delete 'API_URL' --project 'proj' --branch 'pr-1'",
-    );
-  });
-
-  test('passes when Composer wrote API_URL: its marker row is beside it', async () => {
-    state.rows = [row('API_URL'), row('COMPOSER__OWNS_API_URL')];
-
-    await preflightWith({ graph: shopGraph(), ...production }, { client: fakeClient(state) });
-  });
-
-  test('passes on a first deploy, with no API_URL yet', async () => {
-    await preflightWith({ graph: shopGraph(), ...production }, { client: fakeClient(state) });
+    expect(state.posts).toEqual([]);
   });
 
   const codeGraph = () =>
@@ -1364,6 +1190,19 @@ describe('runPreflight — a URL variable a template Service writes', () => {
       "prisma project env delete 'COMPOSER__OWNS_API_URL' --project 'proj' --role production",
     );
     expect(state.posts).toEqual([]);
+  });
+
+  test('after moving to code, stops a preview deploy too, and names the branch in the commands that delete', async () => {
+    state.rows = [row('API_URL', 'br-1'), row('COMPOSER__OWNS_API_URL', 'br-1')];
+
+    const error = await preflightWith(
+      { graph: codeGraph(), ...preview },
+      { client: fakeClient(state) },
+    ).catch((e: unknown) => e);
+
+    expect(String(error)).toContain(
+      "prisma project env delete 'API_URL' --project 'proj' --branch 'pr-1'",
+    );
   });
 
   test("after moving to code, passes once API_URL is the user's own", async () => {
@@ -1396,68 +1235,15 @@ describe("runPreflight — a template database's and bucket's variables", () => 
     state = { gets: [], posts: [], rows: [] };
   });
 
-  const failure = async () =>
-    String(
-      await preflightWith(
-        { graph: shopGraph(), ...production },
-        { client: fakeClient(state) },
-      ).catch((e: unknown) => e),
-    );
-
-  test('stops the deploy when Prisma Cloud manages a variable this app writes, and names the key to change', async () => {
-    state.rows = [row('DATABASE_URL', true)];
-
-    const error = await failure();
-
-    expect(error).toContain('Deploy failed before any resource was created, changed or deleted.');
-    expect(error).toContain(
-      'Prisma Cloud manages a variable in this project under a name this app writes',
-    );
-    expect(error).toContain('DATABASE_URL: Composer writes the url of "shop.database" there.');
-    expect(error).toContain('db: prismaPostgres()');
-    expect(error).not.toContain('prisma project env delete');
-    expect(state.posts).toEqual([]);
-  });
-
-  test('a variable Prisma Cloud manages under a name the app does not write does not stop the deploy', async () => {
-    state.rows = [row('DATABASE_URL', true), row('DATABASE_URL_POOLED', true)];
-    const { app } = config('shop', {
-      api: service({ install: 'npm ci', build: 'npm run build', start: 'node server.js' }),
-    });
-    if (app === undefined) throw new Error('config() returned no app');
-
-    await preflightWith({ graph: Load(app), ...production }, { client: fakeClient(state) });
-  });
-
-  test("stops the deploy when DATABASE_URL holds a value Composer did not write, such as an older release's placeholder", async () => {
-    state.rows = [row('DATABASE_URL')];
-
-    const error = await failure();
-
-    expect(error).toContain('DATABASE_URL: Composer writes the url of "shop.database" there.');
-    expect(error).toContain('wrote "-" to DATABASE_URL and DATABASE_URL_POOLED');
-    expect(error).toContain(
-      "prisma project env delete 'DATABASE_URL' --project 'proj' --role production",
-    );
-  });
-
-  test("stops the deploy when a bucket's variable holds the user's own value", async () => {
-    state.rows = [row('UPLOADS_BUCKET')];
-
-    const error = await failure();
-
-    expect(error).toContain('UPLOADS_BUCKET: Composer writes the bucket of "shop.uploads" there.');
-    expect(error).toContain(
-      'set its `id` to the old key so the entry keeps its Service, database or bucket',
-    );
-  });
-
-  test('passes when Composer wrote every variable: each has its marker beside it', async () => {
-    state.rows = ['DATABASE_URL', 'DATABASE_URL_POOLED', 'UPLOADS_BUCKET'].flatMap((key) => [
-      row(key),
-      row(`COMPOSER__OWNS_${key}`),
-    ]);
+  test('passes when the user, or Prisma Cloud, already set a name they use', async () => {
+    state.rows = [
+      row('DATABASE_URL', true),
+      row('DATABASE_URL_POOLED', true),
+      row('UPLOADS_BUCKET'),
+    ];
 
     await preflightWith({ graph: shopGraph(), ...production }, { client: fakeClient(state) });
+
+    expect(state.posts).toEqual([]);
   });
 });
