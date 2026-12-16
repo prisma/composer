@@ -36,6 +36,7 @@ overrides:
   '@prisma/composer-cli': workspace:*
   '@prisma/composer-prisma-cloud': workspace:*
   '@prisma/cli-engine': 0.12.1
+  '@prisma/management-api-sdk': 1.119.0
 
 importers:
 
@@ -97,19 +98,19 @@ importers:
         version: link:../../packages/9-public/composer-prisma-cloud
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework':
         specifier: 8.0.0-rc.28
         version: 8.0.0-rc.28(typescript@6.0.3)
       '@prisma/orm-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(bec2723ba2ef0d04f26a6385fd97af0e)
+        version: 8.0.0-rc.28(48bd19428313af8497575c2f2f822376)
       '@prisma/orm-target-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       '@prisma/orm-toolchain':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       arktype:
         specifier: ^2.2.3
         version: 2.2.7
@@ -257,19 +258,19 @@ importers:
         version: link:../../packages/9-public/composer-prisma-cloud
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework':
         specifier: 8.0.0-rc.28
         version: 8.0.0-rc.28(typescript@6.0.3)
       '@prisma/orm-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(bec2723ba2ef0d04f26a6385fd97af0e)
+        version: 8.0.0-rc.28(48bd19428313af8497575c2f2f822376)
       '@prisma/orm-target-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       '@prisma/orm-toolchain':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -284,8 +285,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/9-public/composer-cli
       '@prisma/management-api-sdk':
-        specifier: ^1.110.0
-        version: 1.110.0
+        specifier: 1.119.0
+        version: 1.119.0
       '@types/bun':
         specifier: ^1.3.13
         version: 1.3.14
@@ -340,26 +341,26 @@ importers:
         version: link:../../packages/9-public/composer-prisma-cloud
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework':
         specifier: 8.0.0-rc.28
         version: 8.0.0-rc.28(typescript@6.0.3)
       '@prisma/orm-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(bec2723ba2ef0d04f26a6385fd97af0e)
+        version: 8.0.0-rc.28(48bd19428313af8497575c2f2f822376)
       '@prisma/orm-target-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       '@prisma/orm-toolchain':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       pg:
         specifier: 8.22.0
         version: 8.22.0
     devDependencies:
       '@prisma/management-api-sdk':
-        specifier: ^1.110.0
-        version: 1.110.0
+        specifier: 1.119.0
+        version: 1.119.0
       '@types/bun':
         specifier: ^1.3.13
         version: 1.3.14
@@ -454,19 +455,19 @@ importers:
     dependencies:
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework':
         specifier: 8.0.0-rc.28
         version: 8.0.0-rc.28(typescript@6.0.3)
       '@prisma/orm-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(bec2723ba2ef0d04f26a6385fd97af0e)
+        version: 8.0.0-rc.28(48bd19428313af8497575c2f2f822376)
       '@prisma/orm-target-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       '@prisma/orm-toolchain':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       arktype:
         specifier: ^2.2.3
         version: 2.2.7
@@ -500,19 +501,19 @@ importers:
     dependencies:
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework':
         specifier: 8.0.0-rc.28
         version: 8.0.0-rc.28(typescript@6.0.3)
       '@prisma/orm-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(bec2723ba2ef0d04f26a6385fd97af0e)
+        version: 8.0.0-rc.28(48bd19428313af8497575c2f2f822376)
       '@prisma/orm-target-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       '@prisma/orm-toolchain':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       '@store/catalog':
         specifier: workspace:0.44.0
         version: link:../catalog
@@ -969,7 +970,7 @@ importers:
         version: link:../../0-foundation/foundation
       '@prisma/cli-engine':
         specifier: 0.12.1
-        version: 0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5)
+        version: 0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5)
       chokidar:
         specifier: ^4.0.3
         version: 4.0.3
@@ -1156,10 +1157,10 @@ importers:
         version: link:../prisma-provider
       '@prisma/compute-sdk':
         specifier: 0.53.0
-        version: 0.53.0(@prisma/management-api-sdk@1.110.0)
+        version: 0.53.0(@prisma/management-api-sdk@1.119.0)
       '@prisma/management-api-sdk':
-        specifier: ^1.110.0
-        version: 1.110.0
+        specifier: 1.119.0
+        version: 1.119.0
       alchemy:
         specifier: 'catalog:'
         version: 2.0.0-beta.88(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.2.1))(@types/react@19.2.17)(effect@4.2.0)(vite@8.1.2(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(ws@8.23.2)
@@ -1293,19 +1294,19 @@ importers:
         version: link:../../../0-framework/2-authoring/service-rpc
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework':
         specifier: 8.0.0-rc.28
         version: 8.0.0-rc.28(typescript@6.0.3)
       '@prisma/orm-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(bec2723ba2ef0d04f26a6385fd97af0e)
+        version: 8.0.0-rc.28(48bd19428313af8497575c2f2f822376)
       '@prisma/orm-target-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       '@prisma/orm-toolchain':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       '@standard-schema/spec':
         specifier: ^1.1.0
         version: 1.1.0
@@ -1336,7 +1337,7 @@ importers:
         version: link:../../../0-framework/0-foundation/tsdown-config
       '@prisma/cli-engine':
         specifier: 0.12.1
-        version: 0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5)
+        version: 0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5)
       '@types/bun':
         specifier: ^1.3.13
         version: 1.3.14
@@ -1381,19 +1382,19 @@ importers:
         version: link:../../../0-framework/2-authoring/service-rpc
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework':
         specifier: 8.0.0-rc.28
         version: 8.0.0-rc.28(typescript@6.0.3)
       '@prisma/orm-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(bec2723ba2ef0d04f26a6385fd97af0e)
+        version: 8.0.0-rc.28(48bd19428313af8497575c2f2f822376)
       '@prisma/orm-target-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       '@prisma/orm-toolchain':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       arktype:
         specifier: ^2.2.3
         version: 2.2.7
@@ -1616,8 +1617,8 @@ importers:
   packages/9-public/composer:
     dependencies:
       '@prisma/management-api-sdk':
-        specifier: ^1.110.0
-        version: 1.110.0
+        specifier: 1.119.0
+        version: 1.119.0
       '@standard-schema/spec':
         specifier: ^1.1.0
         version: 1.1.0
@@ -1686,8 +1687,8 @@ importers:
         specifier: workspace:*
         version: link:../composer
       '@prisma/management-api-sdk':
-        specifier: ^1.110.0
-        version: 1.110.0
+        specifier: 1.119.0
+        version: 1.119.0
       alchemy:
         specifier: 'catalog:'
         version: 2.0.0-beta.88(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.2.1))(@types/react@19.2.17)(effect@4.2.0)(vite@8.1.2(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(ws@8.23.2)
@@ -1718,7 +1719,7 @@ importers:
         version: link:../../0-framework/0-foundation/tsdown-config
       '@prisma/cli-engine':
         specifier: 0.12.1
-        version: 0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5)
+        version: 0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5)
       '@types/bun':
         specifier: ^1.3.13
         version: 1.3.14
@@ -1757,16 +1758,16 @@ importers:
         version: link:../composer
       '@prisma/compute-sdk':
         specifier: 0.53.0
-        version: 0.53.0(@prisma/management-api-sdk@1.110.0)
+        version: 0.53.0(@prisma/management-api-sdk@1.119.0)
       '@prisma/dev':
         specifier: ^0.25.2
         version: 0.25.2(typescript@6.0.3)(vite@8.1.2(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@prisma/management-api-sdk':
-        specifier: ^1.110.0
-        version: 1.110.0
+        specifier: 1.119.0
+        version: 1.119.0
       '@prisma/orm-toolchain':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       '@standard-schema/spec':
         specifier: ^1.1.0
         version: 1.1.0
@@ -1851,16 +1852,16 @@ importers:
         version: link:../../0-framework/0-foundation/tsdown-config
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework':
         specifier: 8.0.0-rc.28
         version: 8.0.0-rc.28(typescript@6.0.3)
       '@prisma/orm-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(bec2723ba2ef0d04f26a6385fd97af0e)
+        version: 8.0.0-rc.28(48bd19428313af8497575c2f2f822376)
       '@prisma/orm-target-postgres':
         specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       '@types/bun':
         specifier: ^1.3.13
         version: 1.3.14
@@ -1935,8 +1936,8 @@ importers:
         specifier: workspace:*
         version: link:../packages/9-public/composer-cli
       '@prisma/management-api-sdk':
-        specifier: ^1.110.0
-        version: 1.110.0
+        specifier: 1.119.0
+        version: 1.119.0
       '@types/bun':
         specifier: ^1.3.13
         version: 1.3.14
@@ -2734,13 +2735,13 @@ packages:
     resolution: {integrity: sha512-EWF2I8tBHFeTHB5++UQK6uEFHSwmKG2+mICwUXr4izqhvcGvxH1lNg/wZJKWsYCUxyIYpPme3gNokhVn4xaqgQ==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
-      '@prisma/management-api-sdk': ^1.55.0
+      '@prisma/management-api-sdk': 1.119.0
 
   '@prisma/compute-sdk@0.53.0':
     resolution: {integrity: sha512-P61w2I+OjeH2zELX6KksG01WFmGpH6CjYx9NzB1JMlzxRRkh4fAGfGwV6mq9YlReyt6PG2hTcPM8V9AdLdyjeQ==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
-      '@prisma/management-api-sdk': ^1.69.0
+      '@prisma/management-api-sdk': 1.119.0
 
   '@prisma/compute@0.1.0-beta.0':
     resolution: {integrity: sha512-QBG/UsMcohAc5IFInVQ6bRuEFnDiBdeGRQOFmaNvBW+GmqyGJsBaGDxJ3BrUAKmrIzzapTE5RmTYCcH7gY9VwQ==}
@@ -2781,8 +2782,8 @@ packages:
   '@prisma/get-platform@7.9.0':
     resolution: {integrity: sha512-4awv6ATdgrHdLms0XKikCyfArn8BrUHZfqg0mtCKrI4+WJe24nmpsdwsypM9ozd03wa846AngY+zSbnngkMrXQ==}
 
-  '@prisma/management-api-sdk@1.110.0':
-    resolution: {integrity: sha512-Ub3bPtdJ/HztGpOY1debO0H6p7XneRY3Y8eCQcjaTy4T8mUcXxt8drvzhenK4hL9RfacudpszRHehTYolQ5xsA==}
+  '@prisma/management-api-sdk@1.119.0':
+    resolution: {integrity: sha512-7UcysMXBSkmvax5jN5AD0OgNzVXVuA/c/T8lsmPlbNd/LvNiVWpVH8dTG4ZQl2NXMGAX2StgqxL0PqyH1rSPbA==}
 
   '@prisma/orm-family-sql@8.0.0-rc.28':
     resolution: {integrity: sha512-5/bR+cREch3///KetNtFQUidkPqmHiZO9oi3H141lZzpfkJZIBX/ISm5MLOzt17ia8Rhg/YtKO6JLEshTzgxpw==}
@@ -3664,111 +3665,133 @@ packages:
     resolution: {integrity: sha512-pbDcFygFmbvo0jGFq5U0m5Sa9U8aVttVJWbBHZDZ68w/X48HdDWS1V4XvBacs8XkmWbTr/ef5fMGG7HsngqTmg==}
     cpu: [arm64]
     os: [darwin]
+    deprecated: yuku-codegen is pure JavaScript since 0.14
 
   '@yuku-codegen/binding-darwin-x64@0.6.3':
     resolution: {integrity: sha512-qZMrnA4i8OfqL3NMGoOvLdh1vby8cCGsmNo+tJQIIezXO557m3fdQLenz/57GqtBnnGWzWqd/aDp+faNxWlLwQ==}
     cpu: [x64]
     os: [darwin]
+    deprecated: yuku-codegen is pure JavaScript since 0.14
 
   '@yuku-codegen/binding-freebsd-x64@0.6.3':
     resolution: {integrity: sha512-2+SFpfem2GBH6BlCTAq6R44bZwuieduwRWHkCQnSgbK8tdEjMwB0Ix0IchryVBn6hdiWCZSTkSE3UILliRXsRQ==}
     cpu: [x64]
     os: [freebsd]
+    deprecated: yuku-codegen is pure JavaScript since 0.14
 
   '@yuku-codegen/binding-linux-arm-gnu@0.6.3':
     resolution: {integrity: sha512-fbxg3cBPdJ++36DXtdzcoKw2xzFov91Wxvmn1khX9MXQbDqJQLJmITZhtokcZsj4uGJe32sUmxAZnKbUtZLjmA==}
     cpu: [arm]
     os: [linux]
+    deprecated: yuku-codegen is pure JavaScript since 0.14
 
   '@yuku-codegen/binding-linux-arm-musl@0.6.3':
     resolution: {integrity: sha512-Jk4P7kocGEisSvUFIm1VuHO3hC01LvS3sYAAmVVu1/ve5TuZ0iXyl9kIGtd1ZrgUvchgvZWNOaB+/Kq/RO63FA==}
     cpu: [arm]
     os: [linux]
+    deprecated: yuku-codegen is pure JavaScript since 0.14
 
   '@yuku-codegen/binding-linux-arm64-gnu@0.6.3':
     resolution: {integrity: sha512-i1xE8Bx1YZLheWtBZHD0Mq3nAIDrhgiH7o8VB4GiCbHufKb4XKj4CqSDMWSC0RYPmn//E+UEd1NsE2NbOux1tQ==}
     cpu: [arm64]
     os: [linux]
+    deprecated: yuku-codegen is pure JavaScript since 0.14
 
   '@yuku-codegen/binding-linux-arm64-musl@0.6.3':
     resolution: {integrity: sha512-ZeLkC6xZrlDoIJTadHfqTABTmsj2f6wCCtYBYx/RPGgdmQcGLA0NALRl7m0tnK2CT45eNRuOYzsfEZyF0XWM/A==}
     cpu: [arm64]
     os: [linux]
+    deprecated: yuku-codegen is pure JavaScript since 0.14
 
   '@yuku-codegen/binding-linux-x64-gnu@0.6.3':
     resolution: {integrity: sha512-HNYt7zjIChPcnjZRG42CZq3Zn5mqaRo4UcFLr4mIbmGqdhX5hDDE8O8US8YgYyOUosfbBTBFdsbvFwVAx1TOkQ==}
     cpu: [x64]
     os: [linux]
+    deprecated: yuku-codegen is pure JavaScript since 0.14
 
   '@yuku-codegen/binding-linux-x64-musl@0.6.3':
     resolution: {integrity: sha512-/1ttT31dAQc7hGtXWSEYEgzGtakAyO2C+/GqAzIuKXlGLpNPZgXdR8LZ0iDHDalbEr3AuHIPRV43sWLUrHWdsA==}
     cpu: [x64]
     os: [linux]
+    deprecated: yuku-codegen is pure JavaScript since 0.14
 
   '@yuku-codegen/binding-win32-arm64@0.6.3':
     resolution: {integrity: sha512-oAArRDU1lkKg+xFEtiQ7C+/wghpqrkBrFWM05W73S+3sZz8JIHH79Q+Qh5gWls3i8vccitUgCnvln5V7xKn3XQ==}
     cpu: [arm64]
     os: [win32]
+    deprecated: yuku-codegen is pure JavaScript since 0.14
 
   '@yuku-codegen/binding-win32-x64@0.6.3':
     resolution: {integrity: sha512-bhFDcDsvmp5KuBfWTt4carNo1E4LXH7++S8qqZgDtXVqJxs0xMm7gbuqPihA8kBbphM+NzAUm5qmq6ocfqM6kg==}
     cpu: [x64]
     os: [win32]
+    deprecated: yuku-codegen is pure JavaScript since 0.14
 
   '@yuku-parser/binding-darwin-arm64@0.6.3':
     resolution: {integrity: sha512-Xate6yyZgvi7da/gdnZy+Vu5jlFB0LRlb5m4MY6Y98KSQeJPZIhoVXMK2Vsl48XOmPlDIS8lge414HUVUEo+hg==}
     cpu: [arm64]
     os: [darwin]
+    deprecated: yuku-parser runs on yuku-core since 0.14
 
   '@yuku-parser/binding-darwin-x64@0.6.3':
     resolution: {integrity: sha512-WKMZ5UU2HBdGZDEpQoLq+21f1FlS+BjroH1FaVE6zCSeqKmZ7xRP5jIRGtQ4vCYj/k2KHgyABZ16lgK9mTe2Sg==}
     cpu: [x64]
     os: [darwin]
+    deprecated: yuku-parser runs on yuku-core since 0.14
 
   '@yuku-parser/binding-freebsd-x64@0.6.3':
     resolution: {integrity: sha512-OWX8V2k4bmtl/DNwU3yz3PZa2QXiSqWN3Xk7pNB5IPt7FcJBDlnpkOcX6h3tjMS7CyKE0lMvPUwwcmWSdbjkyA==}
     cpu: [x64]
     os: [freebsd]
+    deprecated: yuku-parser runs on yuku-core since 0.14
 
   '@yuku-parser/binding-linux-arm-gnu@0.6.3':
     resolution: {integrity: sha512-/4LzmPXPaCWqIpY1j3+XVb8rbXIratqCte3A4sGEjua6aVhvVxEVAqeKlBsoGkORWLeqbpcxhgxKwOGM17eexA==}
     cpu: [arm]
     os: [linux]
+    deprecated: yuku-parser runs on yuku-core since 0.14
 
   '@yuku-parser/binding-linux-arm-musl@0.6.3':
     resolution: {integrity: sha512-Df4jk0M/eNKKQfYzXBBKhKkmJBpB+XoX2LkMxmlK3GN+fxUdeb8EM78wX+1+eLVl5dZNo6f7gOd6oDV0gChevw==}
     cpu: [arm]
     os: [linux]
+    deprecated: yuku-parser runs on yuku-core since 0.14
 
   '@yuku-parser/binding-linux-arm64-gnu@0.6.3':
     resolution: {integrity: sha512-sRCtDktUgIbbV78SYX3wdGVVm1Hz/nSUS24JgXB4MzUeGNwBNB+eQAWMtBxCGriyJNXK3zwfj+SSgvTmUdPf/A==}
     cpu: [arm64]
     os: [linux]
+    deprecated: yuku-parser runs on yuku-core since 0.14
 
   '@yuku-parser/binding-linux-arm64-musl@0.6.3':
     resolution: {integrity: sha512-3J/jV3ROSqlhLyB/6i5EUHxjkom5i59iPvrtiAsnAjHzMsZJJPEke9LSaOsB0rf4MJFH9AmjvsK8gDahTjZy+A==}
     cpu: [arm64]
     os: [linux]
+    deprecated: yuku-parser runs on yuku-core since 0.14
 
   '@yuku-parser/binding-linux-x64-gnu@0.6.3':
     resolution: {integrity: sha512-a5mPn/OMSq2Aa2i7eJXcc37Jtw0b89gDO2mDpXN769b06IirEiqOzLNNJd6R7R8DxoadHzY0nLFhYNChE+jyAg==}
     cpu: [x64]
     os: [linux]
+    deprecated: yuku-parser runs on yuku-core since 0.14
 
   '@yuku-parser/binding-linux-x64-musl@0.6.3':
     resolution: {integrity: sha512-kQSjfa6zdvotuXEGNKQ9vZZxE+lcEEbTUMSuvY/5+0crlwBCjEqrf9/W9ViFDoQAEt8WJiu/mtVNYkKAOkjLmA==}
     cpu: [x64]
     os: [linux]
+    deprecated: yuku-parser runs on yuku-core since 0.14
 
   '@yuku-parser/binding-win32-arm64@0.6.3':
     resolution: {integrity: sha512-ZawdN3R0YKr48BeXCpbax+WDWbgEG6nWyDosVeZasrT5TjgfF4XMP5SfuyMNvRJ4gbTitrcYHZkENSXZ9ncqcg==}
     cpu: [arm64]
     os: [win32]
+    deprecated: yuku-parser runs on yuku-core since 0.14
 
   '@yuku-parser/binding-win32-x64@0.6.3':
     resolution: {integrity: sha512-NcqZwBXQhKyfC0Eb+yBxXQcPjZoUstD1Dbr3X4UlOD1QiYfnvAYRKCZJ6nQ6KQ5p30dGaKkQeBL4t3qQtDQNWA==}
     cpu: [x64]
     os: [win32]
+    deprecated: yuku-parser runs on yuku-core since 0.14
 
   '@yuku-toolchain/types@0.5.43':
     resolution: {integrity: sha512-kSpvPntnXw5+lYjO71ffBEnQ5ycQ74KGIYknh0TS4xeyCuBkOqxyJumxZkMhLBBUCLjDAbx2+Icnr3Zh4ftjpQ==}
@@ -6588,10 +6611,10 @@ snapshots:
 
   '@oxc-project/types@0.156.0': {}
 
-  '@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5)':
+  '@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5)':
     dependencies:
       '@clack/prompts': 1.5.0
-      '@prisma/management-api-sdk': 1.110.0
+      '@prisma/management-api-sdk': 1.119.0
       '@stricli/core': 1.3.0
       arktype: 2.2.10
       c12: 3.3.4(magicast@0.5.5)
@@ -6601,9 +6624,9 @@ snapshots:
     transitivePeerDependencies:
       - magicast
 
-  '@prisma/compute-sdk@0.53.0(@prisma/management-api-sdk@1.110.0)':
+  '@prisma/compute-sdk@0.53.0(@prisma/management-api-sdk@1.119.0)':
     dependencies:
-      '@prisma/management-api-sdk': 1.110.0
+      '@prisma/management-api-sdk': 1.119.0
       '@vercel/nft': 1.11.18
       better-result: 2.9.2
       esbuild: 0.28.2
@@ -6711,14 +6734,14 @@ snapshots:
       '@prisma/debug': 7.9.0
     optional: true
 
-  '@prisma/management-api-sdk@1.110.0':
+  '@prisma/management-api-sdk@1.119.0':
     dependencies:
       openapi-fetch: 0.14.0
 
-  '@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)':
+  '@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)':
     dependencies:
       '@prisma/orm-framework': 8.0.0-rc.28(typescript@6.0.3)
-      '@prisma/orm-toolchain': 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+      '@prisma/orm-toolchain': 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       '@standard-schema/spec': 1.1.0
       arktype: 2.2.10
       pathe: 2.0.3
@@ -6739,12 +6762,12 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  '@prisma/orm-postgres@8.0.0-rc.28(bec2723ba2ef0d04f26a6385fd97af0e)':
+  '@prisma/orm-postgres@8.0.0-rc.28(48bd19428313af8497575c2f2f822376)':
     dependencies:
-      '@prisma/orm-family-sql': 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
+      '@prisma/orm-family-sql': 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework': 8.0.0-rc.28(typescript@6.0.3)
-      '@prisma/orm-target-postgres': 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
-      '@prisma/orm-toolchain': 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+      '@prisma/orm-target-postgres': 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+      '@prisma/orm-toolchain': 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       '@types/node': 26.1.2
       '@types/pg': 8.20.4
       arktype: 2.2.10
@@ -6757,11 +6780,11 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  '@prisma/orm-target-postgres@8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)':
+  '@prisma/orm-target-postgres@8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)':
     dependencies:
-      '@prisma/orm-family-sql': 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
+      '@prisma/orm-family-sql': 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework': 8.0.0-rc.28(typescript@6.0.3)
-      '@prisma/orm-toolchain': 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+      '@prisma/orm-toolchain': 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       '@standard-schema/spec': 1.1.0
       '@types/node': 26.1.2
       '@types/pg': 8.20.4
@@ -6776,9 +6799,9 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  '@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)':
+  '@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)':
     dependencies:
-      '@prisma/cli-engine': 0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5)
+      '@prisma/cli-engine': 0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5)
       '@prisma/orm-framework': 8.0.0-rc.28(typescript@6.0.3)
       '@vercel/detect-agent': 1.2.5
       arktype: 2.2.10
@@ -8879,17 +8902,17 @@ snapshots:
   prisma@8.0.0-rc.43(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3):
     dependencies:
       '@manypkg/tools': 2.1.2
-      '@prisma/cli-engine': 0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5)
+      '@prisma/cli-engine': 0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5)
       '@prisma/composer': link:packages/9-public/composer
       '@prisma/composer-cli': link:packages/9-public/composer-cli
       '@prisma/composer-prisma-cloud': link:packages/9-public/composer-prisma-cloud
-      '@prisma/compute-sdk': 0.53.0(@prisma/management-api-sdk@1.110.0)
-      '@prisma/management-api-sdk': 1.110.0
-      '@prisma/orm-family-sql': 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
+      '@prisma/compute-sdk': 0.53.0(@prisma/management-api-sdk@1.119.0)
+      '@prisma/management-api-sdk': 1.119.0
+      '@prisma/orm-family-sql': 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework': 8.0.0-rc.28(typescript@6.0.3)
-      '@prisma/orm-postgres': 8.0.0-rc.28(bec2723ba2ef0d04f26a6385fd97af0e)
-      '@prisma/orm-target-postgres': 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
-      '@prisma/orm-toolchain': 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.110.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
+      '@prisma/orm-postgres': 8.0.0-rc.28(48bd19428313af8497575c2f2f822376)
+      '@prisma/orm-target-postgres': 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(typescript@6.0.3))(@types/pg@8.20.4)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+      '@prisma/orm-toolchain': 8.0.0-rc.28(@prisma/cli-engine@0.12.1(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@6.0.3))(magicast@0.5.5)(typescript@6.0.3)
       '@vercel/detect-agent': 1.2.5
       better-result: 2.9.2
       cross-spawn: 7.0.6
