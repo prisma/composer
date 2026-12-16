@@ -346,7 +346,7 @@ A Compute deployment keeps the variables it was created with. Composer sends a s
 
 **A service can have at most 50 variables**, which is Prisma Cloud's limit. A service written in code rarely comes near it, but a template Service can, because it receives one for each Service, two for each database and four for each bucket. A deploy that would set more than 50 on one service stops before it changes any resource, with the service's address and the count. Use fewer entries, or split the app.
 
-Prisma Cloud also counts two things that Composer does not: the variables a deploy removes, and any variables you added to the service yourself. When those take a service over 50, Prisma Cloud refuses the service's new deployment partway through the deploy, after other resources may have changed. The deployment that was serving goes on serving, but trying again gives the same refusal. If you are replacing many entries with others, remove the old ones in one deploy and add the new ones in the next. If you added variables to the service, remove some.
+Prisma Cloud also counts two things that Composer does not: the variables a deploy removes, and any variables you added to the service yourself. When those take a service over 50, Prisma Cloud refuses the service's new deployment partway through the deploy, after other resources may have changed. The deployment that was serving goes on serving, but trying again gives the same refusal. If you added variables to the service, remove some. Do not remove a database or bucket from the app to make room: that deletes it, with its data.
 
 After a deploy, each service is a Compute service in the Project; its public
 URL is its service endpoint domain — printed when the deploy finishes, and

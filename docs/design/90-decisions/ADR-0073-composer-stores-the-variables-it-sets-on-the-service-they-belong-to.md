@@ -55,7 +55,7 @@ A removal alone does not replace a deployment. The names that may be removed are
 
 Composer counts the variables it is about to set for each service and stops the deploy with the service's address and the count before it changes any resource. `prisma dev` has no such limit and does not check.
 
-The platform counts more than that. A request may hold at most 50 entries, removals included, and after it the service may have at most 50 variables, including those the user added to it. Composer does not count these, so the platform can still refuse a deployment partway through a deploy, after other resources have changed, and it refuses every retry in the same way. The way out of too many removals is to remove the old entries in one deploy and add the new ones in the next. Counting everything before the deploy changes anything would need a request for each service before Alchemy starts.
+The platform counts more than that. A request may hold at most 50 entries, removals included, and after it the service may have at most 50 variables, including those the user added to it. Composer does not count these, so the platform can still refuse a deployment partway through a deploy, after other resources have changed, and it refuses every retry in the same way. An app that replaces more variables at once than one request can hold, such as a large template app that moves to code, has no general way out: splitting the change over two deploys would mean removing databases and buckets, which deletes their data. The platform would need to stop counting removals. Counting everything before the deploy changes anything would need a request for each service before Alchemy starts.
 
 ### `prisma dev` gives a service its variables the same way
 

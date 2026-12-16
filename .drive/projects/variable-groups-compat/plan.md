@@ -26,7 +26,7 @@ Composer identifies itself on every Management API call, and no longer writes a 
 
 **Build order**
 
-1. The deployment resource accepts variables, replaces a deployment when they change, lists what is stored on the service, sends removals, and records the template variable names it left (`prisma-provider/src/Deployment.ts`, `Client.ts`).
+1. The deployment resource accepts variables, replaces a deployment when they change, sends removals for names that are still stored, and records the names it set (`prisma-provider/src/Deployment.ts`, `Client.ts`).
 2. Old variables stop waiting for old deployments to stop (`lowering/src/state/legacy-resources.ts`).
 3. The list of names, worked out from the deploy state before Alchemy plans.
 4. Services written with `compute()` use it, on the platform and in `prisma dev`, with the check for 50 variables (`descriptors/compute.ts`, `deployment-edge.ts`, `local-target/src/compute.ts`).
@@ -48,7 +48,7 @@ It stays one pull request, because moving only some of the variables would leave
 - A variable on the branch that has the same name as one Composer used to set causes no removal.
 - Moving from template Services to `compute()` in the upgrade deploy, with `API_URL` now declared and only Composer's old one on the branch, is refused.
 - Upgrading from 0.44.0 replaces each deployment once and deletes the old variables, including when an old deployment is slow to stop and when the upgrade is interrupted.
-- Every service has the list entry, including a `compute()` service with no template variables.
+- Every service has the list entry in the deploy state.
 - A template Service's new deployment is not created until its database's migration has finished.
 - A service with more than 50 variables is refused before any resource changes.
 - `prisma dev` works with one service that runs its artifact and one that runs a development server.

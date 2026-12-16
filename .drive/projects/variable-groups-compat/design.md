@@ -85,7 +85,7 @@ A service that uses a database must still wait for that database's migration bef
 
 The platform allows 50 variables on a service, and 50 entries in one request, where each removal counts as an entry. A `compute()` service is unlikely to reach that: the most we have found is eight. A template Service can, because it receives one variable per service, two per database and four per bucket. Composer counts the variables it is going to set before the deploy changes any resource, and stops with the service's name and the count if there are more than 50.
 
-That count leaves out removals, which can also push a request over 50. A template app with 40 variables that moves to `compute()` would send 40 removals along with its new variables, and the platform would refuse the request on every attempt. We should ask Ty to stop counting removals toward the request limit.
+That count leaves out removals, which can also push a request over 50. A template app with 40 variables that moves to `compute()` would send 40 removals along with its new variables, and the platform would refuse the request on every attempt. We should ask Ty to stop counting removals toward the request limit. Variables that a user added to the service also count toward the platform's 50, and Composer does not count those.
 
 ### A user's variable with the same name on the branch is left alone
 
@@ -97,29 +97,22 @@ Today Composer marks each template variable it writes and refuses to deploy when
 
 The platform keeps a service variable until a deployment removes it. If an app drops a dependency, the old address and key would stay on the service, and every later deployment would receive them. For keys that is a security problem. A service that provides streams, for example, accepts calls that carry its key and refuses to start when it has none. With a leftover key, it would start and keep accepting calls after its last caller was removed from the app.
 
-When Composer creates a deployment, it asks the platform what is stored on the service (`GET /v1/services/{serviceId}/variables`, keeping only entries whose source is the service itself). It sends `null`, which deletes the variable, for each one that Composer set and the app no longer uses.
-
-Composer recognises its own variables in two ways:
-
-- **`COMPOSER_` variables** by their prefix, which apps cannot use for their own variables.
-- **Template variables** from a list of names in its deploy state, described next.
+Composer keeps a list, for each service, of the names of the variables it may have stored there. When it creates a deployment, it sends `null`, which deletes the variable, for each name on the list that the app no longer uses. Before it sends those, it asks the platform which variables the service has (`GET /v1/services/{serviceId}/variables`) and leaves out the names that are not there. They would do nothing, but each counts toward the 50 entries in a request. Without that step, a refused request would leave its names on the list, and they could push every later request over the limit too.
 
 Composer leaves every other variable on the service alone. If Composer sets a name that someone had already set on the service, Composer's value replaces it.
 
 The list has to be right in two situations. If a deployment is created but fails to start, the platform has already stored its variables, so their names must be on the list. If a variable has been removed and the user then creates one with the same name, that name must no longer be on the list, or Composer would delete the user's variable. Two records in the deploy state cover both:
 
-1. **What the last successful deployment left.** When a deployment succeeds, Composer records with it the template variable names it left on the service.
+1. **What the last successful deployment left.** When a deployment succeeds, Composer records with it the names of the variables it set.
 2. **What may be stored now.** Before Composer sends a request, it saves the list for that service. If the last deployment succeeded, the list is the names that deployment left plus the names about to be sent. If it failed partway, it is the previously saved list plus the names about to be sent.
 
 Composer works out the list while it prepares the deploy, by reading both records before Alchemy plans anything. Later is too late: once Alchemy starts applying changes, it has marked the deployment as being replaced, and every replacement looks like one that failed partway. `routing-url-takeover.ts` already reads the deploy state at this point.
 
 In one rare case this still deletes a user's variable: a deploy removes a name and then fails, and the user creates a variable with that same name on the service before the next deploy. We accept that, because Composer cannot tell the two apart from what the platform reports.
 
-The list is not part of the fingerprint, so a change to the list alone does not replace a deployment. Every service has this list, even a `compute()` service whose list is empty, because the list is also what stops an older Composer (see the first deploy with 0.45.0, below).
+The list is not part of the fingerprint, so a change to the list alone does not replace a deployment. Every service has this list, and it is its own entry in the deploy state, because that entry is also what stops an older Composer (see the first deploy with 0.45.0, below). `prisma dev` has no list, because nothing outlives a local deployment.
 
-The code that creates deployments is in `@internal/prisma-provider`, whose own client (`Client.ts`) will make the request that lists a service's variables.
-
-A removal takes effect when the deployment is created. If that deployment then fails to start, the old one keeps serving with its own copy of the variables, but redeploying it from Console would start it without them. The failure message should tell the user to run `prisma deploy` again first.
+A removal takes effect when the deployment is created. If that deployment then fails to start, the old one keeps serving with its own copy of the variables, but redeploying it from Console would start it without them. The failure message says to deploy the service successfully again first.
 
 ## `prisma dev` gives each service the same variables as before
 
