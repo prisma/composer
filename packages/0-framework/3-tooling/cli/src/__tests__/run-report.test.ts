@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { CliStructuredError } from '@internal/foundation/errors';
 import type { DeploymentSummary } from '../deployment-summary.ts';
 import { resolveRunReportPath, toRunReport, writeRunReport } from '../run-report.ts';
 
@@ -31,56 +32,66 @@ afterEach(() => {
 });
 
 describe('toRunReport', () => {
-  test('a successful run carries the format version 2, the app, its nodes, and no failure', () => {
+  test('a successful run carries the format version 3, the app, its nodes, and no failure', () => {
     const report = toRunReport({ summary, environment: 'preview', failure: undefined });
 
     expect(report).toEqual({
-      version: 2,
+      version: 3,
       outcome: 'succeeded',
-      app: 'storefront',
+      app: { name: 'storefront' },
       environment: 'preview',
       nodes: summary.nodes,
-      failure: null,
     });
   });
 
-  test('a failed run before any summary still names its cause', () => {
+  test("a failed run before any summary has no app, and its failure in the engine's diagnostic shape", () => {
     const report = toRunReport({
       summary: undefined,
       environment: 'production',
+      failure: new CliStructuredError(
+        'DEPLOY.PREFLIGHT_FAILED',
+        'STRIPE_KEY is not set for preview.',
+        {
+          why: 'Every service that reads it needs a value.',
+          fix: 'Set STRIPE_KEY, then deploy again.',
+          where: { path: 'prisma.config.ts' },
+        },
+      ),
+    });
+
+    expect(report).toEqual({
+      version: 3,
+      outcome: 'failed',
+      environment: 'production',
+      nodes: [],
       failure: {
         code: 'DEPLOY.PREFLIGHT_FAILED',
-        message: 'STRIPE_KEY is not set for preview.',
-        reasons: [],
+        severity: 'error',
+        summary: 'STRIPE_KEY is not set for preview.',
+        why: 'Every service that reads it needs a value.',
+        nextActions: [{ kind: 'user-choice', label: 'Set STRIPE_KEY, then deploy again.' }],
+        where: { path: 'prisma.config.ts' },
+        docsUrl: 'https://www.prisma.io/docs/cli/error-reference/DEPLOY.PREFLIGHT_FAILED',
       },
-    });
-
-    expect(report.outcome).toBe('failed');
-    expect(report.failure).toEqual({
-      code: 'DEPLOY.PREFLIGHT_FAILED',
-      message: 'STRIPE_KEY is not set for preview.',
-      reasons: [],
     });
   });
 
-  test('absent scalars are null rather than missing, so a consumer can read them unguarded', () => {
+  test("a failed converge's reasons are in the failure's meta, and an error's own docs link wins", () => {
+    const reasons = [{ tag: 'ProviderError', message: 'the provider refused' }];
     const report = toRunReport({
       summary: undefined,
       environment: 'production',
-      failure: undefined,
+      failure: new CliStructuredError('DEPLOY.ENGINE_FAILED', 'Alchemy could not deploy the app.', {
+        meta: { reasons },
+        docsUrl: 'https://example.invalid/engine-failed',
+      }),
     });
 
-    expect(Object.keys(report).sort()).toEqual([
-      'app',
-      'environment',
-      'failure',
-      'nodes',
-      'outcome',
-      'version',
-    ]);
-    expect(report.app).toBeNull();
-    expect(report.environment).toBe('production');
-    expect(report.nodes).toEqual([]);
+    expect(report.failure).toMatchObject({
+      meta: { reasons },
+      nextActions: [],
+      docsUrl: 'https://example.invalid/engine-failed',
+    });
   });
 });
 
@@ -111,11 +122,11 @@ describe('writeRunReport', () => {
     const target = path.join(tempDir(), 'nested', 'run.json');
     const report = toRunReport({ summary, environment: 'production', failure: undefined });
 
-    expect(writeRunReport(target, report)).toBe(true);
+    expect(writeRunReport(target, report)).toBeUndefined();
     expect(JSON.parse(fs.readFileSync(target, 'utf8'))).toEqual(report);
   });
 
-  test('a path that cannot be written reports the failure instead of throwing', () => {
+  test('a path that cannot be written returns why instead of throwing', () => {
     const dir = tempDir();
     // The parent is a file, so no directory can be created under it.
     fs.writeFileSync(path.join(dir, 'blocked'), '');
@@ -125,6 +136,6 @@ describe('writeRunReport', () => {
         path.join(dir, 'blocked', 'run.json'),
         toRunReport({ summary, environment: 'production', failure: undefined }),
       ),
-    ).toBe(false);
+    ).toEqual(expect.any(String));
   });
 });

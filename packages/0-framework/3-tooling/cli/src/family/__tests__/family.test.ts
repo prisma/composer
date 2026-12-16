@@ -127,11 +127,6 @@ function composerConfig() {
   };
 }
 
-/** The terminal result event of a `--json` run, which carries the error and its diagnostics. */
-function resultEvent(result: { json: readonly unknown[] }) {
-  return result.json.at(-1);
-}
-
 describe('the deploy section through the engine', () => {
   test('a valid section reaches the handler as the config file’s own descriptors', async () => {
     const composer = composerConfig();
@@ -155,22 +150,19 @@ describe('the deploy section through the engine', () => {
     const result = await probeCli({}).run(['probe', '--json']);
     expect(result.exitCode).not.toBe(0);
     expect(result.presented).toBeUndefined();
-    expect(resultEvent(result)).toMatchObject({
-      kind: 'result',
-      envelope: {
-        ok: false,
-        error: {
-          code: 'CLI.CONFIG_SECTION_INVALID',
-          summary: "The 'deploy' section is missing: no loaded config file declares it.",
-        },
-        diagnostics: [
-          {
-            code: 'CONFIG.SECTION_MISSING',
-            severity: 'error',
-            summary: 'No loaded prisma.config.ts declares a `deploy` section.',
-          },
-        ],
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: 'CLI.CONFIG_SECTION_INVALID',
+        summary: "The 'deploy' section is missing: no loaded config file declares it.",
       },
+      diagnostics: [
+        {
+          code: 'CONFIG.SECTION_MISSING',
+          severity: 'error',
+          summary: 'No loaded prisma.config.ts declares a `deploy` section.',
+        },
+      ],
     });
   });
 
@@ -180,20 +172,17 @@ describe('the deploy section through the engine', () => {
     }).run(['probe', '--json']);
     expect(result.exitCode).not.toBe(0);
     expect(result.presented).toBeUndefined();
-    expect(resultEvent(result)).toMatchObject({
-      kind: 'result',
-      envelope: {
-        ok: false,
-        error: { code: 'CLI.CONFIG_SECTION_INVALID' },
-        diagnostics: [
-          {
-            code: 'CONFIG.FIELD_RETIRED',
-            severity: 'error',
-            where: { path: path.resolve(path.sep, 'prisma.config.ts') },
-            meta: { field: 'configPath' },
-          },
-        ],
-      },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: 'CLI.CONFIG_SECTION_INVALID' },
+      diagnostics: [
+        {
+          code: 'CONFIG.FIELD_RETIRED',
+          severity: 'error',
+          where: { path: path.resolve(path.sep, 'prisma.config.ts') },
+          meta: { field: 'configPath' },
+        },
+      ],
     });
   });
 
@@ -227,18 +216,15 @@ describe('the deploy section through the engine', () => {
     const result = await cli.run(['probe', '--json'], { cwd: appDir });
 
     expect(result.exitCode).not.toBe(0);
-    expect(resultEvent(result)).toMatchObject({
-      kind: 'result',
-      envelope: {
-        ok: false,
-        diagnostics: [
-          {
-            code: 'CONFIG.FIELD_INVALID',
-            where: { path: path.join(appDir, 'prisma.config.ts') },
-            meta: { field: 'state' },
-          },
-        ],
-      },
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      diagnostics: [
+        {
+          code: 'CONFIG.FIELD_INVALID',
+          where: { path: path.join(appDir, 'prisma.config.ts') },
+          meta: { field: 'state' },
+        },
+      ],
     });
   });
 
@@ -340,6 +326,6 @@ describe('the former section name through a host that maps it', () => {
     }).run(['probe', '--json']);
     expect(result.exitCode).not.toBe(0);
     expect(result.presented).toBeUndefined();
-    expect(JSON.stringify(resultEvent(result))).toContain('CONFIG.SECTION_TWICE');
+    expect(JSON.stringify(result.envelope)).toContain('CONFIG.SECTION_TWICE');
   });
 });

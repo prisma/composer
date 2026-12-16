@@ -18,14 +18,17 @@ const CONFIG = {
 } as unknown as ComposerConfigSource;
 
 describe('createOperationsDouble()', () => {
-  test('deploy succeeds by default, with no summary, and records its input', async () => {
+  test('deploy succeeds by default, with an app that deployed nothing, and records its input', async () => {
     const double = createOperationsDouble();
     const result = await double.operations.deploy(
       { entry: ENTRY, config: CONFIG, environment: 'preview' },
       {},
     );
     expect(result.ok).toBe(true);
-    expect(result.ok && result.value).toEqual({ summary: undefined, durationMs: 0 });
+    expect(result.ok && result.value).toEqual({
+      summary: { app: 'app', nodes: [], findings: { unset: [] } },
+      durationMs: 0,
+    });
     expect(double.calls.deploy).toEqual([{ entry: ENTRY, config: CONFIG, environment: 'preview' }]);
   });
 

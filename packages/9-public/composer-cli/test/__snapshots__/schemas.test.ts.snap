@@ -1,0 +1,469 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`the published schemas each published file is the JSON Schema reviewed in the snapshot: deploy-output.schema.json 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "app": {
+      "properties": {
+        "name": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "name",
+      ],
+      "type": "object",
+    },
+    "durationMs": {
+      "description": "How long the whole deploy took, in milliseconds.",
+      "type": "number",
+    },
+    "environment": {
+      "type": "string",
+    },
+    "nodes": {
+      "items": {
+        "properties": {
+          "address": {
+            "type": "string",
+          },
+          "entities": {
+            "items": {
+              "properties": {
+                "details": {
+                  "additionalProperties": {
+                    "type": "string",
+                  },
+                  "type": "object",
+                },
+                "id": {
+                  "type": "string",
+                },
+                "kind": {
+                  "description": "What the node became on the platform, as the deploy target names it. Known on Prisma Cloud. Known values: compute-service, postgres-database, bucket, public-url. An open set: a reader must expect new values.",
+                  "type": "string",
+                },
+                "url": {
+                  "description": "Where it answers, when the address is public.",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "kind",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+        },
+        "required": [
+          "address",
+          "entities",
+        ],
+        "type": "object",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "app",
+    "durationMs",
+    "environment",
+    "nodes",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`the published schemas each published file is the JSON Schema reviewed in the snapshot: deploy-list-output.schema.json 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "nodes": {
+      "items": {
+        "properties": {
+          "address": {
+            "type": "string",
+          },
+          "entities": {
+            "items": {
+              "properties": {
+                "details": {
+                  "additionalProperties": {
+                    "type": "string",
+                  },
+                  "type": "object",
+                },
+                "id": {
+                  "type": "string",
+                },
+                "kind": {
+                  "description": "What the node has on the platform now. Known on Prisma Cloud. The root has the Project. Known values: project, compute-service, postgres-database, bucket. An open set: a reader must expect new values.",
+                  "type": "string",
+                },
+                "url": {
+                  "description": "Where it answers, when the address is public.",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "kind",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "kind": {
+            "description": "What the node is. Known values: module, service, database, bucket. An open set: a reader must expect new values.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "address",
+          "entities",
+          "kind",
+        ],
+        "type": "object",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "nodes",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`the published schemas each published file is the JSON Schema reviewed in the snapshot: dev-output.schema.json 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+}
+`;
+
+exports[`the published schemas each published file is the JSON Schema reviewed in the snapshot: dev-url-output.schema.json 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "address": {
+      "type": "string",
+    },
+    "kind": {
+      "description": "What the node is, in its target's words. Known values: service, database, bucket. An open set: a reader must expect new values.",
+      "type": "string",
+    },
+    "runs": {
+      "enum": [
+        "artifact",
+        "dev-server",
+      ],
+    },
+    "status": {
+      "description": "The node's status. Known values: running. An open set: a reader must expect new values.",
+      "type": "string",
+    },
+    "url": {
+      "description": "A service's URL, a database's connection string, or a bucket's S3 endpoint plus \`/<bucket>\`.",
+      "type": "string",
+    },
+  },
+  "required": [
+    "address",
+    "kind",
+    "status",
+    "url",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`the published schemas each published file is the JSON Schema reviewed in the snapshot: dev-stop-output.schema.json 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "app": {
+      "properties": {
+        "name": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "name",
+      ],
+      "type": "object",
+    },
+    "environment": {
+      "type": "string",
+    },
+    "stopped": {
+      "items": {
+        "properties": {
+          "address": {
+            "type": "string",
+          },
+          "kind": {
+            "description": "What the node is. Known values: service, database, bucket. An open set: a reader must expect new values.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "address",
+          "kind",
+        ],
+        "type": "object",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "app",
+    "environment",
+    "stopped",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`the published schemas each published file is the JSON Schema reviewed in the snapshot: emulator-list-output.schema.json 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "emulators": {
+      "items": {
+        "properties": {
+          "instances": {
+            "description": "Absent when the emulator runs but could not be listed; empty when it is not running.",
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string",
+                },
+                "kind": {
+                  "description": "What the emulator's instances are. Known values: service, database, bucket. An open set: a reader must expect new values.",
+                  "type": "string",
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string",
+                  },
+                  "type": "object",
+                },
+                "status": {
+                  "description": "The instance's status. Known values: running, stopped. An open set: a reader must expect new values.",
+                  "type": "string",
+                },
+                "url": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "kind",
+                "labels",
+                "status",
+                "url",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "kind": {
+            "description": "What the emulator's instances are. Known values: service, database, bucket. An open set: a reader must expect new values.",
+            "type": "string",
+          },
+          "running": {
+            "type": "boolean",
+          },
+          "url": {
+            "description": "The emulator's admin URL. Absent when it is not running.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "kind",
+          "running",
+        ],
+        "type": "object",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "emulators",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`the published schemas each published file is the JSON Schema reviewed in the snapshot: run-report.schema.json 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "app": {
+      "description": "Absent when the deploy failed before it knew what it deployed.",
+      "properties": {
+        "name": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "name",
+      ],
+      "type": "object",
+    },
+    "environment": {
+      "type": "string",
+    },
+    "failure": {
+      "description": "The deploy's error, as \`prisma\` prints a diagnostic. A failed converge's errors are in \`meta.reasons\`. Absent when the deploy succeeded.",
+      "properties": {
+        "code": {
+          "description": "A stable dotted code, NAMESPACE.SUBCODE. An open set: a reader must expect new codes.",
+          "type": "string",
+        },
+        "docsUrl": {
+          "type": "string",
+        },
+        "meta": {
+          "additionalProperties": {},
+          "type": "object",
+        },
+        "nextActions": {
+          "items": {
+            "properties": {
+              "command": {
+                "type": "string",
+              },
+              "commands": {
+                "items": {
+                  "type": "string",
+                },
+                "type": "array",
+              },
+              "kind": {
+                "description": "What the action asks for. Known values: run-command, open-url, user-choice, edit-file, done. An open set: a reader must expect new values.",
+                "type": "string",
+              },
+              "label": {
+                "description": "Text written for people. Not promised: it may change in any release.",
+                "type": "string",
+              },
+              "reason": {
+                "type": "string",
+              },
+              "url": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "kind",
+              "label",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "info",
+            "warn",
+          ],
+        },
+        "summary": {
+          "description": "Text written for people. Not promised: it may change in any release.",
+          "type": "string",
+        },
+        "where": {
+          "properties": {
+            "line": {
+              "type": "number",
+            },
+            "path": {
+              "type": "string",
+            },
+          },
+          "type": "object",
+        },
+        "why": {
+          "description": "Text written for people. Not promised: it may change in any release.",
+          "type": "string",
+        },
+      },
+      "required": [
+        "code",
+        "docsUrl",
+        "nextActions",
+        "severity",
+        "summary",
+      ],
+      "type": "object",
+    },
+    "nodes": {
+      "items": {
+        "properties": {
+          "address": {
+            "type": "string",
+          },
+          "entities": {
+            "items": {
+              "properties": {
+                "details": {
+                  "additionalProperties": {
+                    "type": "string",
+                  },
+                  "type": "object",
+                },
+                "id": {
+                  "type": "string",
+                },
+                "kind": {
+                  "description": "What the node became on the platform, as the deploy target names it. Known on Prisma Cloud. Known values: compute-service, postgres-database, bucket, public-url. An open set: a reader must expect new values.",
+                  "type": "string",
+                },
+                "url": {
+                  "description": "Where it answers, when the address is public.",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "id",
+                "kind",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+        },
+        "required": [
+          "address",
+          "entities",
+        ],
+        "type": "object",
+      },
+      "type": "array",
+    },
+    "outcome": {
+      "enum": [
+        "failed",
+        "succeeded",
+      ],
+    },
+    "version": {
+      "const": 3,
+      "description": "Changes when a change would break a reader of this shape.",
+    },
+  },
+  "required": [
+    "environment",
+    "nodes",
+    "outcome",
+    "version",
+  ],
+  "type": "object",
+}
+`;

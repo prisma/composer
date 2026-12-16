@@ -22,8 +22,9 @@ import type { NextAction } from '@prisma/cli-engine/protocol';
 import type { TestCli } from '@prisma/cli-engine/testing';
 import { createTestCli, mintTestJwt } from '@prisma/cli-engine/testing';
 import * as Layer from 'effect/Layer';
-import { deployWithDeps } from '../../operations/deploy.ts';
+import { DeployFailure, deployWithDeps } from '../../operations/deploy.ts';
 import { createOperationsDouble, type OperationsDouble } from '../../testing/operations-double.ts';
+import { reportingConvergeEntry } from '../../testing/reporting-converge-entry.ts';
 import { createComposerFamily } from '../family.ts';
 import { validComposerSection } from './fixtures/composer-section.ts';
 import { mountAsHost } from './host-mount.ts';
@@ -147,11 +148,11 @@ describe('argument validation', () => {
     );
 
     expect(result.exitCode).toBe(2);
-    const last = result.json.at(-1);
-    if (last?.kind !== 'result' || last.envelope.ok) throw new Error('expected an errored result');
-    expect(last.envelope.error.code).toBe('CLI.COMMAND_MOVED');
-    expect(last.envelope.error.summary).toBe('`--stage` on `deploy` has been replaced');
-    expect(last.envelope.error.why).toBe('A place the app runs is now called an environment.');
+    const envelope = result.envelope;
+    if (envelope === undefined || envelope.ok) throw new Error('expected an errored result');
+    expect(envelope.error.code).toBe('CLI.COMMAND_MOVED');
+    expect(envelope.error.summary).toBe('`--stage` on `deploy` has been replaced');
+    expect(envelope.error.why).toBe('A place the app runs is now called an environment.');
     const nextActions: NextAction[] = [
       {
         kind: 'run-command',
@@ -159,8 +160,8 @@ describe('argument validation', () => {
         command: 'prisma-test deploy --environment <name>',
       },
     ];
-    expect(last.envelope.nextActions).toEqual(nextActions);
-    expect(last.envelope.error.nextActions).toEqual(nextActions);
+    expect(envelope.nextActions).toEqual(nextActions);
+    expect(envelope.error.nextActions).toEqual(nextActions);
     expect(double.calls.deploy).toEqual([]);
   });
 
@@ -201,9 +202,10 @@ describe('--json', () => {
 
       expect(result.exitCode).toBe(0);
       expect(double.calls.deploy).toHaveLength(1);
-      const frames = result.json.filter((frame) => frame.kind === 'result');
-      expect(frames).toHaveLength(1);
-      expect(frames[0]?.envelope).toMatchObject({ ok: true, commandId: argv[0] });
+      expect(
+        result.json.filter((frame) => 'kind' in frame && frame.kind === 'result'),
+      ).toHaveLength(1);
+      expect(result.envelope).toMatchObject({ ok: true, commandId: argv[0] });
     });
 
     test(`\`${argv[0]} --format json\` runs the same way`, async () => {
@@ -211,7 +213,9 @@ describe('--json', () => {
       const result = await cli.run([...argv, '--format', 'json'], AS_TTY);
 
       expect(result.exitCode).toBe(0);
-      expect(result.json.filter((frame) => frame.kind === 'result')).toHaveLength(1);
+      expect(
+        result.json.filter((frame) => 'kind' in frame && frame.kind === 'result'),
+      ).toHaveLength(1);
     });
   }
 });
@@ -384,7 +388,7 @@ describe('a stored session', () => {
           deployWithDeps(input, {
             ...deps,
             runAssembler: async () => ({ dir: app.dir, entry: 'server.js' }),
-            appConvergeEntry: {
+            appConvergeEntry: reportingConvergeEntry({
               lower,
               localTargetProviders,
               devState,
@@ -396,7 +400,7 @@ describe('a stored session', () => {
                 );
                 return { kind: 'applied' };
               },
-            },
+            }),
           }),
       },
     });
@@ -478,6 +482,99 @@ describe('settlement', () => {
   });
 });
 
+describe('the run report', () => {
+  const unwritable = new CliStructuredError(
+    'DEPLOY.REPORT_UNWRITABLE',
+    'Could not write the run report to /ci/run.json: EACCES',
+    { meta: { path: '/ci/run.json' } },
+  );
+
+  test('a deploy that converged but could not write its report completes ok with its result, exit 4 and DEPLOY.REPORT_UNWRITABLE', async () => {
+    const { cli } = composerCli({
+      fixtures: {
+        deploy: ok({
+          summary: {
+            app: 'shop',
+            nodes: [{ address: 'shop.api', entities: [{ kind: 'compute-service', id: 'svc_1' }] }],
+            findings: { unset: [] },
+          },
+          durationMs: 850,
+          reportFailure: unwritable,
+        }),
+      },
+    });
+    const result = await cli.run(
+      ['deploy', '--entry', 'src/service.ts', '--report', '/ci/run.json', '--json'],
+      AS_TTY,
+    );
+
+    expect(result.exitCode).toBe(4);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      exitCode: 4,
+      result: { app: { name: 'shop' }, nodes: [{ address: 'shop.api' }], durationMs: 850 },
+      diagnostics: [
+        {
+          code: 'DEPLOY.REPORT_UNWRITABLE',
+          severity: 'error',
+          meta: { path: '/ci/run.json' },
+        },
+      ],
+    });
+  });
+
+  test('a person sees the deploy succeed, then the error that its report could not be written, and exit 4', async () => {
+    const { cli } = composerCli({
+      fixtures: {
+        deploy: ok({
+          summary: { app: 'shop', nodes: [], findings: { unset: [] } },
+          durationMs: 850,
+          reportFailure: unwritable,
+        }),
+      },
+    });
+    const result = await cli.run(
+      ['deploy', '--entry', 'src/service.ts', '--report', '/ci/run.json'],
+      AS_TTY,
+    );
+
+    expect(result.exitCode).toBe(4);
+    const lines = plain(result.stderr).split('\n');
+    const deployed = lines.findIndex((line) => line === '✔ Deployed shop to production in 850ms.');
+    const failed = lines.findIndex(
+      (line) =>
+        line ===
+        '✘ [DEPLOY.REPORT_UNWRITABLE] Could not write the run report to /ci/run.json: EACCES',
+    );
+    expect(deployed).toBeGreaterThan(-1);
+    expect(failed).toBeGreaterThan(deployed);
+  });
+
+  test('a failed deploy whose report could not be written either reports that beside its error in diagnostics', async () => {
+    const { cli } = composerCli({
+      fixtures: {
+        deploy: notOk(
+          new DeployFailure(
+            new CliStructuredError('DEPLOY.ENGINE_FAILED', 'Alchemy could not deploy the app.'),
+            unwritable,
+          ),
+        ),
+      },
+    });
+    const result = await cli.run(
+      ['deploy', '--entry', 'src/service.ts', '--report', '/ci/run.json', '--json'],
+      AS_TTY,
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: 'DEPLOY.ENGINE_FAILED' },
+      diagnostics: [{ code: 'DEPLOY.REPORT_UNWRITABLE', meta: { path: '/ci/run.json' } }],
+    });
+  });
+});
+
 describe('Ctrl-C', () => {
   /** A deploy that runs until the run is aborted, then reports DEPLOY.INTERRUPTED as the real operation does. */
   function interruptedCli(controller: AbortController) {
@@ -506,7 +603,7 @@ describe('Ctrl-C', () => {
     });
   }
 
-  test('an interrupted deploy exits 130, and the human output still says it was interrupted', async () => {
+  test('an interrupted deploy exits 130, and the human output says it was interrupted and how to finish', async () => {
     const controller = new AbortController();
     const result = await interruptedCli(controller).run(['deploy', '--entry', 'src/service.ts'], {
       ...AS_TTY,
@@ -514,10 +611,13 @@ describe('Ctrl-C', () => {
     });
 
     expect(result.exitCode).toBe(130);
-    expect(plain(result.stderr)).toContain('The deploy was interrupted. Deploy again to finish.');
+    const lines = plain(result.stderr).split('\n');
+    expect(lines).toContain('✘ [CLI.ABORTED] The command was aborted before it completed.');
+    expect(lines).toContain('✘ [DEPLOY.INTERRUPTED] The deploy was interrupted.');
+    expect(lines).toContain('→ Deploy again to finish.');
   });
 
-  test('in JSON, the interruption is a message frame carrying DEPLOY.INTERRUPTED', async () => {
+  test('in JSON, the run ends CLI.ABORTED with DEPLOY.INTERRUPTED in its diagnostics', async () => {
     const controller = new AbortController();
     const result = await interruptedCli(controller).run(
       ['deploy', '--entry', 'src/service.ts', '--json'],
@@ -525,12 +625,17 @@ describe('Ctrl-C', () => {
     );
 
     expect(result.exitCode).toBe(130);
-    expect(result.json).toContainEqual(
-      expect.objectContaining({
-        kind: 'message',
-        data: expect.objectContaining({ code: 'DEPLOY.INTERRUPTED' }),
-      }),
-    );
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: 'CLI.ABORTED' },
+      diagnostics: [
+        {
+          code: 'DEPLOY.INTERRUPTED',
+          summary: 'The deploy was interrupted.',
+          nextActions: [{ kind: 'user-choice', label: 'Deploy again to finish.' }],
+        },
+      ],
+    });
   });
 });
 
@@ -558,14 +663,12 @@ describe('what a successful run presents', () => {
     expect(plain(result.stderr)).toContain('catalog.service');
     expect(plain(result.stderr)).toContain('Worker orders-worker');
     expect(result.presented?.data).toEqual({
-      summary: {
-        app: 'shop',
-        nodes: [
-          { address: 'catalog.service', entities: [{ kind: 'Worker', id: 'catalog-worker' }] },
-          { address: 'orders.service', entities: [{ kind: 'Worker', id: 'orders-worker' }] },
-        ],
-        findings: { unset: [] },
-      },
+      app: { name: 'shop' },
+      environment: 'production',
+      nodes: [
+        { address: 'catalog.service', entities: [{ kind: 'Worker', id: 'catalog-worker' }] },
+        { address: 'orders.service', entities: [{ kind: 'Worker', id: 'orders-worker' }] },
+      ],
       durationMs: 575_000,
     });
   });
@@ -608,25 +711,90 @@ describe('what a successful run presents', () => {
     );
   });
 
-  test('a deploy whose child wrote no report still reports success', async () => {
+  test('--json returns the app, the environment, each node and the duration, with no summary wrapper', async () => {
     const { cli } = composerCli({
-      fixtures: { deploy: ok({ summary: undefined, durationMs: 850 }) },
+      fixtures: {
+        deploy: ok({
+          summary: {
+            app: 'shop',
+            nodes: [{ address: 'shop.db', entities: [{ kind: 'postgres-database', id: 'db_1' }] }],
+            findings: { unset: [] },
+          },
+          durationMs: 850,
+        }),
+      },
     });
-    const result = await cli.run(['deploy', '--entry', 'src/service.ts'], AS_TTY);
+    const result = await cli.run(
+      ['deploy', '--entry', 'src/service.ts', '--environment', 'staging', '--json'],
+      AS_TTY,
+    );
 
     expect(result.exitCode).toBe(0);
-    expect(plain(result.stderr)).toContain('Deployed to production in 850ms.');
-    expect(result.presented?.data).toEqual({ summary: null, durationMs: 850 });
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: {
+        app: { name: 'shop' },
+        environment: 'staging',
+        nodes: [{ address: 'shop.db', entities: [{ kind: 'postgres-database', id: 'db_1' }] }],
+        durationMs: 850,
+      },
+      diagnostics: [],
+    });
   });
 
-  test('piped, a deploy whose child wrote no report prints no data lines', async () => {
+  test('each platform variable with no value is a warning, with the commands that set it, and not part of the result', async () => {
     const { cli } = composerCli({
-      fixtures: { deploy: ok({ summary: undefined, durationMs: 850 }) },
+      fixtures: {
+        deploy: ok({
+          summary: {
+            app: 'shop',
+            nodes: [],
+            findings: {
+              unset: [
+                {
+                  name: 'EMAIL_API_KEY',
+                  readers: [{ kind: 'field', service: 'shop.email', path: 'apiKey' }],
+                  commands: ['prisma env set EMAIL_API_KEY'],
+                },
+                { name: 'MAIL_FROM', readers: [], commands: [] },
+              ],
+            },
+          },
+          durationMs: 850,
+        }),
+      },
     });
-    const result = await cli.run(['deploy', '--entry', 'src/service.ts'], { cwd: CWD });
+    const result = await cli.run(['deploy', '--entry', 'src/service.ts', '--json'], AS_TTY);
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toBe('');
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      diagnostics: [
+        {
+          code: 'DEPLOY.PLATFORM_VARIABLE_UNSET',
+          severity: 'warn',
+          summary: 'The platform variable EMAIL_API_KEY has no value.',
+          why: 'It is read by service "shop.email", field "apiKey".',
+          nextActions: [
+            {
+              kind: 'run-command',
+              label: 'Set EMAIL_API_KEY',
+              command: 'prisma env set EMAIL_API_KEY',
+            },
+          ],
+          meta: { name: 'EMAIL_API_KEY' },
+        },
+        {
+          code: 'DEPLOY.PLATFORM_VARIABLE_UNSET',
+          severity: 'warn',
+          summary: 'The platform variable MAIL_FROM has no value.',
+          nextActions: [],
+        },
+      ],
+    });
+    expect(JSON.stringify(result.envelope?.ok && result.envelope.result)).not.toContain(
+      'MAIL_FROM',
+    );
   });
 });
 
@@ -683,7 +851,7 @@ describe('step events', () => {
     durationMs: 12_300,
   });
 
-  test('a person sees each step start and finish with its duration, then the URLs, the total and the platform variables with no value again', async () => {
+  test('a person sees each step start and finish with its duration, then the URLs, the total and a warning per platform variable with no value', async () => {
     const { cli } = composerCli({ fixtures: { deploy, deployEvents } });
     const result = await cli.run(
       ['deploy', '--entry', 'src/service.ts', '--environment', 'pr-7'],
@@ -709,12 +877,15 @@ describe('step events', () => {
       '▸ record result',
       '✘ record result (850ms)',
       'console: https://console.ewr.prisma.build',
-      ...unsetBlock,
+      '⚠ [DEPLOY.PLATFORM_VARIABLE_UNSET] The platform variable EMAIL_API_KEY has no value.',
+      '  why: It is read by service "shop.email", field "apiKey".',
+      "→ Set EMAIL_API_KEY: prisma project env add 'EMAIL_API_KEY=<value>' --project 'proj_1' --role preview",
+      "→ Set EMAIL_API_KEY: prisma project env add 'EMAIL_API_KEY=<value>' --project 'proj_1' --branch 'pr-7'",
     ];
     expect(lines.filter((line) => expected.includes(line))).toEqual(expected);
     expect(
       lines.findIndex((line) => line.includes('Deployed shop to pr-7 in 12.3s.')),
-    ).toBeLessThan(lines.lastIndexOf('Platform variables with no value:'));
+    ).toBeLessThan(lines.findIndex((line) => line.includes('DEPLOY.PLATFORM_VARIABLE_UNSET')));
   });
 
   test("each resource Alchemy applies is a step under apply, and Alchemy's log lines are messages", async () => {
@@ -751,7 +922,7 @@ describe('step events', () => {
     expect(lines).toContain('▸ creating shop.api');
     expect(lines).toContain('shop.api: uploading 3 files');
     expect(lines).toContain('✔ created shop.api (1.2s)');
-    expect(json.json[0]).toMatchObject({
+    expect(json.json[1]).toMatchObject({
       kind: 'step-started',
       step: 'creating shop.api',
       id: 'deploy.apply.shop.api',
@@ -760,7 +931,7 @@ describe('step events', () => {
     });
   });
 
-  test('the closing list of platform variables comes from the summary, not from the preflight event', async () => {
+  test('the closing warnings about platform variables come from the summary, not from the preflight event', async () => {
     const fromSummary: PreflightFindings = {
       unset: [
         {
@@ -785,7 +956,10 @@ describe('step events', () => {
     expect(deployed).toBeGreaterThan(-1);
     expect(before).toContain('EMAIL_API_KEY');
     expect(before).not.toContain('MAIL_FROM');
-    expect(after).toContain('  - MAIL_FROM  (named by resource "shop.mail", read by no service)');
+    expect(after).toContain(
+      '⚠ [DEPLOY.PLATFORM_VARIABLE_UNSET] The platform variable MAIL_FROM has no value.',
+    );
+    expect(after).toContain('  why: It is named by resource "shop.mail", read by no service.');
     expect(after).not.toContain('EMAIL_API_KEY');
   });
 
@@ -800,6 +974,7 @@ describe('step events', () => {
 
     expect(result.exitCode).toBe(0);
     expect(plain(result.stderr)).not.toContain('Platform variables');
+    expect(plain(result.stderr)).not.toContain('DEPLOY.PLATFORM_VARIABLE_UNSET');
   });
 
   test("a finished step's durationMs is the measured one, even when the adapter reported its own", async () => {
@@ -820,7 +995,7 @@ describe('step events', () => {
     });
     const result = await cli.run(['deploy', '--entry', 'src/service.ts', '--json'], AS_TTY);
 
-    expect(result.json[1]).toMatchObject({ data: { durationMs: 500, filesTraced: 3 } });
+    expect(result.json[2]).toMatchObject({ data: { durationMs: 500, filesTraced: 3 } });
   });
 
   test('json mode streams each step with its id, parent and data, then the endpoints and the result', async () => {
@@ -828,7 +1003,8 @@ describe('step events', () => {
     const result = await cli.run(['deploy', '--entry', 'src/service.ts', '--json'], AS_TTY);
 
     expect(result.exitCode).toBe(0);
-    expect(result.json.map((frame) => frame.kind)).toEqual([
+    expect(result.json.map((frame) => ('kind' in frame ? frame.kind : undefined))).toEqual([
+      'start',
       'step-started',
       'step-started',
       'step-finished',
@@ -841,34 +1017,34 @@ describe('step events', () => {
       'endpoint',
       'result',
     ]);
-    expect(result.json[1]).toMatchObject({
+    expect(result.json[2]).toMatchObject({
       kind: 'step-started',
       step: 'assemble console',
       id: 'deploy.assemble.console',
       parentId: 'deploy.assemble',
     });
-    expect(result.json[2]).toMatchObject({
+    expect(result.json[3]).toMatchObject({
       kind: 'step-finished',
       id: 'deploy.assemble.console',
       outcome: 'ok',
       data: { durationMs: 221_780, strategy: 'traced', filesTraced: 975 },
     });
-    expect(result.json[5]).toMatchObject({
+    expect(result.json[6]).toMatchObject({
       id: 'deploy.preflight',
       data: { durationMs: 38_170, checked: 53, unset: 1 },
     });
-    expect(result.json[6]).toMatchObject({
+    expect(result.json[7]).toMatchObject({
       kind: 'message',
       data: { unset: [{ name: 'EMAIL_API_KEY', readers: [{ service: 'shop.email' }] }] },
     });
-    expect(result.json[9]).toMatchObject({
+    expect(result.json[10]).toMatchObject({
       kind: 'endpoint',
       name: 'console',
       url: 'https://console.ewr.prisma.build',
     });
-    expect(result.json[10]).toMatchObject({
+    expect(result.json[11]).toMatchObject({
       kind: 'result',
-      envelope: { ok: true, result: { summary: { app: 'shop', findings }, durationMs: 12_300 } },
+      envelope: { ok: true, result: { app: { name: 'shop' }, durationMs: 12_300 } },
     });
   });
 });

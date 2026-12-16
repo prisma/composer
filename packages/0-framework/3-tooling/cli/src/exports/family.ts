@@ -9,7 +9,10 @@
  */
 
 export { FORMER_SECTION_NAME, readSection } from '../composer-config.ts';
-export { dataLine } from '../family/data-lines.ts';
+export type { DeployResult } from '../family/commands/deploy.ts';
+export type { DevResult } from '../family/commands/dev.ts';
+export type { DevStopResult } from '../family/commands/dev-stop.ts';
+export type { DevUrlResult } from '../family/commands/dev-url.ts';
 export type { ComposerOperations, CreateComposerFamilyOptions } from '../family/family.ts';
 export { createComposerFamily, realOperations } from '../family/family.ts';
 export { composerSection } from '../family/section.ts';

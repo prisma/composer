@@ -101,6 +101,12 @@ jobs:
       - name: Check the cli-engine pin and externality
         run: pnpm check:cli-engine-pin
 
+      # The pinned Prisma ORM requires the engine Composer pins, and nothing
+      # overrides the engine: an override is not published, so a release that
+      # works only through one would break its users.
+      - name: Check the pinned ORM requires the same engine
+        run: pnpm check:orm-engine
+
       # The agent skill ships inside the @prisma/composer tarball and must
       # carry the version stamp this run just wrote.
       - name: Check the skill ships in the tarball

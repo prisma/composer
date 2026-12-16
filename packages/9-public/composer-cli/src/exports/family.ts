@@ -23,10 +23,11 @@ import {
   type ListEmulators,
   listEmulators,
 } from '../family/emulator-list.ts';
+import { OUTPUT_SCHEMA_FILES, publishedSchema } from '../schema-files.ts';
 
 export * from '@internal/cli/family';
 export type { ListDeployed } from '../family/deploy-list.ts';
-export type { DeployedNode } from '../family/deployed-nodes.ts';
+export type { DeployListNode } from '../family/deploy-list-nodes.ts';
 export type { ListEmulators } from '../family/emulator-list.ts';
 export type { ListDeployedInput } from '../family/list-deployed.ts';
 
@@ -41,6 +42,12 @@ export interface CreateComposerFamilyOptions extends FrameworkFamilyOptions {
 export function createComposerFamily(options: CreateComposerFamilyOptions = {}): CommandFamily {
   return createFrameworkFamily({
     ...options,
+    outputSchemas: {
+      ...Object.fromEntries(
+        Object.entries(OUTPUT_SCHEMA_FILES).map(([path, file]) => [path, publishedSchema(file)]),
+      ),
+      ...options.outputSchemas,
+    },
     commands: {
       'deploy list': createDeployListCommand(options.listDeployed ?? listDeployed),
       'emulator list': createEmulatorListCommand(options.listEmulators ?? listEmulators),

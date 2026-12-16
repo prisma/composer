@@ -2,6 +2,7 @@
 
 import type { NodeDescriptor } from '@internal/core/config';
 import type { Lowering } from '@internal/core/deploy';
+import { ENTITY_KINDS } from '@internal/lowering';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import { fromLegacyId, legacyNodeResourceId } from '../legacy-resource-ids.ts';
@@ -74,7 +75,7 @@ export function postgresDescriptor(o: () => ResolvedCloudOptions): NodeDescripto
           // through its `app` prop, so a service starts only after its schema.
           migration: Output.of(migration),
         },
-        entities: [{ kind: 'postgres-database', id: db.databaseId }],
+        entities: [{ kind: ENTITY_KINDS.postgresDatabase, id: db.databaseId }],
       };
     });
   return Object.assign(lowering, { kind: 'resource' as const });

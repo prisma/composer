@@ -1,6 +1,6 @@
 /**
- * `dev` — a session command that runs the local dev loop until the
- * user interrupts it.
+ * `dev` — runs the local dev loop until the user interrupts it, which is how
+ * it ends normally.
  *
  * The watch loop, the emulators and the live attachments stay the operation's
  * state. What the handler owns is the boundary: the operation's events become
@@ -18,8 +18,9 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { CliStructuredError } from '@internal/foundation/errors';
 import type { CommandContext, EngineEvent } from '@prisma/cli-engine';
-import { defineSessionCommand, exitWithChildStatus, flag } from '@prisma/cli-engine';
+import { defineCommand, exitWithChildStatus, flag, noDataLines } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
 import type { ComposerConfigSource } from '../../composer-config.ts';
 import { valueReadsChangeText } from '../../dev/value-reads-change-text.ts';
@@ -358,6 +359,42 @@ function appChanged(
   });
 }
 
+/** What `dev` returns: nothing, because what it ran is in its `endpoint` events. */
+export type DevResult = Record<never, never>;
+
+/** dev's result whenever it ends without a failure. */
+function emptyResult(ctx: Pick<DevContext, 'present'>) {
+  const result: DevResult = {};
+  return ok(
+    ctx.present(
+      { data: result },
+      {
+        human: () => [],
+        stdout: noDataLines(
+          'dev reports each node it runs as an endpoint event; `prisma dev url` prints one node’s URL',
+        ),
+        json: () => result,
+        next: () => [],
+      },
+    ),
+  );
+}
+
+/** How a restarted `prisma dev` ends when it stopped cleanly: by itself, or on SIGINT or SIGTERM. */
+const STOPPED_STATUSES: ReadonlySet<number> = new Set([0, 130, 143]);
+
+function stopFailed(exitCode: number): CliStructuredError {
+  return new CliStructuredError(
+    'DEV.STOP_FAILED',
+    `The restarted \`prisma dev\` failed while it stopped, with exit code ${String(exitCode)}.`,
+    {
+      why: 'Its own error is above, on stderr. A service or database server it started may still be running.',
+      fix: 'Run `prisma dev stop` to stop what is left of the app.',
+      meta: { exitCode },
+    },
+  );
+}
+
 /**
  * Runs `prisma dev` again in a new process each time the previous one needs a restart. Only a new
  * process loads prisma.config.ts, the app and the extensions fresh: this one's module cache keeps them.
@@ -370,7 +407,7 @@ async function superviseRestarts(ctx: DevContext) {
   let failedStarts = 0;
   try {
     for (;;) {
-      if (ctx.signal.aborted) return ok(undefined);
+      if (ctx.signal.aborted) return emptyResult(ctx);
       // Assumes this process runs the CLI as `<runtime> <bin> dev …`: the engine tells a command nothing of its own invocation.
       const child = await ctx.spawn({
         command: process.execPath,
@@ -379,11 +416,12 @@ async function superviseRestarts(ctx: DevContext) {
       });
       const asked = fs.existsSync(restartFile) ? fs.readFileSync(restartFile, 'utf8') : undefined;
       fs.rmSync(restartFile, { force: true });
-      const interrupted =
-        ctx.signal.aborted ||
-        child.signal !== null ||
-        child.exitCode === 130 ||
-        child.exitCode === 143;
+      if (ctx.signal.aborted) {
+        return child.exitCode === null || STOPPED_STATUSES.has(child.exitCode)
+          ? emptyResult(ctx)
+          : notOk(toEngineError(stopFailed(child.exitCode)));
+      }
+      const interrupted = child.signal !== null || child.exitCode === 130 || child.exitCode === 143;
       if (interrupted || (asked === undefined && child.exitCode === 0)) {
         return ok(exitWithChildStatus());
       }
@@ -398,7 +436,9 @@ async function superviseRestarts(ctx: DevContext) {
             : 'The app changed each time dev started. It tries again when a file of the app changes.',
       });
       failedStarts = 0;
-      if (!(await appChanged(appDir, configFile, ctx))) return ok(exitWithChildStatus());
+      if (!(await appChanged(appDir, configFile, ctx))) {
+        return ctx.signal.aborted ? emptyResult(ctx) : ok(exitWithChildStatus());
+      }
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -406,7 +446,10 @@ async function superviseRestarts(ctx: DevContext) {
 }
 
 export const createDevCommand = (operations: ComposerOperations) =>
-  defineSessionCommand({
+  defineCommand({
+    runsUntilStopped: true,
+    maySpawn: true,
+    promisedEvents: ['endpoint'],
     help: {
       summary:
         "Bring up the application whose root node is the entry module's default export, entirely on " +
@@ -477,7 +520,6 @@ export const createDevCommand = (operations: ComposerOperations) =>
       },
     },
     needs: { config: composerSection },
-    maySpawn: true,
     handler: async (args, ctx) => {
       const restartFile = ctx.env[DEV_RESTART_FILE];
       const redaction = new SecretRedaction(process.env);
@@ -525,7 +567,7 @@ export const createDevCommand = (operations: ComposerOperations) =>
                 severity: 'warn',
                 text: `${result.failure.message} ${result.failure.fix ?? ''}`.trim(),
               });
-              return ok(undefined);
+              return emptyResult(ctx);
             }
             return notOk(toEngineError(result.failure));
           }
@@ -542,7 +584,7 @@ export const createDevCommand = (operations: ComposerOperations) =>
                 ctx,
               );
             }
-            return ok(undefined);
+            return emptyResult(ctx);
           }
 
           const reason = await Promise.race([
@@ -553,12 +595,12 @@ export const createDevCommand = (operations: ComposerOperations) =>
           // Ctrl-C settles 130 because the engine records the signal that fired and
           // settles at 128 + it, including for a handler that cleaned up and
           // returned. Reporting the termination is not this handler's to do.
-          return reason === 'restart' && !ctx.signal.aborted ? RESTART_RUNNING : ok(undefined);
+          return reason === 'restart' && !ctx.signal.aborted ? RESTART_RUNNING : emptyResult(ctx);
         },
       );
       if (typeof ended !== 'string') return ended;
       if (restartFile === undefined) return superviseRestarts(ctx);
       fs.writeFileSync(restartFile, ended);
-      return ok(undefined);
+      return emptyResult(ctx);
     },
   });

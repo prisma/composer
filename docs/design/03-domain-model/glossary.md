@@ -368,6 +368,10 @@ provisioned (Alchemy/Effect), what runs (Prisma Cloud). See `layering.md`.
 The deploy report calls a thing on the hosting plane a **Deployment entity**
 (`DeployedEntity`).
 
+### Run report
+
+The file `prisma deploy --report <path>` (or `PRISMA_COMPOSER_REPORT_FILE`) writes: one deploy's outcome as JSON, for a tool that reads a deploy rather than watching it, such as a pull-request comment. Its shape is versioned (`version: 3`) and published as `@prisma/composer-cli/cli/run-report.schema.json`. Not the *deploy report*, which is what a deploy prints and the result its report hook receives (`DeploymentResult`). In code: `RunReport`. Code: `DEPLOY.REPORT_UNWRITABLE`.
+
 ### Lowering
 
 The compilation from one plane to the next: authoring topology → provisioning

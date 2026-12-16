@@ -5,11 +5,14 @@
  */
 import { defineCommand, flag } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
+import type { DevStopped } from '../../operations/dev-current.ts';
 import { DEV_ENVIRONMENT } from '../../operations/shared.ts';
-import { dataLine } from '../data-lines.ts';
 import type { ComposerOperations } from '../family.ts';
 import { composerSection } from '../section.ts';
 import { toEngineError } from '../translate-error.ts';
+
+/** What `dev stop` returns: the control operation's `DevStopped`, with the app as `{ name }`. */
+export type DevStopResult = Omit<DevStopped, 'app'> & { readonly app: { readonly name: string } };
 
 export const createDevStopCommand = (operations: ComposerOperations) =>
   defineCommand({
@@ -55,9 +58,10 @@ export const createDevStopCommand = (operations: ComposerOperations) =>
       });
       if (!result.ok) return notOk(toEngineError(result.failure));
       const { app, environment, stopped } = result.value;
+      const ended: DevStopResult = { app: { name: app }, environment, stopped };
       return ok(
         ctx.present(
-          { data: result.value },
+          { data: ended },
           {
             human: (ui) =>
               stopped.length === 0
@@ -80,8 +84,8 @@ export const createDevStopCommand = (operations: ComposerOperations) =>
                       rows: stopped.map(({ address, kind }) => [address, kind]),
                     },
                   ],
-            stdout: () => stopped.map(({ address, kind }) => dataLine([address, kind])),
-            json: () => result.value,
+            stdout: () => stopped.map(({ address, kind }) => [address, kind]),
+            json: () => ended,
             next: () => [],
           },
         ),

@@ -2,6 +2,7 @@
 
 import type { NodeDescriptor } from '@internal/core/config';
 import type { LowerContext, Lowering } from '@internal/core/deploy';
+import { ENTITY_KINDS } from '@internal/lowering';
 import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
@@ -46,7 +47,9 @@ export function publicUrlDescriptor(): NodeDescriptor {
       if (strategy.strategy === 'prisma-build') {
         return {
           outputs: {},
-          entities: [{ kind: 'public-url', id: service.serviceId, url: service.url, details: {} }],
+          entities: [
+            { kind: ENTITY_KINDS.publicUrl, id: service.serviceId, url: service.url, details: {} },
+          ],
         };
       }
       const { hostname } = strategy;
@@ -58,7 +61,7 @@ export function publicUrlDescriptor(): NodeDescriptor {
         outputs: {},
         entities: [
           {
-            kind: 'public-url',
+            kind: ENTITY_KINDS.publicUrl,
             id: domain.customDomainId,
             url: `https://${hostname}`,
             details: { hostname, status: domain.status },

@@ -2,6 +2,7 @@
 
 import type { NodeDescriptor } from '@internal/core/config';
 import type { Lowering } from '@internal/core/deploy';
+import { ENTITY_KINDS } from '@internal/lowering';
 import * as Effect from 'effect/Effect';
 import { objectBucket } from './declared-resources.ts';
 import type { ResolvedCloudOptions } from './shared.ts';
@@ -25,7 +26,7 @@ export function bucketDescriptor(_o: () => ResolvedCloudOptions): NodeDescriptor
           accessKeyId: declared.accessKeyId,
           secretAccessKey: declared.secretAccessKey,
         },
-        entities: [{ kind: 'bucket', id: declared.bucketId }],
+        entities: [{ kind: ENTITY_KINDS.bucket, id: declared.bucketId }],
       };
     });
   return Object.assign(lowering, { kind: 'resource' as const });

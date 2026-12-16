@@ -37,7 +37,7 @@ export interface EmulatorInstance {
 
 /** Why a running emulator could not be listed: it did not answer, or it answered with an error. */
 export interface EmulatorListingError {
-  readonly code: string;
+  readonly code: CliStructuredError['code'];
   readonly message: string;
 }
 

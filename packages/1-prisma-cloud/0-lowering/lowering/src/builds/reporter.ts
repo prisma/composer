@@ -41,6 +41,7 @@ import { createManagementApiClient } from '@prisma/management-api-sdk';
 import * as Effect from 'effect/Effect';
 import { composerClientOf, type ManagementApiClient } from '../client.ts';
 import { deploySourceHeaders, tokenClientOrigin } from '../credentials.ts';
+import { ENTITY_KINDS } from '../entity-kinds.ts';
 import { type BuildsApi, buildsApi, type UpdateBuildBody } from './api.ts';
 import {
   type ApplicationTopologyApi,
@@ -228,7 +229,7 @@ async function beginSession(
  * disagreement is a 409 the caller logs.
  */
 function deployedUrl(entities: readonly DeployedEntity[]): UpdateBuildBody {
-  const services = entities.filter((entity) => entity.kind === 'compute-service');
+  const services = entities.filter((entity) => entity.kind === ENTITY_KINDS.computeService);
   const only = services.length === 1 ? services[0] : undefined;
   if (only?.url === undefined) return {};
   return { deployedUrl: only.url };
