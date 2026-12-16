@@ -17,7 +17,7 @@ import { bucket, config, prismaPostgres, service } from '../control/config.ts';
 import { compute } from '../exports/index.ts';
 import { generatedParam } from '../param.ts';
 import { variable } from '../platform-variable.ts';
-import { type PrismaCloudPreflightInput, runPreflight } from '../preflight.ts';
+import { customGroupCommand, type PrismaCloudPreflightInput, runPreflight } from '../preflight.ts';
 import { inputVariableNames } from '../preflight-names.ts';
 import { secretVariable } from './variable-values.ts';
 
@@ -461,6 +461,25 @@ describe('the deploy check reads which variables the branch receives and sets no
     expect(result.updatedAt.size).toBe(0);
   });
 
+  test('production sets the variable for preview when its default branch receives the preview group', async () => {
+    state.group = { id: 'preview', name: 'preview', class: 'preview' };
+
+    const message = await failureOf(
+      preflightWith({ graph: requiredSecretGraph(), ...production }, { client: fakeClient(state) }),
+    );
+
+    expect(state.reads[0]).toBe(VARIABLES_OF_DEFAULT_BRANCH);
+    expect(message).toEndWith(
+      "  - prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --role preview",
+    );
+  });
+
+  test('the command that adds a variable to a custom group quotes the name of the group', () => {
+    expect(customGroupCommand('STRIPE_SECRET_KEY', 'proj', 'staging')).toBe(
+      "prisma project variable add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --group 'staging'",
+    );
+  });
+
   describe('when the branch receives a custom group', () => {
     beforeEach(() => {
       state.group = STAGING_GROUP;
@@ -611,7 +630,7 @@ describe('the deploy check reads which variables the branch receives and sets no
     );
   });
 
-  test('only the variables whose absence alone fails the schema are required', async () => {
+  test('only the variables whose absence alone fails the schema are required, and the error lists the others apart', async () => {
     const graph = Load(
       appRoot('app', ({ provision }) => {
         provision(
@@ -631,8 +650,14 @@ describe('the deploy check reads which variables the branch receives and sets no
       preflightWith({ graph, ...production }, { client: fakeClient(state) }),
     );
 
-    expect(message).toContain('STRIPE_SECRET_KEY');
-    expect(message).not.toContain('STRIPE_WEBHOOK_SECRET');
+    expect(message).toBe(
+      'Deploy failed. 1 platform variable a service needs has no value:\n' +
+        '  - STRIPE_SECRET_KEY  (read by service "app.billing", field "stripeKey")\n\n' +
+        'Set it on the platform, then deploy again:\n' +
+        "  - prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --role production\n\n" +
+        '1 more platform variable has no value, but no service needs it:\n' +
+        '  - STRIPE_WEBHOOK_SECRET  (read by service "app.billing", field "webhookSecret")',
+    );
   });
 
   test('a variable in an array position with no value is required, whatever the schema says', async () => {

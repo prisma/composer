@@ -53,3 +53,15 @@ export function missingVariablesText(
       : `${count} platform variables a service needs have no value:`;
   return `${countLine}\n${lines.join('\n')}`;
 }
+
+/** The variables with no value that a failed deploy names besides the ones a service needs. */
+export const optionalVariablesText = (
+  names: readonly string[],
+  readers: ReadonlyMap<string, readonly PlatformVariableReader[]>,
+): string =>
+  [
+    names.length === 1
+      ? '1 more platform variable has no value, but no service needs it:'
+      : `${names.length} more platform variables have no value, but no service needs them:`,
+    ...names.map((name) => `  - ${name}${readersText(readers.get(name) ?? [])}`),
+  ].join('\n');

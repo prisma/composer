@@ -1,8 +1,10 @@
 // Two services, deployed under the real Alchemy apply engine and the real `Prisma.App`, `Prisma.Deployment` and `Prisma.EnvironmentVariable` providers, against a fake Management API that stores each service's variables.
 import { describe, expect, test } from 'bun:test';
 import * as path from 'node:path';
-import { dependency, string } from '@internal/core';
+import { appRoot, dependency, Load, string } from '@internal/core';
 import type { LowerContext } from '@internal/core/deploy';
+import { secretString } from '@internal/foundation/arktype';
+import type { ManagementApiClient } from '@internal/lowering';
 import { migrateRowsOnRead } from '@internal/lowering/state';
 import * as Prisma from '@internal/prisma-provider';
 import {
@@ -14,6 +16,7 @@ import {
 } from '@internal/prisma-provider/testing';
 import * as Output from 'alchemy/Output';
 import * as Provider from 'alchemy/Provider';
+import { type } from 'arktype';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Deferred from 'effect/Deferred';
@@ -23,15 +26,20 @@ import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as Redacted from 'effect/Redacted';
 import { compute } from '../compute.ts';
+import { PrismaCloudContainer } from '../container.ts';
+import { serializeDeployPreflightPayload } from '../control/preflight-payload.ts';
 import { computeDescriptor } from '../descriptors/compute.ts';
 import { legacyNodeResourceId } from '../legacy-resource-ids.ts';
 import { MigrateCommand } from '../migrate-command-resource.ts';
 import { PgWarm } from '../pg-warm-resource.ts';
+import { variable } from '../platform-variable.ts';
+import { runPreflight } from '../preflight.ts';
 import { rawPostgresNode } from '../raw-postgres.ts';
 import { resourceId } from '../resource-ids.ts';
 import { ServiceVariableNamesProvider } from '../service-variable-names.ts';
 import { resourceVariables, templateVariables } from '../template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
+import { secretVariable } from './variable-values.ts';
 
 const PROJECT_ID = 'proj_1';
 const BRANCH_ID = 'br_default';
@@ -420,6 +428,13 @@ const webReading = (inputs: readonly string[]) =>
     build,
   });
 
+const webReadingStripeKey = compute({
+  name: 'web',
+  deps: { auth: urlDependency() },
+  input: type({ stripeKey: secretString() }),
+  build,
+});
+
 const descriptor = computeDescriptor(() => ({ workspaceId: 'ws_1', providerParams: new Map() }));
 // The fake platform never unpacks an artifact, so any file serves as one.
 const artifact = { path: import.meta.path, sha256: 'sha-artifact' };
@@ -456,6 +471,8 @@ interface Shape {
   readonly branchId?: string | undefined;
   /** The state was written before 0.35.0, when resource IDs and variable names left out the app name. */
   readonly legacyIds?: boolean;
+  /** What the deploy check handed the lowering. When set, web reads STRIPE_SECRET_KEY. */
+  readonly preflight?: string | undefined;
 }
 
 const applicationOf = ({ branchId }: Shape) => ({
@@ -465,9 +482,17 @@ const applicationOf = ({ branchId }: Shape) => ({
   branchless: false,
 });
 
-const graphOf = ({ template = [] }: Shape) => ({
+const graphOf = ({ template = [], preflight }: Shape) => ({
   root: { id: 'shop' },
-  inputBindings: [],
+  inputBindings:
+    preflight === undefined
+      ? []
+      : [
+          {
+            serviceAddress: 'shop.web',
+            binding: { stripeKey: secretVariable('STRIPE_SECRET_KEY') },
+          },
+        ],
   nodes: template,
   // A template Service declares no dependencies.
   edges:
@@ -494,9 +519,13 @@ function program(shape: Shape = {}) {
         application,
         lowered,
         services,
+        preflight: shape.preflight,
         opts: { configDirectory: import.meta.dir },
       }) as unknown as LowerContext;
-    const web = webReading(isTemplate ? reads : ['auth', ...reads]);
+    const web =
+      shape.preflight === undefined
+        ? webReading(isTemplate ? reads : ['auth', ...reads])
+        : webReadingStripeKey;
     const authCtx = ctxOf('shop.auth', auth);
     const webCtx = ctxOf('shop.web', web);
     const authProvisioned = yield* descriptor.provision(authCtx);
@@ -580,6 +609,62 @@ test('a changed value replaces only the service that receives it', async () => {
 
   expect(sentTo('shop.auth')).toEqual([authVariables, { COMPOSER_SHOP_AUTH_PORT: '4000' }]);
   expect(sentTo('shop.web')).toHaveLength(1);
+});
+
+test('a changed value in the custom group the branch receives replaces only the service that reads it', async () => {
+  const { deploy, sentTo } = fakePlatform();
+  const graph = Load(
+    appRoot('shop', ({ provision }) => {
+      const stripeKey = provision(variable.secret({ name: 'STRIPE_SECRET_KEY' }));
+      provision(
+        compute({ name: 'web', deps: {}, input: type({ stripeKey: secretString() }), build }),
+        { input: { stripeKey } },
+      );
+    }),
+  );
+  const deployWithValueFrom = async (updatedAt: string) => {
+    const client = {
+      GET: async () => ({
+        data: {
+          data: [
+            {
+              key: 'STRIPE_SECRET_KEY',
+              updatedAt,
+              isManagedBySystem: false,
+              source: { type: 'group', group: 'staging' },
+            },
+          ],
+          pagination: { nextCursor: null, hasMore: false },
+        },
+        response: new Response(null, { status: 200 }),
+      }),
+    } as unknown as ManagementApiClient;
+    const checked = await runPreflight(
+      {
+        graph,
+        configuration: {},
+        secrets: {},
+        container: new PrismaCloudContainer(
+          { appName: 'shop', environment: 'staging' },
+          PROJECT_ID,
+          'br_staging',
+        ),
+        environment: 'staging',
+      },
+      { client },
+    );
+    await deploy(
+      program({ branchId: 'br_staging', preflight: serializeDeployPreflightPayload(checked) }),
+    );
+  };
+
+  await deployWithValueFrom('2026-12-01T00:00:00.000Z');
+  await deployWithValueFrom('2026-12-01T00:00:00.000Z');
+  expect(sentTo('shop.web')).toHaveLength(1);
+
+  await deployWithValueFrom('2026-12-02T00:00:00.000Z');
+  expect(sentTo('shop.web')).toHaveLength(2);
+  expect(sentTo('shop.auth')).toHaveLength(1);
 });
 
 test('a dropped dependency replaces the service once and removes its variables, and the next unchanged deploy replaces nothing', async () => {

@@ -16,7 +16,12 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { prismaCloudContainerOf } from './container.ts';
 import type { DeployPreflightPayload } from './control/preflight-payload.ts';
-import { addReader, missingVariableNames, missingVariablesText } from './missing-variables-text.ts';
+import {
+  addReader,
+  missingVariableNames,
+  missingVariablesText,
+  optionalVariablesText,
+} from './missing-variables-text.ts';
 import { resolveOrmConfig } from './orm-config.ts';
 import { isPostgresResourceNode, requiredPackHeadOf } from './orm-postgres.ts';
 import { inputVariableNames, unreadVariables } from './preflight-names.ts';
@@ -95,9 +100,17 @@ const branchReadError = (branchId: string, path: string, problem: string, cause?
 /** `value` as one POSIX shell word: single-quoted, each embedded `'` written as `'\''`. */
 const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 
-/** Empty for a custom group: no released `prisma` command writes to one. */
+/** True once a released `prisma` has `prisma project variable add` (prisma/prisma-cli#395). */
+const CLI_WRITES_CUSTOM_GROUPS: boolean = false;
+
+export const customGroupCommand = (name: string, projectId: string, group: string): string =>
+  `prisma project variable add ${shellQuote(`${name}=<value>`)} --project ${shellQuote(projectId)} --group ${shellQuote(group)}`;
+
+/** Empty when no released command writes to the group. */
 function setCommands(name: string, projectId: string, group: VariableGroup): readonly string[] {
-  if (group.class === 'custom') return [];
+  if (group.class === 'custom') {
+    return CLI_WRITES_CUSTOM_GROUPS ? [customGroupCommand(name, projectId, group.name)] : [];
+  }
   const variable = shellQuote(`${name}=<value>`);
   return [
     `prisma project env add ${variable} --project ${shellQuote(projectId)} --role ${group.class}`,
@@ -106,10 +119,10 @@ function setCommands(name: string, projectId: string, group: VariableGroup): rea
 
 function howToSet(names: readonly string[], projectId: string, group: VariableGroup): string {
   const them = names.length === 1 ? 'it' : 'them';
-  if (group.class === 'custom') {
+  const commands = names.flatMap((name) => setCommands(name, projectId, group));
+  if (commands.length === 0) {
     return `Add ${them} to the variable group "${group.name}" in the Prisma Console, then deploy again.`;
   }
-  const commands = names.flatMap((name) => setCommands(name, projectId, group));
   return [
     `Set ${them} on the platform, then deploy again:`,
     ...commands.map((command) => `  - ${command}`),
@@ -118,13 +131,19 @@ function howToSet(names: readonly string[], projectId: string, group: VariableGr
 
 function requiredError(
   required: readonly MissingVariables[],
+  unset: ReadonlySet<string>,
   readers: ReadonlyMap<string, readonly PlatformVariableReader[]>,
   projectId: string,
   group: VariableGroup,
 ): Error {
+  const requiredNames = missingVariableNames(required);
+  const optionalNames = [...unset].filter((name) => !requiredNames.includes(name)).sort();
   return new Error(
-    `Deploy failed. ${missingVariablesText(required, readers)}\n\n` +
-      howToSet(missingVariableNames(required), projectId, group),
+    [
+      `Deploy failed. ${missingVariablesText(required, readers)}`,
+      howToSet(requiredNames, projectId, group),
+      ...(optionalNames.length === 0 ? [] : [optionalVariablesText(optionalNames, readers)]),
+    ].join('\n\n'),
   );
 }
 
@@ -262,7 +281,9 @@ export async function runPreflight(
   }
 
   const group = await readVariableGroup(client, deployBranchId);
-  if (required.length > 0) throw requiredError(required, readers, projectId, group);
+  if (required.length > 0) {
+    throw requiredError(required, unset, readers, projectId, group);
+  }
   const findings: UnsetPlatformVariable[] = [...unset].sort().map((name) => ({
     name,
     readers: readers.get(name) ?? [],
