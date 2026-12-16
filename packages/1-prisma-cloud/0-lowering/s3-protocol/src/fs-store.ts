@@ -117,6 +117,8 @@ async function replaceAtomically(
 }
 
 const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'ENOSYS']);
+/** Tries in all when the file a link collided with is deleted before it can be checked. */
+const CREATE_ATTEMPTS = 3;
 
 /** Like `replaceAtomically`, but `null`, writing nothing, when a file exists at `finalPath`: a hard link fails if its target exists. */
 async function createAtomically(
@@ -130,19 +132,32 @@ async function createAtomically(
   try {
     await fs.writeFile(tmpPath, bytes);
     const { mtimeMs } = await fs.stat(tmpPath);
-    try {
-      await fs.link(tmpPath, finalPath);
-    } catch (err) {
-      if (!isErrnoException(err) || !NO_HARD_LINKS.has(err.code ?? '')) throw err;
-      await claimThenRename(tmpPath, finalPath);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await placeExclusively(tmpPath, finalPath);
+        return mtimeMs;
+      } catch (err) {
+        if (!isErrnoException(err) || err.code !== 'EEXIST') throw err;
+      }
+      const existing = await fs.lstat(finalPath).catch((err: unknown) => {
+        if (isEnoent(err) && attempt < CREATE_ATTEMPTS) return null;
+        throw err;
+      });
+      if (existing === null) continue;
+      if (existing.isFile()) return null;
+      throw new Error(`cannot create "${finalPath}": something other than a file is there`);
     }
-    return mtimeMs;
-  } catch (err) {
-    if (!isErrnoException(err) || err.code !== 'EEXIST') throw err;
-    if ((await fs.lstat(finalPath)).isFile()) return null;
-    throw new Error(`cannot create "${finalPath}": something other than a file is there`);
   } finally {
     await fs.rm(tmpPath, { force: true });
+  }
+}
+
+async function placeExclusively(tmpPath: string, finalPath: string): Promise<void> {
+  try {
+    await fs.link(tmpPath, finalPath);
+  } catch (err) {
+    if (!isErrnoException(err) || !NO_HARD_LINKS.has(err.code ?? '')) throw err;
+    await claimThenRename(tmpPath, finalPath);
   }
 }
 
@@ -224,7 +239,13 @@ async function readObject(
     return { bytes, meta, lastModified };
   }
   if (stored.size !== bytes.byteLength || stored.mtimeMs !== mtimeMs) {
-    return { bytes, meta: { ...stored, etag: etagOf(bytes) }, lastModified };
+    const meta: Sidecar = { ...stored, etag: etagOf(bytes), size: bytes.byteLength, mtimeMs };
+    await replaceAtomically(
+      sidecar,
+      path.join(bucketDir, TMP_DIR_NAME),
+      Buffer.from(JSON.stringify(meta)),
+    );
+    return { bytes, meta, lastModified };
   }
   return { bytes, meta: stored, lastModified };
 }

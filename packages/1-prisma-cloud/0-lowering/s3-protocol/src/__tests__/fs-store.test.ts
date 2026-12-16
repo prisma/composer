@@ -332,6 +332,47 @@ describe('create', () => {
     expect(fs.existsSync(target)).toBe(false);
   });
 
+  test('when the file a create collided with is deleted before it is checked, the create retries and wins', async () => {
+    const target = path.join(bucketDir, 'k');
+    await store.put(BUCKET, 'k', TEXT.encode('loser'));
+    const lstat = fsp.lstat;
+    let deleted = false;
+    const spy = spyOn(fsp, 'lstat').mockImplementation((async (file: string) => {
+      if (file === target && !deleted) {
+        deleted = true;
+        fs.rmSync(target);
+        throw Object.assign(new Error('no such file'), { code: 'ENOENT' });
+      }
+      return lstat(file);
+    }) as typeof fsp.lstat);
+    try {
+      expect(await store.create(BUCKET, 'k', TEXT.encode('winner'))).not.toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.readFileSync(target, 'utf8')).toBe('winner');
+  });
+
+  test('a create gives up after a bounded number of such retries', async () => {
+    const target = path.join(bucketDir, 'k');
+    await store.put(BUCKET, 'k', TEXT.encode('x'));
+    const lstat = fsp.lstat;
+    let checks = 0;
+    const spy = spyOn(fsp, 'lstat').mockImplementation((async (file: string) => {
+      if (file === target) {
+        checks++;
+        throw Object.assign(new Error('no such file'), { code: 'ENOENT' });
+      }
+      return lstat(file);
+    }) as typeof fsp.lstat);
+    try {
+      await expect(store.create(BUCKET, 'k', TEXT.encode('y'))).rejects.toThrow('no such file');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(checks).toBe(3);
+  });
+
   test('without hard links, create still writes once and refuses an existing key', async () => {
     const link = spyOn(fsp, 'link').mockImplementation(async () => {
       throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
@@ -346,6 +387,31 @@ describe('create', () => {
     }
     expect(fs.readdirSync(path.join(bucketDir, '.tmp'))).toEqual([]);
   });
+});
+
+test('a recomputed ETag is saved to the sidecar, so the next read does not write it again', async () => {
+  await store.put(BUCKET, 'k', TEXT.encode('one'), { contentType: 'text/plain' });
+  const file = path.join(bucketDir, 'k');
+  fs.writeFileSync(file, TEXT.encode('two'));
+  const old = new Date('2000-01-01T00:00:00Z');
+  fs.utimesSync(file, old, old);
+
+  expect((await store.head(BUCKET, 'k'))?.etag).toBe(sha256Etag(TEXT.encode('two')));
+  const sidecar = JSON.parse(fs.readFileSync(path.join(bucketDir, '.meta', 'k.json'), 'utf8'));
+  expect(sidecar).toEqual({
+    contentType: 'text/plain',
+    etag: sha256Etag(TEXT.encode('two')),
+    size: 3,
+    mtimeMs: fs.statSync(file).mtimeMs,
+  });
+
+  const rename = spyOn(fsp, 'rename');
+  try {
+    expect((await store.head(BUCKET, 'k'))?.etag).toBe(sha256Etag(TEXT.encode('two')));
+    expect(rename).not.toHaveBeenCalled();
+  } finally {
+    rename.mockRestore();
+  }
 });
 
 test('an object edited on disk after its sidecar was written reports the ETag of its new bytes', async () => {
