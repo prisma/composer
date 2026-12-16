@@ -10,7 +10,7 @@ Composer identifies itself on every Management API call, and no longer writes a 
 
 ## Slice 1: Composer stops using branch overrides
 
-**Status:** next.
+**Status:** built; in code review and manual QA.
 
 **What changes**
 

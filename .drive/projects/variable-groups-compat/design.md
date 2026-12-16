@@ -113,6 +113,8 @@ The list has to be right in two situations. If a deployment is created but fails
 
 Composer works out the list while it prepares the deploy, by reading both records before Alchemy plans anything. Later is too late: once Alchemy starts applying changes, it has marked the deployment as being replaced, and every replacement looks like one that failed partway. `routing-url-takeover.ts` already reads the deploy state at this point.
 
+In one rare case this still deletes a user's variable: a deploy removes a name and then fails, and the user creates a variable with that same name on the service before the next deploy. We accept that, because Composer cannot tell the two apart from what the platform reports.
+
 The list is not part of the fingerprint, so a change to the list alone does not replace a deployment. Every service has this list, even a `compute()` service whose list is empty, because the list is also what stops an older Composer (see the first deploy with 0.45.0, below).
 
 The code that creates deployments is in `@internal/prisma-provider`, whose own client (`Client.ts`) will make the request that lists a service's variables.
