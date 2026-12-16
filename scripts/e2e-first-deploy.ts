@@ -88,29 +88,21 @@ for (const name of names) {
 }
 
 const program = Effect.gen(function* () {
-  const { projectId, branchId } = yield* resolveContainer({
+  const { projectId } = yield* resolveContainer({
     workspaceId,
     appName: stackName,
     environment,
     ensure: false,
   });
-  const scope = isProductionEnvironment(environment)
-    ? { class: 'production' as const }
-    : branchId === undefined
-      ? undefined
-      : { class: 'preview' as const, branchId };
-  if (scope === undefined) {
-    return yield* Effect.fail(
-      new Error(`Project ${projectId} has no branch for the environment ${environment}.`),
-    );
-  }
   const client = yield* ManagementClient;
+  const variableClass = isProductionEnvironment(environment) ? 'production' : 'preview';
   for (const { key, value } of variables) {
     yield* call(() =>
-      client.POST('/v1/environment-variables', { body: { projectId, ...scope, key, value } }),
+      client.POST('/v1/environment-variables', {
+        body: { projectId, class: variableClass, key, value },
+      }),
     );
-    const where = 'branchId' in scope ? `preview, branch ${scope.branchId}` : 'production';
-    console.log(`Set ${key} on project ${projectId} (${where}).`);
+    console.log(`Set ${key} on project ${projectId} (${variableClass}).`);
   }
 });
 
