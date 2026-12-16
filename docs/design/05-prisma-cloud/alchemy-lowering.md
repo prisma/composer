@@ -87,7 +87,7 @@ The values in `variables`, secrets included, are stored in the deploy state, and
 
 The platform keeps a service's variables until a deployment removes them. When Composer creates a Deployment, it removes what it set earlier and does not set now. It leaves every other variable alone.
 
-The user can store variables on a service too, so deploy state holds a list of the names that Composer may have stored on each one: the resource `<address>.service-variable-names`. `prisma dev` has no such list, because nothing outlives a local deployment. [ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md) explains how the list stays right when a deployment fails.
+The user can store variables on a service too, so deploy state holds a list of the names that Composer may have stored on each one: the resource `<address>.service-variable-names`. A `COMPOSER_` variable is also recognised by its prefix, so an old key is removed even when that list is lost. `prisma dev` has no such list, because nothing outlives a local deployment. [ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md) explains how the list stays right when a deployment fails.
 
 Releases before 0.45.0 stored the variables on the Branch, each as an `EnvironmentVariable` resource. No deploy declares one any more, so the next deploy of such an environment deletes them. When old deploy state is read, the dependency of each on the Deployments that used it is dropped, so deleting them does not wait for an old Deployment to stop.
 

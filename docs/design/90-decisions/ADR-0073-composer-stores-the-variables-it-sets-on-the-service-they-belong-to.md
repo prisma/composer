@@ -41,7 +41,12 @@ The values are the Deployment resource's `variables`, separate from its `trigger
 
 The platform keeps a service variable until a request sets it to `null`. An old key left behind would keep working: a service that provides streams refuses to start without a key, so with a leftover one it would start and go on accepting calls after its last caller had been removed from the app.
 
-For each service, deploy state holds a list of the names of the variables that Composer may have stored there. A name on its own proves nothing, because the user can set `API_URL` on the service too. When Composer creates a deployment and the list holds names that it does not set now, it asks the platform what is stored on the service and sends `null` for each of those names that is there. Every other variable on the service is left alone, also one whose name starts with `COMPOSER_`, and so is everything on the branch.
+When Composer creates a deployment, it asks the platform what is stored on the service and sends `null` for each variable that is Composer's and that it does not set now. It knows its own variables in two ways:
+
+- **A list in deploy state**, one for each service, of the names of all the variables that Composer may have stored there. A template variable can only be recognised this way, because the user can set `API_URL` on the service too.
+- **The prefix `COMPOSER_`**, which an app cannot use for a variable it declares. It also works when Composer's record of the service is gone. If a destroy deletes the record and the platform then refuses to delete the service, the next deploy of the app uses that service again with an empty list. The prefix still finds the old keys on it.
+
+Every other variable on the service is left alone, and so is everything on the branch.
 
 After a deployment succeeded, the list starts from the names that deployment was created with. After one that failed, it starts from the list saved before it, because the platform stores the variables before the deployment starts. The names about to be sent are added, and the list is saved before the request. It is worked out before Alchemy, the deploy engine, plans the deploy, because applying the plan marks a deployment as being replaced, and a success then looks the same as a failure.
 
@@ -55,7 +60,7 @@ A removal alone does not replace a deployment. The names that may be removed are
 
 Composer counts the variables it is about to set for each service and stops the deploy with the service's address and the count before it changes any resource. `prisma dev` has no such limit and does not check.
 
-The platform counts more than that. A request may hold at most 50 entries, removals included, and after it the service may have at most 50 variables, including those the user added to it. Composer does not count these, so the platform can still refuse a deployment partway through a deploy, after other resources have changed, and it refuses every retry in the same way. An app that replaces more variables at once than one request can hold, such as a large template app that moves to code, has no general way out: splitting the change over two deploys would mean removing databases and buckets, which deletes their data. The platform would need to stop counting removals. Counting everything before the deploy changes anything would need a request for each service before Alchemy starts.
+The platform counts more than that. A request may hold at most 50 entries, removals included, and after it the service may have at most 50 variables, including those the user added to it. Composer does not count these, so the platform can still refuse a deployment partway through a deploy, after other resources have changed, and it refuses every retry in the same way. An app that replaces more variables at once than one request can hold, such as a large template app that moves to code, has one way out, and it can interrupt the service. The user can delete the old variables from the service in Console. Console then redeploys the running code without them, and the service runs like that until the next deploy succeeds. Splitting the change over two deploys is no alternative, because it would mean removing databases and buckets, which deletes their data. The platform would need to stop counting removals. Counting everything before the deploy changes anything would need a request for each service before Alchemy starts.
 
 ### `prisma dev` gives a service its variables the same way
 
@@ -74,6 +79,9 @@ An older Composer must not deploy the environment afterwards. It would store its
 - A deploy that stops between two services leaves the environment working, and the next one finishes it.
 - If a deployment fails to start after the platform removed variables, the deployment that is serving keeps its own copy. Redeploying it from the Console would start it without them. So the error says to deploy the service successfully first, and every failed deploy repeats it until one succeeds.
 - If a deploy removes a variable and then fails, and the user sets a variable with that name on the service before the next deploy, the next deploy deletes it. Composer cannot tell the two apart from what the platform reports.
+- A user's variable on the service can be deleted without Composer ever having replaced it. The user has `DATABASE_URL` on the service, and the app adds a database entry that uses the same name. That deploy fails before it sends the service's variables, for example because the database's migration fails. The app drops the entry again. `DATABASE_URL` is on the list by then, so the next deploy deletes the user's variable. If the deploy in between had succeeded, it would have replaced the value anyway.
+- A variable that a user adds to a service by hand under a name that starts with `COMPOSER_` is deleted when the service next gets a new deployment.
+- When a destroy deletes Composer's record of a service and not the service, the template variables stored on it stay there after the next deploy, unless the app sets them again. Their names could be the user's, so Composer does not guess.
 - The values are still in deploy state in plain text, because Alchemy stores a resource's props as given.
 
 ## Alternatives considered
@@ -82,7 +90,7 @@ An older Composer must not deploy the environment afterwards. It would store its
 - **Put the values in the branch's variable group.** Several branches can share a group, and these values differ for each branch.
 - **Send `null` for every name Composer has ever set.** A user who later sets a variable with one of those names would lose it on the next deploy.
 - **Send `null` for every name on the list without asking what is stored.** The platform ignores a `null` for a name that is not there, but it counts it. When the platform refuses a deploy, the names that deploy tried to set are on the list although they were never stored. An app with 40 variables that moves to 15 others is refused for 55 entries. If it then goes back to its 40, it would send 15 removals for names that were never stored and be refused again, on every later deploy.
-- **Recognise the `COMPOSER_` variables by their prefix, and keep a list of template variables only.** There would be two rules where the list alone is enough, and a variable the user added by hand under that prefix would be deleted.
+- **Recognise every variable by the list alone, and leave a `COMPOSER_` variable added by hand.** A service whose record is gone would keep its old keys for good, and could go on accepting calls with them.
 - **Keep the names only with the deployment, in its own entry in deploy state.** Alchemy saves what a deployment was declared with before it creates it, so this should survive a failed deploy as well, with one resource less. Nothing would then stop an older Composer.
 - **Treat the values as `triggers`.** A deployment with no recorded triggers is updated, not replaced, so the first values would never be sent.
 - **Stop the deploy, or print a notice, when the user has set a template variable's name on the branch.** The app's own entry already says which value its Services use, and the user's variable is unchanged.
