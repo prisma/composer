@@ -16,9 +16,9 @@ needs, not S3-compatibility maximalism. In scope:
 
 | Op | Notes |
 | --- | --- |
-| `PUT /{bucket}/{key}` | `content-type` optional; returns a quoted SHA-256 ETag (opaque to consumers) |
-| `GET /{bucket}/{key}` | optional `Range: bytes=a-b` (inclusive end; open end `a-`) → `206`; missing → `404` |
-| `HEAD /{bucket}/{key}` | `etag` + `content-length`; missing → `404` |
+| `PUT /{bucket}/{key}` | `content-type` optional; returns a quoted SHA-256 ETag (opaque to consumers); `If-None-Match: *` → `412` when the key exists |
+| `GET /{bucket}/{key}` | optional `Range: bytes=a-b` (inclusive end; open end `a-`) → `206`; missing → `404`; `If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since` → `412`/`304` |
+| `HEAD /{bucket}/{key}` | `etag` + `content-length` + `last-modified`; the same conditional headers as `GET`; missing → `404` |
 | `DELETE /{bucket}/{key}` | idempotent (a missing key is success) |
 | `GET /{bucket}?list-type=2` | `prefix`, `continuation-token`, `max-keys` (default 1000); ListObjectsV2 XML |
 | Presigned GET/PUT | query-param SigV4, expiry enforced |
@@ -27,9 +27,7 @@ Auth is SigV4 (`AWS4-HMAC-SHA256`), **path-style addressing only**, any region
 string (`auto` is fine). Bucket names simply namespace keys — there is no
 bucket CRUD.
 
-**Out of scope**: multipart upload, `CopyObject`, batch `DeleteObjects`,
-conditional requests, flexible checksums / `aws-chunked` framing (rejected with
-`501` — see the wiring note below), bucket CRUD, ACLs, versioning, lifecycle.
+**Out of scope**: multipart upload, `CopyObject`, batch `DeleteObjects`, other conditional writes, flexible checksums / `aws-chunked` framing (rejected with `501` — see the wiring note below), bucket CRUD, ACLs, versioning, lifecycle.
 
 See [`CONTRACT-SCOPE.md`](./CONTRACT-SCOPE.md) for the full op semantics and the
 exact out-of-scope list.

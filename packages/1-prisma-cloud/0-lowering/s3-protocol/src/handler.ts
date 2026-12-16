@@ -119,14 +119,97 @@ async function handlePut(store: ObjectStore, t: Target, req: Request): Promise<R
   }
   const body = new Uint8Array(await req.arrayBuffer());
   const contentType = req.headers.get('content-type') ?? DEFAULT_CONTENT_TYPE;
+  if (req.headers.get('if-none-match')?.trim() === '*') {
+    const created = await store.create(t.bucket, t.key, body, { contentType });
+    if (!created) return preconditionFailed(true);
+    return new Response(null, { status: 200, headers: { etag: created.etag } });
+  }
   const { etag } = await store.put(t.bucket, t.key, body, { contentType });
   return new Response(null, { status: 200, headers: { etag } });
 }
 
-/** The etag/content-type/content-length/accept-ranges headers GET and HEAD share — `contentLength` is the slice length for GET, the total object size for HEAD. */
-function metaHeaders(meta: { etag: string; contentType: string; contentLength: number }): Headers {
+function preconditionFailed(withBody: boolean): Response {
+  if (!withBody) return new Response(null, { status: 412 });
+  return new Response(
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<Error><Code>PreconditionFailed</Code>' +
+      '<Message>At least one of the pre-conditions you specified did not hold</Message></Error>',
+    { status: 412, headers: { 'content-type': 'application/xml' } },
+  );
+}
+
+/** Whether a comma-separated `If-Match`/`If-None-Match` list names `etag`; `*` names any object. Weak comparison (for `If-None-Match`) also accepts `W/` tags. */
+function etagListMatches(header: string, etag: string, weak: boolean): boolean {
+  return header.split(',').some((raw) => {
+    const tag = raw.trim();
+    if (tag === '*') return true;
+    const isWeak = tag.startsWith('W/');
+    if (isWeak && !weak) return false;
+    const opaque = isWeak ? tag.slice(2) : tag;
+    return (opaque.startsWith('"') ? opaque : `"${opaque}"`) === etag;
+  });
+}
+
+/** Milliseconds since the epoch; `null` for an absent or unparseable date, which RFC 9110 says to ignore. */
+function httpDate(header: string | null): number | null {
+  if (header === null) return null;
+  const ms = Date.parse(header);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/**
+ * RFC 9110 § 13.2.2's evaluation order, which is also S3's: `If-Unmodified-Since`
+ * counts only without `If-Match`, `If-Modified-Since` only without
+ * `If-None-Match`. `null` when every precondition holds.
+ */
+function failedPrecondition(
+  headers: Headers,
+  meta: { etag: string; lastModified: Date },
+): 304 | 412 | null {
+  const modified = Math.floor(meta.lastModified.getTime() / 1000) * 1000;
+  const ifMatch = headers.get('if-match');
+  if (ifMatch !== null) {
+    if (!etagListMatches(ifMatch, meta.etag, false)) return 412;
+  } else {
+    const since = httpDate(headers.get('if-unmodified-since'));
+    if (since !== null && modified > since) return 412;
+  }
+  const ifNoneMatch = headers.get('if-none-match');
+  if (ifNoneMatch !== null) {
+    if (etagListMatches(ifNoneMatch, meta.etag, true)) return 304;
+  } else {
+    const since = httpDate(headers.get('if-modified-since'));
+    if (since !== null && modified <= since) return 304;
+  }
+  return null;
+}
+
+/** The 304 or 412 a failed precondition answers with, or `null` to serve the object. */
+function preconditionResponse(
+  req: Request,
+  meta: { etag: string; lastModified: Date },
+): Response | null {
+  const failed = failedPrecondition(req.headers, meta);
+  if (failed === 412) return preconditionFailed(req.method !== 'HEAD');
+  if (failed === 304) {
+    return new Response(null, {
+      status: 304,
+      headers: { etag: meta.etag, 'last-modified': meta.lastModified.toUTCString() },
+    });
+  }
+  return null;
+}
+
+/** The etag/last-modified/content-type/content-length/accept-ranges headers GET and HEAD share — `contentLength` is the slice length for GET, the total object size for HEAD. */
+function metaHeaders(meta: {
+  etag: string;
+  lastModified: Date;
+  contentType: string;
+  contentLength: number;
+}): Headers {
   return new Headers({
     etag: meta.etag,
+    'last-modified': meta.lastModified.toUTCString(),
     'content-type': meta.contentType,
     'content-length': String(meta.contentLength),
     'accept-ranges': 'bytes',
@@ -137,9 +220,12 @@ async function handleGet(store: ObjectStore, t: Target, req: Request): Promise<R
   const range = parseRange(req.headers.get('range'));
   const object = await store.get(t.bucket, t.key, range ? { range } : undefined);
   if (!object) return new Response(null, { status: 404 });
+  const precondition = preconditionResponse(req, object);
+  if (precondition) return precondition;
 
   const headers = metaHeaders({
     etag: object.etag,
+    lastModified: object.lastModified,
     contentType: object.contentType,
     contentLength: object.bytes.byteLength,
   });
@@ -156,13 +242,16 @@ async function handleGet(store: ObjectStore, t: Target, req: Request): Promise<R
   return new Response(object.bytes, { status: 206, headers });
 }
 
-async function handleHead(store: ObjectStore, t: Target): Promise<Response> {
+async function handleHead(store: ObjectStore, t: Target, req: Request): Promise<Response> {
   const meta = await store.head(t.bucket, t.key);
   if (!meta) return new Response(null, { status: 404 });
+  const precondition = preconditionResponse(req, meta);
+  if (precondition) return precondition;
   return new Response(null, {
     status: 200,
     headers: metaHeaders({
       etag: meta.etag,
+      lastModified: meta.lastModified,
       contentType: meta.contentType,
       contentLength: meta.size,
     }),
@@ -197,7 +286,7 @@ export function createS3Handler(opts: S3HandlerOptions): (req: Request) => Promi
       case 'GET':
         return handleGet(store, target, req);
       case 'HEAD':
-        return handleHead(store, target);
+        return handleHead(store, target, req);
       case 'DELETE':
         return handleDelete(store, target);
       default:

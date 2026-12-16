@@ -26,9 +26,9 @@ region string the client signed (streams-server signs `auto`).
 
 | Op | Semantics required |
 | --- | --- |
-| `PUT /{bucket}/{key}` | Body ≤ the envelope. `content-type` optional, defaults to `application/octet-stream`. Returns an ETag — opaque to consumers; this module uses a quoted SHA-256 hex digest. |
-| `GET /{bucket}/{key}` | Optional `Range: bytes=a-b` (inclusive end; open end `bytes=a-` allowed) → `206`. Missing key → `404`. |
-| `HEAD /{bucket}/{key}` | Returns `etag` + `content-length`. Missing key → `404`. |
+| `PUT /{bucket}/{key}` | Body ≤ the envelope. `content-type` optional, defaults to `application/octet-stream`. Returns an ETag — opaque to consumers; this module uses a quoted SHA-256 hex digest. With `If-None-Match: *`, writes only when the key is free, else `412` and the object is unchanged; of concurrent conditional writes to one key, one succeeds. |
+| `GET /{bucket}/{key}` | Optional `Range: bytes=a-b` (inclusive end; open end `bytes=a-` allowed) → `206`. Missing key → `404`. Sends `Last-Modified`. Honors `If-Match` and `If-Unmodified-Since` (`412`) and `If-None-Match` and `If-Modified-Since` (`304`), in RFC 9110's order. |
+| `HEAD /{bucket}/{key}` | Returns `etag`, `content-length` and `last-modified`, with the same conditional headers as `GET`. Missing key → `404`. |
 | `DELETE /{bucket}/{key}` | Idempotent — a missing key is success (both `404` and `204` are accepted by consumers). |
 | `GET /{bucket}?list-type=2` | `prefix`, `continuation-token`, `max-keys` (default 1000). XML response with `Key`, `NextContinuationToken`, `IsTruncated`. No `delimiter`/`start-after`. |
 | Presigned GET/PUT | Query-param SigV4 (`X-Amz-Signature` et al.), expiry enforced — same verification math as header-signed requests. |
@@ -55,10 +55,7 @@ client timeout.
 
 ## Out of scope
 
-Multipart upload, `CopyObject`, batch `DeleteObjects`, conditional requests
-(`If-Match`/`If-None-Match`/etc.), checksums (`x-amz-checksum-*`), bucket CRUD
-(any bucket name simply namespaces keys), ACLs, versioning, lifecycle
-policies, and full S3-compatibility generally.
+Multipart upload, `CopyObject`, batch `DeleteObjects`, conditional writes other than `If-None-Match: *` on `PUT`, checksums (`x-amz-checksum-*`), bucket CRUD (any bucket name simply namespaces keys), ACLs, versioning, lifecycle policies, and full S3-compatibility generally.
 
 aws-chunked / flexible-checksum PUTs (`content-encoding: aws-chunked`,
 `x-amz-content-sha256: STREAMING-…`) are rejected with `501` rather than

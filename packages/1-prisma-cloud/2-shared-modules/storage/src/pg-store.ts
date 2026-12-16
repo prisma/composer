@@ -38,12 +38,14 @@ function toGetResult(row: {
   size: number | string;
   etag: string;
   content_type: string;
+  last_modified: Date;
 }): GetResult {
   return {
     bytes: toBytes(row.bytes),
     etag: row.etag,
     contentType: row.content_type,
     size: Number(row.size),
+    lastModified: row.last_modified,
   };
 }
 
@@ -63,8 +65,24 @@ class PgObjectStore implements ObjectStore {
       values (${bucket}, ${key}, ${bytes}, ${bytes.byteLength}, ${etag}, ${contentType})
       on conflict (bucket, key) do update set
         bytes = excluded.bytes, size = excluded.size,
-        etag = excluded.etag, content_type = excluded.content_type`;
+        etag = excluded.etag, content_type = excluded.content_type, last_modified = now()`;
     return { etag };
+  }
+
+  async create(
+    bucket: string,
+    key: string,
+    bytes: Uint8Array,
+    opts: { contentType?: string } = {},
+  ): Promise<PutResult | null> {
+    const etag = etagOf(bytes);
+    const contentType = opts.contentType ?? 'application/octet-stream';
+    const rows = await this.sql`
+      insert into objects (bucket, key, bytes, size, etag, content_type)
+      values (${bucket}, ${key}, ${bytes}, ${bytes.byteLength}, ${etag}, ${contentType})
+      on conflict (bucket, key) do nothing
+      returning etag`;
+    return rows.length === 0 ? null : { etag };
   }
 
   async get(
@@ -77,27 +95,33 @@ class PgObjectStore implements ObjectStore {
       const from = range.start + 1; // substring is 1-indexed
       const rows =
         range.end === undefined
-          ? await this.sql`select substring(bytes from ${from}) as bytes, size, etag, content_type
+          ? await this
+              .sql`select substring(bytes from ${from}) as bytes, size, etag, content_type, last_modified
                            from objects where bucket = ${bucket} and key = ${key}`
           : await this
               .sql`select substring(bytes from ${from} for ${range.end - range.start + 1}) as bytes,
-                           size, etag, content_type
+                           size, etag, content_type, last_modified
                            from objects where bucket = ${bucket} and key = ${key}`;
       const row = rows[0];
       return row === undefined ? null : toGetResult(row);
     }
-    const rows = await this.sql`select bytes, size, etag, content_type
+    const rows = await this.sql`select bytes, size, etag, content_type, last_modified
                                 from objects where bucket = ${bucket} and key = ${key}`;
     const row = rows[0];
     return row === undefined ? null : toGetResult(row);
   }
 
   async head(bucket: string, key: string): Promise<HeadResult | null> {
-    const rows = await this.sql`select size, etag, content_type
+    const rows = await this.sql`select size, etag, content_type, last_modified
                                 from objects where bucket = ${bucket} and key = ${key}`;
     const row = rows[0];
     if (row === undefined) return null;
-    return { etag: row.etag, size: Number(row.size), contentType: row.content_type };
+    return {
+      etag: row.etag,
+      size: Number(row.size),
+      contentType: row.content_type,
+      lastModified: row.last_modified,
+    };
   }
 
   async delete(bucket: string, key: string): Promise<void> {
@@ -150,8 +174,10 @@ export async function createPgStore(url: string): Promise<ObjectStore> {
         etag text not null,
         content_type text not null,
         created_at timestamptz not null default now(),
+        last_modified timestamptz not null default now(),
         primary key (bucket, key)
       )`,
   );
+  await sql`alter table objects add column if not exists last_modified timestamptz not null default now()`;
   return new PgObjectStore(sql);
 }

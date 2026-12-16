@@ -4,7 +4,9 @@
  * bytes live at `<bucketDir>/<key>`; a JSON sidecar at
  * `<bucketDir>/.meta/<key>.json` carries `{ contentType, etag }`. Writes go
  * temp-then-rename through `<bucketDir>/.tmp/<uuid>` so a concurrent read
- * never observes a partial object.
+ * never observes a partial object; `create` hard-links the temp file into
+ * place instead, because a link fails when the target already exists. An
+ * object's last-modified time is its file's mtime.
  *
  * `resolveBucketDir` maps a wire bucket name to its directory; `undefined`
  * means an unknown bucket. Reads of an unknown bucket degrade exactly like a
@@ -103,6 +105,32 @@ async function writeAtomic(finalPath: string, tmpRoot: string, bytes: Uint8Array
   await fs.rename(tmpPath, finalPath);
 }
 
+async function overwrite(finalPath: string, tmpRoot: string, bytes: Uint8Array): Promise<true> {
+  await writeAtomic(finalPath, tmpRoot, bytes);
+  return true;
+}
+
+/** Like `writeAtomic`, but `false`, writing nothing, when `finalPath` already exists. */
+async function writeExclusive(
+  finalPath: string,
+  tmpRoot: string,
+  bytes: Uint8Array,
+): Promise<boolean> {
+  await fs.mkdir(tmpRoot, { recursive: true });
+  const tmpPath = path.join(tmpRoot, randomUUID());
+  await fs.writeFile(tmpPath, bytes);
+  try {
+    await fs.mkdir(path.dirname(finalPath), { recursive: true });
+    await fs.link(tmpPath, finalPath);
+    return true;
+  } catch (err) {
+    if (isErrnoException(err) && err.code === 'EEXIST') return false;
+    throw err;
+  } finally {
+    await fs.unlink(tmpPath);
+  }
+}
+
 function isSidecar(value: unknown): value is Sidecar {
   return (
     typeof value === 'object' &&
@@ -137,17 +165,25 @@ async function readSidecar(sidecar: string): Promise<Sidecar | null> {
 async function readObject(
   bucketDir: string,
   key: string,
-): Promise<{ readonly bytes: Buffer; readonly meta: Sidecar } | null> {
+): Promise<{ readonly bytes: Buffer; readonly meta: Sidecar; readonly lastModified: Date } | null> {
   const target = objectPath(bucketDir, key);
-  let bytes: Buffer;
+  let handle: fs.FileHandle;
   try {
-    bytes = await fs.readFile(target);
+    handle = await fs.open(target);
   } catch (err) {
     if (isEnoent(err)) return null;
     throw err;
   }
+  let bytes: Buffer;
+  let lastModified: Date;
+  try {
+    lastModified = (await handle.stat()).mtime;
+    bytes = await handle.readFile();
+  } finally {
+    await handle.close();
+  }
   const existing = await readSidecar(sidecarPath(bucketDir, key));
-  if (existing) return { bytes, meta: existing };
+  if (existing) return { bytes, meta: existing, lastModified };
 
   const meta: Sidecar = { contentType: DEFAULT_CONTENT_TYPE, etag: etagOf(bytes) };
   await writeAtomic(
@@ -155,7 +191,7 @@ async function readObject(
     path.join(bucketDir, TMP_DIR_NAME),
     Buffer.from(JSON.stringify(meta)),
   );
-  return { bytes, meta };
+  return { bytes, meta, lastModified };
 }
 
 /** Remove now-empty directories from `startDir` up to (never including) `root`. */
@@ -219,6 +255,22 @@ export function fsStore(resolveBucketDir: (bucket: string) => string | undefined
     return resolveBucketDir(bucket);
   }
 
+  /** Writes the object's bytes with `place`, then its sidecar; `false` when `place` wrote nothing. */
+  async function write(
+    bucket: string,
+    key: string,
+    bytes: Uint8Array,
+    sidecar: Sidecar,
+    place: (target: string, tmpRoot: string, bytes: Uint8Array) => Promise<boolean>,
+  ): Promise<boolean> {
+    const dir = resolveDir(bucket);
+    if (dir === undefined) throw new Error(`no such bucket: "${bucket}"`);
+    const tmpRoot = path.join(dir, TMP_DIR_NAME);
+    if (!(await place(objectPath(dir, key), tmpRoot, bytes))) return false;
+    await writeAtomic(sidecarPath(dir, key), tmpRoot, Buffer.from(JSON.stringify(sidecar)));
+    return true;
+  }
+
   return {
     async put(
       bucket: string,
@@ -226,20 +278,22 @@ export function fsStore(resolveBucketDir: (bucket: string) => string | undefined
       bytes: Uint8Array,
       opts: { contentType?: string } = {},
     ): Promise<PutResult> {
-      const dir = resolveDir(bucket);
-      if (dir === undefined) throw new Error(`no such bucket: "${bucket}"`);
-      const target = objectPath(dir, key);
-      const tmpRoot = path.join(dir, TMP_DIR_NAME);
       const etag = etagOf(bytes);
       const contentType = opts.contentType ?? DEFAULT_CONTENT_TYPE;
-
-      await writeAtomic(target, tmpRoot, bytes);
-      await writeAtomic(
-        sidecarPath(dir, key),
-        tmpRoot,
-        Buffer.from(JSON.stringify({ contentType, etag } satisfies Sidecar)),
-      );
+      await write(bucket, key, bytes, { contentType, etag }, overwrite);
       return { etag };
+    },
+
+    async create(
+      bucket: string,
+      key: string,
+      bytes: Uint8Array,
+      opts: { contentType?: string } = {},
+    ): Promise<PutResult | null> {
+      const etag = etagOf(bytes);
+      const contentType = opts.contentType ?? DEFAULT_CONTENT_TYPE;
+      const written = await write(bucket, key, bytes, { contentType, etag }, writeExclusive);
+      return written ? { etag } : null;
     },
 
     async get(
@@ -251,16 +305,17 @@ export function fsStore(resolveBucketDir: (bucket: string) => string | undefined
       if (dir === undefined) return null;
       const found = await readObject(dir, key);
       if (!found) return null;
-      const { bytes, meta } = found;
+      const { bytes, meta, lastModified } = found;
       const size = bytes.byteLength;
+      const common = { etag: meta.etag, contentType: meta.contentType, size, lastModified };
 
       if (opts.range) {
         const start = opts.range.start;
         const end = opts.range.end === undefined ? size - 1 : Math.min(opts.range.end, size - 1);
         const slice = start > end ? new Uint8Array(0) : bytes.subarray(start, end + 1);
-        return { bytes: slice, etag: meta.etag, contentType: meta.contentType, size };
+        return { ...common, bytes: slice };
       }
-      return { bytes: new Uint8Array(bytes), etag: meta.etag, contentType: meta.contentType, size };
+      return { ...common, bytes: new Uint8Array(bytes) };
     },
 
     async head(bucket: string, key: string): Promise<HeadResult | null> {
@@ -272,6 +327,7 @@ export function fsStore(resolveBucketDir: (bucket: string) => string | undefined
         etag: found.meta.etag,
         size: found.bytes.byteLength,
         contentType: found.meta.contentType,
+        lastModified: found.lastModified,
       };
     },
 
