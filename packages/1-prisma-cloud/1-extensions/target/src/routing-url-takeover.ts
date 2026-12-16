@@ -48,15 +48,19 @@ const rowOfType = (row: unknown, resourceType: string) =>
 
 const normalized = (hostname: string) => hostname.trim().replace(/\.$/, '').toLowerCase();
 
+interface DeployedCustomDomain extends CustomDomainRow {
+  readonly service: string;
+}
+
 const refusal = (
   declared: DeclaredPublicUrl,
   serviceId: string | undefined,
-  rows: readonly CustomDomainRow[],
+  rows: readonly DeployedCustomDomain[],
 ) => {
   const declaredService =
     serviceId === undefined
       ? `'${declared.targetAddress}', which is not deployed yet`
-      : `'${serviceId}'`;
+      : `'${declared.targetAddress}'`;
   const [only] = rows;
   const changes =
     rows.length === 1 && only !== undefined
@@ -66,9 +70,9 @@ const refusal = (
             : [`its hostname from '${only.hostname}' to '${declared.hostname}'`]),
           ...(only.serviceId === serviceId
             ? []
-            : [`its service from '${only.serviceId}' to ${declaredService}`]),
+            : [`its service from ${only.service} to ${declaredService}`]),
         ].join(' and ')
-      : `its hostname or service: it was deployed with ${rows.map((row) => `'${row.hostname}' on '${row.serviceId}'`).join(', ')}, and it now declares '${declared.hostname}' on ${declaredService}`;
+      : `its hostname or service: it was deployed with ${rows.map((row) => `'${row.hostname}' on ${row.service}`).join(', ')}, and it now declares '${declared.hostname}' on ${declaredService}`;
   return new RoutingUrlTakeoverRefused({
     address: declared.address,
     message: `${declared.address}: this is the first deploy of this public URL since Composer changed how it sets up hostnames, and it also changes ${changes}. Making both changes in one deploy would take the serving hostname out of service. Deploy once with the hostname and target it had before, then change them in a later deploy.`,
@@ -106,7 +110,19 @@ export const routingUrlTakeoverCheck = Layer.effect(
         const unchanged = rows.some(
           (row) => normalized(row.hostname) === declared.hostname && row.serviceId === serviceId,
         );
-        if (!unchanged) return yield* refusal(declared, serviceId, rows);
+        if (unchanged) return;
+        const serviceAddress = (id: string) =>
+          Effect.gen(function* () {
+            for (const fqn of fqns) {
+              const deployed = rowOfType(yield* rowAt(fqn), 'Prisma.App');
+              if (stringField(deployed?.attr, 'appId') === id) return `'${fqn}'`;
+            }
+            return `'${id}' (a service no longer in the app)`;
+          });
+        const named: DeployedCustomDomain[] = [];
+        for (const row of rows)
+          named.push({ ...row, service: yield* serviceAddress(row.serviceId) });
+        return yield* refusal(declared, serviceId, named);
       });
 
     return { refuseUnsafeTakeover };

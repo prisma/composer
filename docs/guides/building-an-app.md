@@ -1097,7 +1097,7 @@ The deploy prints the ones still to publish, with their values, and the page in 
 
 The deploy asks the platform to create the hostname's domain ownership, the workspace's record that it owns the hostname, when none covers it yet. A domain ownership belongs to the workspace, not the app: destroying the environment, or renaming or removing the public URL, leaves it on the workspace's Domains page.
 
-Changing the hostname of a public URL that serves to one whose records are not published fails the deploy before changing anything. The error names both hostnames and the records to publish first, and the old hostname keeps serving. Publish them, then deploy again. A deploy with a token limited to one project cannot make that change at all, because the check reads the workspace's domain ownerships.
+Changing the hostname of a public URL that serves to one whose records are not published fails the deploy and leaves the public URL unchanged. Other changes in the same deploy, such as a new deployment of a service, may already have been made. The error names both hostnames and the records to publish first, and the old hostname keeps serving. Publish them, then deploy again. A deploy with a token limited to one project cannot make that change at all, because the check reads the workspace's domain ownerships.
 
 To move a hostname to another service, change the public URL's `target` and deploy: the same custom domain moves to the new service.
 
