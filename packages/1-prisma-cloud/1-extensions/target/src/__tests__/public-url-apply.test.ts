@@ -410,7 +410,7 @@ describe('a hostname public URL under the Alchemy apply engine', () => {
 
     const exit = await runScratch(Effect.exit(stack.deploy(program('shop.com', 'admin'))));
 
-    expect(failureText(exit)).toContain("its service from 'app_1' to 'app_2'");
+    expect(failureText(exit)).toContain("its service from 'shop.web' to 'shop.admin'");
     expect(platform.writes).toEqual([]);
   });
 
