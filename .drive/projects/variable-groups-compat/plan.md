@@ -65,7 +65,7 @@ It stays one pull request, because moving only some of the variables would leave
 
 ## Slice 2: Composer works with custom variable groups
 
-**Status:** in progress, on top of the branch of slice 1, because both change the same deploy check. The two ship together, so neither waits for long on the other.
+**Status:** built, with its review and the QA on the real platform still to do. It is on top of the branch of slice 1, because both change the same deploy check. The two ship together, so neither waits for long on the other.
 
 **What changes**
 
@@ -73,6 +73,7 @@ It stays one pull request, because moving only some of the variables would leave
 - The message for a missing variable names the branch's group. If the CLI has not released `prisma project variable`, it points to Console instead of printing a command.
 - `@prisma/management-api-sdk` is raised to a version that has the new routes.
 - A changed value in that group redeploys the services that read it.
+- The guide shows how to give one environment its own values with a custom group.
 
 **Tests that decide whether it works**
 
