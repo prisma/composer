@@ -346,6 +346,8 @@ A Compute deployment keeps the variables it was created with. Composer sends a s
 
 **A service can have at most 50 variables**, which is Prisma Cloud's limit. A service written in code rarely comes near it, but a template Service can, because it receives one for each Service, two for each database and four for each bucket. A deploy that would set more than 50 on one service stops before it changes any resource, with the service's address and the count. Use fewer entries, or split the app.
 
+Prisma Cloud also counts two things that Composer does not: the variables a deploy removes, and any variables you added to the service yourself. When those take a service over 50, Prisma Cloud refuses the service's new deployment partway through the deploy, after other resources may have changed. The deployment that was serving goes on serving, but trying again gives the same refusal. If you are replacing many entries with others, remove the old ones in one deploy and add the new ones in the next. If you added variables to the service, remove some.
+
 After a deploy, each service is a Compute service in the Project; its public
 URL is its service endpoint domain — printed when the deploy finishes, and
 also shown in the Console.
@@ -781,7 +783,7 @@ What deployed apps actually run into, and what to do about it:
   authenticated for you, and your `curl` isn't one of the services the app
   connected to it — so it's turned away, and a provider with no consumers turns
   away everyone. Reach it through a consumer instead.
-- **The `COMPOSER_*` variables on your services belong to the deploy.** Ports, connection settings, generated values and service keys all land there, each on the service that reads it. A deploy that creates a new deployment sets them again and removes the ones the app no longer uses, so a change made by hand doesn't survive, and a `COMPOSER_` variable you add is deleted. A service's input document is not among them: it travels in the service's artifact.
+- **The `COMPOSER_*` variables on your services belong to the deploy.** Ports, connection settings, generated values and service keys all land there, each on the service that reads it. A deploy that creates a new deployment sets them again and removes the ones the app no longer uses, so a change you make to one of them by hand doesn't survive. A variable you add to the service yourself is left alone. A service's input document is not among them: it travels in the service's artifact.
 - **Calls into a sleeping service can get `ECONNRESET`** while it cold-starts.
   Retry them.
 - **The `cron` scheduler stays awake on purpose.** It holds Compute's
@@ -835,7 +837,7 @@ The first deploy with 0.45.0 gives every service a new deployment that carries i
 
 Four things to know before you upgrade:
 
-- **Don't deploy the environment with an older version afterwards.** The older version stops before it changes any service, with `No provider is registered for resource type 'PrismaCloud.TemplateVariableNames'`. The message goes on to suggest clearing the state row by hand. Don't: upgrade Composer instead. An older `prisma dev` can stop the same way in a directory where the new version has run; there, `prisma dev --fresh` clears the local state.
+- **Don't deploy the environment with an older version afterwards.** The older version stops before it changes any service, with `No provider is registered for resource type 'PrismaCloud.ServiceVariableNames'`. The message goes on to suggest clearing the state row by hand. Don't: upgrade Composer instead.
 - **Deploy the upgrade first, and other changes to the app after it.** The earlier version's variables are still in the project while that first deploy runs. If the same deploy also removes a dependency, the service still receives the old address and key until its next deployment.
 - **A service that your app does not deploy may lose a variable.** Every service on the branch used to receive template variables such as `DATABASE_URL` and `API_URL`. Now only the app's own Services do. If another service reads one, set it on the platform yourself.
 - **An environment last deployed with a version before 0.35.0** needs one deploy with a version from 0.35.0 to 0.39.0 first. Addresses changed in 0.35.0, and without that step a service can receive another service's old variable until its next deployment.

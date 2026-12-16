@@ -211,7 +211,7 @@ Prisma Cloud's term for a named set of variables in a project that branches rece
 
 ### Service variable
 
-Prisma Cloud's term for a variable stored on one service. It is sent with the request that creates one of the service's deployments and stays for later ones, until a request removes it. Only that service receives it, and it is used before a variable of the same name from the branch. A service has at most 50. Composer stores every variable it sets this way: the `COMPOSER_` variables and the [template variables](#template-variable) ([ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)).
+Prisma Cloud's term for a variable stored on one service. It is sent with the request that creates one of the service's deployments and stays for later ones, until a request removes it. Only that service receives it, and it is used before a variable of the same name from the branch. A service has at most 50. Composer stores every variable it sets this way: the `COMPOSER_` variables and the [template variables](#template-variable). Deploy state holds, for each service, the names of those Composer may have stored there, so a deploy can remove the ones the app no longer uses and leave the user's alone ([ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)).
 
 ### Value resource
 

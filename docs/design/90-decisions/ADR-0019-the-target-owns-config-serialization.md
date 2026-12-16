@@ -32,7 +32,7 @@ choice, though any [Standard Schema](https://standardschema.dev) validator works
 // The target owns everything between that schema and storage.
 //
 // Encode (deploy): the typed Job[] becomes one stored string, in the target's
-// chosen medium — for @prisma/composer-prisma-cloud, a project-scoped env var:
+// chosen medium — for @prisma/composer-prisma-cloud, a variable stored on the service:
 COMPOSER_SCHEDULER_JOBS = '[{"jobId":"tick","every":"60s"},{"jobId":"mrr","every":"24h"}]'
 
 // Decode (boot): the target reads the string back and validates it against the

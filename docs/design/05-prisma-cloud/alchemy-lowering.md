@@ -16,14 +16,14 @@ Composer finds or creates the Project and the Branch before Alchemy runs, and ne
 
 | Node | Main resource | Other resources |
 | --- | --- | --- |
-| service | App, the service's stable identity and its domain | a Deployment, which is one running version of the code together with the variables Composer sets for it, and a list of the template variable names that may be stored on the service |
+| service | App, the service's stable identity and its domain | a Deployment, which is one running version of the code together with the variables Composer sets for it, and a list of the names of the variables Composer may have stored on the service |
 | database | Database | a Connection, which holds the credentials, a step that waits until the database answers, and its migration if it has one |
 | bucket | Bucket | a BucketAccessKey, which holds the credentials |
 | public URL with its own hostname | RoutingUrl, the platform's routing record for the hostname | none |
 
 A module becomes no resource, because it only groups other nodes. Some values, such as the key that lets one service call another, are generated during the deploy. Composer has small resources of its own for those, with nothing behind them on the platform.
 
-A descriptor that must check deploy state before anything is applied reads it through a service the extension supplies to its live providers, with a no-op for `prisma dev`'s, and the descriptor requires that service; the RoutingUrl takeover check (`routing-url-takeover.ts` in the target) is the example. One that works the same way under `prisma dev` reads the state directly, as the list of template variable names does (`template-variable-names.ts`).
+A descriptor that must check deploy state before anything is applied reads it through a service the extension supplies to its live providers, with a no-op for `prisma dev`'s, and the descriptor requires that service; the RoutingUrl takeover check (`routing-url-takeover.ts` in the target) is the example. One whose result becomes a resource reads the state directly, as the list of variable names does (`service-variable-names.ts`).
 
 The resources for Prisma Cloud are Composer's own copy of Alchemy's ([ADR-0071](../90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md)), and their types document what each accepts and returns.
 
@@ -85,9 +85,9 @@ The values in `variables`, secrets included, are stored in the deploy state, and
 
 ## A variable the app no longer needs is removed from its service
 
-The platform keeps a service's variables until a deployment removes them. When Composer creates a Deployment, it lists what is stored on the service and removes what it set earlier and does not set now. It leaves every other variable alone.
+The platform keeps a service's variables until a deployment removes them. When Composer creates a Deployment, it removes what it set earlier and does not set now. It leaves every other variable alone.
 
-A `COMPOSER_` variable is Composer's by its prefix. A template variable has an ordinary name that the user could set too, so deploy state holds a list of the ones that may be stored on each service: the resource `<address>.template-variable-names`. [ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md) explains how the list stays right when a deployment fails.
+The user can store variables on a service too, so deploy state holds a list of the names that Composer may have stored on each one: the resource `<address>.service-variable-names`. `prisma dev` has no such list, because nothing outlives a local deployment. [ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md) explains how the list stays right when a deployment fails.
 
 Releases before 0.45.0 stored the variables on the Branch, each as an `EnvironmentVariable` resource. No deploy declares one any more, so the next deploy of such an environment deletes them. When old deploy state is read, the dependency of each on the Deployments that used it is dropped, so deleting them does not wait for an old Deployment to stop.
 
