@@ -6,9 +6,10 @@
  * real temp directory — no server involved.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { createHash, randomBytes as nodeRandomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { DEFAULT_MAX_KEYS, fsStore } from '../fs-store.ts';
@@ -249,4 +250,94 @@ test('writes are temp-then-rename: a concurrent read never observes a partial ob
   const tmpDir = path.join(bucketDir, '.tmp');
   const leftovers = fs.existsSync(tmpDir) ? fs.readdirSync(tmpDir) : [];
   expect(leftovers).toEqual([]);
+});
+
+function sha256Etag(bytes: Uint8Array): string {
+  return `"${createHash('sha256').update(bytes).digest('hex')}"`;
+}
+
+describe('create', () => {
+  test('a key under an existing object is an error, not an existing object', async () => {
+    await store.put(BUCKET, 'a', TEXT.encode('file'));
+    await expect(store.create(BUCKET, 'a/b', TEXT.encode('x'))).rejects.toThrow();
+  });
+
+  test('a key naming a directory of other objects is an error, not an existing object', async () => {
+    await store.put(BUCKET, 'd/e', TEXT.encode('file'));
+    await expect(store.create(BUCKET, 'd', TEXT.encode('x'))).rejects.toThrow();
+  });
+
+  test('a reader adopting a sidecar-less object never replaces the sidecar a writer put there meanwhile', async () => {
+    fs.writeFileSync(path.join(bucketDir, 'k'), TEXT.encode('x'));
+    const sidecar = path.join(bucketDir, '.meta', 'k.json');
+    let missed: () => void = () => {};
+    const sidecarMissed = new Promise<void>((resolve) => {
+      missed = resolve;
+    });
+    let release: () => void = () => {};
+    const writerDone = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Holds the reader after it finds no sidecar, until the writer's sidecar is in place.
+    function holdOnMiss<F extends (file: string, ...rest: never[]) => Promise<unknown>>(
+      original: F,
+    ): F {
+      return (async (file: string, ...rest: never[]) => {
+        try {
+          return await original(file, ...rest);
+        } catch (err) {
+          if (file === sidecar) {
+            missed();
+            await writerDone;
+          }
+          throw err;
+        }
+      }) as F;
+    }
+    const heldReadFile = holdOnMiss(fsp.readFile as never);
+    const heldStat = holdOnMiss(fsp.stat as never);
+    const spies = [
+      spyOn(fsp, 'readFile').mockImplementation(heldReadFile),
+      spyOn(fsp, 'stat').mockImplementation(heldStat),
+    ];
+    try {
+      const reader = store.head(BUCKET, 'k');
+      await sidecarMissed;
+      await store.put(BUCKET, 'k', TEXT.encode('x'), { contentType: 'text/plain' });
+      release();
+      await reader;
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect((await store.head(BUCKET, 'k'))?.contentType).toBe('text/plain');
+  });
+
+  test('without hard links, create still writes once and refuses an existing key', async () => {
+    const link = spyOn(fsp, 'link').mockImplementation(async () => {
+      throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+    });
+    try {
+      expect(await store.create(BUCKET, 'k', TEXT.encode('first'))).not.toBeNull();
+      expect(await store.create(BUCKET, 'k', TEXT.encode('second'))).toBeNull();
+      expect(new TextDecoder().decode((await store.get(BUCKET, 'k'))?.bytes)).toBe('first');
+      expect(link).toHaveBeenCalled();
+    } finally {
+      link.mockRestore();
+    }
+    expect(fs.readdirSync(path.join(bucketDir, '.tmp'))).toEqual([]);
+  });
+});
+
+test('an object edited on disk after its sidecar was written reports the ETag of its new bytes', async () => {
+  await store.put(BUCKET, 'k', TEXT.encode('one'), { contentType: 'text/plain' });
+  const edited = TEXT.encode('two');
+  const file = path.join(bucketDir, 'k');
+  fs.writeFileSync(file, edited);
+  const later = new Date(Date.now() + 10_000);
+  fs.utimesSync(file, later, later);
+
+  expect((await store.get(BUCKET, 'k'))?.etag).toBe(sha256Etag(edited));
+  const head = await store.head(BUCKET, 'k');
+  expect(head?.etag).toBe(sha256Etag(edited));
+  expect(head?.contentType).toBe('text/plain');
 });

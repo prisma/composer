@@ -3,7 +3,8 @@
  * with `If-None-Match: *` creates only when the key is free, and `GetObject` /
  * `HeadObject` honor `If-Match`, `If-None-Match`, `If-Modified-Since` and
  * `If-Unmodified-Since`. Driven by a real `@aws-sdk/client-s3` against both
- * stores, plus the atomicity of `create` against each store directly.
+ * stores; the stores' own `create` and `lastModified` are covered by the
+ * shared contract suite.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
@@ -73,6 +74,7 @@ describe.each(stores)('through the handler, %s', (_name, makeStore) => {
 
   beforeAll(() => {
     server = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: (req) => createS3Handler({ store, credentials: CREDENTIALS })(req),
     });
@@ -134,6 +136,34 @@ describe.each(stores)('through the handler, %s', (_name, makeStore) => {
       expect(await read('obj')).toBe('original');
     });
 
+    test('If-Match on a put answers 501 NotImplemented, leaving the object unchanged', async () => {
+      const attempt = client.send(
+        new PutObjectCommand({
+          Bucket: BUCKET,
+          Key: 'obj',
+          Body: TEXT.encode('replacement'),
+          IfMatch: etag,
+        }),
+      );
+      await expect(attempt).rejects.toMatchObject({
+        name: 'NotImplemented',
+        $metadata: { httpStatusCode: 501 },
+      });
+      expect(await read('obj')).toBe('original');
+    });
+
+    test('If-None-Match with an ETag on a put answers 501 NotImplemented', async () => {
+      const url = await getSignedUrl(client, new PutObjectCommand({ Bucket: BUCKET, Key: 'obj' }));
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: { 'if-none-match': '"other"' },
+        body: TEXT.encode('replacement'),
+      });
+      expect(res.status).toBe(501);
+      expect(await res.text()).toContain('<Header>If-None-Match</Header>');
+      expect(await read('obj')).toBe('original');
+    });
+
     test('an unconditional put still overwrites', async () => {
       await client.send(
         new PutObjectCommand({ Bucket: BUCKET, Key: 'obj', Body: TEXT.encode('replacement') }),
@@ -147,6 +177,20 @@ describe.each(stores)('through the handler, %s', (_name, makeStore) => {
       const got = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: 'obj' }));
       expect(got.LastModified).toBeInstanceOf(Date);
       expect(Math.abs((got.LastModified?.getTime() ?? 0) - Date.now())).toBeLessThan(60_000);
+    });
+
+    test('an overwrite moves Last-Modified forward, so If-Modified-Since the first one serves it', async () => {
+      const first = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: 'obj' }));
+      await Bun.sleep(1100);
+      await client.send(
+        new PutObjectCommand({ Bucket: BUCKET, Key: 'obj', Body: TEXT.encode('replacement') }),
+      );
+      const second = await client.send(
+        new GetObjectCommand({ Bucket: BUCKET, Key: 'obj', IfModifiedSince: first.LastModified }),
+      );
+      expect(second.$metadata.httpStatusCode).toBe(200);
+      expect(second.LastModified?.getTime()).toBeGreaterThan(first.LastModified?.getTime() ?? 0);
+      expect(await second.Body?.transformToString()).toBe('replacement');
     });
 
     test('If-Match with the current ETag serves the object', async () => {
@@ -349,29 +393,5 @@ describe.each(stores)('through the handler, %s', (_name, makeStore) => {
       if (r.status === 'rejected') expect(statusOf(r.reason)).toBe(412);
     }
     expect(await read('race')).toBe(winners[0] ?? '');
-  });
-});
-
-describe.each(stores)('create on the %s directly', (_name, makeStore) => {
-  test('of concurrent creates for one key, exactly one writes', async () => {
-    const store = makeStore();
-    const bodies = Array.from({ length: 50 }, (_, i) => `writer ${i}`);
-    const results = await Promise.all(
-      bodies.map((body) => store.create(BUCKET, 'k', TEXT.encode(body))),
-    );
-    const winners = results.flatMap((r, i) => (r === null ? [] : [bodies[i]]));
-    expect(winners).toHaveLength(1);
-    const stored = await store.get(BUCKET, 'k');
-    expect(new TextDecoder().decode(stored?.bytes)).toBe(winners[0] ?? '');
-  });
-
-  test('a refused create leaves the object and its metadata unchanged', async () => {
-    const store = makeStore();
-    const first = await store.put(BUCKET, 'k', TEXT.encode('first'), { contentType: 'text/plain' });
-    expect(await store.create(BUCKET, 'k', TEXT.encode('second'))).toBeNull();
-    const stored = await store.get(BUCKET, 'k');
-    expect(new TextDecoder().decode(stored?.bytes)).toBe('first');
-    expect(stored?.etag).toBe(first.etag);
-    expect(stored?.contentType).toBe('text/plain');
   });
 });

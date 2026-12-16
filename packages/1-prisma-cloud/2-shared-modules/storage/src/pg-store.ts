@@ -156,6 +156,23 @@ class PgObjectStore implements ObjectStore {
 }
 
 /**
+ * Tables created before conditional reads lack `last_modified`. The check
+ * comes first because `alter table` takes an exclusive lock even when the
+ * column exists, and the lock timeout keeps a start from queueing behind
+ * long-running reads.
+ */
+async function addLastModifiedColumn(sql: SQL): Promise<void> {
+  const present = await sql`
+    select 1 from information_schema.columns
+    where table_schema = current_schema() and table_name = 'objects' and column_name = 'last_modified'`;
+  if (present.length > 0) return;
+  await sql.begin(async (tx) => {
+    await tx`set local lock_timeout = '5s'`;
+    await tx`alter table objects add column if not exists last_modified timestamptz not null default now()`;
+  });
+}
+
+/**
  * Connect (FT-5219 posture: `max: 1`, short `idleTimeout`), apply the schema
  * idempotently behind the cold-start retry, and return the store. `prepare:
  * false`: local `prisma dev` shares one Postgres session across connections,
@@ -178,6 +195,6 @@ export async function createPgStore(url: string): Promise<ObjectStore> {
         primary key (bucket, key)
       )`,
   );
-  await sql`alter table objects add column if not exists last_modified timestamptz not null default now()`;
+  await addLastModifiedColumn(sql);
   return new PgObjectStore(sql);
 }

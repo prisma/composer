@@ -117,28 +117,52 @@ async function handlePut(store: ObjectStore, t: Target, req: Request): Promise<R
       { status: 501 },
     );
   }
+  const unsupported = unsupportedPutCondition(req.headers);
+  if (unsupported !== null) return notImplementedResponse(unsupported);
   const body = new Uint8Array(await req.arrayBuffer());
   const contentType = req.headers.get('content-type') ?? DEFAULT_CONTENT_TYPE;
-  if (req.headers.get('if-none-match')?.trim() === '*') {
+  if (req.headers.get('if-none-match') !== null) {
     const created = await store.create(t.bucket, t.key, body, { contentType });
-    if (!created) return preconditionFailed(true);
+    if (!created) return preconditionFailedResponse(true);
     return new Response(null, { status: 200, headers: { etag: created.etag } });
   }
   const { etag } = await store.put(t.bucket, t.key, body, { contentType });
   return new Response(null, { status: 200, headers: { etag } });
 }
 
-function preconditionFailed(withBody: boolean): Response {
-  if (!withBody) return new Response(null, { status: 412 });
+function unsupportedPutCondition(headers: Headers): string | null {
+  if (headers.get('if-match') !== null) return 'If-Match';
+  const ifNoneMatch = headers.get('if-none-match');
+  if (ifNoneMatch !== null && ifNoneMatch.trim() !== '*') return 'If-None-Match';
+  return null;
+}
+
+function s3ErrorResponse(status: number, code: string, message: string, extra = ''): Response {
   return new Response(
     '<?xml version="1.0" encoding="UTF-8"?>' +
-      '<Error><Code>PreconditionFailed</Code>' +
-      '<Message>At least one of the pre-conditions you specified did not hold</Message></Error>',
-    { status: 412, headers: { 'content-type': 'application/xml' } },
+      `<Error><Code>${code}</Code><Message>${xmlEscape(message)}</Message>${extra}</Error>`,
+    { status, headers: { 'content-type': 'application/xml' } },
   );
 }
 
-/** Whether a comma-separated `If-Match`/`If-None-Match` list names `etag`; `*` names any object. Weak comparison (for `If-None-Match`) also accepts `W/` tags. */
+function notImplementedResponse(header: string): Response {
+  return s3ErrorResponse(
+    501,
+    'NotImplemented',
+    `A header you provided implies functionality that is not implemented: ${header}`,
+    `<Header>${xmlEscape(header)}</Header>`,
+  );
+}
+
+function preconditionFailedResponse(withBody: boolean): Response {
+  if (!withBody) return new Response(null, { status: 412 });
+  return s3ErrorResponse(
+    412,
+    'PreconditionFailed',
+    'At least one of the pre-conditions you specified did not hold',
+  );
+}
+
 function etagListMatches(header: string, etag: string, weak: boolean): boolean {
   return header.split(',').some((raw) => {
     const tag = raw.trim();
@@ -150,19 +174,14 @@ function etagListMatches(header: string, etag: string, weak: boolean): boolean {
   });
 }
 
-/** Milliseconds since the epoch; `null` for an absent or unparseable date, which RFC 9110 says to ignore. */
 function httpDate(header: string | null): number | null {
   if (header === null) return null;
   const ms = Date.parse(header);
   return Number.isNaN(ms) ? null : ms;
 }
 
-/**
- * RFC 9110 § 13.2.2's evaluation order, which is also S3's: `If-Unmodified-Since`
- * counts only without `If-Match`, `If-Modified-Since` only without
- * `If-None-Match`. `null` when every precondition holds.
- */
-function failedPrecondition(
+/** RFC 9110 § 13.2.2's evaluation order, which S3 follows. */
+function evaluatePreconditions(
   headers: Headers,
   meta: { etag: string; lastModified: Date },
 ): 304 | 412 | null {
@@ -184,13 +203,12 @@ function failedPrecondition(
   return null;
 }
 
-/** The 304 or 412 a failed precondition answers with, or `null` to serve the object. */
-function preconditionResponse(
+function conditionalReadResponse(
   req: Request,
   meta: { etag: string; lastModified: Date },
 ): Response | null {
-  const failed = failedPrecondition(req.headers, meta);
-  if (failed === 412) return preconditionFailed(req.method !== 'HEAD');
+  const failed = evaluatePreconditions(req.headers, meta);
+  if (failed === 412) return preconditionFailedResponse(req.method !== 'HEAD');
   if (failed === 304) {
     return new Response(null, {
       status: 304,
@@ -220,7 +238,7 @@ async function handleGet(store: ObjectStore, t: Target, req: Request): Promise<R
   const range = parseRange(req.headers.get('range'));
   const object = await store.get(t.bucket, t.key, range ? { range } : undefined);
   if (!object) return new Response(null, { status: 404 });
-  const precondition = preconditionResponse(req, object);
+  const precondition = conditionalReadResponse(req, object);
   if (precondition) return precondition;
 
   const headers = metaHeaders({
@@ -245,7 +263,7 @@ async function handleGet(store: ObjectStore, t: Target, req: Request): Promise<R
 async function handleHead(store: ObjectStore, t: Target, req: Request): Promise<Response> {
   const meta = await store.head(t.bucket, t.key);
   if (!meta) return new Response(null, { status: 404 });
-  const precondition = preconditionResponse(req, meta);
+  const precondition = conditionalReadResponse(req, meta);
   if (precondition) return precondition;
   return new Response(null, {
     status: 200,
