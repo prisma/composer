@@ -99,6 +99,8 @@ The platform keeps a service variable until a deployment removes it. If an app d
 
 Composer keeps a list, for each service, of the names of the variables it may have stored there. When it creates a deployment, it sends `null`, which deletes the variable, for each name on the list that the app no longer uses. Before it sends those, it asks the platform which variables the service has (`GET /v1/services/{serviceId}/variables`) and leaves out the names that are not there. They would do nothing, but each counts toward the 50 entries in a request. Without that step, a refused request would leave its names on the list, and they could push every later request over the limit too.
 
+It also removes any stored `COMPOSER_` variable that the app does not use, even if the list does not name it. Composer's record can be lost while the service stays, for example when a destroy fails to delete the service, and an old key must not stay behind. The prefix proves the variable is Composer's, because apps cannot use it.
+
 Composer leaves every other variable on the service alone. If Composer sets a name that someone had already set on the service, Composer's value replaces it.
 
 The list has to be right in two situations. If a deployment is created but fails to start, the platform has already stored its variables, so their names must be on the list. If a variable has been removed and the user then creates one with the same name, that name must no longer be on the list, or Composer would delete the user's variable. Two records in the deploy state cover both:
@@ -108,7 +110,7 @@ The list has to be right in two situations. If a deployment is created but fails
 
 Composer works out the list while it prepares the deploy, by reading both records before Alchemy plans anything. Later is too late: once Alchemy starts applying changes, it has marked the deployment as being replaced, and every replacement looks like one that failed partway. `routing-url-takeover.ts` already reads the deploy state at this point.
 
-In one rare case this still deletes a user's variable: a deploy removes a name and then fails, and the user creates a variable with that same name on the service before the next deploy. We accept that, because Composer cannot tell the two apart from what the platform reports.
+In one rare case this still deletes a user's variable: a deploy removes a name and then fails, and the user creates a variable with that same name on the service before the next deploy. We accept that, because Composer cannot tell the two apart from what the platform reports. The same happens when the user already has a variable on the service, the app adds an entry that uses its name, that deploy fails before it sends anything, and the app then drops the entry.
 
 The list is not part of the fingerprint, so a change to the list alone does not replace a deployment. Every service has this list, and it is its own entry in the deploy state, because that entry is also what stops an older Composer (see the first deploy with 0.45.0, below). `prisma dev` has no list, because nothing outlives a local deployment.
 
