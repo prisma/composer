@@ -1,33 +1,111 @@
 # Plan
 
-**Spec:** [spec.md](spec.md). **Design:** [design.md](design.md).
+**Spec:** [spec.md](spec.md). **Design:** [design.md](design.md), strong guidance and open to challenge on evidence.
 
-Three slices, one pull request each. Slice 1 has no outside dependency. Slices 2 and 3 are built now and merged when the platform is ready.
+The first goal is to stop using branch overrides, because the platform will stop accepting them. Working with custom variable groups comes second. Each goal is one slice and one pull request.
 
-## Slice 1: deploys stop writing the `DATABASE_URL` placeholder, and Composer names itself on every API call
+## Already done
 
-Design sections 4.3 and 4.4. Builds on: nothing. Hands to slice 2: the client view that adds Composer's headers, used by preflight. Merges as soon as it is reviewed.
+Composer identifies itself on every Management API call, and no longer writes a placeholder `DATABASE_URL` ([prisma/composer#449](https://github.com/prisma/composer/pull/449)).
 
-## Slice 2: preflight asks the platform what the environment receives
+## Slice 1: Composer stops using branch overrides
 
-Design section 4.1. Builds on: slice 1. Merges when the new read is live in production with the missing-group-id defect fixed. Until then the pull request is a draft.
+**Status:** next.
 
-## Slice 3: a service's `COMPOSER_` keys travel with its deployment
+**What changes**
 
-Design section 4.2. Builds on: the open pull request "an unchanged deploy no longer replaces a service that depends on another service", merged. Independent of slice 2. Opened early as a draft, with `pnpm` patches standing in for the upstream packages, for Ty to align his interface against. Needs one pull request on Distilled and one on Alchemy once the platform's field is final. Merges when the platform accepts `variables` in production and both upstream packages have released.
+- Composer sends the variables it sets for a service with that service's deployment. This covers the `COMPOSER_` variables and the template variables. It stores nothing on the branch or in the `production` group.
+- It removes a variable it set before once the app no longer uses it.
+- It refuses, before changing any resource, to set more than 50 variables on one service.
+- On the first deploy, it replaces each service's deployment once, and then deletes the variables it had stored on the branch.
+- It no longer refuses to deploy when the user, or Prisma Cloud itself, has set a template variable's name on the branch. Two similar checks stay: an app may not declare a platform variable that Prisma Cloud manages, and a variable that Composer's old marker shows it wrote does not count as set by the user.
+- The check for clashes between old and new variable names (`env-key-clash.ts`) goes, with its section in the deploy guide. The guide gains a line for apps from before 0.35.0 (see [deferred.md](deferred.md)).
+- The message for a missing variable no longer suggests `--branch`, and neither do the guides. Commands that delete an old variable keep `--branch`, because existing overrides still apply. The skill drops its two statements about the refusals that go.
+- `scripts/e2e-first-deploy.ts`, which CI uses to set variables on a test environment, stops writing overrides.
+- `prisma dev` gives a service that runs its artifact its variables with its local deployment.
+
+**Build order**
+
+1. The deployment resource accepts variables, replaces a deployment when they change, lists what is stored on the service, sends removals, and records the template variable names it left (`prisma-provider/src/Deployment.ts`, `Client.ts`).
+2. Old variables stop waiting for old deployments to stop (`lowering/src/state/legacy-resources.ts`).
+3. The list of names, worked out from the deploy state before Alchemy plans.
+4. Services written with `compute()` use it, on the platform and in `prisma dev`, with the check for 50 variables (`descriptors/compute.ts`, `deployment-edge.ts`, `local-target/src/compute.ts`).
+5. Template Services use it, on the platform and in `prisma dev`, with the link to database migrations (`descriptors/project-rows.ts`, `descriptors/template-variables.ts`).
+6. The changes to the checks before a deploy (`preflight.ts`).
+7. Guides, the skill, the glossary, the decision records listed in the design, and `scripts/e2e-first-deploy.ts`.
+
+The provider for stored variables stays registered, although nothing on the platform creates one any more. Composer needs it to delete the old ones, and `prisma dev` still uses it.
+
+It stays one pull request, because moving only some of the variables would leave Composer still writing overrides.
+
+**Tests that decide whether it works**
+
+- A deploy makes no request that stores a variable on the branch or in a group.
+- Deploying twice with no change creates no second deployment.
+- Dropping a dependency replaces the service once and removes its variables. The next unchanged deploy replaces nothing.
+- A deployment is created and then fails to start, and the user drops the dependency. The next deploy removes its variables.
+- After Composer removes a template variable, a variable the user creates on the service with the same name survives a later deploy that replaces the service.
+- A variable on the branch that has the same name as one Composer used to set causes no removal.
+- Moving from template Services to `compute()` in the upgrade deploy, with `API_URL` now declared and only Composer's old one on the branch, is refused.
+- Upgrading from 0.44.0 replaces each deployment once and deletes the old variables, including when an old deployment is slow to stop and when the upgrade is interrupted.
+- Every service has the list entry, including a `compute()` service with no template variables.
+- A template Service's new deployment is not created until its database's migration has finished.
+- A service with more than 50 variables is refused before any resource changes.
+- `prisma dev` works with one service that runs its artifact and one that runs a development server.
+
+**Manual QA on the real platform**
+
+- A fresh deploy to production and to a preview.
+- An upgrade of an app deployed with 0.44.0, one written with `compute()` and one with template Services, on production and on a preview. Every service keeps answering, and none of Composer's variables are left on the branch. One service holds a connection open during the upgrade.
+- A deploy of each upgraded app with 0.44.0 again. It stops, and the services keep answering.
+
+**Can merge when** the platform accepts service variables in every workspace ([prisma/pdp-control-plane#6562](https://github.com/prisma/pdp-control-plane/pull/6562)). Every merge to `main` publishes a dev build, and its deploys would be refused in most workspaces before then. Build and QA can finish first, in a workspace with early access. CI deploys to the real platform on every pull request, so its workspace needs early access too, or slice 1's checks fail until the platform change merges.
+
+**Replaces** the draft [prisma/composer#451](https://github.com/prisma/composer/pull/451), whose tests and code are reused where they still fit.
+
+## Slice 2: Composer works with custom variable groups
+
+**Status:** after slice 1. The two do not depend on each other, but they change the same deploy check, so they are built one at a time. If slice 1 is ready and still waiting for the platform, slice 2 can merge first.
+
+**What changes**
+
+- Before a deploy, Composer asks the platform which variables the branch receives, and checks the app's required variables against that.
+- The message for a missing variable names the branch's group. If the CLI has not released `prisma project variable`, it points to Console instead of printing a command.
+- `@prisma/management-api-sdk` is raised to a version that has the new routes.
+- A changed value in that group redeploys the services that read it.
+
+**Tests that decide whether it works**
+
+- Variables are reported correctly as set or missing on a branch that receives `production`, `preview` and a custom group.
+- The deploy stops with a clear message when the platform cannot answer. It does not fall back to the old lookup.
+- A variable that Composer itself left on the branch still does not count as set by the user.
+
+**Manual QA on the real platform**
+
+- A deploy to a branch with a custom group, with a required variable first missing and then set.
+- A change to that variable, followed by a deploy.
+
+**Can merge when** it is ready. The routes it uses are in production.
+
+**Replaces** the draft [prisma/composer#450](https://github.com/prisma/composer/pull/450).
+
+## Every slice
+
+- `/drive-code-review` without the walkthrough, on the commit that will merge, with its findings fixed.
+- Its own updates to this plan, the decision records, the glossary and the guides.
 
 ## Release
 
-0.40.0 after slices 1 and 2, with slice 3 if it is ready.
+0.45.0, with both slices, and no release between them. With only slice 1, the message for a missing variable on a branch with a custom group would suggest the `preview` group, which that branch does not receive. The release starts the platform's three-month notice for branch overrides.
+
+## For Ty
+
+- Ask him for early access for the workspace CI deploys to and the one used for manual QA.
+- Ask him to stop counting removals toward the limit of 50 entries in one deployment request.
+- Tell him that Composer checks only the branch's variables before a deploy, not each service's as his spec asks, because a value set on one service would be missing on every new branch.
 
 ## Close-out
 
 - [ ] Check every "Done when" condition in the spec.
-- [ ] Delete `.drive/projects/variable-groups-compat/`; each slice has already landed its docs.
-
-## What each pull request description must tell Ty
-
-Will, 2026-11-20: the response to Ty is sent and is not edited again. What changed since goes in the pull request descriptions, where Ty reads it.
-
-- **Slice 2 (preflight):** the defect on his branch that blocks it. A variable written without a `groupId`, which is what `prisma project env add --role preview` does, is stored with no group. A deployment receives it, but resolved-variables does not list it (`resolved-variables.ts` filters on `groupId` only; `setConfigVariable.ts` stores `input.groupId ?? null`). Preflight would report it missing.
-- **Slice 3 (service variables):** the interface we built against, for him to align; that "keys not sent keep their value" is what we want, and we do not want a way to replace a service's full set, because it would delete values a user set in Console; that we rely on `null` for a key that is not stored being accepted and doing nothing; and the two minimum versions: 0.40.0 for custom groups, and the release with this change for the day branch override writes stop, unless this change is ready in time for 0.40.0.
+- [ ] Close the drafts #450 and #451, and [prisma/composer#441](https://github.com/prisma/composer/pull/441) with Ty. The part of #441 we use has already merged.
+- [ ] Delete `.drive/projects/variable-groups-compat/`. Each slice has already landed its docs.
