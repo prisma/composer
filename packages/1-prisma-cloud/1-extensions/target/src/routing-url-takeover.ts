@@ -49,7 +49,6 @@ const rowOfType = (row: unknown, resourceType: string) =>
 const normalized = (hostname: string) => hostname.trim().replace(/\.$/, '').toLowerCase();
 
 interface DeployedCustomDomain extends CustomDomainRow {
-  /** The address of the service it was deployed on, when a service in the deploy state has its ID. */
   readonly serviceAddress: string | undefined;
 }
 
