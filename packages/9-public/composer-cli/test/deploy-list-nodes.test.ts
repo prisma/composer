@@ -9,6 +9,7 @@ const empty: DeployedEnvironment = {
   services: [],
   databases: [],
   buckets: [],
+  routingUrls: [],
 };
 
 describe('deployListNodes', () => {
@@ -125,6 +126,143 @@ describe('deployListNodes', () => {
       { address: 'shop.api', kind: 'service', entities: [] },
       { address: 'shop.db', kind: 'database', entities: [] },
     ]);
+  });
+
+  describe('a public URL', () => {
+    const site = {
+      logicalId: 'shop.site',
+      parentLogicalId: 'shop',
+      kind: 'resource',
+      type: 'public-url',
+    } as const;
+    const row = {
+      id: 'url_1',
+      logicalId: 'shop.site',
+      hostname: 'shop.com',
+      firstUnmetCondition: null,
+      setupUrl: null,
+      records: [],
+    };
+
+    test('that serves is its custom domain, at https://<hostname>', () => {
+      expect(
+        deployListNodes({ ...empty, nodes: [site], routingUrls: [{ ...row, status: 'active' }] }),
+      ).toEqual([
+        {
+          address: 'shop.site',
+          kind: 'public-url',
+          entities: [
+            {
+              kind: 'public-url',
+              id: 'url_1',
+              url: 'https://shop.com',
+              details: { hostname: 'shop.com', status: 'active' },
+            },
+          ],
+        },
+      ]);
+    });
+
+    test('that is pending has no URL, carries what is still to do, and its note says what it waits on and where to check it', () => {
+      expect(
+        deployListNodes({
+          ...empty,
+          nodes: [site],
+          routingUrls: [
+            {
+              id: 'url_other',
+              logicalId: 'shop.other',
+              hostname: 'other.com',
+              status: 'active',
+              firstUnmetCondition: null,
+              setupUrl: null,
+              records: [],
+            },
+            {
+              ...row,
+              status: 'pending',
+              firstUnmetCondition: 'ownershipVerified',
+              setupUrl: 'https://console.prisma.io/urls/url_1',
+              records: [
+                {
+                  type: 'TXT',
+                  name: '_prisma-verification.shop.com',
+                  value: 'prisma-verification=token',
+                },
+                { type: 'CNAME', name: 'shop.com', value: 'switchboard.ewr.prisma.build' },
+              ],
+            },
+          ],
+        }),
+      ).toEqual([
+        {
+          address: 'shop.site',
+          kind: 'public-url',
+          entities: [
+            {
+              kind: 'public-url',
+              id: 'url_1',
+              details: {
+                hostname: 'shop.com',
+                status: 'pending',
+                firstUnmetCondition: 'ownershipVerified',
+                setupUrl: 'https://console.prisma.io/urls/url_1',
+                'TXT _prisma-verification.shop.com': 'prisma-verification=token',
+                'CNAME shop.com': 'switchboard.ewr.prisma.build',
+              },
+            },
+          ],
+          note: 'shop.com is pending, waiting on ownershipVerified. Publish TXT _prisma-verification.shop.com = prisma-verification=token and CNAME shop.com = switchboard.ewr.prisma.build, then press Check once at https://console.prisma.io/urls/url_1.',
+        },
+      ]);
+    });
+
+    test('that is pending with nothing to publish says what it waits on and where to look', () => {
+      const [node] = deployListNodes({
+        ...empty,
+        nodes: [site],
+        routingUrls: [
+          {
+            ...row,
+            status: 'pending',
+            firstUnmetCondition: 'certificateActive',
+            setupUrl: 'https://console.prisma.io/urls/url_1',
+          },
+        ],
+      });
+
+      expect(node?.note).toBe(
+        'shop.com is pending, waiting on certificateActive. See its page for what to do: https://console.prisma.io/urls/url_1.',
+      );
+    });
+
+    test('with no RoutingUrl of its address says so in one sentence', () => {
+      expect(
+        deployListNodes({
+          ...empty,
+          nodes: [site],
+          routingUrls: [{ ...row, logicalId: null, status: 'active' }],
+        }),
+      ).toEqual([
+        {
+          address: 'shop.site',
+          kind: 'public-url',
+          entities: [],
+          note: 'No custom domain on this Branch has this address yet.',
+        },
+      ]);
+    });
+
+    test("whose Branch's RoutingUrls could not be read says why", () => {
+      const [node] = deployListNodes({
+        ...empty,
+        nodes: [site],
+        routingUrlsFailure: 'status 500',
+      });
+
+      expect(node?.entities).toEqual([]);
+      expect(node?.note).toBe("Could not read this Branch's custom domains: status 500");
+    });
   });
 
   test('no topology lists nothing', () => {

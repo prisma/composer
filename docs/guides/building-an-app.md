@@ -1040,10 +1040,7 @@ export default appRoot('shop', ({ provision }) => {
 - `publicUrl.prismaBuild()` serves the service at its `prisma.build`
   hostname, the one the platform gives every service. It creates nothing on
   the platform, and the deploy reports the service's URL for the public URL.
-- `publicUrl.hostname('shop.com')` serves the service at a hostname you
-  name. A bare string, `url: 'shop.com'`, means the same. On Prisma Cloud
-  the deploy attaches the hostname to the service as a custom domain, once
-  the service's new deployment is live.
+- `publicUrl.hostname('shop.com')` serves the service at a hostname you name. A bare string, `url: 'shop.com'`, means the same. On Prisma Cloud the deploy creates the platform's record for the hostname, its custom domain, once the service's new deployment is live. The hostname serves once its DNS records are published ([Before a hostname serves](#before-a-hostname-serves)).
 
 One public URL serves one hostname. To serve `shop.com` and `www.shop.com`,
 provision two public URLs wired to the same interface. Two public URLs in one
@@ -1089,32 +1086,22 @@ resolves, so a `fn` that returns anything else stops `prisma deploy` and
 shop.site: url resolved to 42, which is not a hostname or a public URL strategy.
 ```
 
-### Before you name a hostname
+### Before a hostname serves
 
-The deploy attaches a named hostname to the service straight away, and the
-platform refuses it unless two DNS records are already published:
+A deploy that names a new hostname succeeds before the hostname's DNS records exist. The hostname is pending until two records are published at your DNS host:
 
-- a TXT record at `_prisma-verification.<hostname>` carrying your
-  workspace's verification value, which proves you own the hostname, and
-- a CNAME record that points the hostname at the platform.
+- a TXT record at `_prisma-verification.<hostname>` carrying your workspace's verification value, which proves your workspace owns the hostname, and
+- a CNAME record that points the hostname at the platform's switchboard for the service's region.
 
-If either is missing, the deploy fails with the platform's error, such as
-`domain-ownership-required` for a missing TXT record. Publish the records,
-then deploy again. Until a hostname can be declared before its DNS is ready,
-use `publicUrl.prismaBuild()` for every environment whose DNS is not set up.
+The deploy prints the ones still to publish, with their values, and the page in the Prisma Console where you check them ([Deploying § A public URL whose hostname is not serving yet](deploying.md#a-public-url-whose-hostname-is-not-serving-yet)). Publish them, then press Check once on that page. The hostname goes live a few minutes later, with no further deploy.
 
-Until the next Composer release, a named hostname works only in the production
-environment, the one on the project's default branch. Use
-`publicUrl.prismaBuild()` in every other environment.
+The deploy asks the platform to create the hostname's domain ownership, the workspace's record that it owns the hostname, when none covers it yet. A domain ownership belongs to the workspace, not the app: destroying the environment, or renaming or removing the public URL, leaves it on the workspace's Domains page.
 
-Changing a hostname that is serving to one whose records are not published
-fails the deploy too, and the old hostname keeps serving. The deploy creates
-the new custom domain before it removes the old one, and stops when the
-platform refuses the new one.
+Changing the hostname of a public URL that serves to one whose records are not published fails the deploy before changing anything. The error names both hostnames and the records to publish first, and the old hostname keeps serving. Publish them, then deploy again. A deploy with a token limited to one project cannot make that change at all, because the check reads the workspace's domain ownerships.
 
-To move a hostname to another service, remove its public URL and deploy, then
-add it on the new service and deploy again. The hostname does not serve
-between the two deploys.
+To move a hostname to another service, change the public URL's `target` and deploy: the same custom domain moves to the new service.
+
+Some limits come from the platform. A service can have at most 3 hostnames. A workspace can order about 10 new certificates an hour; above that a new hostname stays pending, and it continues on its own once the limit resets. Don't name production's hostname in another environment: if production later changes or removes it, the other environment can take it over. [Deploying § Production behavior](deploying.md#production-behavior) has the details.
 
 ### Under `prisma dev`
 

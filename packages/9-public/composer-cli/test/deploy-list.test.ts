@@ -35,6 +35,7 @@ interface FakeApi {
   readonly services?: readonly unknown[];
   readonly databases?: readonly unknown[];
   readonly buckets?: readonly unknown[];
+  readonly routingUrls?: readonly unknown[] | 'failing';
 }
 
 interface Request {
@@ -61,6 +62,8 @@ function fakeClient(api: FakeApi, requests: Request[]): ManagementApiClient {
     '/v1/services': () => respond(200, page(api.services)),
     '/v1/databases': () => respond(200, page(api.databases)),
     '/v1/buckets': () => respond(200, page(api.buckets)),
+    '/v1/projects/{projectId}/branches/{branchId}/urls': () =>
+      api.routingUrls === 'failing' ? respond(500) : respond(200, page(api.routingUrls)),
   };
   return {
     GET: async (route: string, options: { params: unknown }) => {
@@ -302,6 +305,99 @@ describe('deploy list', () => {
       ),
     );
     expect(lines).toContainEqual(expect.stringMatching(/^shop\.catalog +module +—$/));
+  });
+
+  test('lists a public URL by its RoutingUrl, and says what a pending one waits on', async () => {
+    const requests: Request[] = [];
+    const cli = cliWith(
+      {
+        ...deployed,
+        topology: {
+          nodes: [
+            ...(deployed.topology?.nodes ?? []),
+            {
+              logicalId: 'shop.site',
+              parentLogicalId: 'shop',
+              kind: 'resource',
+              type: 'public-url',
+            },
+          ],
+        },
+        routingUrls: [
+          {
+            id: 'url_1',
+            logicalId: 'shop.site',
+            hostname: 'shop.com',
+            status: 'pending',
+            firstUnmetCondition: 'ownershipVerified',
+            setupUrl: 'https://console.prisma.io/urls/url_1',
+            records: [
+              {
+                condition: 'ownershipVerified',
+                type: 'TXT',
+                name: '_prisma-verification.shop.com',
+                value: 'prisma-verification=token',
+                ttl: 300,
+              },
+            ],
+          },
+        ],
+      },
+      requests,
+    );
+
+    const result = await cli.run(['deploy', 'list', '--format', 'human'], { cwd: CWD });
+
+    expect(result.exitCode).toBe(0);
+    const lines = result.stderr.split('\n');
+    expect(lines[0]).toMatch(/^Address +Kind +Deployed +Note$/);
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^shop\.site +public-url +public-url url_1 +shop\.com is pending, waiting on ownershipVerified\. Publish TXT _prisma-verification\.shop\.com = prisma-verification=token, then/,
+      ),
+    );
+    expect(
+      requests.find((r) => r.path === '/v1/projects/{projectId}/branches/{branchId}/urls')?.params,
+    ).toEqual({ path: { projectId: 'proj_1', branchId: 'br_default' } });
+  });
+
+  test('reads no RoutingUrls for an app with no public URL', async () => {
+    const requests: Request[] = [];
+    const cli = cliWith(deployed, requests);
+
+    await cli.run(['deploy', 'list', '--json'], { cwd: CWD });
+
+    expect(requests.map((r) => r.path)).not.toContain(
+      '/v1/projects/{projectId}/branches/{branchId}/urls',
+    );
+  });
+
+  test('lists everything else, and says why on each public URL, when the RoutingUrls cannot be read', async () => {
+    const cli = cliWith({
+      ...deployed,
+      topology: {
+        nodes: [
+          ...(deployed.topology?.nodes ?? []),
+          { logicalId: 'shop.site', parentLogicalId: 'shop', kind: 'resource', type: 'public-url' },
+        ],
+      },
+      routingUrls: 'failing',
+    });
+
+    const result = await cli.run(['deploy', 'list', '--json'], { cwd: CWD });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope?.ok && result.envelope.result).toEqual({
+      nodes: [
+        ...listed,
+        {
+          address: 'shop.site',
+          kind: 'public-url',
+          entities: [],
+          note: expect.stringContaining("Could not read this Branch's custom domains"),
+        },
+      ],
+    });
   });
 
   test('fails like deploy when the credential names no workspace', async () => {

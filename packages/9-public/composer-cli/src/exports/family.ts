@@ -15,6 +15,7 @@
 import {
   createComposerFamily as createFrameworkFamily,
   type CreateComposerFamilyOptions as FrameworkFamilyOptions,
+  realOperations,
 } from '@internal/cli/family';
 import type { CommandFamily } from '@prisma/cli-engine';
 import { createDeployListCommand, type ListDeployed, listDeployed } from '../family/deploy-list.ts';
@@ -23,6 +24,7 @@ import {
   type ListEmulators,
   listEmulators,
 } from '../family/emulator-list.ts';
+import { withPendingPublicUrls } from '../family/pending-public-urls.ts';
 import { OUTPUT_SCHEMA_FILES, publishedSchema } from '../schema-files.ts';
 
 export * from '@internal/cli/family';
@@ -38,10 +40,12 @@ export interface CreateComposerFamilyOptions extends FrameworkFamilyOptions {
   readonly listDeployed?: ListDeployed | undefined;
 }
 
-/** Composer's command family: `deploy`, `deploy list`, `dev`, `dev url`, `dev stop` and `emulator list`, keyed by the path each is meant to mount at. */
+/** Composer's command family: `deploy`, `deploy list`, `dev`, `dev url`, `dev stop` and `emulator list`, keyed by the path each is meant to mount at. `deploy` also says what to do for each public URL whose hostname is not serving yet. */
 export function createComposerFamily(options: CreateComposerFamilyOptions = {}): CommandFamily {
+  const operations = options.operations ?? realOperations;
   return createFrameworkFamily({
     ...options,
+    operations: { ...operations, deploy: withPendingPublicUrls(operations.deploy) },
     outputSchemas: {
       ...Object.fromEntries(
         Object.entries(OUTPUT_SCHEMA_FILES).map(([path, file]) => [path, publishedSchema(file)]),

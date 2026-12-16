@@ -3,14 +3,7 @@ import { CustomDomain } from '@internal/prisma-provider';
 import * as Provider from 'alchemy/Provider';
 import * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
-import * as Predicate from 'effect/Predicate';
-import { DEV_TIMESTAMP } from './local-attributes.ts';
-
-function appIdOfInput(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (Predicate.isObject(value) && typeof value['appId'] === 'string') return value['appId'];
-  return 'local';
-}
+import { appIdOfInput, DEV_TIMESTAMP } from './local-attributes.ts';
 
 /** `CustomDomain` → nothing: local dev serves each service on its local URL and calls no platform. */
 export function LocalCustomDomainProvider(

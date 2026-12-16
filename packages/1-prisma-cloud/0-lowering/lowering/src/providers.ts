@@ -50,7 +50,7 @@ const managementApiHttpLayer = (origin: string) =>
 /**
  * The live providers for the postgres family (Project,
  * Database, Connection), the compute family (App, Deployment,
- * EnvironmentVariable, CustomDomain), and the bucket family (Bucket, BucketAccessKey),
+ * EnvironmentVariable, CustomDomain, RoutingUrl), and the bucket family (Bucket, BucketAccessKey),
  * over the provider package's management clients, configured by
  * {@link prismaEnvironment}.
  *
@@ -71,6 +71,7 @@ const livePrismaProviders = (baseUrl: string, clientSupplied: boolean) =>
     Prisma.BucketProvider(),
     Prisma.BucketAccessKeyProvider(),
     Prisma.CustomDomainProvider(),
+    Prisma.RoutingUrlProvider(),
   ).pipe(
     Layer.provideMerge(Prisma.PrismaClientLive),
     Layer.provideMerge(prismaEnvironment(baseUrl, clientSupplied)),
@@ -98,6 +99,7 @@ export const providers = (credentials?: Pick<CallerCredentials<ManagementApiClie
             Prisma.Bucket,
             Prisma.BucketAccessKey,
             Prisma.CustomDomain,
+            ...Prisma.RoutingUrlResources,
           ]),
         ).pipe(
           Layer.provideMerge(livePrismaProviders(origin, credentials?.client !== undefined)),

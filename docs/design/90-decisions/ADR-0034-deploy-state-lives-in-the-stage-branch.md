@@ -2,6 +2,8 @@
 
 > Superseded in part by [ADR-0045](ADR-0045-deploy-state-lives-behind-the-platform-state-api.md): the container and lifetime reasoning stands — state is still a child of the stage's Branch, deleted with it — but the storage mechanism is replaced. State lives behind the platform state API; the visible per-stage `prisma-composer-state` database is gone.
 
+Amended 2026-12-15: two consequences below no longer hold as written, because of public URLs with a named hostname ([ADR-0060](ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md)). Destroying an environment leaves each such hostname's domain ownership in the workspace, and changing the hostname of a serving public URL needs workspace-level reach. Both consequences carry a note saying so.
+
 ## Decision
 
 Each stage's deploy state — the provisioning engine's record of what exists in
@@ -95,12 +97,7 @@ across the workspace.
 
 ## Consequences
 
-- **Zero-residue teardown.** Destroying a stage leaves nothing: resources,
-  state, Branch. Destroying production removes its state database before the
-  best-effort Project removal, so empty Projects still get cleaned up.
-  Deleting a Branch or Project from the Console (or any platform surface)
-  cleans up state without the platform knowing the framework exists, and a
-  recreated stage of the same name starts from genuinely fresh state.
+- **Zero-residue teardown.** Destroying a stage leaves nothing: resources, state, Branch. Destroying production removes its state database before the best-effort Project removal, so empty Projects still get cleaned up. Deleting a Branch or Project from the Console (or any platform surface) cleans up state without the platform knowing the framework exists, and a recreated stage of the same name starts from genuinely fresh state. Amended 2026-12-15: one thing stays. A public URL with a named hostname asks the platform to create a domain ownership for it, which belongs to the workspace, not the environment, so destroying the environment leaves it ([ADR-0060](ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md)).
 - **One extra small database per stage**, visible in the Console next to the
   user's own databases. A user can delete it, orphaning live resources from
   their state (a later deploy re-provisions from scratch and may duplicate).
@@ -131,10 +128,7 @@ across the workspace.
 - **No migration.** The legacy workspace store is not read or migrated; the
   cutover is destroy-then-redeploy (see the deploying guide), after which the
   workspace-level `prisma-composer-state` project is inert and can be deleted.
-- **Everything a deploy touches is project-scoped.** No state operation needs
-  workspace-level reach anymore — which is what a future CD/webhook
-  integration needs to hand a build a project-scoped credential instead of a
-  workspace-scoped one.
+- **Everything a deploy touches is project-scoped.** No state operation needs workspace-level reach anymore — which is what a future CD/webhook integration needs to hand a build a project-scoped credential instead of a workspace-scoped one. Amended 2026-12-15: one deploy operation is not. Changing the hostname of a public URL that is serving reads the workspace's domain ownerships, to check that the new hostname can serve, so a deploy with a project-scoped credential cannot make that change. Every other deploy operation, including creating a public URL, works with one. Recorded as deferred in the public-URLs project, to revisit with that integration.
 
 ## Alternatives considered
 

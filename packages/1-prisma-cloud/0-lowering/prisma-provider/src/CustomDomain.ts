@@ -1,4 +1,5 @@
-// Modified by Prisma: an App reference no longer accepts `Prisma.Compute`, which is not part of this copy.
+// Modified by Prisma: an App reference no longer accepts `Prisma.Compute`, which is not part of this copy, and the delete carries alchemy-run/alchemy#3529's change: it leaves a hostname a `Prisma.RoutingUrl` has taken over in place.
+import { getServiceUrls } from "@distilled.cloud/prisma/unstable/management";
 import { Unowned } from "alchemy/AdoptPolicy";
 import { isResolved } from "alchemy/Diff";
 import * as ProviderLayer from "alchemy/Local/ProviderLayer";
@@ -18,6 +19,7 @@ import {
 } from "./Client.ts";
 import { DEV_TIMESTAMP, attrOrString, devId, devProvider } from "./internal/DevStub.ts";
 import { concreteIdOf, concreteIdsChanged, isInputObject, isPrismaDevId } from "./internal/Refs.ts";
+import { hostnameHasLogicalId } from "./internal/RoutingUrl.ts";
 import type { Providers } from "./Providers.ts";
 import type { CustomDomain as ApiCustomDomain } from "./Types.ts";
 
@@ -406,6 +408,14 @@ const ProviderLive = () =>
               message: `Prisma custom domain '${customDomainId}' no longer matches app '${output.appId}' and hostname '${output.hostname}'. Refusing to delete a mismatched domain.`,
             });
           }
+          const urls = yield* getServiceUrls({ serviceId: output.appId }).pipe(
+            Effect.map((response) => response.data),
+            Effect.catchTag("NotFound", () => Effect.succeed([])),
+          );
+          // Alchemy deletes removed resources after every create and update, so a
+          // RoutingUrl that took this row over in the same deploy has already
+          // written its logicalId.
+          if (hostnameHasLogicalId(urls, output.hostname)) return;
           yield* client
             .deleteCustomDomain(customDomainId)
             .pipe(Effect.catchIf(isNotFound, () => Effect.void));

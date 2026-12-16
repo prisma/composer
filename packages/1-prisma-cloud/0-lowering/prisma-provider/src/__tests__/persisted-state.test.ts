@@ -4,7 +4,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Redacted from 'effect/Redacted';
 import * as Prisma from '../exports/index.ts';
-import { data, fakeManagementApi, page } from '../testing/fake-management-api.ts';
+import { data, fakeManagementApi, page, routingUrl } from '../testing/fake-management-api.ts';
 import { runScratch, scratchStack } from '../testing/scratch-stack.ts';
 
 /**
@@ -143,6 +143,26 @@ const PERSISTED: Record<string, { type: string; attributes: string[] }> = {
       'hostname',
       'status',
       'updatedAt',
+    ],
+  },
+  url: {
+    type: 'Prisma.RoutingUrl',
+    attributes: [
+      'branchId',
+      'certificateFailureReason',
+      'conditions',
+      'customDomainSyncError',
+      'firstUnmetCondition',
+      'heldBy',
+      'hostname',
+      'logicalId',
+      'ownershipExpiry',
+      'records',
+      'routingUrlId',
+      'serviceId',
+      'setupUrl',
+      'state',
+      'status',
     ],
   },
 };
@@ -289,6 +309,19 @@ const responses: Record<string, () => Response> = {
       endpoint: 'https://s3.prisma.test',
       bucketName: 'provider-bucket',
     }),
+  'GET /v1/projects/proj_1/branches/br_1/urls': () => page([]),
+  'POST /v1/services/app_1/urls': () =>
+    Response.json(
+      {
+        data: routingUrl({
+          id: 'url_1',
+          serviceId: 'app_1',
+          hostname: 'www.example.test',
+          logicalId: 'url',
+        }),
+      },
+      { status: 201 },
+    ),
   'GET /v1/apps/app_1/domains': () => page([]),
   'POST /v1/apps/app_1/domains': () =>
     Response.json(
@@ -332,6 +365,7 @@ const providers = Layer.effect(
     Prisma.Bucket,
     Prisma.BucketAccessKey,
     Prisma.CustomDomain,
+    ...Prisma.RoutingUrlResources,
   ]),
 ).pipe(
   Layer.provideMerge(
@@ -345,6 +379,7 @@ const providers = Layer.effect(
       Prisma.BucketProvider(),
       Prisma.BucketAccessKeyProvider(),
       Prisma.CustomDomainProvider(),
+      Prisma.RoutingUrlProvider(),
     ),
   ),
   Layer.provideMerge(Prisma.PrismaClientLive),
@@ -385,6 +420,11 @@ test('the type ids, attribute names and triggers fingerprint in deploy state sta
         const bucket = yield* Prisma.Bucket('bucket', { project });
         yield* Prisma.BucketAccessKey('bucketKey', { bucket, role: 'read_write' });
         yield* Prisma.CustomDomain('domain', { app: service, hostname: 'app.example.test' });
+        yield* Prisma.RoutingUrl('url', {
+          app: service,
+          hostname: 'www.example.test',
+          logicalId: 'url',
+        }).pipe(Effect.orDie);
       }),
     ),
   );

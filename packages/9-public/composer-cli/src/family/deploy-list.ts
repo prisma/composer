@@ -33,8 +33,9 @@ export const createDeployListCommand = (list: ListDeployed) =>
         'List every node the app has deployed in an environment, with the platform resources it deployed to.',
       description:
         'Reads the application topology the last deploy recorded for the environment, and finds ' +
-        'each node’s service, database or bucket on Prisma Cloud. The root node is the ' +
-        'Project. A node with nothing on the platform, such as a module, lists none. ' +
+        'each node’s service, database, bucket or custom domain on Prisma Cloud. The root node is ' +
+        'the Project. A node with nothing on the platform, such as a module, lists none. ' +
+        'A public URL whose hostname is not serving yet has no URL, and its note says what to do. ' +
         'Each line on stdout is one resource: the node’s address, the resource’s kind, its ID ' +
         'and its URL, as `prisma deploy` prints them.',
       examples: [
@@ -83,25 +84,29 @@ export const createDeployListCommand = (list: ListDeployed) =>
         ctx.present(
           { data: listed },
           {
-            human: () => [
-              {
-                kind: 'table',
-                columns: ['Address', 'Kind', 'Deployed'],
-                rows: nodes.map((node) => [
-                  node.address,
-                  node.kind,
-                  node.entities
-                    .map((entity) =>
-                      [
-                        entity.kind,
-                        entity.id,
-                        ...(entity.url === undefined ? [] : [entity.url]),
-                      ].join(' '),
-                    )
-                    .join(', '),
-                ]),
-              },
-            ],
+            human: () => {
+              const noted = nodes.some((node) => node.note !== undefined);
+              return [
+                {
+                  kind: 'table',
+                  columns: ['Address', 'Kind', 'Deployed', ...(noted ? ['Note'] : [])],
+                  rows: nodes.map((node) => [
+                    node.address,
+                    node.kind,
+                    node.entities
+                      .map((entity) =>
+                        [
+                          entity.kind,
+                          entity.id,
+                          ...(entity.url === undefined ? [] : [entity.url]),
+                        ].join(' '),
+                      )
+                      .join(', '),
+                    ...(noted ? [node.note ?? ''] : []),
+                  ]),
+                },
+              ];
+            },
             stdout: () =>
               nodes.flatMap((node) =>
                 node.entities.map((entity) => [node.address, entity.kind, entity.id, entity.url]),

@@ -1,5 +1,7 @@
 # ADR-0071: Composer owns its Prisma Cloud resources, copied from Alchemy's provider
 
+Amended 2026-12-15: the copy now also holds `Prisma.RoutingUrl`, copied from [alchemy-run/alchemy#3529](https://github.com/alchemy-run/alchemy/pull/3529) before Alchemy releases it, and a public URL with a named hostname lowers to it. Deploys no longer create custom domains through the old endpoints. CustomDomain stays in the copy so that apps deployed before can move, and its delete now uses `@distilled.cloud/prisma` to list the service's RoutingUrls.
+
 ## Decision
 
 Composer deploys with its own copy of the Alchemy resources that manage Prisma Cloud. When one of them needs a new field or a bug fix, we make the change in this repository and ship it in the next Composer release.
@@ -14,7 +16,7 @@ import * as Prisma from '@internal/prisma-provider';
 
 [Alchemy](https://github.com/alchemy-run/alchemy) is the engine Composer deploys with. In Alchemy, a *resource* declares one piece of infrastructure, such as a database, and its *provider* creates, updates and deletes it by calling a cloud's API. Alchemy publishes a package of resources for Prisma Cloud, `@alchemy.run/prisma`, and Composer used to depend on it.
 
-The engine is still Alchemy's. All the resources except CustomDomain still call Prisma's Management API through `@distilled.cloud/prisma`, a client the Alchemy team generates from the API's published description. CustomDomain makes its own HTTP requests.
+The engine is still Alchemy's. All the resources except CustomDomain still call Prisma's Management API through `@distilled.cloud/prisma`, a client the Alchemy team generates from the API's published description. CustomDomain makes its own HTTP requests, except the one list of RoutingUrls its delete makes.
 
 This reverses the main decision of [ADR-0048](ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md). Its decisions about how Composer uses the resources still hold.
 

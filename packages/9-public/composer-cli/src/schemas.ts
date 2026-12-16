@@ -36,11 +36,14 @@ export const deployResultType = type({
 export const deployListResultType = type({
   nodes: type({
     address: 'string',
-    kind: openSet('What the node is.', ['module', 'service', 'database', 'bucket']),
+    kind: openSet('What the node is.', ['module', 'service', 'database', 'bucket', 'public-url']),
     entities: entityType(
       'What the node has on the platform now. Known on Prisma Cloud. The root has the Project.',
-      Object.values(ENTITY_KINDS).filter((kind) => kind !== ENTITY_KINDS.publicUrl),
+      Object.values(ENTITY_KINDS),
     ).array(),
+    'note?': type('string').describe(
+      `What a person needs to know that the other fields do not say. ${NOT_PROMISED}`,
+    ),
   }).array(),
 });
 

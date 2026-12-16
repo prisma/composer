@@ -17,3 +17,10 @@ export function projectIdOfInput(value: unknown): string {
   }
   return 'local';
 }
+
+/** Reads an app id from a resource's `app` input: a plain string or a resolved `Prisma.App` attributes record. */
+export function appIdOfInput(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Predicate.isObject(value) && typeof value['appId'] === 'string') return value['appId'];
+  return 'local';
+}

@@ -100,7 +100,7 @@ exports[`the published schemas each published file is the JSON Schema reviewed i
                   "type": "string",
                 },
                 "kind": {
-                  "description": "What the node has on the platform now. Known on Prisma Cloud. The root has the Project. Known values: project, compute-service, postgres-database, bucket. An open set: a reader must expect new values.",
+                  "description": "What the node has on the platform now. Known on Prisma Cloud. The root has the Project. Known values: project, compute-service, postgres-database, bucket, public-url. An open set: a reader must expect new values.",
                   "type": "string",
                 },
                 "url": {
@@ -117,7 +117,11 @@ exports[`the published schemas each published file is the JSON Schema reviewed i
             "type": "array",
           },
           "kind": {
-            "description": "What the node is. Known values: module, service, database, bucket. An open set: a reader must expect new values.",
+            "description": "What the node is. Known values: module, service, database, bucket, public-url. An open set: a reader must expect new values.",
+            "type": "string",
+          },
+          "note": {
+            "description": "What a person needs to know that the other fields do not say. Text written for people. Not promised: it may change in any release.",
             "type": "string",
           },
         },

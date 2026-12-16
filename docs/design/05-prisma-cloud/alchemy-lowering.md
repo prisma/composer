@@ -19,15 +19,17 @@ Composer finds or creates the Project and the Branch before Alchemy runs, and ne
 | service | App, the service's stable identity and its domain | its EnvironmentVariables, and a Deployment, which is one running version of the code |
 | database | Database | a Connection, which holds the credentials, a step that waits until the database answers, and its migration if it has one |
 | bucket | Bucket | a BucketAccessKey, which holds the credentials |
-| public URL with its own hostname | none | a CustomDomain |
+| public URL with its own hostname | RoutingUrl, the platform's routing record for the hostname | none |
 
 A module becomes no resource, because it only groups other nodes. Some values, such as the key that lets one service call another, are generated during the deploy. Composer has small resources of its own for those, with nothing behind them on the platform.
+
+A descriptor that must check deploy state before anything is applied reads it through a service the extension supplies to its live providers, with a no-op for `prisma dev`'s, and the descriptor requires that service; the RoutingUrl takeover check (`routing-url-takeover.ts` in the target) is the example.
 
 The resources for Prisma Cloud are Composer's own copy of Alchemy's ([ADR-0071](../90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md)), and their types document what each accepts and returns.
 
 ## A resource can be traced back to its node
 
-A node's address, such as `shop.catalog`, is stored on the Project, App, Database or Bucket it becomes, as that object's `logicalId`. The app's own address, `shop`, is on the Project. That is how the platform matches what it holds with the nodes of the app. Composer also finds the Project by it on each deploy, and finds the other objects by it if a deploy was interrupted before it recorded them.
+A node's address, such as `shop.catalog`, is stored on the Project, App, Database, Bucket or RoutingUrl it becomes, as that object's `logicalId`. The app's own address, `shop`, is on the Project. That is how the platform matches what it holds with the nodes of the app. Composer also finds the Project by it on each deploy, and finds the other objects by it if a deploy was interrupted before it recorded them.
 
 Inside Alchemy, the main resource has the node's address as its ID, and the others add their role, as in `shop.catalog.connection`. [ADR-0057](../90-decisions/ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md) has the rules for both.
 

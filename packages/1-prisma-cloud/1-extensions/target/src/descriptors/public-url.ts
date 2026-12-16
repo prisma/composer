@@ -1,13 +1,15 @@
-/** The `public-url` node kind's descriptor: a named hostname becomes one Prisma custom domain on the target service; the prisma.build strategy declares nothing. */
+/** The `public-url` node kind's descriptor: a named hostname becomes one Prisma RoutingUrl on the target service; the prisma.build strategy declares nothing. */
 
 import type { NodeDescriptor } from '@internal/core/config';
 import type { LowerContext, Lowering } from '@internal/core/deploy';
 import { ENTITY_KINDS } from '@internal/lowering';
+import { routingUrlEntity } from '@internal/lowering/routing-url-details';
 import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import { resolvedStrategy } from '../public-url.ts';
 import { resourceId } from '../resource-ids.ts';
+import { RoutingUrlTakeoverCheck } from '../routing-url-takeover.ts';
 
 function outputString(
   outputs: Readonly<Record<string, unknown>>,
@@ -30,6 +32,7 @@ function targetService({ id, address, graph, lowered }: LowerContext) {
   if (edge === undefined) throw new Error(`${address}: its target is wired to nothing.`);
   const outputs = lowered.get(edge.from) ?? {};
   return {
+    address: edge.from,
     serviceId: outputString(outputs, 'serviceId', address, edge.from),
     url: outputString(outputs, 'url', address, edge.from),
   };
@@ -53,21 +56,34 @@ export function publicUrlDescriptor(): NodeDescriptor {
         };
       }
       const { hostname } = strategy;
-      const domain = yield* Prisma.CustomDomain(resourceId(address, 'domain', hostname), {
+      const check = yield* RoutingUrlTakeoverCheck;
+      yield* check.refuseUnsafeTakeover({ address, hostname, targetAddress: service.address });
+      const url = yield* Prisma.RoutingUrl(resourceId(address), {
         app: service.serviceId,
         hostname,
+        logicalId: address,
+        createDomainOwnership: true,
       });
-      return {
-        outputs: {},
-        entities: [
-          {
-            kind: ENTITY_KINDS.publicUrl,
-            id: domain.customDomainId,
-            url: `https://${hostname}`,
-            details: { hostname, status: domain.status },
-          },
-        ],
-      };
+      const entity = Output.map(
+        Output.all(
+          url.routingUrlId,
+          url.hostname,
+          url.status,
+          url.firstUnmetCondition,
+          url.setupUrl,
+          url.records,
+        ),
+        ([routingUrlId, hostname, status, firstUnmetCondition, setupUrl, records]) =>
+          routingUrlEntity({
+            id: routingUrlId,
+            hostname,
+            status,
+            firstUnmetCondition,
+            setupUrl,
+            records,
+          }),
+      );
+      return { outputs: {}, entities: [entity] };
     });
   return Object.assign(lowering, { kind: 'resource' as const });
 }
