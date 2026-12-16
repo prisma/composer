@@ -115,7 +115,7 @@ function fakePlatform() {
         skipCodeUpload: true,
         start: true,
         variables,
-        removableVariables: list.names,
+        removableVariables: { prefix: 'COMPOSER_', names: list.names },
       });
     }) as Effect.Effect<void>;
 
@@ -243,14 +243,28 @@ describe('the variable names saved for a service', () => {
     expect(await deployFailingToStart({ API_URL: 'b' })).not.toContain('Console');
   });
 
-  test('a variable added by hand is left alone, even when its name starts with COMPOSER_', async () => {
+  test('a variable added by hand is left alone, unless its name starts with COMPOSER_', async () => {
     const { deploy, stored } = fakePlatform();
-    await deploy({ API_URL: 'a', COMPOSER_OLD: 'o' });
-    stored.set('COMPOSER_BY_HAND', "the user's own");
+    await deploy({ API_URL: 'a' });
+    stored
+      .set('BY_HAND', "the user's own")
+      .set('COMPOSER_BY_HAND', 'cannot be told from an old key');
 
     await deploy({ API_URL: 'changed' });
 
-    expect([...stored.keys()]).toEqual(['API_URL', 'COMPOSER_BY_HAND']);
+    expect([...stored.keys()]).toEqual(['API_URL', 'BY_HAND']);
+  });
+
+  test("a user's variable is deleted when the app added and dropped its name and the deploy between them sent nothing", async () => {
+    const { deploy, deployRefused, stored } = fakePlatform();
+    await deploy({ API_URL: 'a' });
+    stored.set('DATABASE_URL', "the user's own");
+    await deployRefused({ API_URL: 'a', DATABASE_URL: 'd' });
+    expect(stored.get('DATABASE_URL')).toBe("the user's own");
+
+    await deploy({ API_URL: 'a' });
+
+    expect([...stored.keys()]).toEqual(['API_URL']);
   });
 
   test('a removal replaces the service once, and the next unchanged deploy replaces nothing', async () => {

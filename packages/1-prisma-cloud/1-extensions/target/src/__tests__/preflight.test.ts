@@ -1203,6 +1203,10 @@ describe('runPreflight — a URL variable a template Service writes', () => {
     expect(String(error)).toContain(
       "prisma project env delete 'API_URL' --project 'proj' --branch 'pr-1'",
     );
+    expect(String(error)).toContain(
+      "prisma project env delete 'COMPOSER__OWNS_API_URL' --project 'proj' --branch 'pr-1'",
+    );
+    expect(String(error)).not.toContain('--role preview');
   });
 
   test("after moving to code, passes once API_URL is the user's own", async () => {

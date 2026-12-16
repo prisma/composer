@@ -159,11 +159,12 @@ export interface DeploymentProps {
    */
   variables?: Record<string, string | Redacted.Redacted<string>>;
   /**
-   * The names of the variables stored on the App that a create removes when
-   * `variables` leaves them out. Any other stored variable is left alone. A
-   * change here alone does not replace the deployment.
+   * The variables stored on the App that a create removes when `variables`
+   * leaves them out: each one whose name starts with `prefix` or is in
+   * `names`. Any other stored variable is left alone. A change here alone does
+   * not replace the deployment.
    */
-  removableVariables?: readonly string[];
+  removableVariables?: { prefix: string; names: readonly string[] };
 }
 
 export interface Deployment extends Resource<
@@ -554,12 +555,18 @@ const ProviderLive = () =>
 
       // The platform also limits how many removals one request holds, so names
       // the App does not store are left out of it.
-      const storedAmong = Effect.fn(function* (appId: string, names: readonly string[]) {
-        if (names.length === 0) return [];
+      const variablesToRemove = Effect.fn(function* (
+        appId: string,
+        { variables, removableVariables }: Pick<DeploymentProps, "variables" | "removableVariables">,
+      ) {
+        if (variables === undefined || removableVariables === undefined) return [];
+        const { prefix, names } = removableVariables;
         const received = yield* client.listServiceVariables(appId);
         return received
-          .filter(({ key, source }) => source.type === "service" && names.includes(key))
-          .map(({ key }) => key);
+          .filter(({ source }) => source.type === "service")
+          .map(({ key }) => key)
+          .filter((key) => !Object.hasOwn(variables, key))
+          .filter((key) => key.startsWith(prefix) || names.includes(key));
       });
 
       return {
@@ -720,13 +727,18 @@ const ProviderLive = () =>
           let variablesHash = output?.variablesHash;
           let variableNames = output?.variableNames;
           const { variables } = news;
-          const droppedVariables =
+          // An earlier create may have removed these, so they count even when this one removes nothing.
+          const namesNoLongerSet =
             variables === undefined
               ? []
-              : (news.removableVariables ?? []).filter((name) => !Object.hasOwn(variables, name));
+              : (news.removableVariables?.names ?? []).filter(
+                  (name) => !Object.hasOwn(variables, name),
+                );
+          let removedVariables: readonly string[] = [];
           let createdDeploymentId: string | undefined;
           const explainDroppedVariables = <E>(error: E) =>
-            createdDeploymentId === undefined || droppedVariables.length === 0
+            createdDeploymentId === undefined ||
+            (removedVariables.length === 0 && namesNoLongerSet.length === 0)
               ? error
               : new DeploymentOperationFailed({
                   message: `${error instanceof Error ? error.message : String(error)} Variables that the service no longer uses were already removed from it. The deployment that is serving now keeps its own copy of them, but a redeploy from Console would start without them. Deploy the service successfully again before you redeploy it from Console.`,
@@ -750,7 +762,7 @@ const ProviderLive = () =>
               : Effect.fail(error);
 
           if (!deployment) {
-            const toRemove = yield* storedAmong(appId, droppedVariables);
+            const toRemove = yield* variablesToRemove(appId, news);
             const created = yield* createServiceDeployment({
               serviceId: appId,
               ...(news.portMapping === undefined ? {} : { portMapping: news.portMapping }),
@@ -770,6 +782,7 @@ const ProviderLive = () =>
               Effect.map((response) => response.data),
             );
             createdDeploymentId = created.id;
+            removedVariables = toRemove;
             if (variables === undefined) {
               variablesHash = undefined;
               variableNames = undefined;

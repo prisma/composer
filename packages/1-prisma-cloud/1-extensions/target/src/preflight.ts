@@ -187,16 +187,15 @@ const managedBySystemError = (names: readonly string[]): Error =>
 const invalidInputError = (serviceAddress: string, message: string): Error =>
   new Error(`invalid input for service "${serviceAddress}": ${message}`);
 
-function deleteCommands(
+/** Deletes only what an older Composer stored. On a preview that is on the branch; `--role preview` holds the user's value for every preview. */
+function deleteCommand(
   name: string,
   projectId: string,
   branchId: string | undefined,
   environment: string,
-): string[] {
+): string {
   const remove = `prisma project env delete ${shellQuote(name)} --project ${shellQuote(projectId)}`;
-  return branchId === undefined
-    ? [`${remove} --role production`]
-    : [`${remove} --role preview`, `${remove} --branch ${shellQuote(environment)}`];
+  return `${remove} ${branchId === undefined ? '--role production' : `--branch ${shellQuote(environment)}`}`;
 }
 
 function composerWroteVariableError(
@@ -206,16 +205,16 @@ function composerWroteVariableError(
   environment: string,
 ): Error {
   const commands = names.flatMap((name) => [
-    ...deleteCommands(name, projectId, branchId, environment),
-    ...deleteCommands(templateVariableMarkerKey(name), projectId, branchId, environment),
+    deleteCommand(name, projectId, branchId, environment),
+    deleteCommand(templateVariableMarkerKey(name), projectId, branchId, environment),
   ]);
   return new Error(
     'Deploy failed before any resource was created, changed or deleted. ' +
       `This app reads ${names.join(', ')} as a platform variable, but Composer wrote ${names.length === 1 ? 'that variable' : 'those variables'} ` +
       'for a template Service that this app no longer has, so this deploy would delete ' +
       `${names.length === 1 ? 'it' : 'them'} and the service would start without ${names.length === 1 ? 'it' : 'them'}.\n\n` +
-      'Deploy once without reading the variable, so that Composer removes its own rows, then set your own value. ' +
-      'Or delete both rows now, set your own value, and deploy again:\n' +
+      'Deploy once without reading the variable, so that Composer removes its own rows, then set your own value if the environment has none. ' +
+      'Or delete both rows now, set your own value if the environment has none, and deploy again:\n' +
       `${commands.map((command) => `  - ${command}`).join('\n')}`,
   );
 }

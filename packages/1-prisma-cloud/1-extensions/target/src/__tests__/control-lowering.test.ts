@@ -1715,7 +1715,10 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
           portMapping: { http: 8080 },
           triggers: { 'STRIPE_SECRET_KEY:updatedAt': '?' },
           variables: serialized.variables,
-          removableVariables: ['names-of:shop.auth', 'COMPOSER_AUTH_DB_URL'],
+          removableVariables: {
+            prefix: 'COMPOSER_',
+            names: ['names-of:shop.auth', 'COMPOSER_AUTH_DB_URL'],
+          },
           start: true,
           promote: true,
         },

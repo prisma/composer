@@ -59,6 +59,7 @@ interface FakePlatform {
   failMigration: boolean;
   /** The branch variable whose deletion the platform refuses. */
   refuseDeleteOf: string | undefined;
+  refuseServiceDelete: boolean;
 }
 
 function record(body: unknown): Record<string, unknown> {
@@ -125,6 +126,7 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
     const action = serviceMatch[2];
     if (method === 'GET' && action === undefined) return data(service);
     if (method === 'DELETE' && action === undefined) {
+      if (platform.refuseServiceDelete) return refused('service delete refused');
       platform.services.delete(String(service['id']));
       return new Response(null, { status: 204 });
     }
@@ -276,6 +278,7 @@ function fakePlatform() {
     neverStop: new Set(),
     failMigration: false,
     refuseDeleteOf: undefined,
+    refuseServiceDelete: false,
   };
   const api = fakeManagementApi(({ method, path, body }) =>
     Effect.gen(function* () {
@@ -606,6 +609,24 @@ test("a dropped dependency's variables are removed when the deployment that carr
   expect(storedOn('shop.web')).toEqual(webVariables);
 });
 
+test('a service that a failed destroy left behind loses its old keys on the next deploy', async () => {
+  const { platform, stack, deploy, storedOn, savedNames } = fakePlatform();
+  await deploy(program({ reads: ['billing'] }));
+  platform.refuseServiceDelete = true;
+
+  const exit = await runScratch(Effect.exit(stack.destroy()));
+
+  expect(Exit.isFailure(exit)).toBe(true);
+  expect(savedNames('shop.web')).toBeUndefined();
+  expect(storedOn('shop.web')).toHaveProperty('COMPOSER_SHOP_WEB_BILLING_URL');
+
+  platform.refuseServiceDelete = false;
+  await deploy(program());
+
+  expect(platform.services.size).toBe(2);
+  expect(storedOn('shop.web')).toEqual(webVariables);
+});
+
 test("on a first deploy, the producer is promoted before the consumer's deployment is created", async () => {
   const { platform, deploy } = fakePlatform();
   platform.authCreateWaitsForWeb = Deferred.makeUnsafe<void>();
@@ -638,7 +659,7 @@ test('a service with more than 50 variables is refused, with its count and the l
   const message = await failToDeploy(program({ reads: services(49) }));
 
   expect(message).toContain(
-    'The service "shop.web" needs 51 variables, but Prisma Cloud stores at most 50 on one service.',
+    'The service "shop.web" needs 51 variables, but Prisma Cloud stores at most 50 on one service. If you are adding entries or dependencies, leave some of them out. Do not make room with a database or bucket that is already deployed: removing it from this app, or moving it to another app, deletes it and its data.',
   );
   expect(platform.requests).toEqual([]);
 

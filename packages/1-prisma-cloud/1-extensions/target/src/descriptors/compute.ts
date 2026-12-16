@@ -23,6 +23,7 @@ import { provisionedEdges } from '../provisioned-edges.ts';
 import { resourceId } from '../resource-ids.ts';
 import { encode, type InputDocumentRow, paramEntries, serializeInput } from '../serializer.ts';
 import { declareServiceVariableNames } from '../service-variable-names.ts';
+import { COMPOSER_NAME_PREFIX } from '../variable-name.ts';
 import {
   asOwnRow,
   cloudApplicationOf,
@@ -75,7 +76,7 @@ const MAX_SERVICE_VARIABLES = 50;
 
 const tooManyVariablesError = (address: string, count: number) =>
   new Error(
-    `The service "${address}" needs ${count} variables, but Prisma Cloud stores at most ${MAX_SERVICE_VARIABLES} on one service. Give it fewer dependencies, or split the app.`,
+    `The service "${address}" needs ${count} variables, but Prisma Cloud stores at most ${MAX_SERVICE_VARIABLES} on one service. If you are adding entries or dependencies, leave some of them out. Do not make room with a database or bucket that is already deployed: removing it from this app, or moving it to another app, deletes it and its data.`,
   );
 
 /** The value of a `serviceOrigin(target)` leaf: the target service's endpoint domain. */
@@ -294,10 +295,10 @@ export function computeDescriptor(
         const removable = branchless
           ? {}
           : {
-              removableVariables: (yield* declareServiceVariableNames(
-                address,
-                Object.keys(variables),
-              )).names,
+              removableVariables: {
+                prefix: COMPOSER_NAME_PREFIX,
+                names: (yield* declareServiceVariableNames(address, Object.keys(variables))).names,
+              },
             };
         const app = graph.root.id;
         const deployment = yield* Prisma.Deployment(resourceId(address, 'deployment'), {

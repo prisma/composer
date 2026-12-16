@@ -2054,7 +2054,7 @@ describe(
 
         return Effect.gen(function* () {
           const output = yield* createWith({
-            removableVariables: ["API_URL", "OLD_URL"],
+            removableVariables: { prefix: "COMPOSER_", names: ["OLD_URL"] },
           });
 
           expect(creates).toEqual([{ skipCodeUpload: true }]);
@@ -2100,26 +2100,27 @@ describe(
         return Effect.gen(function* () {
           const output = yield* createWith({
             variables,
-            removableVariables: ["A", "OLD_URL"],
+            removableVariables: { prefix: "COMPOSER_", names: ["A", "OLD_URL"] },
           });
 
           expect(
             yield* diffWith(output, {
               variables,
-              removableVariables: Output.asOutput([]) as never,
+              removableVariables: { prefix: "COMPOSER_", names: Output.asOutput([]) as never },
             }),
           ).toBeUndefined();
         }).pipe(provideVariables(client));
       });
 
-      it.effect("removes only the named variables that are stored on the service and not being set", () => {
+      it.effect("removes only the variables that have the prefix or a listed name, are stored on the service and are not being set", () => {
         const { client, creates } = variablesClient({
           stored: [
             received("OLD_URL", "service"),
             received("COMPOSER_OLD", "service"),
             received("API_URL", "service"),
             received("USERS_OWN", "service"),
-            received("COMPOSER_USERS_OWN", "service"),
+            received("COMPOSER_KEPT", "service"),
+            received("COMPOSER_FROM_GROUP", "group"),
             received("GROUP_URL", "group"),
             received("OVERRIDE_URL", "override"),
           ],
@@ -2127,35 +2128,20 @@ describe(
 
         return Effect.gen(function* () {
           const output = yield* createWith({
-            variables: { API_URL: "1" },
-            removableVariables: [
-              "API_URL",
-              "COMPOSER_OLD",
-              "GROUP_URL",
-              "NOT_STORED",
-              "OLD_URL",
-              "OVERRIDE_URL",
-            ],
+            variables: { API_URL: "1", COMPOSER_KEPT: "2" },
+            removableVariables: {
+              prefix: "COMPOSER_",
+              names: ["API_URL", "GROUP_URL", "NOT_STORED", "OLD_URL", "OVERRIDE_URL"],
+            },
           });
 
           expect(creates).toEqual([
             {
               skipCodeUpload: true,
-              variables: { OLD_URL: null, COMPOSER_OLD: null, API_URL: "1" },
+              variables: { OLD_URL: null, COMPOSER_OLD: null, API_URL: "1", COMPOSER_KEPT: "2" },
             },
           ]);
-          expect(output.variableNames).toEqual(["API_URL"]);
-        }).pipe(provideVariables(client));
-      });
-
-      it.effect("does not ask what the service stores when it drops no variable", () => {
-        const { client, creates, lists } = variablesClient();
-
-        return Effect.gen(function* () {
-          yield* createWith({ variables: { A: "1", B: "2" }, removableVariables: ["A", "B"] });
-
-          expect(creates).toEqual([{ skipCodeUpload: true, variables: { A: "1", B: "2" } }]);
-          expect(lists).toEqual([]);
+          expect(output.variableNames).toEqual(["API_URL", "COMPOSER_KEPT"]);
         }).pipe(provideVariables(client));
       });
 
@@ -2165,7 +2151,7 @@ describe(
         return Effect.gen(function* () {
           const provider = yield* Provider.findProvider(PrismaDeployment);
           const news = { app: "app-1", skipCodeUpload: true, variables: { A: "1" } };
-          const removableVariables = ["A", "OLD_URL"];
+          const removableVariables = { prefix: "COMPOSER_", names: ["A", "OLD_URL"] };
           const output = yield* createWith({ variables: news.variables, removableVariables });
           const read = yield* provider.read!({ output, olds: news } as never);
           const updated = yield* provider.reconcile({
@@ -2197,12 +2183,12 @@ describe(
             message: `${step} refused`,
           });
           const messageOf = (
-            removableVariables: readonly string[],
+            names: readonly string[],
             stored: ReturnType<typeof received>[],
           ) =>
             createWith({
               variables: { A: VARIABLE_SECRET },
-              removableVariables,
+              removableVariables: { prefix: "COMPOSER_", names },
               start: true,
               promote: true,
             }).pipe(
@@ -2217,14 +2203,19 @@ describe(
           return Effect.gen(function* () {
             const removedNow = yield* messageOf(["A", "OLD"], [received("OLD", "service")]);
             const removedBefore = yield* messageOf(["A", "OLD"], []);
+            const removedByPrefix = yield* messageOf(
+              ["A"],
+              [received("COMPOSER_OLD", "service")],
+            );
             const nothingDropped = yield* messageOf(["A"], []);
 
-            for (const message of [removedNow, removedBefore, nothingDropped]) {
+            for (const message of [removedNow, removedBefore, removedByPrefix, nothingDropped]) {
               expect(message).toContain(reason);
               expect(message).not.toContain(VARIABLE_SECRET);
             }
             expect(removedNow).toContain(WARNING);
             expect(removedBefore).toContain(WARNING);
+            expect(removedByPrefix).toContain(WARNING);
             expect(nothingDropped).not.toContain("Console");
           });
         });
@@ -2243,7 +2234,7 @@ describe(
         return Effect.gen(function* () {
           const error = yield* createWith({
             variables: { A: "1" },
-            removableVariables: ["A", "OLD"],
+            removableVariables: { prefix: "COMPOSER_", names: ["A", "OLD"] },
           }).pipe(Effect.flip, provideVariables(refusing as never));
 
           expect(error.message).toContain("create refused");
