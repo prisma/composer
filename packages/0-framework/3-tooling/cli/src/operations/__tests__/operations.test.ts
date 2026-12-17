@@ -1431,7 +1431,9 @@ describe('deploy() credentials, the app converge entry and redaction', () => {
 const EMAIL_API_KEY_UNSET: UnsetPlatformVariable = {
   name: 'EMAIL_API_KEY',
   readers: [{ kind: 'field', service: 'shop.email', path: 'apiKey' }],
-  commands: ["prisma project env add 'EMAIL_API_KEY=<value>' --project 'proj_1' --role production"],
+  commands: [
+    "prisma project variable add 'EMAIL_API_KEY=<value>' --project 'proj_1' --group production",
+  ],
 };
 
 describe('deploy() step events', () => {

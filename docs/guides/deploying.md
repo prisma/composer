@@ -461,9 +461,9 @@ Prisma Cloud keeps a project's variables in **variable groups**. Every project h
 
 ```sh
 # production
-prisma project env add 'EMAIL_API_KEY=<value>' --project '<project id>' --role production
+prisma project variable add 'EMAIL_API_KEY=<value>' --project '<project id>' --group production
 # every environment that receives the preview group
-prisma project env add 'EMAIL_API_KEY=<value>' --project '<project id>' --role preview
+prisma project variable add 'EMAIL_API_KEY=<value>' --project '<project id>' --group preview
 ```
 
 `update`, `list` and `delete` take the same flags. A new environment receives its group's variables without any setup.
@@ -474,22 +474,37 @@ The platform copies the variables into a deployment when it creates it. A value 
 
 To give `staging` other values than your other preview environments, add a custom variable group whose rule matches its branch. The branch of an environment other than `production` has the environment's name.
 
-1. In the Prisma Console, open the project's Variables page and choose **New group**. Name the group, for example `staging`, and give it a rule that matches no branch yet, such as the branch name `not-in-use`. The group takes effect as soon as its rule matches a branch, so fill it first.
-2. Add **every** variable the app needs to the group, also the ones whose value is the same as in `preview`. Groups do not combine: an environment that receives this group receives nothing from `preview`. `prisma project env list --role preview` lists the names to compare with.
-3. Change the rule to the branch name `staging`. A rule can also match every branch name that starts with some text, such as `pr-`, which gives all those environments this one group.
+1. Create the group with a rule that matches no branch yet. The group takes effect as soon as its rule matches a branch, so fill it first.
+
+   ```sh
+   prisma project variable group create staging --equals not-in-use --project '<project id>'
+   ```
+
+2. Add **every** variable the app needs to the group, also the ones whose value is the same as in `preview`. Groups do not combine: an environment that receives this group receives nothing from `preview`. `prisma project variable list --group preview --project '<project id>'` lists the names to compare with.
+
+   ```sh
+   prisma project variable add 'EMAIL_API_KEY=<value>' --project '<project id>' --group staging
+   ```
+
+   `--file <path>` in place of the assignment adds every variable in a dotenv file.
+
+3. Change the rule to the branch name `staging`:
+
+   ```sh
+   prisma project variable group update staging --equals staging --project '<project id>'
+   ```
+
+   `--starts-with pr-` in place of `--equals` matches every branch name that starts with `pr-`, which gives all those environments this one group.
+
 4. Run `prisma deploy --environment staging`. It replaces the services that read a changed variable. It stops if a variable a service needs is not in the group. If an optional one is missing, it only warns. It says nothing about a variable that the code reads from `process.env` and the app does not declare.
+
+You can do the same on the project's Variables page in the Prisma Console.
 
 From then on, a variable you add to `preview` has to be added to this group as well.
 
 When several custom groups match a branch, an exact name wins over the start of one, and a longer start wins over a shorter one. `production` normally receives the `production` group. The exception is a project whose default branch has the preview role: it receives what any preview branch does, and the deploy's messages name that group.
 
-**To see what an environment receives**, don't use `prisma project env list --branch`: it doesn't know custom groups, and shows the `preview` variables for a branch that receives one. Ask the Management API: `GET /v1/projects/{projectId}/branches?gitName=staging` returns the branch with its `id` and its `variableGroup`, and `GET /v1/branches/{branchId}/variables` lists the name of each variable it receives and where it comes from. The project's Variables page in the Console shows which branches each group matches.
-
-The `prisma` CLI has no command for custom groups yet. A script can use the Management API, at `https://api.prisma.io`, with a service token as the bearer token, in the same order:
-
-1. `POST /v1/projects/{projectId}/variable-groups` with `{ "name": "staging", "rule": { "type": "equals", "value": "not-in-use" } }`.
-2. `PUT /v1/projects/{projectId}/variable-groups/staging/variables/{key}` with `{ "value": "…" }` for each variable. It overwrites the value if the group already has that variable.
-3. `PATCH /v1/projects/{projectId}/variable-groups/staging` with `{ "rule": { "type": "equals", "value": "staging" } }`, or with the type `startsWith`.
+**To see what an environment receives**, run `prisma project variable list --branch staging --project '<project id>'`. It names the group the branch receives, and each variable with where it comes from. It never shows a value.
 
 **To give one service its own value**, for example another `STRIPE_KEY` for `billing`, declare a second variable such as `BILLING_STRIPE_KEY` in the app and pass it to `billing`. Set it in every group the app's environments receive.
 
@@ -506,17 +521,17 @@ The `check environment variables` step asks Prisma Cloud which variables the env
     - EMAIL_API_KEY  (read by service "shop.email", field "apiKey")
 
   Set it on the platform, then deploy again:
-    - prisma project env add 'EMAIL_API_KEY=<value>' --project 'proj_…' --role preview
+    - prisma project variable add 'EMAIL_API_KEY=<value>' --project 'proj_…' --group 'preview'
   ```
 
-  The command sets the variable in the group the environment receives: `--role production` or `--role preview`. For a custom group, the message names the group instead: `Add it to the variable group "staging" in the Prisma Console, then deploy again.` The error then lists the other variables with no value, which no service needs, so you can set them at the same time.
+  The command sets the variable in the group the environment receives, which can be a custom group. The error then lists the other variables with no value, which no service needs, so you can set them at the same time.
 - **A variable nothing needs that has no value is listed, and the deploy goes on.** The list prints right after the step:
 
   ```text
   ✔ check environment variables (1.2s)
   Platform variables with no value:
     - STRIPE_WEBHOOK_SECRET  (read by service "shop.billing", field "webhookSecret")
-      prisma project env add 'STRIPE_WEBHOOK_SECRET=<value>' --project 'proj_…' --role production
+      prisma project variable add 'STRIPE_WEBHOOK_SECRET=<value>' --project 'proj_…' --group 'production'
   ```
 
   The deploy ends with one warning for each, `DEPLOY.PLATFORM_VARIABLE_UNSET`, which says who reads it and gives the command that sets it:
@@ -524,10 +539,8 @@ The `check environment variables` step asks Prisma Cloud which variables the env
   ```text
   ⚠ [DEPLOY.PLATFORM_VARIABLE_UNSET] The platform variable STRIPE_WEBHOOK_SECRET has no value.
     why: It is read by service "shop.billing", field "webhookSecret".
-  → Set STRIPE_WEBHOOK_SECRET: prisma project env add 'STRIPE_WEBHOOK_SECRET=<value>' --project 'proj_…' --role production
+  → Set STRIPE_WEBHOOK_SECRET: prisma project variable add 'STRIPE_WEBHOOK_SECRET=<value>' --project 'proj_…' --group 'production'
   ```
-
-  When the environment receives a custom group, both print without a command. Add the variable to that group in the Prisma Console if you want it set.
 
   The service starts without that field, and its schema decides what that means. A platform variable node that no service reads is listed the same way, once, named by its node: `named by resource "shop.emailFrom", read by no service`. That includes a secret that a module receives and passes to no service.
 - **A variable Prisma Cloud manages itself** (`isManagedBySystem`) fails the deploy, naming it. Rename it in your app.
@@ -651,7 +664,7 @@ pattern: on push, run `prisma deploy --environment "pr-$PR_NUMBER"`; on
 close, run a script like the one under [Removing an app or an environment](#removing-an-app-or-an-environment)
 that passes that name, `environment: 'pr-42'` for PR 42.
 
-One extra: if your app declares platform variables (see [Building an app § Platform variables](building-an-app.md#platform-variables)), they live on the platform, and CI does not supply them. Set each one once with `--role preview`, and every new `pr-42` environment reads it. If the pull request environments need other values than your other previews, add a [custom group](#give-an-environment-its-own-values) for branch names that start with `pr-`. A variable a service needs that has no value fails the deploy, naming it. A root input field is different: the deploy reads it from the app configuration on every deploy, so CI exports it, or commits it in `.env.<environment>` and lists `dotenv()`, every time.
+One extra: if your app declares platform variables (see [Building an app § Platform variables](building-an-app.md#platform-variables)), they live on the platform, and CI does not supply them. Set each one once with `--group preview`, and every new `pr-42` environment reads it. If the pull request environments need other values than your other previews, add a [custom group](#give-an-environment-its-own-values) for branch names that start with `pr-`. A variable a service needs that has no value fails the deploy, naming it. A root input field is different: the deploy reads it from the app configuration on every deploy, so CI exports it, or commits it in `.env.<environment>` and lists `dotenv()`, every time.
 
 An ORM database migrates to its `targetRef` on every deploy ([Building an app § `postgres()`](building-an-app.md#postgres--a-prisma-orm-typed-database)). A `targetRef` computed as the environment's name needs a ref file for every environment it deploys, so per-PR environments need one rule for all of them, such as `name.startsWith('pr-') ? 'preview' : name` with a committed `migrations/app/refs/preview.json`, or `'@contract'` to migrate each preview to the contract the pull request emits. A deploy to an environment with no ref file fails with the ORM's `MIGRATION.UNKNOWN_REF`. So before the first deploy to a new environment name, commit its ref. From the directory of the `prisma.config.ts` that names the migrations, run `prisma migration ref set <environment> <migration directory>`, naming the newest migration the environment should reach, or `prisma migration ref set <environment> production` to point it at the same contract as production. Either way the new ref declares no policies. If you copy another environment's file instead, such as `migrations/app/refs/production.json`, you also copy its policies; check that they suit the new environment ([When a deploy refuses a ref's policies](#when-a-deploy-refuses-a-refs-policies)).
 

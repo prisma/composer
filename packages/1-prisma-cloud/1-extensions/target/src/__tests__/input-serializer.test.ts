@@ -363,7 +363,7 @@ describe('readInput — the boot half', () => {
       },
       () => {
         expect(() => readInput(node, '')).toThrow(
-          'The input field "keys.0" reads the platform variable "ARRAY_SECRET_VAR", which has no value. An array position cannot be left out: set "ARRAY_SECRET_VAR" with prisma project env add.',
+          'The input field "keys.0" reads the platform variable "ARRAY_SECRET_VAR", which has no value. An array position cannot be left out: set "ARRAY_SECRET_VAR" with prisma project variable add.',
         );
       },
     );

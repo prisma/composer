@@ -391,7 +391,7 @@ describe('redacting what a command returns', () => {
           {
             name: 'MAIL_KEY',
             readers: [{ kind: 'unread', node: 'shop.mail' }],
-            commands: ["prisma project env add 'MAIL_KEY=hunter2'"],
+            commands: ["prisma project variable add 'MAIL_KEY=hunter2'"],
           },
         ],
       },
@@ -418,7 +418,7 @@ describe('redacting what a command returns', () => {
           {
             name: 'MAIL_KEY',
             readers: [{ kind: 'unread', node: 'shop.mail' }],
-            commands: ["prisma project env add 'MAIL_KEY=[redacted]'"],
+            commands: ["prisma project variable add 'MAIL_KEY=[redacted]'"],
           },
         ],
       },
