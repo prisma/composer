@@ -16,6 +16,7 @@ export type DevStopResult = Omit<DevStopped, 'app'> & { readonly app: { readonly
 
 export const createDevStopCommand = (operations: ComposerOperations) =>
   defineCommand({
+    maturity: 'preview',
     help: {
       summary:
         "Stop the app's local copy in an environment: its service processes and local " +

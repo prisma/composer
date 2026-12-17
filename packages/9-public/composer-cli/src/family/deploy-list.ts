@@ -28,6 +28,7 @@ export const listDeployed: ListDeployed = async (input) =>
 
 export const createDeployListCommand = (list: ListDeployed) =>
   defineCommand({
+    maturity: 'preview',
     help: {
       summary:
         'List every node the app has deployed in an environment, with the platform resources it deployed to.',
