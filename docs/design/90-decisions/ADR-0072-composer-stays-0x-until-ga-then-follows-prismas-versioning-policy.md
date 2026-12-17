@@ -1,6 +1,6 @@
 # ADR-0072: Composer stays `0.x` until it is GA, then follows Prisma's versioning policy
 
-Amended 2026-12-17: `prisma` now takes the ORM's major and minor version, and its patch number counts its own releases (prisma/prisma-cli's `release-in-step.md`, built in prisma/prisma-cli#467). Composer stays `0.x` until GA, and from its first GA release takes the same major and minor as the ORM and `prisma`. Until then an application lists Composer and `prisma` at exact versions. This record said Composer's and `prisma`'s versions had no tie to the ORM's; the sections below now say what replaced that.
+Amended 2026-12-17: from release 8.0, `prisma` takes the ORM's major and minor version, and its patch number counts its own releases (prisma/prisma-cli's `release-in-step.md`, built in prisma/prisma-cli#467). Composer stays `0.x` until GA, and from its first GA release takes the same major and minor as the ORM and `prisma`. Until then an application lists Composer, `prisma` and its ORM packages at exact versions. This record said Composer's and `prisma`'s versions had no tie to the ORM's; the sections below now say what replaced that.
 
 ## Decision
 
@@ -31,7 +31,7 @@ A GA promise says an upgrade within a major needs no change to your code, your f
 
 ### Why it stays `0.x` until GA, and then takes the ORM's version
 
-`prisma` takes the ORM's major and minor version, and its patch number counts its own releases: `prisma` 8.4.0 is the first to carry ORM 8.4.0, and a `prisma`-only or Composer-only release is 8.4.1. That way an application's range on `prisma` moves with the same range on its ORM packages, so one update moves both, and `prisma` never runs beside an ORM release it does not carry (prisma/prisma-cli's `release-in-step.md`). From its first GA release Composer takes the same major and minor, for the same reason: an application can then give Composer the same range as its ORM and `prisma` lines.
+From release 8.0, which is published as 8.0.1, `prisma` takes the ORM's major and minor version, and its patch number counts its own releases: `prisma` 8.4.0 is the first to carry ORM 8.4.0, and a `prisma`-only or Composer-only release is 8.4.1. Until then every `prisma` release candidate has its own `8.0.0-rc.N` number. That way an application's range on `prisma` reaches the `prisma` release that carries the ORM its other ranges reach, so one update can move both (prisma/prisma-cli's `release-in-step.md`; that document's timing part, which releases the three products together, is what makes the matching `prisma` installable at the same time). From its first GA release Composer takes the same major and minor, for the same reason: an application can then give Composer the same range as its ORM and `prisma` lines.
 
 Before GA, Composer keeps `0.x`. Prisma ORM numbers its unfinished packages `8.3.0-ea.0` under its own major, and Composer could take the same form, as `8.x.y-ea.N`. But under [SemVer](https://semver.org/#spec-item-4), `0.x` already tells a user that any release may break, which is the truth, and no range an application writes on a `0.x` Composer would move it with the ORM anyway, because each Composer release names one exact ORM version. So until GA an application lists Composer, `prisma` and its ORM packages at exact versions, as [What to install together](#until-composer-is-ga) says.
 
@@ -68,7 +68,7 @@ The rest of the shared policy applies as written: what a release may still chang
 - Tests fail when a release stops reading deploy state an earlier release wrote, or changes how an address or an Alchemy resource ID is computed.
 - CI runs every Node.js floor Composer declares. Today it does not run the lowest version of each line, such as 24.11.
 - The reference documentation describes every part of the surface above, because the policy covers only what it describes.
-- The first GA release takes the major and minor of the ORM release it names.
+- The major version of the first GA release is chosen. It is the major and minor of the ORM release it names, as [Why it stays `0.x` until GA](#why-it-stays-0x-until-ga-and-then-takes-the-orms-version) says.
 
 ### Until Composer is GA
 
@@ -85,6 +85,7 @@ The rest of the shared policy applies as written: what a release may still chang
 - A release needs its notes before it merges. `pnpm bump-minor` writes the file with a placeholder, and CI fails until the maintainer replaces it.
 - A change that alters deploy state, an address, an Alchemy resource ID, a template Service's variables or a module's tables is a breaking change, and its release notes say whether environments must be destroyed and deployed again. Composer has no destroy command, so such a note links the [`destroy` operation](../../guides/deploying.md).
 - Reaching GA is a separate decision, taken when the conditions above hold. It amends this record.
+- Taking the ORM's major and minor after GA has costs. A Composer-only feature release is a patch number, and a breaking change to Composer's GA surface waits for the ORM's next major. And because `@prisma/composer-prisma-cloud` names the ORM as an exact peer dependency ([ADR-0046](ADR-0046-the-orm-facade-is-a-peer-dependency.md)), each ORM minor needs a Composer release that names it, published with it: otherwise an application's update that moves the ORM to the new minor stops on Composer's peer dependency.
 
 ## Alternatives considered
 
