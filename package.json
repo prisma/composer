@@ -61,6 +61,7 @@
       "@prisma/composer": "workspace:*",
       "@prisma/composer-cli": "workspace:*",
       "@prisma/composer-prisma-cloud": "workspace:*",
+      "@prisma/management-api-sdk": "1.119.0",
       "@prisma/orm-family-sql": "8.0.1-dev.90",
       "@prisma/orm-framework": "8.0.1-dev.90",
       "@prisma/orm-postgres": "8.0.1-dev.90",
