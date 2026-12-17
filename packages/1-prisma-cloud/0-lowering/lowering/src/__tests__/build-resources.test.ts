@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import type { BuildResourceAction, BuildResourceType, BuildsApi } from '../builds/api.ts';
+import { blindCast } from '@internal/foundation/casts';
+import {
+  type BuildResourceAction,
+  type BuildResourceType,
+  type BuildsApi,
+  buildsApi,
+} from '../builds/api.ts';
 import { reportableResource, resourceReporter } from '../builds/resources.ts';
+import type { ManagementApiClient } from '../client.ts';
 
 const state = (over: Record<string, unknown>) => ({
   resourceType: 'Prisma.Database',
@@ -72,9 +79,35 @@ describe('reportableResource', () => {
     expect(reportableResource(state({ status: 'updated' }))?.action).toBe('acted_on');
   });
 
-  test('a resource being removed is reported as deleted', () => {
-    expect(reportableResource(state({ status: 'deleting' }))?.action).toBe('deleted');
-  });
+  test.each<[string, string, BuildResourceType]>([
+    ['Prisma.App', 'appId', 'app'],
+    ['Prisma.Bucket', 'bucketId', 'bucket'],
+    ['Prisma.Deployment', 'deploymentId', 'deployment'],
+  ])(
+    'a deleted %s is reported, because the platform keeps its row',
+    (resourceType, idField, type) => {
+      expect(
+        reportableResource(state({ resourceType, status: 'deleting', attr: { [idField]: 'x_1' } })),
+      ).toEqual({ type, id: 'x_1', action: 'deleted' });
+    },
+  );
+
+  test.each([
+    ['Prisma.Project', 'projectId'],
+    ['Prisma.Database', 'databaseId'],
+    ['Prisma.Connection', 'connectionId'],
+    ['Prisma.EnvironmentVariable', 'environmentVariableId'],
+  ])(
+    'a %s is reported when updated, but not when deleted, because its row is gone',
+    (resourceType, idField) => {
+      const attr = { [idField]: 'x_1' };
+
+      expect(reportableResource(state({ resourceType, status: 'updated', attr }))?.action).toBe(
+        'acted_on',
+      );
+      expect(reportableResource(state({ resourceType, status: 'deleting', attr }))).toBeUndefined();
+    },
+  );
 
   test('an in-progress status is not reported — the terminal write follows it', () => {
     for (const status of ['creating', 'updating', 'replacing', 'replaced']) {
@@ -145,6 +178,27 @@ describe('resourceReporter', () => {
     settle();
     await draining;
     expect(drained).toBe(true);
+  });
+
+  test('a 404 for a created deployment is printed', async () => {
+    const client = blindCast<ManagementApiClient, 'a resource report only calls PUT'>({
+      PUT: async () => ({
+        error: { error: { code: 'resource-not-found' } },
+        response: new Response(null, { status: 404 }),
+      }),
+    });
+    const warnings: string[] = [];
+    const reporter = resourceReporter(
+      buildsApi({ client, warn: (message) => warnings.push(message) }),
+      'bld_1',
+    );
+
+    reporter.observe(state({ resourceType: 'Prisma.Deployment', attr: { deploymentId: 'dep_1' } }));
+    await reporter.drain();
+
+    expect(warnings).toEqual([
+      'Prisma Cloud refused to record the deployment this deploy created (HTTP 404): {"error":{"code":"resource-not-found"}}',
+    ]);
   });
 
   test('a report that fails does not make drain reject', async () => {

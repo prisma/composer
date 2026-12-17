@@ -45,6 +45,7 @@ import * as RealMigrateCommand from '../migrate-command-resource.ts';
 import * as RealOrmMigration from '../orm-migration-resource.ts';
 import * as RealPgWarm from '../pg-warm-resource.ts';
 import * as RealS3Credentials from '../s3-credentials-resource.ts';
+import * as RealServiceVariableNames from '../service-variable-names.ts';
 import { resourceVariables } from '../template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
 import { scopedFakes } from './scoped-fakes.ts';
@@ -56,7 +57,6 @@ import { scopedFakes } from './scoped-fakes.ts';
 // the resolved value the mock resource returned).
 const recorded: {
   envVar: Array<[string, unknown]>;
-  envVarProps: Array<[string, { value: unknown }]>;
   db: Array<[string, unknown]>;
   conn: Array<[string, unknown]>;
   warm: Array<[string, unknown]>;
@@ -73,10 +73,9 @@ const recorded: {
   migration: Array<[string, unknown]>;
   adoptPolicy: Array<[string, boolean | undefined]>;
   renamePolicy: Array<[string, readonly FormerId[] | undefined]>;
-  appAfter: Array<[unknown, readonly unknown[], readonly unknown[]]>;
+  appAfter: Array<[unknown, readonly unknown[]]>;
 } = {
   envVar: [],
-  envVarProps: [],
   db: [],
   conn: [],
   warm: [],
@@ -162,9 +161,7 @@ mock.module('@internal/prisma-provider', () => ({
   },
   EnvironmentVariable: (id: string, props: { key: string; value: unknown }) => {
     // The provider's prop is `Redacted`. Recorded UNWRAPPED so every row
-    // assertion below can name the value it expects in plain text; the
-    // wrapper itself is pinned by its own test, off `recorded.envVarProps`.
-    recorded.envVarProps.push([id, props]);
+    // assertion below can name the value it expects in plain text.
     recorded.envVar.push([
       id,
       {
@@ -250,7 +247,7 @@ mock.module('@internal/lowering', () => ({
     return recordingRenamePolicy(`ServiceKey ${id}`, Effect.succeed({ value: `key-for-${id}` }));
   },
   appAfter: (...args: Parameters<typeof RealPrismaAlchemy.appAfter>) => {
-    recorded.appAfter.push([args[0], args[1], args[2] ?? []]);
+    recorded.appAfter.push([args[0], args[1]]);
     return realAppAfter(...args);
   },
   packageComputeArtifact: (opts: { id: string }) => {
@@ -267,13 +264,27 @@ const deployApplication = (): CloudApplication => ({
   branchless: false,
 });
 
-/** The trigger members with their Redacted wrappers unwrapped, so assertions can name the plain values. Under the Output mocks every member is already a resolved Redacted value. */
-const unwrapTriggers = (triggers: Readonly<Record<string, unknown>>): Record<string, unknown> =>
+/** Variables with their Redacted wrappers unwrapped, so assertions can name the plain values. Under the Output mocks every value is already resolved. */
+const plainVariables = (variables: Readonly<Record<string, unknown>>): Record<string, unknown> =>
   Object.fromEntries(
-    Object.entries(triggers).map(([key, value]) => [
+    Object.entries(variables).map(([key, value]) => [
       key,
       Redacted.isRedacted(value) ? Redacted.value(value) : value,
     ]),
+  );
+
+type DeploymentProps = {
+  readonly variables: Readonly<Record<string, unknown>>;
+  readonly triggers: Readonly<Record<string, unknown>>;
+};
+
+/** The variables of every deployment declared since `before`, in plain text. */
+const deployedVariables = (before: number): Record<string, unknown> =>
+  Object.assign(
+    {},
+    ...recorded.deploy
+      .slice(before)
+      .map(([, props]) => plainVariables((props as DeploymentProps).variables)),
   );
 
 // PgWarm is a real Alchemy Resource (needs the Stack service); stub it so the
@@ -326,6 +337,13 @@ mock.module('../orm-migration-resource.ts', () => ({
     return recordingRenamePolicy(`OrmMigration ${id}`, Effect.succeed({}));
   },
   OrmMigrationProvider: () => ({ stub: 'pn-migration-provider' }),
+}));
+
+// Reads the deploy state, which the lowering has none of here.
+mock.module('../service-variable-names.ts', () => ({
+  ...RealServiceVariableNames,
+  declareServiceVariableNames: (address: string, sending: readonly string[]) =>
+    Effect.succeed({ names: [`names-of:${address}`, ...sending] }),
 }));
 
 // A real Alchemy Resource (needs the Stack service); stubbed so the lowering runs purely.
@@ -404,8 +422,7 @@ const runAsync = <A>(eff: Effect.Effect<unknown, unknown, unknown>): Promise<A> 
 //
 // The real types describe the real world: `ComputeProvisioned.serviceId` is an
 // `Output<string>` (a lazy reference that only resolves when Alchemy applies
-// the stack), and `ComputeSerialized.environment` holds real
-// `EnvironmentVariable` resources. The mocks at the top of this file collapse
+// the stack). The mocks at the top of this file collapse
 // that laziness on purpose — `Output.map` applies its function directly, and
 // each mock resource returns a plain object — so the hooks hand back resolved
 // values here and nothing else.
@@ -422,16 +439,9 @@ const runAsync = <A>(eff: Effect.Effect<unknown, unknown, unknown>): Promise<A> 
 /** The mocks collapse Output<T> to T; nothing else about the real types changes. */
 type Resolved<T> = T extends RealOutput.Output<infer U> ? U : T;
 type Mirror<T> = { readonly [K in keyof T]: Resolved<T[K]> };
-/** The mock EnvironmentVariable, standing in for the real resource. */
-type MockedEnvironment = ReadonlyArray<{ environmentVariableId: string; key: string }>;
-
 type MockedProvisioned = Mirror<ComputeProvisioned>;
-type MockedSerialized = Omit<Mirror<ComputeSerialized>, 'environment'> & {
-  readonly environment: MockedEnvironment;
-};
-type MockedS3StoreSerialized = Omit<Mirror<S3StoreSerialized>, 'environment'> & {
-  readonly environment: MockedEnvironment;
-};
+type MockedSerialized = Mirror<ComputeSerialized>;
+type MockedS3StoreSerialized = Mirror<S3StoreSerialized>;
 
 /** Sets env vars for the duration of `fn`, restoring whatever was there before. */
 async function withEnv<T>(values: Record<string, string | undefined>, fn: () => T): Promise<T> {
@@ -1080,7 +1090,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     ]);
   });
 
-  test('serialize writes one env var per Config leaf, keyed by configKey(address, decl)', async () => {
+  test('serialize gives one variable per Config leaf, keyed by configKey(address, decl)', async () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const node = compute({
       name: 'test-service',
@@ -1117,57 +1127,13 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
       serviceDescriptorOf(target, 'compute').serialize(ctx, provisioned, config),
     );
 
-    expect(recorded.envVar.slice(-3)).toEqual([
-      [
-        'shop.auth.env.COMPOSER_SHOP_AUTH_DB_URL',
-        {
-          project: 'shop-project#cloud-id',
-          key: 'COMPOSER_SHOP_AUTH_DB_URL',
-          value: 'postgres://real-db',
-          class: 'production',
-        },
-      ],
-      // The concrete numeric leaf is encoded typed→string ("3000", not 3000):
-      // the ConfigVariable value field is string-typed, and deserialize reads
-      // it back to a number (round-tripped in pack.test.ts).
-      [
-        'shop.auth.env.COMPOSER_SHOP_AUTH_PORT',
-        {
-          project: 'shop-project#cloud-id',
-          key: 'COMPOSER_SHOP_AUTH_PORT',
-          value: '3000',
-          class: 'production',
-        },
-      ],
-      // The framework-resolved origin row — one per compute service,
-      // unconditional, the provisioned service's own endpoint domain.
-      [
-        'shop.auth.env.COMPOSER_SHOP_AUTH_ORIGIN',
-        {
-          project: 'shop-project#cloud-id',
-          key: 'COMPOSER_SHOP_AUTH_ORIGIN',
-          value: '"https://auth-svc.example"',
-          class: 'production',
-        },
-      ],
-    ]);
-    expect(result.environment).toEqual([
-      {
-        environmentVariableId: 'shop.auth.env.COMPOSER_SHOP_AUTH_DB_URL#cloud-id',
-        key: 'COMPOSER_SHOP_AUTH_DB_URL',
-      },
-      {
-        environmentVariableId: 'shop.auth.env.COMPOSER_SHOP_AUTH_PORT#cloud-id',
-        key: 'COMPOSER_SHOP_AUTH_PORT',
-      },
-      {
-        environmentVariableId: 'shop.auth.env.COMPOSER_SHOP_AUTH_ORIGIN#cloud-id',
-        key: 'COMPOSER_SHOP_AUTH_ORIGIN',
-      },
-    ]);
-    expect(unwrapTriggers(result.triggers)).toEqual({
+    expect(plainVariables(result.variables)).toEqual({
       COMPOSER_SHOP_AUTH_DB_URL: 'postgres://real-db',
+      // The concrete numeric leaf is encoded typed→string ("3000", not 3000),
+      // and deserialize reads it back to a number (round-tripped in pack.test.ts).
       COMPOSER_SHOP_AUTH_PORT: '3000',
+      // The framework-resolved origin — one per compute service, unconditional,
+      // the provisioned service's own endpoint domain.
       COMPOSER_SHOP_AUTH_ORIGIN: '"https://auth-svc.example"',
     });
     expect(result.platformVariables).toEqual([]);
@@ -1176,7 +1142,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     expect(result.port).toBe(3000);
   });
 
-  test('every env-var value reaches the platform as a Redacted value, never a bare string', async () => {
+  test('every value is Redacted, never a bare string', async () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const node = compute({
       name: 'test-service',
@@ -1207,23 +1173,20 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
       projectId: 'shop-project#cloud-id',
       endpointDomain: 'https://auth-svc.example',
     };
-    const before = recorded.envVarProps.length;
 
-    run<MockedSerialized>(
+    const result = run<MockedSerialized>(
       serviceDescriptorOf(target, 'compute').serialize(ctx, provisioned, {
         service: { port: 3000 },
         inputs: { db: { url: 'postgres://real-db' } },
       }),
     );
 
-    const written = recorded.envVarProps.slice(before);
-    expect(written.length).toBeGreaterThan(0);
-    // A bare string here would put the value in Alchemy's state file in
-    // plain text — the wrapper is what keeps it out.
-    expect(written.every(([, props]) => Redacted.isRedacted(props.value))).toBe(true);
+    const values = Object.values(result.variables);
+    expect(values.length).toBeGreaterThan(0);
+    expect(values.every(Redacted.isRedacted)).toBe(true);
   });
 
-  test('an optional connection param with no provisioned value writes NO env-var row; a provided one still does', async () => {
+  test('an optional connection param with no value is left out; a provided one is not', async () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     // A dependency shaped like rpc()'s post-slice-1 connection: a required
     // url plus an optional serviceKey the deploy has not provisioned yet.
@@ -1266,23 +1229,14 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
       service: { port: 3000 },
       inputs: { auth: { url: 'http://auth.internal', serviceKey: undefined } },
     };
-    const before = recorded.envVar.length;
 
-    run<MockedSerialized>(
+    const result = run<MockedSerialized>(
       serviceDescriptorOf(target, 'compute').serialize(ctx, provisioned, config),
     );
 
-    const writes = recorded.envVar.slice(before).map(([, props]) => props);
-    // The provided url still writes its row...
-    expect(writes).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_CONSUMER_AUTH_URL',
-      value: 'http://auth.internal',
-      class: 'production',
-    });
-    // ...but the unprovisioned serviceKey writes none — no "value: Required" at deploy.
-    const writtenKeys = writes.map((p) => (p as { key: string }).key);
-    expect(writtenKeys).not.toContain('COMPOSER_SHOP_CONSUMER_AUTH_SERVICEKEY');
+    const writes = plainVariables(result.variables);
+    expect(writes).toHaveProperty('COMPOSER_SHOP_CONSUMER_AUTH_URL', 'http://auth.internal');
+    expect(writes).not.toHaveProperty('COMPOSER_SHOP_CONSUMER_AUTH_SERVICEKEY');
   });
 
   test("a service's input is one artifact row that names its secrets and holds none of their values, and no variable", async () => {
@@ -1331,23 +1285,17 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
           endpointDomain: 'https://svc.example',
         };
         const config = { service: { port: 3000 }, inputs: {} };
-        const before = recorded.envVar.length;
 
         const result = run<MockedSerialized>(
           serviceDescriptorOf(target, 'compute').serialize(ctx, provisioned, config),
         );
 
-        const writes = recorded.envVar.slice(before).map(([, props]) => props);
-        expect(writes.map((props) => (props as { key: string }).key)).not.toContain(
-          'COMPOSER_SHOP_INGEST_INPUT',
-        );
-        expect(unwrapTriggers(result.triggers)).not.toHaveProperty('COMPOSER_SHOP_INGEST_INPUT');
+        const writes = plainVariables(result.variables);
+        expect(writes).not.toHaveProperty('COMPOSER_SHOP_INGEST_INPUT');
         // The platform variable the document names joins the triggers by its
         // rotation timestamp.
         expect(result.platformVariables).toEqual(['STRIPE_SECRET_KEY']);
-        // No serialized EnvironmentVariable output carries the secret's value.
         expect(JSON.stringify(writes)).not.toContain('sk_live');
-        expect(JSON.stringify(unwrapTriggers(result.triggers))).not.toContain('sk_live');
         // One self-describing document, which package writes into the artifact
         // and deploy() puts on the report entity; the secret leaf is a $platform
         // marker naming the platform variable, never a value.
@@ -1401,7 +1349,6 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     };
     const config = { service: { port: 3000 }, inputs: {} };
     const beforeGen = recorded.generated.length;
-    const beforeEnv = recorded.envVar.length;
 
     const result = run<MockedSerialized>(
       serviceDescriptorOf(target, 'compute').serialize(ctx, provisioned, config),
@@ -1411,15 +1358,12 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     expect(recorded.generated.slice(beforeGen)).toEqual([
       ['shop.ingest.generated.secret', { bytes: 48 }],
     ]);
-    // The env row carries the resource's value under the framework var the
-    // document's $generated pointer names.
-    const writes = recorded.envVar.slice(beforeEnv).map(([, props]) => props);
-    expect(writes).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_INGEST_SECRET_GENERATED',
-      value: 'generated-for-shop.ingest.generated.secret',
-      class: 'production',
-    });
+    // The variable the document's $generated pointer names holds the resource's value.
+    const writes = plainVariables(result.variables);
+    expect(writes).toHaveProperty(
+      'COMPOSER_SHOP_INGEST_SECRET_GENERATED',
+      'generated-for-shop.ingest.generated.secret',
+    );
     // The input document is a $generated pointer, never a value; the leaf also
     // rides the serialize → deploy handoff.
     expect(result.input?.value).toBe(
@@ -1433,14 +1377,6 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
         path: 'secret',
       },
     ]);
-    // The generated row's trigger member carries the mint-once-stable value
-    // (Redacted): it holds still across redeploys and moves exactly when
-    // the value is re-generated. It is NOT joined by a platform `updatedAt`
-    // either — Composer rewrites this row every deploy, so that timestamp
-    // would move every deploy and the fingerprint would never settle.
-    expect(unwrapTriggers(result.triggers)['COMPOSER_SHOP_INGEST_SECRET_GENERATED']).toBe(
-      'generated-for-shop.ingest.generated.secret',
-    );
     expect(result.platformVariables).toEqual([]);
   });
 
@@ -1491,7 +1427,6 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
       endpointDomain: 'https://login.example',
     };
     const beforeGen = recorded.generated.length;
-    const beforeEnv = recorded.envVar.length;
 
     const result = run<MockedSerialized>(
       serviceDescriptorOf(target, 'compute').serialize(ctx, provisioned, {
@@ -1501,17 +1436,10 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     );
 
     expect(recorded.generated.slice(beforeGen)).toEqual([]);
-    expect(recorded.envVar.slice(beforeEnv).map(([, props]) => props)).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_LOGIN_BASEURL_GENERATED',
-      value: 'https://web-preview.example',
-      class: 'preview',
-      branchId: 'br_preview',
-    });
     expect(result.input?.value).toBe(
       '{"baseUrl":{"$generated":"COMPOSER_SHOP_LOGIN_BASEURL_GENERATED","redacted":false}}',
     );
-    expect(unwrapTriggers(result.triggers)['COMPOSER_SHOP_LOGIN_BASEURL_GENERATED']).toBe(
+    expect(plainVariables(result.variables)['COMPOSER_SHOP_LOGIN_BASEURL_GENERATED']).toBe(
       'https://web-preview.example',
     );
   });
@@ -1597,78 +1525,13 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
       service: { port: 4100 },
       inputs: {},
     };
-    const before = recorded.envVar.length;
 
-    run<MockedSerialized>(
+    const result = run<MockedSerialized>(
       serviceDescriptorOf(target, 'compute').serialize(ctx, provisioned, config),
     );
 
-    const writes = recorded.envVar.slice(before).map(([, props]) => props);
-    expect(writes).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_WEB_PORT',
-      value: '4100',
-      class: 'production',
-    });
-  });
-
-  test('named environment: serialize writes env vars with class "preview" and branchId', async () => {
-    const target = prismaCloud({ workspaceId: 'ws_1' });
-    const node = compute({
-      name: 'test-service',
-      deps: {},
-      build: {
-        extension: '@prisma/composer/node',
-        type: 'node',
-        module: 'file:///test/service.ts',
-        entry: 'server.js',
-      },
-    });
-    const ctx = {
-      address: 'shop.auth3',
-      node,
-      graph: { root: { id: 'shop' }, inputBindings: [], edges: [] },
-      application: {
-        projectId: 'shop-project#cloud-id',
-        branchId: 'branch_1',
-        defaultBranchId: undefined,
-        branchless: false,
-      },
-      opts: {},
-    } as unknown as LowerContext;
-    const provisioned = {
-      projectId: 'shop-project#cloud-id',
-      endpointDomain: 'https://svc.example',
-    };
-    const config = { service: { port: 3000 }, inputs: {} };
-    const before = recorded.envVar.length;
-
-    run<MockedSerialized>(
-      serviceDescriptorOf(target, 'compute').serialize(ctx, provisioned, config),
-    );
-
-    expect(recorded.envVar.slice(before)).toEqual([
-      [
-        'shop.auth3.env.COMPOSER_SHOP_AUTH3_PORT',
-        {
-          project: 'shop-project#cloud-id',
-          key: 'COMPOSER_SHOP_AUTH3_PORT',
-          value: '3000',
-          class: 'preview',
-          branchId: 'branch_1',
-        },
-      ],
-      [
-        'shop.auth3.env.COMPOSER_SHOP_AUTH3_ORIGIN',
-        {
-          project: 'shop-project#cloud-id',
-          key: 'COMPOSER_SHOP_AUTH3_ORIGIN',
-          value: '"https://svc.example"',
-          class: 'preview',
-          branchId: 'branch_1',
-        },
-      ],
-    ]);
+    const writes = plainVariables(result.variables);
+    expect(writes).toHaveProperty('COMPOSER_SHOP_WEB_PORT', '4100');
   });
 
   test('serialize surfaces a non-default port so deploy routes to it', async () => {
@@ -1812,7 +1675,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     ]);
   });
 
-  test("deploy declares serialize's triggers (plus pointer timestamps) and rides the app ordering edge — PRO-211", () => {
+  test("deploy sends serialize's variables with the deployment, and its triggers are only the platform variables' timestamps", () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const ctx = {
       id: 'shop.auth',
@@ -1829,13 +1692,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     };
     const artifact = { path: '/tmp/auth.tar.gz', sha256: 'sha-auth' };
     const serialized = {
-      environment: [
-        {
-          environmentVariableId: 'COMPOSER_AUTH_DB_URL-var#cloud-id',
-          key: 'COMPOSER_AUTH_DB_URL',
-        },
-      ],
-      triggers: { COMPOSER_AUTH_DB_URL: Redacted.make('postgres://real-db') },
+      variables: { COMPOSER_AUTH_DB_URL: Redacted.make('postgres://real-db') },
       // The input document points at an operator-owned platform variable; its
       // preflight `updatedAt` must join the triggers under `<name>:updatedAt`.
       platformVariables: ['STRIPE_SECRET_KEY'],
@@ -1847,12 +1704,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
       serviceDescriptorOf(target, 'compute').deploy(ctx, provisioned, artifact, serialized),
     );
 
-    // The mocked `Output.all`/`Output.map` collapse to "apply the function to
-    // the collected values", so the recorded `app` is the resolved id — what
-    // the real Output resolves to as well. What the assertion pins is that
-    // `app` is built FROM the env rows' ids, which is the dependency Alchemy
-    // schedules the writes on, and that the triggers reach the Deployment
-    // with the pointer timestamp folded in ('?' — no preflight ran here).
+    // '?' — no preflight ran here.
     expect(recorded.deploy).toEqual([
       [
         'shop.auth.deployment',
@@ -1861,9 +1713,11 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
           artifactPath: '/tmp/auth.tar.gz',
           artifactContentType: 'application/gzip',
           portMapping: { http: 8080 },
-          triggers: {
-            COMPOSER_AUTH_DB_URL: serialized.triggers['COMPOSER_AUTH_DB_URL'],
-            'STRIPE_SECRET_KEY:updatedAt': '?',
+          triggers: { 'STRIPE_SECRET_KEY:updatedAt': '?' },
+          variables: serialized.variables,
+          removableVariables: {
+            prefix: 'COMPOSER_',
+            names: ['names-of:shop.auth', 'COMPOSER_AUTH_DB_URL'],
           },
           start: true,
           promote: true,
@@ -1886,6 +1740,34 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     ]);
   });
 
+  test('the limit of 50 variables on one service applies on Prisma Cloud, not under prisma dev', () => {
+    const deployWith = (branchless: boolean) =>
+      run(
+        serviceDescriptorOf(prismaCloud({ workspaceId: 'ws_1' }), 'compute').deploy(
+          {
+            id: 'shop.auth',
+            address: 'shop.auth',
+            graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+            application: { ...deployApplication(), branchless },
+            lowered: new Map(),
+            opts: {},
+          } as unknown as LowerContext,
+          { serviceId: 'a', projectId: 'p', endpointDomain: 'https://a.example' },
+          { path: '/tmp/auth.tar.gz', sha256: 'sha-auth' },
+          {
+            variables: Object.fromEntries(
+              Array.from({ length: 51 }, (_, i) => [`COMPOSER_${i}`, Redacted.make('x')]),
+            ),
+            platformVariables: [],
+            port: 3000,
+          },
+        ),
+      );
+
+    expect(() => deployWith(true)).not.toThrow();
+    expect(() => deployWith(false)).toThrow('needs 51 variables');
+  });
+
   test("deploy puts the input document and its absent keys on the report entity's details (ADR-0042)", () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const ctx = {
@@ -1903,8 +1785,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     };
     const artifact = { path: '/tmp/auth.tar.gz', sha256: 'sha-auth' };
     const serialized = {
-      environment: [],
-      triggers: {},
+      variables: {},
       platformVariables: [],
       port: 3000,
       input: {
@@ -1948,8 +1829,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     };
     const artifact = { path: '/tmp/mailer.tar.gz', sha256: 'sha-mailer' };
     const serialized = {
-      environment: [],
-      triggers: {},
+      variables: {},
       platformVariables: [],
       port: 3000,
       input: {
@@ -1993,8 +1873,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     };
     const artifact = { path: '/tmp/auth.tar.gz', sha256: 'sha-auth' };
     const serialized = {
-      environment: [],
-      triggers: {},
+      variables: {},
       platformVariables: [],
       port: 3000,
       input: {
@@ -2074,7 +1953,7 @@ describe("prismaCloud().nodes['s3-store'] — the service descriptor with extend
     expect(result.secretAccessKey).toBe('sekret');
     // compute's own serialize product survives the extension.
     expect(result.port).toBe(3000);
-    expect(Array.isArray(result.environment)).toBe(true);
+    expect(result.variables).toHaveProperty('COMPOSER_SHOP_STORE_PORT');
   });
 
   test('serialize fails closed when credentials or bucket are unwired (F5)', async () => {
@@ -2146,8 +2025,7 @@ describe("prismaCloud().nodes['s3-store'] — the service descriptor with extend
     };
     const artifact = { path: '/tmp/store.tar.gz', sha256: 'sha-store' };
     const serialized = {
-      environment: [{ id: 'STORE_PORT-var#cloud-id', key: 'STORE_PORT' }],
-      triggers: {},
+      variables: {},
       platformVariables: [],
       port: 3000,
       bucket: 'streams',
@@ -2290,7 +2168,7 @@ describe('sharing: one module-provisioned postgres, two compute consumers — th
     const before = {
       db: recorded.db.length,
       conn: recorded.conn.length,
-      envVar: recorded.envVar.length,
+      deploy: recorded.deploy.length,
     };
 
     run<undefined>(
@@ -2325,19 +2203,12 @@ describe('sharing: one module-provisioned postgres, two compute consumers — th
       ],
     ]);
 
-    const writes = recorded.envVar.slice(before.envVar).map(([, props]) => props);
-    expect(writes).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_AUTH_MAIN_URL',
-      value: 'postgres://shop.data.connection',
-      class: 'production',
-    });
-    expect(writes).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_BILLING_STORE_URL',
-      value: 'postgres://shop.data.connection',
-      class: 'production',
-    });
+    const writes = deployedVariables(before.deploy);
+    expect(writes).toHaveProperty('COMPOSER_SHOP_AUTH_MAIN_URL', 'postgres://shop.data.connection');
+    expect(writes).toHaveProperty(
+      'COMPOSER_SHOP_BILLING_STORE_URL',
+      'postgres://shop.data.connection',
+    );
   });
 });
 
@@ -2441,7 +2312,7 @@ describe('ADR-0030: per-binding RPC service keys — mint (control.ts) + wire (d
       });
       return {};
     });
-    const before = { envVar: recorded.envVar.length, serviceKey: recorded.serviceKey.length };
+    const before = { deploy: recorded.deploy.length, serviceKey: recorded.serviceKey.length };
 
     run<undefined>(
       lowering(root, configFor(target), {
@@ -2459,19 +2330,15 @@ describe('ADR-0030: per-binding RPC service keys — mint (control.ts) + wire (d
       'shop.web.servicekey.auth',
     ]);
 
-    const writes = recorded.envVar.slice(before.envVar).map(([, props]) => props);
-    expect(writes).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_WEB_AUTH_SERVICEKEY',
-      value: 'key-for-shop.web.servicekey.auth',
-      class: 'production',
-    });
-    expect(writes).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_AUTH_RPC_ACCEPTED_KEYS',
-      value: '["key-for-shop.web.servicekey.auth"]',
-      class: 'production',
-    });
+    const writes = deployedVariables(before.deploy);
+    expect(writes).toHaveProperty(
+      'COMPOSER_SHOP_WEB_AUTH_SERVICEKEY',
+      'key-for-shop.web.servicekey.auth',
+    );
+    expect(writes).toHaveProperty(
+      'COMPOSER_SHOP_AUTH_RPC_ACCEPTED_KEYS',
+      '["key-for-shop.web.servicekey.auth"]',
+    );
   });
 
   test('two consumers of one provider mint two distinct edge keys; the accepted set carries both', async () => {
@@ -2491,7 +2358,7 @@ describe('ADR-0030: per-binding RPC service keys — mint (control.ts) + wire (d
       });
       return {};
     });
-    const before = recorded.envVar.length;
+    const before = recorded.deploy.length;
 
     run<undefined>(
       lowering(root, configFor(target), {
@@ -2505,19 +2372,14 @@ describe('ADR-0030: per-binding RPC service keys — mint (control.ts) + wire (d
       }),
     );
 
-    const writes = recorded.envVar
-      .slice(before)
-      .map(([, props]) => props as { key: string; value: string });
-    const web1Key = writes.find((w) => w.key === 'COMPOSER_SHOP_WEB1_AUTH_SERVICEKEY')?.value;
-    const web2Key = writes.find((w) => w.key === 'COMPOSER_SHOP_WEB2_AUTH_SERVICEKEY')?.value;
+    const writes = deployedVariables(before);
+    const web1Key = writes['COMPOSER_SHOP_WEB1_AUTH_SERVICEKEY'];
+    const web2Key = writes['COMPOSER_SHOP_WEB2_AUTH_SERVICEKEY'];
     expect(web1Key).toBeDefined();
     expect(web2Key).toBeDefined();
     expect(web1Key).not.toBe(web2Key);
 
-    const acceptedRaw = writes.find(
-      (w) => w.key === 'COMPOSER_SHOP_AUTH2_RPC_ACCEPTED_KEYS',
-    )?.value;
-    if (acceptedRaw === undefined) throw new Error('expected an accepted-keys row');
+    const acceptedRaw = String(writes['COMPOSER_SHOP_AUTH2_RPC_ACCEPTED_KEYS']);
     expect(JSON.parse(acceptedRaw).sort()).toEqual([web1Key, web2Key].sort());
   });
 
@@ -2529,7 +2391,7 @@ describe('ADR-0030: per-binding RPC service keys — mint (control.ts) + wire (d
       });
       return {};
     });
-    const before = { envVar: recorded.envVar.length, serviceKey: recorded.serviceKey.length };
+    const before = { deploy: recorded.deploy.length, serviceKey: recorded.serviceKey.length };
 
     run<undefined>(
       lowering(root, configFor(target), {
@@ -2542,13 +2404,8 @@ describe('ADR-0030: per-binding RPC service keys — mint (control.ts) + wire (d
     // No consumer, so no ServiceKey is minted.
     expect(recorded.serviceKey.slice(before.serviceKey)).toEqual([]);
 
-    const writes = recorded.envVar.slice(before.envVar).map(([, props]) => props);
-    expect(writes).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_AUTH3_RPC_ACCEPTED_KEYS',
-      value: '[]',
-      class: 'production',
-    });
+    const writes = deployedVariables(before.deploy);
+    expect(writes).toHaveProperty('COMPOSER_SHOP_AUTH3_RPC_ACCEPTED_KEYS', '[]');
   });
 
   test('a service with no `expose` never serves, so it writes no accepted-keys var', async () => {
@@ -2565,7 +2422,7 @@ describe('ADR-0030: per-binding RPC service keys — mint (control.ts) + wire (d
       });
       return {};
     });
-    const before = recorded.envVar.length;
+    const before = recorded.deploy.length;
 
     run<undefined>(
       lowering(root, configFor(target), {
@@ -2578,9 +2435,7 @@ describe('ADR-0030: per-binding RPC service keys — mint (control.ts) + wire (d
       }),
     );
 
-    const writtenKeys = recorded.envVar
-      .slice(before)
-      .map(([, props]) => (props as { key: string }).key);
+    const writtenKeys = Object.keys(deployedVariables(before));
     expect(writtenKeys).not.toContain('COMPOSER_SHOP_STOREFRONT_RPC_ACCEPTED_KEYS');
     // The origin row is service-derived, not edge-derived, so the expose
     // check above does not apply to it: the non-exposing storefront still
@@ -2629,7 +2484,7 @@ describe("streams' provisioned bearer key — one value per PROVIDER, stored on 
       });
       return {};
     });
-    const before = { envVar: recorded.envVar.length, serviceKey: recorded.serviceKey.length };
+    const before = { deploy: recorded.deploy.length, serviceKey: recorded.serviceKey.length };
 
     run<undefined>(
       lowering(root, configFor(target), {
@@ -2649,30 +2504,18 @@ describe("streams' provisioned bearer key — one value per PROVIDER, stored on 
       'shop.events.streamkey',
     ]);
 
-    const writes = recorded.envVar.slice(before.envVar).map(([, props]) => props);
-    const writtenValue = (envName: string): unknown =>
-      (
-        writes.find((w) => (w as { key: string }).key === envName) as
-          | { value?: unknown }
-          | undefined
-      )?.value;
-    expect(writtenValue('COMPOSER_SHOP_READER_EVENTS_APIKEY')).toBe(
-      'key-for-shop.events.streamkey',
-    );
-    expect(writtenValue('COMPOSER_SHOP_WRITER_EVENTS_APIKEY')).toBe(
-      'key-for-shop.events.streamkey',
-    );
+    const writes = deployedVariables(before.deploy);
+    expect(writes['COMPOSER_SHOP_READER_EVENTS_APIKEY']).toBe('key-for-shop.events.streamkey');
+    expect(writes['COMPOSER_SHOP_WRITER_EVENTS_APIKEY']).toBe('key-for-shop.events.streamkey');
 
     // The provider's own reserved provider param: the same key, under the
     // name the streams entrypoint reads (address-scoped; compute's run
     // validates and re-stashes it), JSON-encoded like any service-own
     // literal param.
-    expect(writes).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_EVENTS_STREAMS_API_KEY',
-      value: '"key-for-shop.events.streamkey"',
-      class: 'production',
-    });
+    expect(writes).toHaveProperty(
+      'COMPOSER_SHOP_EVENTS_STREAMS_API_KEY',
+      '"key-for-shop.events.streamkey"',
+    );
   });
 
   test('the reserved provider param refuses two disagreeing keys for one provider (a per-edge flip would be loud)', () => {
@@ -2740,7 +2583,7 @@ describe("streams' provisioned bearer key — one value per PROVIDER, stored on 
       );
       return {};
     });
-    const before = { envVar: recorded.envVar.length, serviceKey: recorded.serviceKey.length };
+    const before = { deploy: recorded.deploy.length, serviceKey: recorded.serviceKey.length };
 
     run<undefined>(
       lowering(root, configFor(target), {
@@ -2751,9 +2594,7 @@ describe("streams' provisioned bearer key — one value per PROVIDER, stored on 
     );
 
     expect(recorded.serviceKey.slice(before.serviceKey)).toEqual([]);
-    const keys = recorded.envVar
-      .slice(before.envVar)
-      .map(([, props]) => (props as { key: string }).key);
+    const keys = Object.keys(deployedVariables(before.deploy));
     expect(keys).not.toContain('COMPOSER_SHOP_LONELY_STREAMS_API_KEY');
   });
 });
@@ -2824,31 +2665,18 @@ describe("descriptors/compute.ts's provider-param loop is generic over the regis
       endpointDomain: 'https://multi-svc.example',
     };
     const config = { service: { port: 3000 }, inputs: {} };
-    const before = recorded.envVar.length;
 
     // The three-brand options can't ride the shared registry, so erase the
     // precise descriptor to the registry's own type — the same assignment
     // control.ts makes when it registers the real one.
     const descriptor: NodeDescriptor = computeDescriptor(() => o);
     if (descriptor.kind !== 'service') throw new Error('expected a service descriptor');
-    run<MockedSerialized>(descriptor.serialize(ctx, provisioned, config));
+    const result = run<MockedSerialized>(descriptor.serialize(ctx, provisioned, config));
 
-    const writes = recorded.envVar.slice(before).map(([, props]) => props);
-    expect(writes).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_MULTI_PARAM_ONE',
-      value: '"value-one"',
-      class: 'production',
-    });
-    expect(writes).toContainEqual({
-      project: 'shop-project#cloud-id',
-      key: 'COMPOSER_SHOP_MULTI_PARAM_TWO',
-      value: '"value-two"',
-      class: 'production',
-    });
-    expect(writes.map((w) => (w as { key: string }).key)).not.toContain(
-      'COMPOSER_SHOP_MULTI_PARAM_THREE',
-    );
+    const writes = plainVariables(result.variables);
+    expect(writes).toHaveProperty('COMPOSER_SHOP_MULTI_PARAM_ONE', '"value-one"');
+    expect(writes).toHaveProperty('COMPOSER_SHOP_MULTI_PARAM_TWO', '"value-two"');
+    expect(writes).not.toHaveProperty('COMPOSER_SHOP_MULTI_PARAM_THREE');
   });
 });
 
@@ -3259,7 +3087,6 @@ describe('platform identity: each row carries its topology node logicalId — th
         'Bucket shop.files',
       ]),
     );
-    expect(ownRows.some(([resource]) => resource.startsWith('EnvironmentVariable '))).toBe(true);
     expect(ownRows.filter(([, adopt]) => adopt !== true)).toEqual([]);
     expect(policies.has('Connection shop.auth.database.connection')).toBe(true);
     expect(policies.get('Connection shop.auth.database.connection')).toBeUndefined();
@@ -3307,7 +3134,7 @@ describe('resource IDs are built from the full address, and each declares the ID
           endpointDomain: 'https://shop.auth.api.example',
         },
         { path: '/tmp/api.tar.gz', sha256: 'sha-api' },
-        { environment: [], triggers: {}, platformVariables: [], port: 3000 },
+        { variables: {}, platformVariables: [], port: 3000 },
       ),
     );
 
@@ -3319,7 +3146,7 @@ describe('resource IDs are built from the full address, and each declares the ID
     expect(renamedFromOf('Deployment shop.auth.api.deployment')).toEqual(['auth.api-deploy']);
   });
 
-  test('compute: config rows, the input row, a generated value and its row, and a provider-param row', async () => {
+  test('compute: a generated value', async () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const node = compute({
       name: 'api',
@@ -3340,58 +3167,26 @@ describe('resource IDs are built from the full address, and each declares the ID
       application,
       opts: {},
     } as unknown as LowerContext;
-    const before = { envVar: recorded.envVar.length, generated: recorded.generated.length };
+    const before = recorded.generated.length;
     const provisioned = {
       projectId: 'shop-project#cloud-id',
       endpointDomain: 'https://api.example',
     };
 
-    const serialized = run<MockedSerialized>(
+    run<MockedSerialized>(
       serviceDescriptorOf(target, 'compute').serialize(ctx, provisioned, {
         service: { port: 3000 },
         inputs: { db: { url: 'postgres://catalog' } },
       }),
     );
 
-    expect(idsSince(recorded.generated, before.generated)).toEqual([
-      'shop.auth.api.generated.secret',
-    ]);
+    expect(idsSince(recorded.generated, before)).toEqual(['shop.auth.api.generated.secret']);
     expect(renamedFromOf('GeneratedParam shop.auth.api.generated.secret')).toEqual([
       'COMPOSER_AUTH_API_INPUT:secret-generated',
     ]);
-
-    const rows = idsSince(recorded.envVar, before.envVar).map((id) => [
-      id,
-      renamedFromOf(`EnvironmentVariable ${id}`),
-    ]);
-    expect(rows).toEqual([
-      // Config rows: an input's dependency param, then the service's own param.
-      ['shop.auth.api.env.COMPOSER_SHOP_AUTH_API_DB_URL', ['COMPOSER_AUTH_API_DB_URL-var']],
-      ['shop.auth.api.env.COMPOSER_SHOP_AUTH_API_PORT', ['COMPOSER_AUTH_API_PORT-var']],
-      [
-        'shop.auth.api.env.COMPOSER_SHOP_AUTH_API_SECRET_GENERATED',
-        ['COMPOSER_AUTH_API_SECRET_GENERATED-var'],
-      ],
-      // The origin is a provider param every compute service writes.
-      ['shop.auth.api.env.COMPOSER_SHOP_AUTH_API_ORIGIN', ['COMPOSER_AUTH_API_ORIGIN-var']],
-    ]);
-
-    // The input row travels in the artifact. A service with no artifact gets it as a variable.
-    const beforeReserve = recorded.envVar.length;
-    const { reserve } = serviceDescriptorOf(target, 'compute');
-    if (reserve === undefined) throw new Error('compute declares reserve');
-    run(reserve(ctx, provisioned, serialized));
-    expect(
-      idsSince(recorded.envVar, beforeReserve).map((id) => [
-        id,
-        renamedFromOf(`EnvironmentVariable ${id}`),
-      ]),
-    ).toEqual([
-      ['shop.auth.api.env.COMPOSER_SHOP_AUTH_API_INPUT', ['COMPOSER_AUTH_API_INPUT-var']],
-    ]);
   });
 
-  test('compute: an app name with `-` builds the new key with `_`, and the legacy key from the address without the app name', async () => {
+  test('compute: an app name with `-` builds variable names with `_`', async () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const node = compute({ name: 'web', deps: {}, build });
     const ctx = {
@@ -3402,10 +3197,10 @@ describe('resource IDs are built from the full address, and each declares the ID
       application,
       opts: {},
     } as unknown as LowerContext;
-    const before = { svc: recorded.svc.length, envVar: recorded.envVar.length };
+    const before = recorded.svc.length;
 
     run(serviceDescriptorOf(target, 'compute').provision(ctx));
-    run<MockedSerialized>(
+    const { variables } = run<MockedSerialized>(
       serviceDescriptorOf(target, 'compute').serialize(
         ctx,
         { projectId: 'shop-project#cloud-id', endpointDomain: 'https://web.example' },
@@ -3413,12 +3208,10 @@ describe('resource IDs are built from the full address, and each declares the ID
       ),
     );
 
-    expect(idsSince(recorded.svc, before.svc)).toEqual(['my-shop.web']);
+    expect(idsSince(recorded.svc, before)).toEqual(['my-shop.web']);
     expect(renamedFromOf('App my-shop.web')).toEqual(['web-svc']);
-    expect(recorded.svc[before.svc]?.[1]).toHaveProperty('displayName', 'my-shop.web');
-    const port = 'my-shop.web.env.COMPOSER_MY_SHOP_WEB_PORT';
-    expect(idsSince(recorded.envVar, before.envVar)).toContain(port);
-    expect(renamedFromOf(`EnvironmentVariable ${port}`)).toEqual(['COMPOSER_WEB_PORT-var']);
+    expect(recorded.svc[before]?.[1]).toHaveProperty('displayName', 'my-shop.web');
+    expect(Object.keys(variables)).toContain('COMPOSER_MY_SHOP_WEB_PORT');
   });
 
   test('compute: an RPC service key is named under the calling service, and a streams key under the provider', async () => {
@@ -3462,7 +3255,7 @@ describe('resource IDs are built from the full address, and each declares the ID
       });
       return {};
     });
-    const before = { serviceKey: recorded.serviceKey.length, envVar: recorded.envVar.length };
+    const before = recorded.serviceKey.length;
     const bundle = { dir: 'dist/bundle', entry: 'server.js' };
 
     run<undefined>(
@@ -3473,24 +3266,12 @@ describe('resource IDs are built from the full address, and each declares the ID
       }),
     );
 
-    expect(idsSince(recorded.serviceKey, before.serviceKey).sort()).toEqual([
+    expect(idsSince(recorded.serviceKey, before).sort()).toEqual([
       'shop.events.streamkey',
       'shop.web.servicekey.auth',
     ]);
     expect(renamedFromOf('ServiceKey shop.web.servicekey.auth')).toEqual(['servicekey-web.auth']);
     expect(renamedFromOf('ServiceKey shop.events.streamkey')).toEqual(['streamskey-events']);
-    // The provider-param rows the keys feed.
-    const accepted = 'shop.auth.env.COMPOSER_SHOP_AUTH_RPC_ACCEPTED_KEYS';
-    const streams = 'shop.events.env.COMPOSER_SHOP_EVENTS_STREAMS_API_KEY';
-    expect(idsSince(recorded.envVar, before.envVar)).toEqual(
-      expect.arrayContaining([accepted, streams]),
-    );
-    expect(renamedFromOf(`EnvironmentVariable ${accepted}`)).toEqual([
-      'COMPOSER_AUTH_RPC_ACCEPTED_KEYS-var',
-    ]);
-    expect(renamedFromOf(`EnvironmentVariable ${streams}`)).toEqual([
-      'COMPOSER_EVENTS_STREAMS_API_KEY-var',
-    ]);
   });
 
   test('raw postgres: the Database, Connection and warm-up; the Connection is named by the address', () => {
@@ -3751,40 +3532,19 @@ describe('local dev: the emulators hook keys each node by its main resource ID',
 
 afterAll(() => {
   // Every resource declared anywhere in this file named exactly one former ID, except the
-  // template variables' rows, which no earlier release wrote.
-  const templateRows = /^EnvironmentVariable \S+\.env\.(COMPOSER__OWNS_\w+|(?!COMPOSER_)\w+)$/;
+  // variables `prisma dev` writes, which only local state holds.
+  const isLocalVariable = (resource: string) => resource.startsWith('EnvironmentVariable ');
   expect(
     recorded.renamePolicy.filter(
-      ([resource, former]) => former?.length !== 1 && !templateRows.test(resource),
+      ([resource, former]) => former?.length !== 1 && !isLocalVariable(resource),
     ),
   ).toEqual([]);
-  const declared = recorded.adoptPolicy.filter(([resource]) => !resource.startsWith('Connection '));
-  const variables = declared
-    .map(([resource]) => resource)
-    .filter((resource) => resource.startsWith('EnvironmentVariable '));
-  // Every declaration site in compute.ts ran somewhere in this file: params, the input document
-  // (in reserve), generated leaves and provider params.
-  for (const suffix of ['_INPUT', '_GENERATED', '_RPC_ACCEPTED_KEYS', '_PORT']) {
-    expect(variables.some((resource) => resource.endsWith(suffix))).toBe(true);
-  }
   expect(
-    new Set(
-      variables.filter((resource) => !/^EnvironmentVariable \S+\.env\.COMPOSER_/.test(resource)),
+    recorded.adoptPolicy.filter(
+      ([resource, adopt]) =>
+        adopt !== true && !resource.startsWith('Connection ') && !isLocalVariable(resource),
     ),
-  ).toEqual(
-    new Set(
-      [
-        'apiUrl.env.API_URL',
-        'databaseVariables.env.DATABASE_URL',
-        'databaseVariables.env.DATABASE_URL_POOLED',
-        'uploadsVariables.env.UPLOADS_ENDPOINT',
-        'uploadsVariables.env.UPLOADS_BUCKET',
-        'uploadsVariables.env.UPLOADS_ACCESS_KEY_ID',
-        'uploadsVariables.env.UPLOADS_SECRET_ACCESS_KEY',
-      ].map((id) => `EnvironmentVariable shop.${id}`),
-    ),
-  );
-  expect(declared.filter(([, adopt]) => adopt !== true)).toEqual([]);
+  ).toEqual([]);
 });
 
 describe("prismaCloud().nodes['public-url'] — the public URL descriptor", () => {
@@ -4046,11 +3806,11 @@ describe("prismaCloud().nodes['platform-variable'] — a platform variable node"
   });
 
   test('a deploy writes a $platform marker for each plain and secret node a service reads, into its artifact', async () => {
-    const before = { envVar: recorded.envVar.length, pkg: recorded.pkg.length };
+    const before = { deploy: recorded.deploy.length, pkg: recorded.pkg.length };
 
     await lowerShop();
 
-    const writes = recorded.envVar.slice(before.envVar).map(([, props]) => props);
+    const writes = deployedVariables(before.deploy);
     const packed = recorded.pkg.slice(before.pkg).map(([opts]) => opts);
     expect(packed).toContainEqual(
       expect.objectContaining({
@@ -4067,7 +3827,7 @@ describe("prismaCloud().nodes['platform-variable'] — a platform variable node"
         inputDocument: { greeting: { $platform: { name: 'WEB_GREETING' } } },
       }),
     );
-    const keys = writes.map((props) => (props as { key: string }).key);
+    const keys = Object.keys(writes);
     expect(keys).not.toContain('COMPOSER_SHOP_WEB_INPUT');
     expect(keys).not.toContain('COMPOSER_SHOP_MAILER_INPUT');
     expect(keys).not.toContain('EMAIL_FROM');
@@ -4085,13 +3845,11 @@ describe("prismaCloud().nodes['platform-variable'] — a platform variable node"
       const props = recorded.deploy.slice(before).find(([deployment]) => deployment === id)?.[1];
       return Object.keys((props as { triggers: Record<string, unknown> }).triggers);
     };
-    expect(triggersOf('shop.mailer.deployment')).toContain('EMAIL_FROM:updatedAt');
-    expect(triggersOf('shop.mailer.deployment')).toContain('EMAIL_KEY:updatedAt');
-    expect(triggersOf('shop.mailer.deployment')).not.toContain('WEB_GREETING:updatedAt');
-    expect(
-      triggersOf('shop.web.deployment').filter((member) => member.endsWith(':updatedAt')),
-    ).toEqual(['WEB_GREETING:updatedAt']);
-    expect(triggersOf('shop.web.deployment')).not.toContain('EMAIL_FROM:updatedAt');
+    expect(triggersOf('shop.mailer.deployment')).toEqual([
+      'EMAIL_FROM:updatedAt',
+      'EMAIL_KEY:updatedAt',
+    ]);
+    expect(triggersOf('shop.web.deployment')).toEqual(['WEB_GREETING:updatedAt']);
     expect(JSON.stringify(recorded.deploy.slice(before))).not.toContain('UNREAD_NAME');
   });
 });
@@ -4145,6 +3903,11 @@ describe("a compute service's input document travels in its artifact", () => {
       application,
       opts: {},
     }) as unknown as LowerContext;
+  const localContext = (siteName: string) =>
+    ({
+      ...contextFor(siteName),
+      application: { ...application, branchless: true },
+    }) as unknown as LowerContext;
   const config = {
     service: { port: 3000 },
     inputs: { db: { url: 'postgres://catalog' } },
@@ -4158,88 +3921,72 @@ describe("a compute service's input document travels in its artifact", () => {
       ),
     );
 
-  test('no variable and no trigger member is keyed by it; the port, connection, generated and provider rows stay variables', async () => {
-    const before = recorded.envVar.length;
-
+  test('no variable holds it; the port, connection, generated and provider values are variables', async () => {
     const serialized = serialize('Shop');
 
-    const keys = recorded.envVar.slice(before).map(([, props]) => (props as { key: string }).key);
-    expect(keys).toEqual([
-      'COMPOSER_SHOP_WEB_DB_URL',
-      'COMPOSER_SHOP_WEB_PORT',
-      'COMPOSER_SHOP_WEB_TOKEN_GENERATED',
-      'COMPOSER_SHOP_WEB_ORIGIN',
-    ]);
-    expect(Object.keys(serialized.triggers)).toEqual(keys);
-    expect(unwrapTriggers(serialized.triggers)['COMPOSER_SHOP_WEB_PORT']).toBe('3000');
+    expect(plainVariables(serialized.variables)).toEqual({
+      COMPOSER_SHOP_WEB_DB_URL: 'postgres://catalog',
+      COMPOSER_SHOP_WEB_PORT: '3000',
+      COMPOSER_SHOP_WEB_TOKEN_GENERATED: 'generated-for-shop.web.generated.token',
+      COMPOSER_SHOP_WEB_ORIGIN: '"https://shop.web.example"',
+    });
     expect(serialized.input?.value).toBe(
       '{"siteName":"Shop","stripeKey":{"$platform":{"name":"STRIPE_SECRET_KEY","secret":true}},"token":{"$generated":"COMPOSER_SHOP_WEB_TOKEN_GENERATED","redacted":true}}',
     );
   });
 
-  test('for a service with no artifact, reserve writes the input document as the variable it was before', async () => {
+  test('under prisma dev, reserve writes the variables and input document of a dev server to the local variables', async () => {
     const { reserve } = serviceDescriptorOf(prismaCloud({ workspaceId: 'ws_1' }), 'compute');
     if (reserve === undefined) throw new Error('compute declares reserve');
     const serialized = serialize('Shop');
     const before = recorded.envVar.length;
 
-    run(reserve(contextFor('Shop'), provisioned, serialized));
+    run(reserve(localContext('Shop'), provisioned, serialized));
 
-    expect(recorded.envVar.slice(before)).toEqual([
-      [
-        'shop.web.env.COMPOSER_SHOP_WEB_INPUT',
-        {
-          project: 'shop-project#cloud-id',
-          key: 'COMPOSER_SHOP_WEB_INPUT',
-          value:
-            '{"siteName":"Shop","stripeKey":{"$platform":{"name":"STRIPE_SECRET_KEY","secret":true}},"token":{"$generated":"COMPOSER_SHOP_WEB_TOKEN_GENERATED","redacted":true}}',
-          class: 'production',
-        },
-      ],
+    const written = recorded.envVar.slice(before);
+    expect(written.map(([id]) => id)).toEqual([
+      'shop.web.env.COMPOSER_SHOP_WEB_DB_URL',
+      'shop.web.env.COMPOSER_SHOP_WEB_PORT',
+      'shop.web.env.COMPOSER_SHOP_WEB_TOKEN_GENERATED',
+      'shop.web.env.COMPOSER_SHOP_WEB_ORIGIN',
+      'shop.web.env.COMPOSER_SHOP_WEB_INPUT',
     ]);
+    expect(written.at(-1)?.[1]).toEqual({
+      project: 'shop-project#cloud-id',
+      key: 'COMPOSER_SHOP_WEB_INPUT',
+      value:
+        '{"siteName":"Shop","stripeKey":{"$platform":{"name":"STRIPE_SECRET_KEY","secret":true}},"token":{"$generated":"COMPOSER_SHOP_WEB_TOKEN_GENERATED","redacted":true}}',
+      class: 'production',
+    });
   });
 
   test("reserve publishes the App's endpoint domain as the service's url", async () => {
     const { reserve } = serviceDescriptorOf(prismaCloud({ workspaceId: 'ws_1' }), 'compute');
     if (reserve === undefined) throw new Error('compute declares reserve');
 
-    const result = run<LoweredResult>(reserve(contextFor('Shop'), provisioned, serialize('Shop')));
+    const result = run<LoweredResult>(
+      reserve(localContext('Shop'), provisioned, serialize('Shop')),
+    );
 
     expect(result.outputs['url']).toBe('https://shop.web.example');
     expect(result.entities[0]).toHaveProperty('url', 'https://shop.web.example');
   });
 
-  test('reserve writes the input document as a preview variable on the branch of an environment that has one, as serialize does for its variables', async () => {
+  test('reserve fails for an application on the platform, production or preview, and declares nothing', () => {
     const { reserve } = serviceDescriptorOf(prismaCloud({ workspaceId: 'ws_1' }), 'compute');
     if (reserve === undefined) throw new Error('compute declares reserve');
-    const ctx = {
-      ...contextFor('Shop'),
-      application: { ...application, branchId: 'br_staging' },
-    } as unknown as LowerContext;
+    const serialized = serialize('Shop');
     const before = recorded.envVar.length;
-    const serialized = run<MockedSerialized>(
-      serviceDescriptorOf(prismaCloud({ workspaceId: 'ws_1' }), 'compute').serialize(
-        ctx,
-        provisioned,
-        config,
-      ),
-    );
-    const serializedClassesAndBranches = recorded.envVar
-      .slice(before)
-      .map(([, props]) => props as { class: string; branchId?: string });
-    const beforeReserve = recorded.envVar.length;
 
-    run(reserve(ctx, provisioned, serialized));
-
-    const [reserved] = recorded.envVar.slice(beforeReserve);
-    expect(reserved?.[1]).toMatchObject({
-      key: 'COMPOSER_SHOP_WEB_INPUT',
-      class: 'preview',
-      branchId: 'br_staging',
-    });
-    for (const classAndBranch of serializedClassesAndBranches) {
-      expect(classAndBranch).toMatchObject({ class: 'preview', branchId: 'br_staging' });
+    for (const branchId of [undefined, 'br_staging']) {
+      const ctx = {
+        ...contextFor('Shop'),
+        application: { ...application, branchId },
+      } as unknown as LowerContext;
+      expect(() => run(reserve(ctx, provisioned, serialized))).toThrow('this is a bug in Composer');
     }
+
+    expect(recorded.envVar.length).toBe(before);
   });
 
   test('a platform variable named by an input marker stays a trigger member', async () => {
@@ -4295,7 +4042,7 @@ describe("a compute service's input document travels in its artifact", () => {
   });
 });
 
-describe("prismaCloud().nodes['url-variable'] — a template Service's URL in a project variable", () => {
+describe("prismaCloud().nodes['url-variable'] — a template Service's URL", () => {
   const applicationHandle = () => ({
     projectId: 'shop-project#cloud-id',
     branchId: undefined,
@@ -4314,119 +4061,78 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL in a 
     ],
     edges: [],
   };
-  const services = new Map([['shop.api', apiProvisioned]]);
-  const urlCtx = (application: unknown) =>
+  const web = {
+    serviceId: 'web#cloud-id',
+    projectId: 'shop-project#cloud-id',
+    endpointDomain: 'https://web.example',
+  };
+  const webCtx = (application: unknown, domain = 'https://api.example') =>
     ({
-      id: 'shop.apiUrl',
-      address: 'shop.apiUrl',
-      node: graph.nodes[0]?.node,
+      id: 'shop.web',
+      address: 'shop.web',
       graph,
       application,
-      services,
+      services: new Map([['shop.api', { ...apiProvisioned, endpointDomain: domain }]]),
+      lowered: new Map(),
       opts: {},
     }) as unknown as LowerContext;
-  const deployWeb = (application: unknown) =>
+  const deployWeb = (domain?: string) => {
+    const before = recorded.deploy.length;
     run<LoweredResult>(
       serviceDescriptorOf(prismaCloud(), 'compute').deploy(
-        {
-          id: 'shop.web',
-          address: 'shop.web',
-          graph,
-          application,
-          services,
-          lowered: new Map(),
-          opts: {},
-        } as unknown as LowerContext,
-        {
-          serviceId: 'web#cloud-id',
-          projectId: 'shop-project#cloud-id',
-          endpointDomain: 'https://web.example',
-        },
+        webCtx(applicationHandle(), domain),
+        web,
         { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
-        { environment: [], triggers: {}, platformVariables: [], port: 3000 },
+        { variables: {}, platformVariables: [], port: 3000 },
       ),
     );
+    return deployedVariables(before);
+  };
 
-  test("writes the sibling Service's URL, after a marker row that records Composer wrote it", () => {
+  test("its own descriptor declares nothing: each Service's deployment holds the URL", () => {
     const before = recorded.envVar.length;
 
-    run<LoweredResult>(
-      resourceDescriptorOf(prismaCloud(), 'url-variable')(urlCtx(applicationHandle())),
+    const result = run<LoweredResult>(
+      resourceDescriptorOf(prismaCloud(), 'url-variable')(webCtx(applicationHandle())),
     );
 
-    expect(recorded.envVar.slice(before)).toEqual([
-      [
-        'shop.apiUrl.env.COMPOSER__OWNS_API_URL',
-        expect.objectContaining({ key: 'COMPOSER__OWNS_API_URL', value: 'shop.api' }),
-      ],
-      [
-        'shop.apiUrl.env.API_URL',
-        expect.objectContaining({ key: 'API_URL', value: 'https://api.example' }),
-      ],
-    ]);
+    expect(result).toEqual({ outputs: {}, entities: [] });
+    expect(deployWeb()).toEqual({ API_URL: 'https://api.example' });
+    expect(recorded.envVar.length).toBe(before);
   });
 
-  test('the URL row holds a full URL whether or not the platform reports a scheme', () => {
+  test('the URL is a full URL whether or not the platform reports a scheme', () => {
     for (const [domain, expected] of [
       ['https://api.example', 'https://api.example'],
       ['https://api.example/', 'https://api.example'],
       ['api.example', 'https://api.example'],
       ['http://localhost:3266', 'http://localhost:3266'],
     ]) {
-      const before = recorded.envVar.length;
-      run<LoweredResult>(
-        resourceDescriptorOf(
-          prismaCloud(),
-          'url-variable',
-        )({
-          ...urlCtx(applicationHandle()),
-          services: new Map([['shop.api', { ...apiProvisioned, endpointDomain: domain }]]),
-        } as LowerContext),
-      );
-      expect(recorded.envVar.slice(before)[1]).toEqual([
-        'shop.apiUrl.env.API_URL',
-        expect.objectContaining({ value: expected }),
-      ]);
+      expect(deployWeb(domain)).toEqual({ API_URL: expected });
     }
   });
 
-  test('a deployment that lowers before the URL variable still waits for its row and is replaced when its value changes', () => {
-    const before = recorded.deploy.length;
-    const appAfterCalls = recorded.appAfter.length;
-
-    deployWeb(applicationHandle());
-
-    const [[, props]] = recorded.deploy.slice(before) as [
-      [string, { triggers: Record<string, unknown> }],
-    ];
-    expect(Redacted.value(props.triggers['API_URL'] as Redacted.Redacted<string>)).toBe(
-      'https://api.example',
-    );
-    expect(recorded.appAfter.slice(appAfterCalls)).toEqual([
-      [
-        'web#cloud-id',
-        [{ environmentVariableId: 'shop.apiUrl.env.API_URL#cloud-id', key: 'API_URL' }],
-        [],
-      ],
-    ]);
-  });
-
-  test('the rows are declared once per lowering, by whichever node asks first', () => {
-    const application = applicationHandle();
+  test('under prisma dev it is written once for the whole app, however many Services run a dev server', () => {
+    const { reserve } = serviceDescriptorOf(prismaCloud(), 'compute');
+    if (reserve === undefined) throw new Error('compute declares reserve');
+    const local = { ...applicationHandle(), branchless: true };
     const before = recorded.envVar.length;
 
-    deployWeb(application);
-    run<LoweredResult>(resourceDescriptorOf(prismaCloud(), 'url-variable')(urlCtx(application)));
-    deployWeb(application);
+    for (const address of ['shop.web', 'shop.api']) {
+      run(
+        reserve({ ...webCtx(local), id: address, address } as LowerContext, web, {
+          variables: {},
+          platformVariables: [],
+          port: 3000,
+        }),
+      );
+    }
 
-    expect(recorded.envVar.slice(before).map(([id]) => id)).toEqual([
-      'shop.apiUrl.env.COMPOSER__OWNS_API_URL',
-      'shop.apiUrl.env.API_URL',
-    ]);
+    expect(recorded.envVar.slice(before).map(([id]) => id)).toEqual(['shop.apiUrl.env.API_URL']);
   });
 });
 
-describe("prismaCloud().nodes['resource-variables'] — a template database's or bucket's details in project variables", () => {
+describe("prismaCloud().nodes['resource-variables'] — a template database's or bucket's details", () => {
   const application = () => ({
     projectId: 'shop-project#cloud-id',
     branchId: undefined,
@@ -4473,35 +4179,30 @@ describe("prismaCloud().nodes['resource-variables'] — a template database's or
       opts: {},
     }) as unknown as LowerContext;
 
-  test('writes each variable after its marker, from the database and bucket of its entry', () => {
-    const before = recorded.envVar.length;
+  test('a Service receives each variable, from the database and bucket of its entry', () => {
+    const before = recorded.deploy.length;
 
     run<LoweredResult>(
-      resourceDescriptorOf(
-        prismaCloud(),
-        'resource-variables',
-      )(ctxAt('shop.databaseVariables', application())),
+      serviceDescriptorOf(prismaCloud(), 'compute').deploy(
+        { ...ctxAt('shop.web', application()), lowered: new Map() } as LowerContext,
+        {
+          serviceId: 'web#cloud-id',
+          projectId: 'shop-project#cloud-id',
+          endpointDomain: 'https://web.example',
+        },
+        { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
+        { variables: {}, platformVariables: [], port: 3000 },
+      ),
     );
 
-    expect(
-      recorded.envVar.slice(before).map(([id, props]) => [id, (props as { value: unknown }).value]),
-    ).toEqual([
-      ['shop.databaseVariables.env.COMPOSER__OWNS_DATABASE_URL', 'shop.database'],
-      ['shop.databaseVariables.env.DATABASE_URL', 'postgres://shop.database.connection'],
-      ['shop.databaseVariables.env.COMPOSER__OWNS_DATABASE_URL_POOLED', 'shop.database'],
-      [
-        'shop.databaseVariables.env.DATABASE_URL_POOLED',
-        'postgres://pooled.shop.database.connection',
-      ],
-      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_ENDPOINT', 'shop.uploads'],
-      ['shop.uploadsVariables.env.UPLOADS_ENDPOINT', 'https://t3.storage.dev'],
-      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_BUCKET', 'shop.uploads'],
-      ['shop.uploadsVariables.env.UPLOADS_BUCKET', 'user-bucket-stub'],
-      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_ACCESS_KEY_ID', 'shop.uploads'],
-      ['shop.uploadsVariables.env.UPLOADS_ACCESS_KEY_ID', 'AKIA-BUCKET-STUB'],
-      ['shop.uploadsVariables.env.COMPOSER__OWNS_UPLOADS_SECRET_ACCESS_KEY', 'shop.uploads'],
-      ['shop.uploadsVariables.env.UPLOADS_SECRET_ACCESS_KEY', 'bucket-secret-stub'],
-    ]);
+    expect(deployedVariables(before)).toEqual({
+      DATABASE_URL: 'postgres://shop.database.connection',
+      DATABASE_URL_POOLED: 'postgres://pooled.shop.database.connection',
+      UPLOADS_ENDPOINT: 'https://t3.storage.dev',
+      UPLOADS_BUCKET: 'user-bucket-stub',
+      UPLOADS_ACCESS_KEY_ID: 'AKIA-BUCKET-STUB',
+      UPLOADS_SECRET_ACCESS_KEY: 'bucket-secret-stub',
+    });
   });
 
   test('the database and bucket are declared once, whether their own nodes or the variables lower first', () => {
@@ -4510,10 +4211,16 @@ describe("prismaCloud().nodes['resource-variables'] — a template database's or
     const bucketBefore = recorded.bucket.length;
 
     run<LoweredResult>(
-      resourceDescriptorOf(
-        prismaCloud(),
-        'resource-variables',
-      )(ctxAt('shop.uploadsVariables', handle)),
+      serviceDescriptorOf(prismaCloud(), 'compute').deploy(
+        { ...ctxAt('shop.web', handle), lowered: new Map() } as LowerContext,
+        {
+          serviceId: 'web#cloud-id',
+          projectId: 'shop-project#cloud-id',
+          endpointDomain: 'https://web.example',
+        },
+        { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
+        { variables: {}, platformVariables: [], port: 3000 },
+      ),
     );
     const database = run<LoweredResult>(
       resourceDescriptorOf(prismaCloud(), 'raw-postgres')(ctxAt('shop.database', handle)),
@@ -4590,19 +4297,17 @@ describe("a database's migrate command", () => {
     handle: unknown,
     lowered?: Map<string, Readonly<Record<string, unknown>>>,
   ) => {
-    const before = recorded.appAfter.length;
+    const before = { appAfter: recorded.appAfter.length, deploy: recorded.deploy.length };
     run<LoweredResult>(
       serviceDescriptorOf(prismaCloud(), 'compute').deploy(
         lowerContext('shop.web', web, graph, handle, lowered),
         { serviceId: 'web#cloud-id', projectId: 'p', endpointDomain: 'https://web.example' },
         { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
-        { environment: [], triggers: {}, platformVariables: [], port: 3000 },
+        { variables: {}, platformVariables: [], port: 3000 },
       ),
     );
-    const [[, rows, after]] = recorded.appAfter.slice(before) as [
-      [unknown, readonly { key: string }[], readonly unknown[]],
-    ];
-    return { rows: rows.map(({ key }) => key), after };
+    const after = recorded.appAfter.slice(before.appAfter).flatMap(([, waits]) => waits);
+    return { variables: deployedVariables(before.deploy), after };
   };
 
   test('a template database runs its command in its folder under prisma.config.ts, the connection strings handed over in the process, not in its props', () => {
@@ -4661,11 +4366,11 @@ describe("a database's migrate command", () => {
       edges: [],
     };
 
-    const { rows, after } = deployWeb(graph, handle);
+    const { variables, after } = deployWeb(graph, handle);
     const { outputs } = lowerDatabase(templateDatabase, graph, handle);
 
-    expect(rows).toEqual(['DATABASE_URL', 'DATABASE_URL_POOLED']);
-    expect(after).toContain(outputs['migration']);
+    expect(Object.keys(variables)).toEqual(['DATABASE_URL', 'DATABASE_URL_POOLED']);
+    expect(after).toEqual([outputs['migration']]);
   });
 
   test('a Service written in code waits for the migration of a database it consumes, and only then', () => {
@@ -4736,26 +4441,17 @@ describe("a database's migrate command", () => {
       ],
       edges: [],
     };
-    const rowsBefore = recorded.envVar.length;
     const handedBefore = handedOverConnections.length;
     connectionsHavePooler = false;
+    let variables: Record<string, unknown>;
     try {
-      run<LoweredResult>(
-        resourceDescriptorOf(
-          prismaCloud(),
-          'resource-variables',
-        )(lowerContext('shop.databaseVariables', graph.nodes[1]?.node, graph, handle)),
-      );
+      ({ variables } = deployWeb(graph, handle));
     } finally {
       connectionsHavePooler = true;
     }
 
     const direct = 'postgres://shop.database.connection';
-    expect(
-      recorded.envVar
-        .slice(rowsBefore)
-        .find(([id]) => id.endsWith('.env.DATABASE_URL_POOLED'))?.[1],
-    ).toMatchObject({ value: direct });
+    expect(variables).toEqual({ DATABASE_URL_POOLED: direct });
     expect(handedOverConnections.slice(handedBefore)).toEqual([
       ['shop.database.migrate', { DATABASE_URL: direct, DATABASE_URL_POOLED: direct }],
     ]);

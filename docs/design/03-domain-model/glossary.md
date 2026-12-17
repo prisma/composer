@@ -60,7 +60,8 @@ A Service written as commands in `prisma.config.ts`: `service({ install, build, 
 
 ### Template variable
 
-A project variable that a template app (`config()`) writes for its Services to read: a Service's `<KEY>_URL`, a database's `<KEY>_URL` and `<KEY>_URL_POOLED`, and a bucket's `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`, named after the entry's key. Each has a marker row, `COMPOSER__OWNS_<NAME>`, that proves Composer wrote it. A `url-variable` or `resource-variables` node writes them. A declared variable (`variable()`) is not one: its value is set on the platform. See [ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md). In code: `TemplateVariable`, `templateVariables()`, `writesTemplateVariables()`.
+A variable that Composer sets for the Services of a template app (`config()`) to read: a Service's `<KEY>_URL`, a database's `<KEY>_URL` and `<KEY>_URL_POOLED`, and a bucket's `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`, named after the entry's key. A `url-variable` or `resource-variables` node declares them. Every template Service receives all of them, each as a [service variable](#service-variable). A declared variable (`variable()`) is not one: its value is set on the platform. See [ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md). In code: `TemplateVariable`, `templateVariables()`, `writesTemplateVariables()`.
+
 ### Resource
 
 A **node that is not the app's own code**: either something a provider manages for the app, which the framework can create, update and delete, or a [value resource](#value-resource), which names a value the platform holds and which the framework lists and never creates, such as a platform variable node. Most managed Resources hold **state**, such as a database, a bucket or a cache. Surfaced as a typed **capability** (via an Alchemy Layer): the Resource exposes it as an interface, a Module depends on one, and the wire is valid iff the exposed interface satisfies the dependency. A Resource may expose nothing: a public URL offers a hostname to the internet, which is outside the graph, so no node can depend on it.
@@ -165,7 +166,7 @@ In code the type is `Value<T>`, and `RealValuesOf<D>` is the tuple of real-value
 
 A [value](#value) whose data exists only on the platform the app is deployed to: the service reads it at boot. A platform variable node's value, `generatedParam()` and `serviceOrigin()` give one. In code a runtime value is `RuntimeValue<T>`, which is `Value<Pointer<T>>`. `T` is the data the service receives: `string` for `serviceOrigin()`, and for a plain platform variable the type its `schema` gives, such as `RuntimeValue<number>` for `variable({ name: 'SMTP_PORT', schema: type('number') })`.
 
-At deploy its real value is a **pointer**: an object that names the [variable on the platform](#a-variable-on-the-platform) holding the data. For a platform variable node's value that is the platform variable; for `generatedParam()` and `serviceOrigin()` it is one of Composer's own `COMPOSER_` rows. The deploy writes the pointer into the service's input document, and the service reads the variable at boot. A pointer has one of two kinds, which it records in its data:
+At deploy its real value is a **pointer**: an object that names the [variable on the platform](#a-variable-on-the-platform) holding the data. For a platform variable node's value that is the platform variable; for `generatedParam()` and `serviceOrigin()` it is one of Composer's own `COMPOSER_` variables. The deploy writes the pointer into the service's input document, and the service reads the variable at boot. A pointer has one of two kinds, which it records in its data:
 
 - a **secret pointer**, typed `Pointer<SecretString>`, from a platform secret's value and a redacted `generatedParam()`;
 - a **plain pointer**, typed `Pointer<T>` for the data type `T` its source gives, from a plain platform variable's value, `serviceOrigin()` and a plain `generatedParam()`.
@@ -178,7 +179,7 @@ A pointer is typed by its source. `serviceOrigin()` and a plain `generatedParam(
 
 ### Platform variable
 
-A variable on the platform that a service reads by name at boot. The app declares each one with a [platform variable node](#platform-variable-node) in its root, so every message can name the node. The service reads it through a field of its `input`. "Plain platform variable" means the non-secret kind; the secret kind is a [platform secret](#platform-secret). A deploy does not copy its value from the developer's local environment and does not read it: the platform hands it to the running service. For now the operator sets it with `prisma project env add`. Under `prisma dev`, the local target plays the platform's part: it reads a plain platform variable's value from the app configuration and a platform secret's from the app secrets, and hands it to the local service. A variable has a class row (production or preview) and, on a preview environment, may have a branch row for one branch; the branch row wins ([ADR-0064](../90-decisions/ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md)). Composer's own `COMPOSER_` rows are [variables on the platform](#a-variable-on-the-platform) but not platform variables, because the app does not declare them. In code: `PlatformVariableReader`, `UnsetPlatformVariable`, `PlatformVariableCheck`.
+A variable on the platform that a service reads by name at boot. The app declares each one with a [platform variable node](#platform-variable-node) in its root, so every message can name the node. The service reads it through a field of its `input`. "Plain platform variable" means the non-secret kind; the secret kind is a [platform secret](#platform-secret). A deploy does not copy its value from the developer's local environment and does not read it: the platform hands it to the running service. For now the operator sets it with `prisma project env add`. Under `prisma dev`, the local target plays the platform's part: it reads a plain platform variable's value from the app configuration and a platform secret's from the app secrets, and hands it to the local service. The operator sets it in the project's `production` or `preview` [variable group](#variable-group). An existing branch override, the older way to give one branch its own value, is used before the group's value ([ADR-0064](../90-decisions/ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md)). The variables Composer sets itself are [variables on the platform](#a-variable-on-the-platform) but not platform variables, because the app does not declare them. In code: `PlatformVariableReader`, `UnsetPlatformVariable`, `PlatformVariableCheck`.
 
 ### Platform variable node
 
@@ -202,7 +203,15 @@ A [platform variable](#platform-variable) whose value is handled as a secret: bo
 
 ### A variable on the platform
 
-Any entry, or **row**, in a Prisma Cloud project's environment variables: a name and a non-empty text, at a class and optionally a branch. That includes Composer's own `COMPOSER_` rows, which are not [platform variables](#platform-variable). The term names the platform's storage, as distinct from what the app reads. Prisma Cloud calls these rows environment variables.
+Any variable that Prisma Cloud stores: a name and a non-empty text. It is held in a project's [variable group](#variable-group), as an override on one branch, or on one service as a [service variable](#service-variable). That includes the ones Composer sets, which are not [platform variables](#platform-variable). The term names the platform's storage, as distinct from what the app reads. Prisma Cloud calls these environment variables. One in a group or on a branch is also called a **row**.
+
+### Variable group
+
+Prisma Cloud's term for a named set of variables in a project that branches receive. Every project has a `production` group, which the production branch receives, and a `preview` group, which other branches receive. A user can also add a custom group and say which branch names it is for. The user owns what is in a group: Composer stores nothing there. The check before a deploy looks for [platform variables](#platform-variable) in `production` or `preview`, and does not take custom groups into account yet.
+
+### Service variable
+
+Prisma Cloud's term for a variable stored on one service. It is sent with the request that creates one of the service's deployments and stays for later ones, until a request removes it. Only that service receives it, and it is used before a variable of the same name from the branch. A service has at most 50. Composer stores every variable it sets this way: the `COMPOSER_` variables and the [template variables](#template-variable). Deploy state holds, for each service, the names of those Composer may have stored there, so a deploy can remove the ones the app no longer uses and leave the user's alone. A stored variable whose name starts with `COMPOSER_` always counts as Composer's ([ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)).
 
 ### Value resource
 
@@ -550,18 +559,12 @@ is in `layering.md`; this is the term-by-term catalogue.
   app module the config's `entry` names (no hand-written stack file — ADR-0003).
   `→` **Topology / app root**.
 - **Resource\<Type, Props, Attributes>** — a managed entity with a string type tag, desired-input **Props**, and cloud-returned **Attributes**. Declared, then `yield*`-ed. Composer's Prisma Cloud resources are its own copy of Alchemy's, in `@internal/prisma-provider` ([ADR-0071](../90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md)): `Prisma.Project`, `Database`, `Connection`, `App`, `Deployment`, `EnvironmentVariable`, `Bucket`, `BucketAccessKey` and `CustomDomain`.
-  `→` a **Service** lowers to `App` + `Deployment` (+ `EnvironmentVariable`); a
-  first-class **Resource** (Postgres) lowers to `Database` + `Connection`.
+  `→` a **Service** lowers to `App` + `Deployment`, whose `variables` hold what Composer sets for it; a first-class **Resource** (Postgres) lowers to `Database` + `Connection`. An `EnvironmentVariable` is declared only under `prisma dev`, for a service that runs a dev server.
 - **Props** — the desired configuration passed at declare time; diffed against
   the last deploy to detect change. (A rebuild registers as a change because the
   artifact is content-addressed: new bytes, new `artifactPath`.) `→` a node's **dependencies** +
   **Input**.
-- **Attributes / Output\<T>** — values the cloud returns (`appEndpointDomain`,
-  `deploymentId`, ids); lazy references that flow into other Resources' Props.
-  Resource-to-resource wiring is Output → Props. `→` a node's **exposed interfaces**; a
-  **connection** (exposed interface→dependency) lowers to Output→Props, plus an
-  `EnvironmentVariable` when the consumer reads it at runtime (what `AUTH_URL`
-  does today).
+- **Attributes / Output\<T>** — values the cloud returns (`appEndpointDomain`, `deploymentId`, ids); lazy references that flow into other Resources' Props. Resource-to-resource wiring is Output → Props. `→` a node's **exposed interfaces**; a **connection** (exposed interface→dependency) lowers to Output→Props: a value the consumer reads at runtime becomes one of its `Deployment`'s `variables`, such as `COMPOSER_SHOP_WEB_AUTH_URL`.
 - **Provider** — implements a Resource type's lifecycle; an Effect `Layer`. `@internal/prisma-provider` has one per Prisma Cloud resource, and `@internal/lowering` bundles them with Composer's other providers into one `Provider.ProviderCollection`, named `PrismaComposer`. The framework layer sits *above* providers, not inside them.
 - **Stage** — an isolated instance of a Stack (`dev`, `staging`, `prod`,
   `pr-42`) with its own state and physical names. `→` **Environment**.

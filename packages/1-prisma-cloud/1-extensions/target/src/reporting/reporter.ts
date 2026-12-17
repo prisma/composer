@@ -18,7 +18,7 @@ export function prismaCloudReporter(): ReporterDescriptor {
       // on whichever Branch the deploy targets — the default one included.
       return { projectId, branchId, deployBranchId: branchId ?? defaultBranchId };
     },
-    // A URL variable writes project variables, which are not topology nodes (ADR-0057), so a
+    // A URL variable declares a template variable, which is not a topology node (ADR-0057), so a
     // template app sends the topology of the same app written in code.
     outsideTopology: writesTemplateVariables,
   });

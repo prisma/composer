@@ -21,8 +21,8 @@
  *      consumers (`orders.service`, `cron.runner`) and everything unrelated
  *      (`storefront`, `cron.scheduler`). Run twice in a row against the same
  *      live session — this is the regression proof for the
- *      restart-amplification defect fixed in compute.ts's `materializeEnv`
- *      (see its `scopedEnv` doc comment): before that fix, the FIRST rebuild
+ *      restart-amplification defect, where every service read every stored
+ *      variable: before that fix, the FIRST rebuild
  *      after a cold start restarted catalog's RPC consumers too, even though
  *      nothing about them had changed.
  *

@@ -97,6 +97,8 @@ const PERSISTED: Record<string, { type: string; attributes: string[] }> = {
       'previewDomain',
       'status',
       'triggersHash',
+      'variableNames',
+      'variablesHash',
     ],
   },
   variable: {
@@ -173,6 +175,9 @@ const PERSISTED: Record<string, { type: string; attributes: string[] }> = {
  * fingerprint differs, so changing the salt replaces every deployment.
  */
 const TRIGGERS_HASH = '0f7fbd08df00ee76b81b32d8f771ec1c2a00fc6d816b87460a7549c3fe2da14b';
+
+/** SHA-256 of `{"salt":"alchemy/Prisma.Deployment/variables/v1","variables":{"FLAG":"on"}}`, computed outside this package. */
+const VARIABLES_HASH = '9fc09353fb5ec8fbe5c7f4e569d46680afcea61531eb6b2de1cb6d2369a8a8d7';
 
 const API = 'https://api.prisma.test';
 const CREATED_AT = '2026-12-01T00:00:00.000Z';
@@ -397,7 +402,7 @@ const providers = Layer.effect(
   Layer.provideMerge(api),
 );
 
-test('the type ids, attribute names and triggers fingerprint in deploy state stay the same', async () => {
+test('the type ids, attribute names and fingerprints in deploy state stay the same', async () => {
   const stack = scratchStack({ providers }, 'persisted-state');
   await runScratch(
     stack.deploy(
@@ -410,6 +415,7 @@ test('the type ids, attribute names and triggers fingerprint in deploy state sta
           app: service,
           artifactPath: import.meta.path,
           triggers: { FLAG: 'on' },
+          variables: { FLAG: Redacted.make('on') },
         });
         yield* Prisma.EnvironmentVariable('variable', {
           project,
@@ -438,4 +444,6 @@ test('the type ids, attribute names and triggers fingerprint in deploy state sta
   );
   expect(persisted).toEqual(PERSISTED);
   expect(Redacted.value<string>(rows['deployment']?.attr?.['triggersHash'])).toBe(TRIGGERS_HASH);
+  expect(Redacted.value<string>(rows['deployment']?.attr?.['variablesHash'])).toBe(VARIABLES_HASH);
+  expect(rows['deployment']?.attr?.['variableNames']).toEqual(['FLAG']);
 });

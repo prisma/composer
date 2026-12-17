@@ -6,7 +6,7 @@ Take the service `shop.web`, declared with an input schema and bound like this:
 provision(web, { input: { siteName: 'Shop', stripeKey } }); // stripeKey: the platform secret STRIPE_SECRET_KEY
 ```
 
-A deploy to Prisma Cloud writes these variables on the branch for it:
+A deploy to Prisma Cloud stores these variables on the service:
 
 ```text
 COMPOSER_SHOP_WEB_PORT       3000
@@ -32,7 +32,7 @@ A deploy that kept every value in a variable would also have written `COMPOSER_S
 
 ## Decision
 
-On Prisma Cloud, the deploy writes a Compute service's input document into the service's artifact, in the `inputDocument` field of `compute.bootstrap.json`, as nested JSON rather than as a string that holds JSON. It creates no variable for it. A service that declares no input has no `inputDocument` field. Every other value the service reads at boot stays a variable on the platform: `port`, each dependency's connection params, the provider params (the RPC accepted keys, the streams key, the service's origin) and each generated value.
+On Prisma Cloud, the deploy writes a Compute service's input document into the service's artifact, in the `inputDocument` field of `compute.bootstrap.json`, as nested JSON rather than as a string that holds JSON. It creates no variable for it. A service that declares no input has no `inputDocument` field. Every other value the service reads at boot is a variable stored on the service ([ADR-0073](ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)): `port`, each dependency's connection params, the provider params (the RPC accepted keys, the streams key, the service's origin) and each generated value.
 
 The artifact is the input document's only source. At boot the artifact's `bootstrap.js` passes the document to the service's `run(address, boot, inputDocument)`, which puts it in place of any `COMPOSER_<ADDRESS>_INPUT` variable in the environment it reads. Under `prisma dev`, the local target does not use such a variable for a service that runs its artifact. An app's author writes nothing differently: `service.input()`, `service.load()` and `service.port()` behave as before.
 
@@ -48,7 +48,7 @@ So the document is neither secret nor issued by the platform, and it is final be
 
 - **It is not limited to a variable's size.** A Prisma Cloud variable's value is limited to 8 KB, and the input document grows with every field the service declares. In the artifact it is not limited to 8 KB.
 - **The settings stay with the code they were checked against.** The deploy checks the document against the service's schema and then packs both into one artifact.
-- **One variable fewer per service** on the branch, and one resource fewer for the deploy to create and track.
+- **One variable fewer per service.** The platform stores at most 50 on one service.
 
 ### The other values cannot
 
@@ -82,18 +82,18 @@ The document is not a member of the deployment's `triggers`, the values whose ch
 The deploy writes the input document only into the artifact, so any `COMPOSER_<ADDRESS>_INPUT` variable that a service with an artifact finds in its environment is stale. Two rules keep a service from reading it:
 
 - `run()` ignores that variable whenever the artifact holds the document.
-- The local target ignores it for every service that runs its artifact, whether or not the artifact holds a document.
+- The local target gives a service that runs its artifact nothing from `env.json`, where such a variable is stored for a dev server.
 
-The two rules cover the same services. The artifact holds a document exactly when the service declares an input, and `run()` reads no input variable for a service that declares none. The local target cannot see the service's schema, so it ignores the variable for every service that runs its artifact.
+The two rules cover the same services. The artifact holds a document exactly when the service declares an input, and `run()` reads no input variable for a service that declares none.
 
-The upgrade is the case that needs these rules today. The first deploy with this decision runs while the previous deploy's `COMPOSER_<ADDRESS>_INPUT` variable still exists on the branch. Alchemy, the deploy engine, deletes it only after the new deployment has been created, and the platform copies the branch's variables into a deployment when it creates it. So the new deployment starts with the old variable in its environment, and must not read it. The rules stay after the upgrade, because a variable left behind for any other reason must not win over the artifact either.
+The upgrade is the case that needs these rules. Releases before this decision stored the document on the branch, and the first deploy after the upgrade runs while the previous deploy's `COMPOSER_<ADDRESS>_INPUT` variable still exists there. Alchemy, the deploy engine, deletes it only after the new deployment has been created, and the platform copies the branch's variables into a deployment when it creates it. So the new deployment starts with the old variable in its environment, and must not read it. The rules stay after the upgrade, because a variable left behind for any other reason must not win over the artifact either.
 
 ### Under `prisma dev`
 
 `prisma dev` runs the same steps against the local target ([ADR-0041](ADR-0041-local-dev-runs-the-deploy-pipeline-against-local-providers.md)).
 
-- **A service that runs its artifact** reads its input document from the artifact, as on Prisma Cloud. The local `Deployment` provider decides which platform variables the service's process receives from the `$platform` markers in its input document ([ADR-0058](ADR-0058-prisma-dev-reads-secrets-from-the-app-secrets-and-never-invents-them.md)). It reads the document for that from the unpacked artifact, with the reader `@internal/lowering` exports next to the packer, so the boot file's writer and reader are one package's code. A `COMPOSER_<ADDRESS>_INPUT` entry in the local target's `env.json` is not used to choose the platform variables and is not put into the process's environment, whether or not the artifact holds a document.
-- **A service that runs a dev server** has no artifact ([ADR-0056](ADR-0056-prisma-dev-runs-a-service-with-its-build-adapters-dev-server.md)). `reserve`, the step that stands in for `package` and `deploy`, creates the input document as a `Prisma.EnvironmentVariable`, with the resource ID `<address>.env.COMPOSER_<ADDRESS>_INPUT`, that key, and the class and branch that `serialize` gives every variable of the environment. The local target keeps it in its `env.json`, so the dev server's environment is what a deployment's would be.
+- **A service that runs its artifact** reads its input document from the artifact, as on Prisma Cloud. The local `Deployment` provider decides which platform variables the service's process receives from the `$platform` markers in its input document ([ADR-0058](ADR-0058-prisma-dev-reads-secrets-from-the-app-secrets-and-never-invents-them.md)). It reads the document for that from the unpacked artifact, with the reader `@internal/lowering` exports next to the packer, so the boot file's writer and reader are one package's code. Its variables come from its local `Deployment`, and nothing in the local target's `env.json` reaches it.
+- **A service that runs a dev server** has no artifact ([ADR-0056](ADR-0056-prisma-dev-runs-a-service-with-its-build-adapters-dev-server.md)). `reserve`, the step that stands in for `package` and `deploy`, writes the input document, and the service's variables, to the local target's `env.json`, each as a `Prisma.EnvironmentVariable` resource with the ID `<address>.env.<KEY>`. So the dev server's environment is what a deployment's would be. `reserve` refuses any application but the local one, so nothing can reach the platform this way.
 
 ### Upgrading
 
@@ -106,7 +106,7 @@ No value is written in two places, and nothing is migrated.
 ## Consequences
 
 - An input document is not limited to a variable's 8 KB on Prisma Cloud.
-- A Compute service has one variable fewer on the branch. The variables it keeps are the ones issued or generated during the deploy, and `port`.
+- A Compute service has one variable fewer. The variables it keeps are the ones issued or generated during the deploy, and `port`.
 - Changing an input document redeploys exactly the service that reads it, through the artifact's path rather than the deployment's triggers.
 - The artifact holds configuration. It holds no secret, but anyone who can read the artifact can read the literals the author wrote into the input document.
 - `ServiceLowering.package` receives `serialize`'s result, under a contract that forbids writing a secret or an unresolved value into the artifact. Core still knows nothing about what the result holds.
@@ -122,6 +122,7 @@ No value is written in two places, and nothing is migrated.
 
 ## Related
 
+- [ADR-0073](ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md): where the values that stay variables are stored.
 - [ADR-0019](ADR-0019-the-target-owns-config-serialization.md): the target owns serialization and its medium.
 - [ADR-0042](ADR-0042-service-input-is-one-standard-schema.md): the input document.
 - [ADR-0056](ADR-0056-prisma-dev-runs-a-service-with-its-build-adapters-dev-server.md): `reserve`, `stashRows` and dev servers.

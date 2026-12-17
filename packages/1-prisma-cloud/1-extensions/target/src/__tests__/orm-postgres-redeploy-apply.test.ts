@@ -1,4 +1,4 @@
-// Two services that read an ORM database, deployed more than once under the real Alchemy apply engine and the real `Prisma.App`, `Prisma.Deployment` and `Prisma.EnvironmentVariable` providers, against a fake Management API. The database, its warm-up and its migration have in-test providers; the migration keeps its real diff.
+// Two services that read an ORM database, deployed more than once under the real Alchemy apply engine and the real `Prisma.App` and `Prisma.Deployment` providers, against a fake Management API. The database, its warm-up and its migration have in-test providers; the migration keeps its real diff.
 import { expect, test } from 'bun:test';
 import * as path from 'node:path';
 import type { LowerContext, LoweredResult } from '@internal/core/deploy';
@@ -22,6 +22,7 @@ import { postgresDescriptor } from '../descriptors/orm-postgres.ts';
 import { OrmMigration, ormMigrationProviderService } from '../orm-migration-resource.ts';
 import { dataContract, postgres } from '../orm-postgres.ts';
 import { PgWarm } from '../pg-warm-resource.ts';
+import { ServiceVariableNamesProvider } from '../service-variable-names.ts';
 import widgetContractJson from './fixtures/widget-contract/emitted/contract.json' with {
   type: 'json',
 };
@@ -35,8 +36,8 @@ interface FakePlatform {
   readonly services: Map<string, Record<string, unknown>>;
   readonly deployments: Map<string, Record<string, unknown>>;
   readonly created: unknown[];
-  readonly variables: Map<string, Record<string, unknown>>;
-  readonly values: Map<string, unknown>;
+  /** The variables sent with each deployment, over every service. */
+  readonly sent: Map<string, unknown>;
   readonly events: string[];
   /** How many deployments had been created when each migration finished. */
   readonly createdWhenMigrated: number[];
@@ -103,6 +104,7 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
   if (serviceMatch !== null && service !== undefined) {
     const action = serviceMatch[2];
     if (method === 'GET' && action === undefined) return data(service);
+    if (method === 'GET' && action === '/variables') return page([]);
     if (method === 'GET' && action === '/deployments') {
       return page(
         [...platform.deployments.values()].filter((d) => d['serviceId'] === service['id']),
@@ -110,6 +112,9 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
     }
     if (method === 'POST' && action === '/deployments') {
       platform.created.push(service['id']);
+      for (const [key, value] of Object.entries(record(sent['variables']))) {
+        platform.sent.set(key, value);
+      }
       platform.events.push(`create:${service['logicalId']}`);
       const id = `dep_${platform.created.length}`;
       const deployment = {
@@ -149,37 +154,6 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
       return data(deployment);
     }
   }
-  if (method === 'GET' && path === '/v1/environment-variables') {
-    const key = url.searchParams.get('key');
-    return page([...platform.variables.values()].filter((v) => key === null || v['key'] === key));
-  }
-  if (method === 'POST' && path === '/v1/environment-variables') {
-    const id = `var_${platform.variables.size + 1}`;
-    const variable = {
-      id,
-      type: 'environment-variable',
-      url: `https://api.prisma.test/v1/environment-variables/${id}`,
-      projectId: sent['projectId'],
-      branchId: null,
-      class: sent['class'],
-      key: sent['key'],
-      valueKid: 'kid_1',
-      isManagedBySystem: false,
-      createdAt: CREATED_AT,
-      updatedAt: CREATED_AT,
-    };
-    platform.variables.set(id, variable);
-    platform.values.set(String(sent['key']), sent['value']);
-    return data(variable);
-  }
-  const variable = platform.variables.get(
-    path.match(/^\/v1\/environment-variables\/([^/]+)$/)?.[1] ?? '',
-  );
-  if (variable !== undefined && method === 'GET') return data(variable);
-  if (variable !== undefined && method === 'PATCH') {
-    platform.values.set(String(variable['key']), sent['value']);
-    return data(variable);
-  }
   return Response.json(
     { error: { code: 'unhandled', message: `${method} ${path}` } },
     { status: 400 },
@@ -191,8 +165,7 @@ function fakePlatform() {
     services: new Map(),
     deployments: new Map(),
     created: [],
-    variables: new Map(),
-    values: new Map(),
+    sent: new Map(),
     events: [],
     createdWhenMigrated: [],
     migrationWaitsForCreate: undefined,
@@ -257,19 +230,13 @@ function fakePlatform() {
   );
   const providers = Layer.effect(
     Prisma.Providers,
-    Provider.collection([
-      Prisma.App,
-      Prisma.Deployment,
-      Prisma.EnvironmentVariable,
-      Prisma.Database,
-      Prisma.Connection,
-    ]),
+    Provider.collection([Prisma.App, Prisma.Deployment, Prisma.Database, Prisma.Connection]),
   ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         Prisma.AppProvider(),
         Prisma.DeploymentProvider(),
-        Prisma.EnvironmentVariableProvider(),
+        ServiceVariableNamesProvider(),
         database,
         connection,
         warm,
@@ -359,7 +326,7 @@ test('an unchanged deploy runs the migration and replaces no deployment of a ser
   await runScratch(stack.deploy(program()));
   expect(createdFor('shop.web')).toHaveLength(1);
   expect(createdFor('shop.admin')).toHaveLength(1);
-  expect(platform.values.get('COMPOSER_SHOP_WEB_DB_URL')).toBe(CONNECTION_STRING);
+  expect(platform.sent.get('COMPOSER_SHOP_WEB_DB_URL')).toBe(CONNECTION_STRING);
   platform.events.length = 0;
 
   await runScratch(stack.deploy(program()));

@@ -8,7 +8,7 @@ This document explains what each node becomes, and how the target makes sure tha
 
 All of an app's services, databases and buckets live in one Prisma Cloud Project. Each environment is a Branch of that Project: `production` is its default Branch, and any other environment is a Branch with the environment's name ([ADR-0023](../90-decisions/ADR-0023-a-prisma-app-is-one-project-a-stage-is-a-branch.md)).
 
-Sharing a Project has a consequence for secrets. Prisma Cloud gives every service on a Branch all of that Branch's environment variables, so each service in an app can read the variables of the others. Composer puts the service's address in each variable's name, which keeps the names apart but hides nothing. If two services must not see each other's secrets, they belong in different apps.
+Prisma Cloud gives every service on a Branch all of the variables the user has set for that Branch, so a platform variable that one service needs is visible to the others too. What Composer sets for a service, such as its database's URL, is stored on that service and reaches no other ([ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)). Template Services are the exception: each receives the connection details of every database and bucket in the app. If two services must not see the same platform variable, they belong in different apps.
 
 Composer finds or creates the Project and the Branch before Alchemy runs, and neither is a resource in the Alchemy graph ([ADR-0024](../90-decisions/ADR-0024-a-stage-is-a-deploy-time-environment-resolved-to-project-and-branch.md), [deploy CLI](../10-domains/deploy-cli.md#environments-and-containers)).
 
@@ -16,14 +16,14 @@ Composer finds or creates the Project and the Branch before Alchemy runs, and ne
 
 | Node | Main resource | Other resources |
 | --- | --- | --- |
-| service | App, the service's stable identity and its domain | its EnvironmentVariables, and a Deployment, which is one running version of the code |
+| service | App, the service's stable identity and its domain | a Deployment, which is one running version of the code together with the variables Composer sets for it, and a list of the names of the variables Composer may have stored on the service |
 | database | Database | a Connection, which holds the credentials, a step that waits until the database answers, and its migration if it has one |
 | bucket | Bucket | a BucketAccessKey, which holds the credentials |
 | public URL with its own hostname | RoutingUrl, the platform's routing record for the hostname | none |
 
 A module becomes no resource, because it only groups other nodes. Some values, such as the key that lets one service call another, are generated during the deploy. Composer has small resources of its own for those, with nothing behind them on the platform.
 
-A descriptor that must check deploy state before anything is applied reads it through a service the extension supplies to its live providers, with a no-op for `prisma dev`'s, and the descriptor requires that service; the RoutingUrl takeover check (`routing-url-takeover.ts` in the target) is the example.
+A descriptor that must check deploy state before anything is applied reads it through a service the extension supplies to its live providers, with a no-op for `prisma dev`'s, and the descriptor requires that service; the RoutingUrl takeover check (`routing-url-takeover.ts` in the target) is the example. One whose result becomes a resource reads the state directly, as the list of variable names does (`service-variable-names.ts`).
 
 The resources for Prisma Cloud are Composer's own copy of Alchemy's ([ADR-0071](../90-decisions/ADR-0071-composer-owns-its-prisma-cloud-resources.md)), and their types document what each accepts and returns.
 
@@ -35,7 +35,7 @@ Inside Alchemy, the main resource has the node's address as its ID, and the othe
 
 ## A service is deployed only after everything it reads exists
 
-Prisma Cloud copies the environment variables into a deployment when the deployment is created, and never updates that copy ([config lifecycle](pdp-data-model.md#the-config-lifecycle--what-is-resolved-when)). A variable written a moment too late is missing from the running service. A service can also fail at startup if a service it calls is not live yet.
+Prisma Cloud gives a deployment its variables when the deployment is created, and never updates them ([config lifecycle](pdp-data-model.md#the-config-lifecycle--what-is-resolved-when)). Composer sends the ones it sets in that same request, so each value has to be known by then: a database's URL exists only once the database does. A service can also fail at startup if a service it calls is not live yet.
 
 Alchemy does not prevent either by itself. It works on resources at the same time unless one uses a value from another, and it ignores the order in which they were declared. So for every wait that matters, the target makes one resource use a value from the other.
 
@@ -48,41 +48,48 @@ flowchart LR
   AU -- dependency --> ADB[(auth db)]
 ```
 
-It becomes the resources below. Each arrow points from a resource to one that waits for it. The diagram leaves out the variables that Composer sets for every service, such as its port, and the step that waits for each database to answer.
+It becomes the resources below. Each arrow points from a resource to one that waits for it. The label on an arrow is the value that the second resource uses. The diagram leaves out the step that waits for each database to answer, and the list of names.
 
 ```mermaid
 flowchart TB
   subgraph P [Project: shop]
-    DBa[(Database shop.authdb)] --> Ca[Connection shop.authdb.connection] -- url --> EVa["EnvironmentVariable(COMPOSER_SHOP_AUTH_DB_URL)"]
-    DBs[(Database shop.storefrontdb)] --> Cs[Connection shop.storefrontdb.connection] -- url --> EVs["EnvironmentVariable(COMPOSER_SHOP_STOREFRONT_DB_URL)"]
+    DBa[(Database shop.authdb)] --> Ca[Connection shop.authdb.connection]
+    DBs[(Database shop.storefrontdb)] --> Cs[Connection shop.storefrontdb.connection]
     Sa[App shop.auth] --> Da[Deployment shop.auth.deployment]
     Ss[App shop.storefront] --> Ds[Deployment shop.storefront.deployment]
-    EVa -- written first --> Da
-    EVs -- written first --> Ds
-    Sa -- domain --> EVu["EnvironmentVariable(COMPOSER_SHOP_STOREFRONT_AUTH_URL)"]
-    EVu -- written first --> Ds
+    Ca -- COMPOSER_SHOP_AUTH_DB_URL --> Da
+    Cs -- COMPOSER_SHOP_STOREFRONT_DB_URL --> Ds
+    Sa -- COMPOSER_SHOP_STOREFRONT_AUTH_URL --> Ds
     Da -- live first --> Ds
   end
 ```
 
-The storefront's Deployment waits for its variables and for the auth service to be live. It also waits for its database's migration, if there is one. The target adds these waits for every service, so an app's author never declares them. [ADR-0048](../90-decisions/ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md#the-ordering-edge-rides-the-app-prop) explains how they are attached to the Deployment.
+The storefront's Deployment waits for the values of its variables and for the auth service to be live. It also waits for its database's migration, if there is one. The target adds these waits for every service, so an app's author never declares them. [ADR-0048](../90-decisions/ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md#the-ordering-edge-rides-the-app-prop) explains how they are attached to the Deployment.
 
-Some variables are not meant for one service in particular. A template app's services read plain variables, such as the URL of another service or of a database, and any of them may read any variable ([ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md)). So every Deployment waits for all of those.
+A template app's services read plain variables, such as the URL of another service or of a database, and any of them may read any variable ([ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md)). So each of their Deployments carries all of those, and waits for the migration of every database they describe.
 
 ## A service is redeployed only when its code or configuration changes
 
-Because a deployment keeps its copy of the environment variables, a changed value reaches a service only through a new Deployment. Two kinds of change make Alchemy replace a Deployment:
+Because a deployment keeps the variables it was created with, a changed value reaches a service only through a new Deployment. Two kinds of change make Alchemy replace a Deployment:
 
 - **The artifact changed.** The artifact holds the service's code and its input document, so a change to either counts ([ADR-0065](../90-decisions/ADR-0065-a-compute-services-input-document-travels-in-its-artifact.md)).
-- **An environment variable changed.** The target passes the values to the Deployment as its `triggers`, and Alchemy compares them with the previous deploy's. For a platform variable that the user manages, Composer does not read the value, so it passes the time the variable was last updated.
+- **A variable changed.** The Deployment records a fingerprint of the values Composer sent, its `variables`, and the next deploy compares them. For a platform variable that the user manages, Composer does not read the value, so it compares the time the variable was last updated, which it passes as one of the Deployment's `triggers`.
 
-Otherwise the running Deployment stays, with two exceptions. Alchemy replaces a Deployment that failed, and one with a `triggers` value it cannot know until the deploy is under way, because it cannot tell whether that value changed.
+Otherwise the running Deployment stays, with two exceptions. Alchemy replaces a Deployment that failed, and one with a value it cannot know until the deploy is under way, because it cannot tell whether that value changed.
 
 The second exception is why the storefront reads the auth service's URL from its App and not from its Deployment. The App's domain is known before the deploy starts. A Deployment's domain is not, so reading it from there would redeploy the storefront on every deploy.
 
 A new Deployment receives traffic as soon as it is live. Composer has no way to hold one back, or to roll back to an earlier one: to undo a change, deploy the earlier code.
 
-The `triggers` values, secrets included, are stored in the deploy state, and Alchemy does not encrypt them there ([ADR-0048](../90-decisions/ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md#a-deployment-is-replaced-when-its-environment-changes)).
+The values in `variables`, secrets included, are stored in the deploy state, and Alchemy does not encrypt them there ([ADR-0048](../90-decisions/ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md#a-deployment-is-replaced-when-its-environment-changes)).
+
+## A variable the app no longer needs is removed from its service
+
+The platform keeps a service's variables until a deployment removes them. When Composer creates a Deployment, it removes what it set earlier and does not set now. It leaves every other variable alone.
+
+The user can store variables on a service too, so deploy state holds a list of the names that Composer may have stored on each one: the resource `<address>.service-variable-names`. A `COMPOSER_` variable is also recognised by its prefix, so an old key is removed even when that list is lost. `prisma dev` has no such list, because nothing outlives a local deployment. [ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md) explains how the list stays right when a deployment fails.
+
+Releases before 0.45.0 stored the variables on the Branch, each as an `EnvironmentVariable` resource. No deploy declares one any more, so the next deploy of such an environment deletes them. When old deploy state is read, the dependency of each on the Deployments that used it is dropped, so deleting them does not wait for an old Deployment to stop.
 
 ## An app written in code never uses `DATABASE_URL`
 
@@ -90,7 +97,7 @@ Until December 2026, Prisma Cloud set `DATABASE_URL` and `DATABASE_URL_POOLED` b
 
 So Composer creates Projects without a default database, and refuses a platform variable declared under either name. A service gets its database's URL through the dependency it declares.
 
-A template app is the exception. Its code reads plain environment variables, so for a template database named `database`, Composer writes both variables ([ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md)).
+A template app is the exception. Its code reads plain environment variables, so for a template database named `database`, Composer sets both variables on each service ([ADR-0069](../90-decisions/ADR-0069-template-services-read-their-configuration-from-the-environment.md)).
 
 ## Related
 

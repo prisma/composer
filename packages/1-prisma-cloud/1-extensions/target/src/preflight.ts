@@ -18,7 +18,6 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { prismaCloudContainerOf } from './container.ts';
 import type { DeployPreflightPayload } from './control/preflight-payload.ts';
-import { type EnvKeyClash, findEnvKeyClashes } from './env-key-clash.ts';
 import { mapWithConcurrency } from './map-with-concurrency.ts';
 import { addReader, missingVariableNames, missingVariablesText } from './missing-variables-text.ts';
 import { resolveOrmConfig } from './orm-config.ts';
@@ -26,15 +25,11 @@ import { isPostgresResourceNode, requiredPackHeadOf } from './orm-postgres.ts';
 import { inputVariableNames, unreadVariables } from './preflight-names.ts';
 import { checkPublicUrls } from './public-url.ts';
 import { checkRequirements, type MissingVariables } from './required-variables.ts';
-import {
-  type TemplateVariable,
-  templateVariableMarkerKey,
-  templateVariables,
-} from './template-variables.ts';
+import { templateVariableMarkerKey } from './template-variables.ts';
 
 type EnvClass = 'production' | 'preview';
 
-/** production for the environment `production`; preview for any other — matching how the pack writes config rows. */
+/** The variable group the platform gives a branch: production for the environment `production`, preview for any other. */
 const classFor = (branchId: string | undefined): EnvClass =>
   branchId === undefined ? 'production' : 'preview';
 
@@ -120,7 +115,7 @@ async function readPlatformVariable(
   return { updatedAt, managedBySystem };
 }
 
-/** Whether `key` has a row in the scope Composer writes its own rows to: production, or the environment's branch. */
+/** Whether `key` has a row in the scope Composer wrote its own rows to before it set variables on services: production, or the environment's branch. */
 async function composerRowExists(
   client: ManagementApiClient,
   projectId: string,
@@ -149,74 +144,6 @@ async function composerRowExists(
   return exists;
 }
 
-/**
- * A clash blocks the deploy while the old owner's row still holds the key and has not moved to
- * its new key yet. Before the move, the deploy would fail on that key partway through; after it,
- * the key belongs to the new owner, and a new environment has neither row. The old owner's new key can
- * itself be a third node's old key (`shop.x`, `shop.shop.x`, `shop.shop.shop.x`); a row there
- * counts as moved only when that clash is not pending, so a whole chain is reported at once.
- * Along a chain every key is longer than the one before, so the walk ends.
- */
-async function pendingEnvKeyClashes(
-  client: ManagementApiClient,
-  projectId: string,
-  branchId: string | undefined,
-  clashes: readonly EnvKeyClash[],
-): Promise<readonly EnvKeyClash[]> {
-  const byKey = new Map(clashes.map((clash) => [clash.key, clash]));
-  const exists = new Map<string, Promise<boolean>>();
-  const rowExists = (key: string) => {
-    const known = exists.get(key);
-    if (known !== undefined) return known;
-    const found = composerRowExists(client, projectId, branchId, key);
-    exists.set(key, found);
-    return found;
-  };
-  const isPending = async (clash: EnvKeyClash): Promise<boolean> =>
-    (await rowExists(clash.key)) && !(await hasMoved(clash.oldOwnerNewKey));
-  const hasMoved = async (key: string): Promise<boolean> => {
-    if (!(await rowExists(key))) return false;
-    const next = byKey.get(key);
-    return next === undefined || !(await isPending(next));
-  };
-  const pending: EnvKeyClash[] = [];
-  for (const clash of clashes) {
-    if (await isPending(clash)) pending.push(clash);
-  }
-  return pending;
-}
-
-/** A template variable that already holds a value Composer did not write: a row with its name and no marker row. `platform` when Prisma Cloud wrote it and manages it itself. */
-interface ForeignVariable {
-  readonly variable: TemplateVariable;
-  readonly platform: boolean;
-}
-
-async function foreignTemplateVariables(
-  client: ManagementApiClient,
-  projectId: string,
-  branchId: string | undefined,
-  published: readonly TemplateVariable[],
-): Promise<readonly ForeignVariable[]> {
-  const found = await mapWithConcurrency(
-    published,
-    LIST_CONCURRENCY,
-    async (variable): Promise<ForeignVariable | undefined> => {
-      const row = await readPlatformVariable(client, projectId, branchId, variable.name);
-      if (row === undefined) return undefined;
-      if (row.managedBySystem) return { variable, platform: true };
-      const marked = await composerRowExists(
-        client,
-        projectId,
-        branchId,
-        templateVariableMarkerKey(variable.name),
-      );
-      return marked ? undefined : { variable, platform: false };
-    },
-  );
-  return found.filter((entry) => entry !== undefined);
-}
-
 /** The preflight input typed against this extension's own client — the concrete form of the framework's erased `PreflightInput<unknown>`. */
 export type PrismaCloudPreflightInput = PreflightInput<ManagementApiClient>;
 
@@ -233,25 +160,18 @@ const listFailedError = (key: string, error: unknown): Error =>
 /** `value` as one POSIX shell word: single-quoted, each embedded `'` written as `'\''`. */
 const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 
-function setCommands(
-  name: string,
-  projectId: string,
-  branchId: string | undefined,
-  environment: string,
-): readonly string[] {
+function setCommand(name: string, projectId: string, branchId: string | undefined): string {
   const add = `prisma project env add ${shellQuote(`${name}=<value>`)} --project ${shellQuote(projectId)}`;
-  return branchId === undefined
-    ? [`${add} --role production`]
-    : [`${add} --role preview`, `${add} --branch ${shellQuote(environment)}`];
+  return `${add} --role ${classFor(branchId)}`;
 }
 
 function requiredError(
   required: readonly MissingVariables[],
   readers: ReadonlyMap<string, readonly PlatformVariableReader[]>,
-  commandsFor: (name: string) => readonly string[],
+  commandFor: (name: string) => string,
 ): Error {
   const names = missingVariableNames(required);
-  const commands = names.flatMap(commandsFor).map((command) => `  - ${command}`);
+  const commands = names.map(commandFor).map((command) => `  - ${command}`);
   return new Error(
     `Deploy failed. ${missingVariablesText(required, readers)}\n\n` +
       `Set ${names.length === 1 ? 'it' : 'them'} on the platform, then deploy again:\n` +
@@ -267,90 +187,15 @@ const managedBySystemError = (names: readonly string[]): Error =>
 const invalidInputError = (serviceAddress: string, message: string): Error =>
   new Error(`invalid input for service "${serviceAddress}": ${message}`);
 
-function envKeyClashError(
-  clashes: readonly EnvKeyClash[],
-  projectId: string,
-  branchId: string | undefined,
-  environment: string,
-): Error {
-  const scopeFlag =
-    branchId === undefined ? '--role production' : `--branch ${shellQuote(environment)}`;
-  const lines = clashes.map(
-    (c) =>
-      `  - ${c.key} belongs to "${c.oldOwner}" from the previous Composer release. ` +
-      `This release writes it for "${c.newOwner}", and moves "${c.oldOwner}"'s value to ${c.oldOwnerNewKey}.`,
-  );
-  const commands = clashes.map(
-    (c) =>
-      `      prisma project env delete ${shellQuote(c.key)} --project ${shellQuote(projectId)} ${scopeFlag}`,
-  );
-  return new Error(
-    "Deploy failed before any resource was created, changed or deleted; the branch's application " +
-      'topology has already been replaced and the build recorded. Moving to addresses that start with the app name ' +
-      "gives these environment variables a new owner, but each still holds its old owner's value:\n" +
-      `${lines.join('\n')}\n\n` +
-      'Delete each one, then deploy again. The deploy writes every value under its new key, so ' +
-      'nothing is lost; the running deployments keep their own copy until then.\n' +
-      `${commands.join('\n')}\n` +
-      'Or delete it in the Prisma Console: open the project, go to Environment variables, and ' +
-      `delete it under ${branchId === undefined ? 'Production' : `the branch "${environment}"`}.`,
-  );
-}
-
-function deleteCommands(
+/** Deletes only what an older Composer stored. On a preview that is on the branch; `--role preview` holds the user's value for every preview. */
+function deleteCommand(
   name: string,
   projectId: string,
   branchId: string | undefined,
   environment: string,
-): string[] {
+): string {
   const remove = `prisma project env delete ${shellQuote(name)} --project ${shellQuote(projectId)}`;
-  return branchId === undefined
-    ? [`${remove} --role production`]
-    : [`${remove} --role preview`, `${remove} --branch ${shellQuote(environment)}`];
-}
-
-/** What a template variable holds, for a refusal to name. */
-function heldBy({ name, source, output }: TemplateVariable): string {
-  if (output === 'endpoint-url') return `${name}: the service "${source}" writes its URL there.`;
-  return `${name}: Composer writes the ${output} of "${source}" there.`;
-}
-
-function variableTakenError(
-  taken: readonly TemplateVariable[],
-  projectId: string,
-  branchId: string | undefined,
-  environment: string,
-): Error {
-  const lines = taken.map((variable) => `  - ${heldBy(variable)}`);
-  const commands = taken.flatMap(({ name }) =>
-    deleteCommands(name, projectId, branchId, environment),
-  );
-  const placeholder = taken.some(
-    ({ name }) => name === 'DATABASE_URL' || name === 'DATABASE_URL_POOLED',
-  )
-    ? 'Composer releases before this one wrote "-" to DATABASE_URL and DATABASE_URL_POOLED on every project. If that is what yours holds, delete it.\n'
-    : '';
-  return new Error(
-    'Deploy failed before any resource was created, changed or deleted. ' +
-      `The project already has ${taken.length === 1 ? 'a variable' : 'variables'} that Composer did not write, ` +
-      'under a name this app writes:\n' +
-      `${lines.join('\n')}\n\n` +
-      placeholder +
-      'Rename your variable, or delete it, then deploy again. To delete it:\n' +
-      `${commands.map((command) => `  - ${command}`).join('\n')}\n` +
-      "Or rename the entry's key in prisma.config.ts, whose upper case starts its variables, and set its `id` to the old key so the entry keeps its Service, database or bucket.",
-  );
-}
-
-function platformManagedError(taken: readonly TemplateVariable[]): Error {
-  const lines = taken.map((variable) => `  - ${heldBy(variable)}`);
-  return new Error(
-    'Deploy failed before any resource was created, changed or deleted. ' +
-      `Prisma Cloud manages ${taken.length === 1 ? 'a variable' : 'variables'} in this project under a name this app writes:\n` +
-      `${lines.join('\n')}\n\n` +
-      'Prisma Cloud wrote it when the project and its default database were created through the Management API, and Composer cannot change a variable Prisma Cloud manages. ' +
-      "Rename the entry's key in prisma.config.ts, for example `db: prismaPostgres()`, which writes DB_URL and DB_URL_POOLED, and read that name in your Services.",
-  );
+  return `${remove} ${branchId === undefined ? '--role production' : `--branch ${shellQuote(environment)}`}`;
 }
 
 function composerWroteVariableError(
@@ -360,16 +205,16 @@ function composerWroteVariableError(
   environment: string,
 ): Error {
   const commands = names.flatMap((name) => [
-    ...deleteCommands(name, projectId, branchId, environment),
-    ...deleteCommands(templateVariableMarkerKey(name), projectId, branchId, environment),
+    deleteCommand(name, projectId, branchId, environment),
+    deleteCommand(templateVariableMarkerKey(name), projectId, branchId, environment),
   ]);
   return new Error(
     'Deploy failed before any resource was created, changed or deleted. ' +
       `This app reads ${names.join(', ')} as a platform variable, but Composer wrote ${names.length === 1 ? 'that variable' : 'those variables'} ` +
       'for a template Service that this app no longer has, so this deploy would delete ' +
       `${names.length === 1 ? 'it' : 'them'} and the service would start without ${names.length === 1 ? 'it' : 'them'}.\n\n` +
-      'Deploy once without reading the variable, so that Composer removes its own rows, then set your own value. ' +
-      'Or delete both rows now, set your own value, and deploy again:\n' +
+      'Deploy once without reading the variable, so that Composer removes its own rows, then set your own value if the environment has none. ' +
+      'Or delete both rows now, set your own value if the environment has none, and deploy again:\n' +
       `${commands.map((command) => `  - ${command}`).join('\n')}`,
   );
 }
@@ -410,30 +255,12 @@ export async function runPreflight(
   const names = [
     ...new Set([...services.flatMap((service) => service.names), ...unread.map((use) => use.name)]),
   ];
-  const clashes = findEnvKeyClashes(input.graph);
-  const published = templateVariables(input.graph);
-  if (names.length === 0 && clashes.length === 0 && published.length === 0) {
+  if (names.length === 0) {
     input.report?.({ checked: 0, unset: [] });
     return { updatedAt: new Map() };
   }
 
   const client = composerClientOf(input.credentials) ?? deps?.client ?? (await managementClient());
-  const pending = await pendingEnvKeyClashes(client, projectId, branchId, clashes);
-  if (pending.length > 0) throw envKeyClashError(pending, projectId, branchId, input.environment);
-  const foreign = await foreignTemplateVariables(client, projectId, branchId, published);
-  const managed = foreign.filter(({ platform }) => platform);
-  if (managed.length > 0) {
-    throw platformManagedError(managed.map(({ variable }) => variable));
-  }
-  if (foreign.length > 0) {
-    throw variableTakenError(
-      foreign.map(({ variable }) => variable),
-      projectId,
-      branchId,
-      input.environment,
-    );
-  }
-
   const rows = await mapWithConcurrency(names, LIST_CONCURRENCY, (name) =>
     readPlatformVariable(client, projectId, branchId, name),
   );
@@ -450,9 +277,8 @@ export async function runPreflight(
     if (row.managedBySystem) managedBySystem.push(name);
   });
   if (managedBySystem.length > 0) throw managedBySystemError(managedBySystem);
-  const publishedNames = new Set(published.map((variable) => variable.name));
   const setByComposer = await mapWithConcurrency(
-    names.filter((name) => updatedAt.has(name) && !publishedNames.has(name)),
+    names.filter((name) => updatedAt.has(name)),
     LIST_CONCURRENCY,
     async (name) =>
       (await composerRowExists(client, projectId, branchId, templateVariableMarkerKey(name)))
@@ -490,12 +316,12 @@ export async function runPreflight(
     if (unset.has(use.name)) addReader(readers, use.name, use.reader);
   }
 
-  const commandsFor = (name: string) => setCommands(name, projectId, branchId, input.environment);
-  if (required.length > 0) throw requiredError(required, readers, commandsFor);
+  const commandFor = (name: string) => setCommand(name, projectId, branchId);
+  if (required.length > 0) throw requiredError(required, readers, commandFor);
   const findings: UnsetPlatformVariable[] = [...unset].sort().map((name) => ({
     name,
     readers: readers.get(name) ?? [],
-    commands: commandsFor(name),
+    commands: [commandFor(name)],
   }));
   input.report?.({ checked: names.length, unset: findings });
   return { updatedAt };

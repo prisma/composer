@@ -16,7 +16,7 @@ const RESOURCE_OUTPUTS: ReadonlySet<string> = new Set<ResourceOutput>([
   'secretAccessKey',
 ]);
 
-/** The project variables that hold a sibling database's or bucket's connection details, written by the deploy. */
+/** The template variables that hold a sibling database's or bucket's connection details. */
 export type ResourceVariablesNode = ResourceNode<
   undefined,
   Record<never, never>,
@@ -37,7 +37,7 @@ export function resourceVariables(opts: {
   });
 }
 
-/** A node that writes template variables: the project rows of `config()`, which are not part of the application topology. */
+/** A node that declares template variables, which are not part of the application topology. */
 export function writesTemplateVariables(node: ResourceNode): boolean {
   return (
     isUrlVariableNode(node) ||
@@ -45,7 +45,7 @@ export function writesTemplateVariables(node: ResourceNode): boolean {
   );
 }
 
-/** One project variable of a template app, and where its value comes from. */
+/** One variable that every Service of a template app receives, and where its value comes from. */
 export interface TemplateVariable {
   /** The node that writes it. */
   readonly address: string;
@@ -95,7 +95,7 @@ export function templateVariables(graph: Graph): readonly TemplateVariable[] {
 }
 
 /**
- * The row that marks the variable `name` as written by Composer. The double underscore keeps it
+ * The variable by which releases before 0.45.0 marked the variable `name`, stored on the branch, as written by Composer. The double underscore keeps it
  * apart from every key `composerKey` derives, whose segments never start with one.
  */
 export const templateVariableMarkerKey = (name: string): string => `COMPOSER__OWNS_${name}`;

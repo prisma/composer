@@ -232,7 +232,7 @@ export const generatedParamVarName = (address: string, path: string): string => 
 
 const ABSENT: unique symbol = Symbol('composer-input-absent');
 
-/** One generated input leaf the walk records: the descriptor provisions a `GeneratedParam` resource + an env row per entry, and the substitution emits its `$generated` pointer at `path`. */
+/** One generated input leaf the walk records: the descriptor provisions a `GeneratedParam` resource and a variable per entry, and the substitution emits its `$generated` pointer at `path`. */
 export interface GeneratedLeaf {
   readonly varName: string;
   readonly bytes: number;
@@ -386,7 +386,7 @@ export interface InputDocumentRow {
   readonly value: string;
   /** Binding paths whose platform variable `prisma dev` found unset. */
   readonly absent: readonly string[];
-  /** Generated leaves the descriptor must provision (a `GeneratedParam` resource + env row each). */
+  /** Generated leaves the descriptor must provision (a `GeneratedParam` resource and a variable each). */
   readonly generated: readonly GeneratedLeaf[];
   /** Every `$platform` marker the document holds, in document order. Composer does not write the variables they name. */
   readonly markers: readonly PlatformMarkerUse[];

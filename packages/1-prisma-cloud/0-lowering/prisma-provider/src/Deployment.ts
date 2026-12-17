@@ -1,3 +1,4 @@
+// Modified by Prisma: adds `variables` and `removableVariables`, which set and remove the variables stored on the App.
 import { Retry } from "@distilled.cloud/prisma";
 import {
   type GetServiceDeploymentsResponse,
@@ -15,6 +16,7 @@ import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import type { App } from "./App.ts";
+import { PrismaClient } from "./Client.ts";
 import {
   destroyDeployment,
   PrismaDeploymentWaitTimeout,
@@ -144,6 +146,25 @@ export interface DeploymentProps {
    * ```
    */
   triggers?: Record<string, unknown>;
+  /**
+   * Variables the platform stores on the App, sent with the request that
+   * creates the deployment. A deployment is replaced when a value changes,
+   * cannot be resolved while the deploy is being planned, or was never
+   * recorded, because the platform accepts them only at create.
+   *
+   * The stored variables outlive the deployment. One that is left out later
+   * stays on the App unless `removableVariables` covers it.
+   *
+   * Leaving `variables` unset sends nothing and tracks nothing.
+   */
+  variables?: Record<string, string | Redacted.Redacted<string>>;
+  /**
+   * The variables stored on the App that a create removes when `variables`
+   * leaves them out: each one whose name starts with `prefix` or is in
+   * `names`. Any other stored variable is left alone. A change here alone does
+   * not replace the deployment.
+   */
+  removableVariables?: { prefix: string; names: readonly string[] };
 }
 
 export interface Deployment extends Resource<
@@ -181,6 +202,15 @@ export interface Deployment extends Resource<
      * state; absent when `triggers` is unset.
      */
     triggersHash?: Redacted.Redacted<string>;
+    /**
+     * Salted fingerprint of the `variables` this deployment was created with.
+     * Absent when `variables` was unset.
+     */
+    variablesHash?: Redacted.Redacted<string>;
+    /**
+     * Names of the `variables` this deployment was created with, sorted.
+     */
+    variableNames?: readonly string[];
     /**
      * Stable App endpoint domain after promotion.
      */
@@ -286,6 +316,8 @@ const attrsFrom = (
   extra?: {
     artifactHash?: string;
     triggersHash?: Redacted.Redacted<string>;
+    variablesHash?: Redacted.Redacted<string>;
+    variableNames?: readonly string[];
     appEndpointDomain?: string;
   },
 ): Deployment["Attributes"] => ({
@@ -296,6 +328,8 @@ const attrsFrom = (
   previewDomain: deployment.previewDomain,
   artifactHash: extra?.artifactHash,
   triggersHash: extra?.triggersHash,
+  variablesHash: extra?.variablesHash,
+  variableNames: extra?.variableNames,
   appEndpointDomain: extra?.appEndpointDomain,
   createdAt: deployment.createdAt,
 });
@@ -450,6 +484,36 @@ const triggersChanged = Effect.fn(function* (
   return (yield* triggersHashOf(triggers)) !== recorded;
 });
 
+const VARIABLES_HASH_SALT = "alchemy/Prisma.Deployment/variables/v1";
+
+const variablesHashOf = (variables: unknown) =>
+  sha256Object({
+    salt: VARIABLES_HASH_SALT,
+    variables: unwrapRedacted(variables),
+  });
+
+/**
+ * Unlike `triggers`, a missing fingerprint replaces the deployment: an update
+ * creates no deployment, so the values would never reach the platform.
+ */
+const variablesChanged = Effect.fn(function* (
+  variables: unknown,
+  persisted: Redacted.Redacted<string> | string | undefined,
+) {
+  if (variables === undefined) return false;
+  const recorded = persistedTriggersHash(persisted);
+  if (recorded === undefined || !isResolved({ variables })) return true;
+  return (yield* variablesHashOf(variables)) !== recorded;
+});
+
+const requestVariables = (variables: NonNullable<DeploymentProps["variables"]>) =>
+  Object.fromEntries(
+    Object.entries(variables).map(([name, value]) => [
+      name,
+      Redacted.isRedacted(value) ? Redacted.value(value) : value,
+    ]),
+  );
+
 export const uploadArtifact = (
   uploadUrl: string,
   artifact: Uint8Array | ArtifactFile,
@@ -487,6 +551,24 @@ const ProviderLive = () =>
   Provider.effect(
     Deployment,
     Effect.gen(function* () {
+      const client = yield* PrismaClient;
+
+      // The platform also limits how many removals one request holds, so names
+      // the App does not store are left out of it.
+      const variablesToRemove = Effect.fn(function* (
+        appId: string,
+        { variables, removableVariables }: Pick<DeploymentProps, "variables" | "removableVariables">,
+      ) {
+        if (variables === undefined || removableVariables === undefined) return [];
+        const { prefix, names } = removableVariables;
+        const received = yield* client.listServiceVariables(appId);
+        return received
+          .filter(({ source }) => source.type === "service")
+          .map(({ key }) => key)
+          .filter((key) => !Object.hasOwn(variables, key))
+          .filter((key) => key.startsWith(prefix) || names.includes(key));
+      });
+
       return {
         stables: ["deploymentId"],
         // App deletion cascades deployments. AppProvider is the single nuke
@@ -508,6 +590,9 @@ const ProviderLive = () =>
           // deferred diff falls back to an update, which reuses the running
           // deployment and would never apply the changed inputs.
           if (yield* triggersChanged(news.triggers, output?.triggersHash)) {
+            return { action: "replace" } as const;
+          }
+          if (yield* variablesChanged(news.variables, output?.variablesHash)) {
             return { action: "replace" } as const;
           }
           const replacementContent = {
@@ -639,7 +724,26 @@ const ProviderLive = () =>
               });
             }
           }
+          let variablesHash = output?.variablesHash;
+          let variableNames = output?.variableNames;
+          const { variables } = news;
+          // An earlier create may have removed these, so they count even when this one removes nothing.
+          const namesNoLongerSet =
+            variables === undefined
+              ? []
+              : (news.removableVariables?.names ?? []).filter(
+                  (name) => !Object.hasOwn(variables, name),
+                );
+          let removedVariables: readonly string[] = [];
           let createdDeploymentId: string | undefined;
+          const explainDroppedVariables = <E>(error: E) =>
+            createdDeploymentId === undefined ||
+            (removedVariables.length === 0 && namesNoLongerSet.length === 0)
+              ? error
+              : new DeploymentOperationFailed({
+                  message: `${error instanceof Error ? error.message : String(error)} Variables that the service no longer uses were already removed from it. The deployment that is serving now keeps its own copy of them, but a redeploy from Console would start without them. Deploy the service successfully again before you redeploy it from Console.`,
+                  cause: error,
+                });
           const cleanupCreatedDeploymentOnFailure = <E>(failedDeploymentId: string, error: E) =>
             createdDeploymentId === failedDeploymentId
               ? destroyDeployment(failedDeploymentId).pipe(
@@ -653,14 +757,24 @@ const ProviderLive = () =>
                     ),
                   ),
                   Effect.andThen(() => Effect.fail(error)),
+                  Effect.mapError(explainDroppedVariables),
                 )
               : Effect.fail(error);
 
           if (!deployment) {
+            const toRemove = yield* variablesToRemove(appId, news);
             const created = yield* createServiceDeployment({
               serviceId: appId,
               ...(news.portMapping === undefined ? {} : { portMapping: news.portMapping }),
               ...(news.skipCodeUpload === undefined ? {} : { skipCodeUpload: news.skipCodeUpload }),
+              ...(variables === undefined
+                ? {}
+                : {
+                    variables: {
+                      ...Object.fromEntries(toRemove.map((name) => [name, null])),
+                      ...requestVariables(variables),
+                    },
+                  }),
             }).pipe(
               // A replayed create would make a second deployment; the retry
               // policy cannot see the request, so opt out explicitly.
@@ -668,6 +782,14 @@ const ProviderLive = () =>
               Effect.map((response) => response.data),
             );
             createdDeploymentId = created.id;
+            removedVariables = toRemove;
+            if (variables === undefined) {
+              variablesHash = undefined;
+              variableNames = undefined;
+            } else {
+              variablesHash = Redacted.make(yield* variablesHashOf(variables));
+              variableNames = Object.keys(variables).sort();
+            }
             if (artifact !== undefined && !created.uploadUrl) {
               return yield* cleanupCreatedDeploymentOnFailure(
                 created.id,
@@ -733,13 +855,17 @@ const ProviderLive = () =>
             // Promotion is deliberately replayed even when the control-plane
             // record already names this deployment. The endpoint operation also
             // repairs provider routing and custom-domain assignment drift.
-            const promoted = yield* promoteAppObserved(appId, deployment.id);
+            const promoted = yield* promoteAppObserved(appId, deployment.id).pipe(
+              Effect.mapError(explainDroppedVariables),
+            );
             appEndpointDomain = promoted.appEndpointDomain;
           }
 
           return attrsFrom(deployment, appId, {
             artifactHash,
             triggersHash,
+            variablesHash,
+            variableNames,
             appEndpointDomain,
           });
         }),
@@ -778,6 +904,8 @@ const ProviderLocal = () =>
     previewDomain: undefined,
     artifactHash: undefined,
     triggersHash: undefined,
+    variablesHash: undefined,
+    variableNames: undefined,
     appEndpointDomain: undefined,
     createdAt: DEV_TIMESTAMP,
   }));

@@ -32,7 +32,7 @@ choice, though any [Standard Schema](https://standardschema.dev) validator works
 // The target owns everything between that schema and storage.
 //
 // Encode (deploy): the typed Job[] becomes one stored string, in the target's
-// chosen medium — for @prisma/composer-prisma-cloud, a project-scoped env var:
+// chosen medium — for @prisma/composer-prisma-cloud, a variable stored on the service:
 COMPOSER_SCHEDULER_JOBS = '[{"jobId":"tick","every":"60s"},{"jobId":"mrr","every":"24h"}]'
 
 // Decode (boot): the target reads the string back and validates it against the
@@ -99,18 +99,7 @@ target that runs the service is the answer.
 
 ### On Prisma Cloud specifically
 
-`@prisma/composer-prisma-cloud` stores configuration as project-scoped, encrypted
-environment variables — rows of `{ key, value: string }` — which Compute injects
-into the service. Each key is generated in the framework's reserved `COMPOSER_`
-namespace and carries the service's address so it stays unique within the shared
-project (`COMPOSER_SCHEDULER_JOBS` above). At deploy the target JSON-encodes each
-of a service's own param values into those strings; at boot it JSON-parses them
-back and validates each against its schema. A dependency input's value (a
-provisioning reference such as a producer's URL) passes through untouched rather
-than being re-encoded, because that reference is the ordering edge the deploy
-engine resolves through. The target writes these rows as environment-variable
-resources that **Alchemy** — the infrastructure-provisioning engine the
-framework's deploy lowers onto — creates on the platform.
+`@prisma/composer-prisma-cloud` stores configuration as encrypted environment variables, each a key and a string, on the service it belongs to ([ADR-0073](ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)). Compute gives them to the service when it starts. Each key is generated in the framework's reserved `COMPOSER_` namespace and carries the service's address (`COMPOSER_SCHEDULER_JOBS` above). At deploy the target JSON-encodes each of a service's own param values into those strings; at boot it JSON-parses them back and validates each against its schema. A dependency input's value (a provisioning reference such as a producer's URL) passes through untouched rather than being re-encoded, because that reference is the ordering edge the deploy engine resolves through. The target hands the values to the `Deployment` resource of **Alchemy**, the infrastructure-provisioning engine the framework's deploy lowers onto, which sends them with the request that creates the deployment.
 
 A service's input document ([ADR-0042](ADR-0042-service-input-is-one-standard-schema.md))
 is the one value that is not a variable. It is not secret and the deploy knows

@@ -58,16 +58,7 @@ framework-owned `prisma-composer-state` database in the stage's Branch
 ([ADR-0034]) — not a resource a developer declares or reads — so "transient
 state for this deployment" is exactly what it is.
 
-**Why the env-var rail, not the artifact.** The value has to reach both running
-instances. A Compute version takes its environment from the project's config
-variables, so the two doors into a running instance are a project variable or a
-file baked into the artifact. A per-deploy value baked in changes the artifact's
-hash every deploy (breaking no-op-redeploy detection) and splits one value
-across two independently built artifacts. The env-var rail is the one the URL
-already uses, keeps the artifact reproducible, and one more reserved `COMPOSER_*`
-variable is consistent with the config the framework already writes there. The
-value being visible to someone with project access is acceptable given what it
-is: a peer-vs-anonymous gate, not data protection.
+**Why the env-var rail, not the artifact.** The value has to reach both running instances. A Compute version takes its environment from the variables of its branch and its service, so the two doors into a running instance are a variable or a file baked into the artifact. A per-deploy value baked in changes the artifact's hash every deploy (breaking no-op-redeploy detection) and splits one value across two independently built artifacts. The env-var rail is the one the URL already uses, keeps the artifact reproducible, and one more reserved `COMPOSER_*` variable is consistent with the config the framework already sets there. Each key is stored only on the two services that use it ([ADR-0073](ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)).
 
 **Why enforcement lives in `serve()` and the client.** The RPC kind owns both
 ends of the wire — `serve()` generates the provider's handler, `makeClient` the

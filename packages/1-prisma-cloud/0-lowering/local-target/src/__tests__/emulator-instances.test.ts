@@ -19,6 +19,7 @@ import { packageComputeArtifact } from '@internal/lowering/compute';
 import { App, Deployment } from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
+import * as Redacted from 'effect/Redacted';
 import { ensureAppInstances } from '../app-instances.ts';
 import { LocalAppProvider, LocalDeploymentProvider } from '../compute.ts';
 import { envStore } from '../dev-store.ts';
@@ -365,13 +366,16 @@ describe.skipIf(process.platform === 'win32')('against a real Compute emulator',
       });
     }, 30_000);
 
-    test("an artifact's input document gives it the platform variables it names, and no others, over a stale one in env.json", async () => {
+    test("a deployment's environment is its variables and the platform variables its artifact's input document names, and nothing from env.json", async () => {
       const { directory, devDir } = projectDir('artifact-input');
       await ensureServiceInstances(container, devDir, [QUOTES]);
       await envStore(devDir).update(() => ({
         COMPOSER_SHARED_APP_QUOTES_INPUT: JSON.stringify({
           old: { $platform: { name: 'OLD_SECRET', secret: true } },
         }),
+        COMPOSER_SHARED_APP_QUOTES_DB_URL: 'stale',
+        COMPOSER_SHARED_APP_QUOTES_OLD_KEY: 'stale',
+        API_URL: 'stale',
       }));
       const inputDocument = {
         key: { $platform: { name: 'API_KEY', secret: true } },
@@ -383,6 +387,9 @@ describe.skipIf(process.platform === 'win32')('against a real Compute emulator',
         'UNREAD',
         'OLD_SECRET',
         'COMPOSER_SHARED_APP_QUOTES_INPUT',
+        'COMPOSER_SHARED_APP_QUOTES_DB_URL',
+        'COMPOSER_SHARED_APP_QUOTES_OLD_KEY',
+        'API_URL',
       ];
       const provider = await Effect.runPromise(
         Deployment.Provider.pipe(
@@ -402,6 +409,7 @@ describe.skipIf(process.platform === 'win32')('against a real Compute emulator',
           reconcileInput(`${QUOTES}-deployment`, {
             app: QUOTES,
             artifactPath: envEchoArtifactFor(QUOTES, names, inputDocument),
+            variables: { COMPOSER_SHARED_APP_QUOTES_DB_URL: Redacted.make('postgres://current') },
           }),
         ),
       );
@@ -413,6 +421,9 @@ describe.skipIf(process.platform === 'win32')('against a real Compute emulator',
         UNREAD: null,
         OLD_SECRET: null,
         COMPOSER_SHARED_APP_QUOTES_INPUT: null,
+        COMPOSER_SHARED_APP_QUOTES_DB_URL: 'postgres://current',
+        COMPOSER_SHARED_APP_QUOTES_OLD_KEY: null,
+        API_URL: null,
       });
     }, 30_000);
   });

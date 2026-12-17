@@ -75,17 +75,17 @@ Core calls provision for every service first. A service's identity includes its 
 
 The extension never sequences these steps itself. An extension for another platform therefore gets the same order without having to rebuild it.
 
-Alchemy works on resources at the same time unless one uses a value from another, so the order of core's calls does not reach the platform by itself. A service must not start before its configuration is stored and its dependencies are live, and the extension has to make Alchemy wait for both. [How an app becomes Prisma Cloud resources](../05-prisma-cloud/alchemy-lowering.md#a-service-is-deployed-only-after-everything-it-reads-exists) shows how the Prisma Cloud extension does it.
+Alchemy works on resources at the same time unless one uses a value from another, so the order of core's calls does not reach the platform by itself. A service must not start before its configuration is known and its dependencies are live, and the extension has to make Alchemy wait for both. [How an app becomes Prisma Cloud resources](../05-prisma-cloud/alchemy-lowering.md#a-service-is-deployed-only-after-everything-it-reads-exists) shows how the Prisma Cloud extension does it.
 
 Core depends on Alchemy, although it must not depend on a platform. Alchemy is not a platform: it is the engine that every extension needs. With it in core, an extension supplies only its resources and the steps above, not an engine of its own.
 
 ## A running service learns its address from its artifact
 
-A service needs its address to find its own configuration. On Prisma Cloud it cannot get that address from an environment variable, because every service in an environment receives the same variables. A variable that said "you are `shop.catalog`" would say so to all of them.
+A service needs its address to find its own configuration, because the address is part of the name of each variable it reads. So the address has to come from somewhere whose name the service knows before it has read anything.
 
-The artifact is the one thing that belongs to a single service. So the deploy writes the address into it, next to the *input document*, which holds the values the app gave for the service's input ([ADR-0065](../90-decisions/ADR-0065-a-compute-services-input-document-travels-in-its-artifact.md)). A few lines of startup code, which the extension adds, read the address and pass it to `run`.
+On Prisma Cloud that place is the artifact, which belongs to a single service. The deploy writes the address into it, next to the *input document*, which holds the values the app gave for the service's input ([ADR-0065](../90-decisions/ADR-0065-a-compute-services-input-document-travels-in-its-artifact.md)). A few lines of startup code, which the extension adds, read the address and pass it to `run`.
 
-The address is part of the name of each variable the service owns: `COMPOSER_SHOP_CATALOG_DB_URL` holds the URL of `shop.catalog`'s dependency `db`. The deploy that writes a variable and the `run` that reads it use the same code to build the name and encode the value, so they cannot disagree. Core itself never sees these names ([ADR-0019](../90-decisions/ADR-0019-the-target-owns-config-serialization.md)).
+For example, `COMPOSER_SHOP_CATALOG_DB_URL` holds the URL of `shop.catalog`'s dependency `db`. The platform stores it on that service, and no other service receives it ([ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)). The deploy that sets a variable and the `run` that reads it use the same code to build the name and encode the value, so they cannot disagree. Core itself never sees these names ([ADR-0019](../90-decisions/ADR-0019-the-target-owns-config-serialization.md)).
 
 A service that moves to another place in the graph gets a new address. To the platform it is then a different service, with new variables and a new deployment.
 
