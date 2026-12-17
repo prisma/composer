@@ -69,10 +69,20 @@ for (const file of trackedJson()) {
   byContract.set(key, group);
 }
 
-// The ORM writes an extension's snapshot with a placeholder `export {};` in
-// place of its types, and no migration imports it, so it has no types to drift.
+// The ORM currently writes an extension's snapshot with a placeholder
+// `export {};` in place of its types. Such a snapshot has no types to drift,
+// as long as no migration imports it.
+const importedSnapshots = new Set(
+  execFileSync('git', ['ls-files', '-z', '*migration.ts'], { encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean)
+    .flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/snapshots\/([0-9a-f]{64})\//g)])
+    .map((match) => match[1]),
+);
+
 function isSnapshotPlaceholder(member, tokens) {
-  return member.file.includes('/migrations/snapshots/') && tokens.join('') === 'export{};';
+  const hash = /\/migrations\/snapshots\/([0-9a-f]{64})\//.exec(member.file)?.[1];
+  return hash !== undefined && !importedSnapshots.has(hash) && tokens.join('') === 'export{};';
 }
 
 const problems = [];
