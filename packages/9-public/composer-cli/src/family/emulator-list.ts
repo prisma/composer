@@ -96,6 +96,7 @@ function unlistedDiagnostic(emulator: EmulatorListing): Diagnostic[] {
 
 export const createEmulatorListCommand = (list: ListEmulators) =>
   defineCommand({
+    maturity: 'preview',
     help: {
       summary:
         'List the local emulators on this machine — the programs `prisma dev` starts to run ' +

@@ -134,6 +134,7 @@ function unsetVariableDiagnostic(variable: UnsetPlatformVariable): Diagnostic {
 
 export const createDeployCommand = (operations: ComposerOperations) =>
   defineCommand({
+    maturity: 'preview',
     streams: true,
     // A script must not read a deploy that is live as failed: retrying or rolling back would be wrong.
     exitCodes: { [REPORT_UNWRITABLE_EXIT]: 'Deployed, but the run report could not be written' },
