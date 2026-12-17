@@ -140,7 +140,7 @@ The release notes should say:
 
 ## Both changes ship together in 0.45.0
 
-0.45.0 waits until the platform accepts service variables in every workspace. Ty Hogarth, who leads the platform work, has [a pull request](https://github.com/prisma/pdp-control-plane/pull/6562) that does this. It ships in the same `prisma` release as the `prisma project variable` commands, which the missing-variable message prints for every group. That release depends on the Composer packages, so Composer merges first.
+0.45.0 waits until the platform accepts service variables in every workspace. Ty Hogarth, who leads the platform work, has [a pull request](https://github.com/prisma/pdp-control-plane/pull/6562) that does this. 0.45.0 ships in the same `prisma` release as the `prisma project variable` commands, which the missing-variable message prints for every group. That release ships the Composer packages, so Composer's change merges before it.
 
 Two draft pull requests from November, [prisma/composer#450](https://github.com/prisma/composer/pull/450) and [prisma/composer#451](https://github.com/prisma/composer/pull/451), cover part of this. Their tests and much of their code can be reused, but neither can merge as it is:
 
@@ -163,7 +163,7 @@ The glossary needs entries for variable group and service variable, and correcti
 ## What this does not cover
 
 - **Passwords in deploy state.** Composer's deploy state holds database passwords and generated keys in plain text today, and still would. Fixing that is separate work, tracked in TML-3816.
-- **Giving each template Service only the variables it needs.** Service variables would make it possible, but it is not worth building: an app gets that by moving the Service to code, which is why the template exists.
+- **Giving each template Service only the variables it needs.** Service variables would make it possible, but it is not worth building: an app that needs it moves the Service to code.
 
 ## Alternatives considered
 
