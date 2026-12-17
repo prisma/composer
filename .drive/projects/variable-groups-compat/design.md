@@ -140,7 +140,7 @@ The release notes should say:
 
 ## Both changes ship together in 0.45.0
 
-0.45.0 waits until the platform accepts service variables in every workspace. Ty Hogarth, who leads the platform work, has [a pull request](https://github.com/prisma/pdp-control-plane/pull/6562) that does this. It also waits until the CLI has released the `prisma project variable` commands, which the missing-variable message prints for every group.
+0.45.0 waits until the platform accepts service variables in every workspace. Ty Hogarth, who leads the platform work, has [a pull request](https://github.com/prisma/pdp-control-plane/pull/6562) that does this. It ships in the same `prisma` release as the `prisma project variable` commands, which the missing-variable message prints for every group. That release depends on the Composer packages, so Composer merges first.
 
 Two draft pull requests from November, [prisma/composer#450](https://github.com/prisma/composer/pull/450) and [prisma/composer#451](https://github.com/prisma/composer/pull/451), cover part of this. Their tests and much of their code can be reused, but neither can merge as it is:
 

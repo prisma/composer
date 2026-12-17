@@ -99,7 +99,7 @@ It stays one pull request, because moving only some of the variables would leave
 
 0.45.0, with both slices, and no release between them. With only slice 1, the message for a missing variable on a branch with a custom group would suggest the `preview` group, which that branch does not receive. The release starts the platform's three-month notice for branch overrides.
 
-**The command in the messages.** For a missing variable, the deploy prints `prisma project variable add 'NAME=<value>' --project '<id>' --group '<name>'` for every group, and the guide, the skill and the decision record on platform variables use the same commands: merged, as a third pull request. It could merge only after the CLI released the commands ([prisma/prisma-cli#395](https://github.com/prisma/prisma-cli/pull/395)), with the `prisma` version in `pnpm-workspace.yaml` raised to that release and its flags checked against `setCommand` in `packages/1-prisma-cloud/1-extensions/target/src/preflight.ts`.
+**The command in the messages.** For a missing variable, the deploy prints `prisma project variable add 'NAME=<value>' --project '<id>' --group '<name>'` for every group, and the guide, the skill and the decision record on platform variables use the same commands: merged, as a third pull request. It merged before the CLI released the commands ([prisma/prisma-cli#395](https://github.com/prisma/prisma-cli/pull/395)), because the `prisma` release depends on the Composer packages and ships the Composer version that prints them. The commands were run against the platform with the `prisma` dev build that has them, and their flags match `setCommand` in `packages/1-prisma-cloud/1-extensions/target/src/preflight.ts`.
 
 ## For Ty
 
