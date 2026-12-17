@@ -14,9 +14,9 @@ RoutingUrl is not in that release. `RoutingUrl.ts` and the files it uses under `
 
 **Say that you changed it.** The licence requires it. The first time you change a copied file, start it with a `// Modified by Prisma:` line.
 
-**Never change what deploy state stores.** The state of every deployed app holds each resource's type id, such as `Prisma.App`, and its attribute names. If you rename either, the app's next deploy breaks. It also holds a fingerprint made with the string `alchemy/Prisma.Deployment/triggers/v1`, and if you change that string, every deployment is replaced. `persisted-state.test.ts` fails if you do any of this. Adding an attribute is safe; add it to the list in that test.
+**Never change what deploy state stores.** The state of every deployed app holds each resource's type id, such as `Prisma.App`, and its attribute names. If you rename either, the app's next deploy breaks. It also holds fingerprints made with the strings `alchemy/Prisma.Deployment/triggers/v1` and `alchemy/Prisma.Deployment/variables/v1`, and if you change either string, deployments are replaced. `persisted-state.test.ts` fails if you do any of this. Adding an attribute is safe; add it to the list in that test.
 
-**Check that the API client has the field you need.** The resources call the Management API through `@distilled.cloud/prisma`, which is generated from the API's description. CustomDomain is the exception: it makes its own requests, and uses Distilled only to list a service's RoutingUrls before a delete. If its types lack the field, it needs a release first. An operation the platform marks experimental is under `@distilled.cloud/prisma/unstable/management`.
+**Check that the API client has the field you need.** The resources call the Management API through `@distilled.cloud/prisma`, which is generated from the API's description. There are two exceptions, which use our own client in `Client.ts`. CustomDomain makes its own requests, and uses Distilled only to list a service's RoutingUrls before a delete. Deployment lists the variables a service receives. If its types lack the field, it needs a release first. An operation the platform marks experimental is under `@distilled.cloud/prisma/unstable/management`.
 
 **If you change what a resource does, check the design docs.** Search `docs/design/05-prisma-cloud/` for the old behaviour.
 

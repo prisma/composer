@@ -209,7 +209,7 @@ function isResourceTemplate(value: unknown): value is ResourceTemplate {
   return kind === 'database' || kind === 'bucket';
 }
 
-/** The project variable that holds an entry's URL: `api` → `API_URL`. */
+/** The template variable that holds an entry's URL: `api` → `API_URL`. */
 export const urlVariableName = (entry: string): string => `${entry.toUpperCase()}_URL`;
 
 /** The variables a database or bucket entry writes, by name, with the output each holds. */
@@ -391,7 +391,7 @@ export interface ConfigOptions {
 /**
  * The `deploy` section of an app made of the Services, databases, buckets and variables in
  * `entries`, deployed to Prisma Cloud. An entry's key is its provision id unless it sets `id`,
- * and the prefix of the project variables it gives every Service: `API_URL` for a Service `api`,
+ * and the prefix of the variables it gives every Service: `API_URL` for a Service `api`,
  * `DATABASE_URL` for a database `database`. Every Service also reads every declared variable.
  * A database's `migrate` may be a function of the environment, computed with `resolve()`.
  */

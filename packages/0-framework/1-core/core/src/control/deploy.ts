@@ -872,8 +872,8 @@ export function lowering(
       const typedConfig = buildConfig(service, id, graph, lowered, provisioned);
       const serialized = yield* descriptor.serialize(ctx, provisionedNode, typedConfig);
       // ADR-0056: a service that runs its build adapter's dev server has no
-      // artifact. It keeps its identity and its environment rows; `reserve`
-      // stands in for `package` + `deploy` and hands dependents the same URL.
+      // artifact. It keeps its identity; `reserve` stands in for `package` +
+      // `deploy`, stores its variables and hands dependents the same URL.
       if (unassembled.has(id)) {
         if (descriptor.reserve === undefined) {
           return yield* Effect.fail(noReserveError(id, node.extension, node.type));

@@ -1,3 +1,4 @@
+// Modified by Prisma: adds `listServiceVariables`.
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
@@ -63,6 +64,7 @@ import type {
   ProjectUpdateInput,
   PostgresRegion,
   PromoteAppResult,
+  ReceivedVariable,
   RollbackAppResult,
   Region,
   RestoreDatabaseInput,
@@ -252,6 +254,9 @@ export interface PrismaManagementClient {
     appId: string,
     input?: DeploymentCreateInput,
   ): Effect.Effect<DeploymentCreateResult, PrismaApiError | PrismaApiDecodeError>;
+  listServiceVariables(
+    serviceId: string,
+  ): Effect.Effect<ReceivedVariable[], PrismaApiError | PrismaApiDecodeError>;
   getDeployment(id: string): Effect.Effect<Deployment, PrismaApiError | PrismaApiDecodeError>;
   deleteDeployment(id: string): Effect.Effect<void, PrismaApiError | PrismaApiDecodeError>;
   startDeployment(
@@ -1068,6 +1073,8 @@ function makePrismaClient(): Effect.Effect<
           `/v1/apps/${pathSegment(appId)}/deployments`,
           input === undefined ? undefined : { body: input },
         ),
+      listServiceVariables: (serviceId) =>
+        paginate<ReceivedVariable>(`/v1/services/${pathSegment(serviceId)}/variables`),
       getDeployment: (id) => data<Deployment>("GET", `/v1/deployments/${pathSegment(id)}`),
       deleteDeployment: (id) => request<void>("DELETE", `/v1/deployments/${pathSegment(id)}`),
       startDeployment: (id) =>

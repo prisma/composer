@@ -1,32 +1,35 @@
-# Composer works with the platform's variable groups
+# Composer uses variable groups and service variables
 
 ## Purpose
 
-Prisma Cloud is replacing its two variable classes with variable groups and service variables, and is removing branch overrides. Every released Composer version gives wrong answers or fails under that model. This project makes new Composer releases deploy correctly under it, so a user's only step is to upgrade.
+A user who creates a branch should get a complete new environment with the right variables in it. Prisma Cloud does this with variable groups, matched to branches by name, and with variables stored on each service. It is removing branch overrides, which Composer relies on for every preview deploy.
 
-The whole design is in [design.md](design.md). The reviews it was revised against are in `reviews/`.
+In order of priority:
 
-## Non-goals
+1. Composer stops using branch overrides.
+2. Composer works correctly on a branch that receives a custom variable group.
 
-- Patch releases on older Composer lines, and any special treatment of old Composer by the platform (Will, 2026-11-20).
-- A way to set a user's value on one service through `prisma deploy`.
-- Preflight seeing a value a user set on one service. Recorded in [deferred.md](deferred.md).
-- Any change to how an app declares or reads a platform variable, or to core.
+The design is in [design.md](design.md).
 
-## Cross-cutting requirements
+## Requirements
 
-- Every change stays in the Prisma Cloud target, its lowering, its local target and the upstream provider.
-- No platform deploy writes a variable row once the service variables change has landed.
+- Composer stores the variables it sets for a service on that service, and nothing on the branch.
+- The user's variables on the branch are not changed or deleted.
+- An existing app upgrades by deploying once, with every service still working.
 - A deploy that changes nothing replaces no deployment.
-- Nothing merges to `main` that calls a platform endpoint or sends a request field that production does not have yet, because every merge publishes a `dev` build.
+- Nothing merges to `main` that production does not support yet, because every merge publishes a dev build.
+
+## Not included
+
+- Changes to how an app declares or reads a platform variable, or to core.
+- Variables a user adds to a service in Console.
+- Patch releases for older Composer versions.
+- Giving each template Service only the variables it needs.
+- Keeping passwords out of deploy state (TML-3816).
 
 ## Done when
 
-- A deploy to an environment whose branch receives a custom group reports missing and present platform variables correctly, and a value changed in that group replaces the services that read it. Checked against a real platform.
-- A preview deploy makes no write that names a branch.
-- An existing app upgraded from 0.39.0 keeps every service answering, and its old variable rows are gone.
-- 0.40.0 is released, and the response to Ty states the minimum version or versions.
-
-## Open question
-
-- Whether 0.40.0 waits for the service variables change, or there are two minimum versions (design, section 10).
+- A preview deploy makes no request that writes a branch override, checked on the real platform.
+- An app upgraded from 0.44.0 keeps every service answering, and Composer's old variables are gone from the branch.
+- A deploy to a branch with a custom group reports set and missing variables correctly, and a changed value in that group redeploys the services that read it, checked on the real platform.
+- 0.45.0 is released, and Ty knows he can start the notice for overrides.

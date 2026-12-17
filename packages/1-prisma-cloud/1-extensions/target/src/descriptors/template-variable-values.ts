@@ -1,56 +1,70 @@
 import type { LowerContext } from '@internal/core/deploy';
 import type { ProjectRegion } from '@internal/lowering';
-import * as Prisma from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import { resourceId } from '../resource-ids.ts';
-import {
-  type TemplateVariable,
-  templateVariableMarkerKey,
-  templateVariables,
-} from '../template-variables.ts';
+import { type TemplateVariable, templateVariables } from '../template-variables.ts';
 import { type Declared, objectBucket, once, postgresDatabase } from './declared-resources.ts';
 import { databaseMigration } from './migrate-command.ts';
 import {
-  asOwnRow,
-  type EnvRow,
   endpointDomainOf,
-  envValue,
   isServiceProvisioned,
-  projectIdOf,
-  variableClassAndBranch,
+  localVariable,
+  type VariableValue,
+  variableValue,
 } from './shared.ts';
 
-/** A template variable's row, and the migration of the database whose connection string it holds. */
-export interface TemplateRow extends EnvRow {
-  readonly migration: Output.Output<unknown> | undefined;
+export interface TemplateVariableValues {
+  readonly variables: Readonly<Record<string, VariableValue>>;
+  /** The migration of each database whose connection details `variables` holds. */
+  readonly migrations: readonly Output.Output<unknown>[];
 }
 
-/**
- * The template variables (ADR-0069): project rows that belong to no single service and reach
- * every deployment, but only those created after them (PRO-211), so every deployment waits for
- * them. They are declared once per lowering, by whichever node asks first.
- */
-export function projectRows(
+/** Every template variable of the app (ADR-0069), which every template Service receives. Empty for an app written in code. */
+export function templateVariableValues(
   ctx: LowerContext,
   region: ProjectRegion | undefined,
-): Effect.Effect<readonly TemplateRow[], unknown, unknown> {
+): Effect.Effect<TemplateVariableValues, unknown, unknown> {
+  return Effect.gen(function* () {
+    const variables: Record<string, VariableValue> = {};
+    const migrations = new Set<Output.Output<unknown>>();
+    for (const variable of templateVariables(ctx.graph)) {
+      const { value, migration } = yield* templateValueOf(ctx, region, variable);
+      variables[variable.name] = variableValue(value);
+      if (migration !== undefined) migrations.add(migration);
+    }
+    return { variables, migrations: [...migrations] };
+  });
+}
+
+const writtenLocally: Declared<true> = new WeakMap();
+
+/**
+ * Writes the template variables to `prisma dev`'s `env.json` once for the whole app, whichever
+ * service asks first: if each service wrote them, removing one service would delete them for all.
+ */
+export function writeLocalTemplateVariables(
+  ctx: LowerContext,
+  region: ProjectRegion | undefined,
+): Effect.Effect<true, unknown, unknown> {
   return once(
-    declaredRows,
+    writtenLocally,
     ctx.application,
-    'rows',
+    'template-variables',
     Effect.gen(function* () {
-      const rows: TemplateRow[] = [];
       for (const variable of templateVariables(ctx.graph)) {
-        const { value, migration } = yield* variableValue(ctx, region, variable);
-        rows.push({ ...(yield* variableRows(ctx, variable, value)), migration });
+        const { value } = yield* templateValueOf(ctx, region, variable);
+        yield* localVariable(
+          ctx.application,
+          resourceId(variable.address, 'env', variable.name),
+          variable.name,
+          variableValue(value),
+        );
       }
-      return rows;
+      return true as const;
     }),
   );
 }
-
-const declaredRows: Declared<readonly TemplateRow[]> = new WeakMap();
 
 /** The platform may report an App's endpoint domain with or without a scheme; a URL variable always holds a full URL, with no trailing slash. */
 export function fullUrl(domain: string): string {
@@ -58,7 +72,7 @@ export function fullUrl(domain: string): string {
   return url.replace(/\/+$/, '');
 }
 
-function variableValue(
+function templateValueOf(
   ctx: LowerContext,
   region: ProjectRegion | undefined,
   { address, name, source, output }: TemplateVariable,
@@ -98,34 +112,5 @@ function variableValue(
     throw new Error(
       `${address}: ${name} holds the ${output} of "${source}", which is not a database or bucket of this app that has one.`,
     );
-  });
-}
-
-/** The variable's marker row, then its own row, which exists only once its marker does, so every row Composer wrote has one. */
-function variableRows(
-  { application }: LowerContext,
-  { address, name, source }: TemplateVariable,
-  value: Output.Output<string>,
-): Effect.Effect<EnvRow, unknown, unknown> {
-  return Effect.gen(function* () {
-    const project = projectIdOf(application);
-    const classAndBranch = variableClassAndBranch(application);
-    const markerKey = templateVariableMarkerKey(name);
-    const marker = yield* Prisma.EnvironmentVariable(resourceId(address, 'env', markerKey), {
-      project,
-      key: markerKey,
-      value: envValue(source),
-      ...classAndBranch,
-    }).pipe(asOwnRow);
-    const written = envValue(
-      Output.map(Output.all(value, marker.environmentVariableId), ([text]) => text),
-    );
-    const record = yield* Prisma.EnvironmentVariable(resourceId(address, 'env', name), {
-      project,
-      key: name,
-      value: written,
-      ...classAndBranch,
-    }).pipe(asOwnRow);
-    return { record, key: name, value: written };
   });
 }

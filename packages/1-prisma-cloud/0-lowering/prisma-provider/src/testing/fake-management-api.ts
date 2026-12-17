@@ -5,6 +5,10 @@ import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import * as Layer from 'effect/Layer';
 import * as Redacted from 'effect/Redacted';
+import { type PrismaClient, PrismaClientLive } from '../Client.ts';
+import { PrismaEnvironment } from '../PrismaEnvironment.ts';
+
+const API_BASE_URL = 'https://api.prisma.test';
 
 export interface ApiRequest {
   method: string;
@@ -18,7 +22,7 @@ export const page = (values: unknown[]): Response =>
 
 export function fakeManagementApi(
   respond: (request: ApiRequest) => Effect.Effect<Response>,
-): Layer.Layer<HttpClient.HttpClient | Credentials | Retry.Retry> {
+): Layer.Layer<HttpClient.HttpClient | Credentials | Retry.Retry | PrismaClient> {
   const http = HttpClient.make((request) =>
     Effect.gen(function* () {
       const url = new URL(request.url);
@@ -32,13 +36,24 @@ export function fakeManagementApi(
       return HttpClientResponse.fromWeb(request, response);
     }),
   );
+  const httpLayer = Layer.succeed(HttpClient.HttpClient, http);
+  const environment = Layer.succeed(
+    PrismaEnvironment,
+    Effect.succeed({
+      type: 'serviceToken' as const,
+      source: { type: 'env' as const },
+      serviceToken: Redacted.make('fake-token'),
+      baseUrl: API_BASE_URL,
+    }),
+  );
   return Layer.mergeAll(
-    Layer.succeed(HttpClient.HttpClient, http),
+    httpLayer,
+    PrismaClientLive.pipe(Layer.provide([environment, httpLayer])),
     Layer.succeed(
       Credentials,
       Effect.succeed({
         apiToken: Redacted.make('fake-token'),
-        apiBaseUrl: 'https://api.prisma.test',
+        apiBaseUrl: API_BASE_URL,
       }),
     ),
     Layer.succeed(Retry.Retry, Retry.makeDefault),

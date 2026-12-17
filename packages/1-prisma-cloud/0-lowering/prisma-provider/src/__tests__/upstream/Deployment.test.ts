@@ -1,9 +1,10 @@
-// Modified by Prisma: imports resolve in this copy.
+// Modified by Prisma: imports resolve in this copy, and the tests of `variables` and `removableVariables` are ours.
 import {
   createServer as createHttpServer,
   type RequestListener,
   type Server as NodeHttpServer,
 } from "node:http";
+import { inspect } from "node:util";
 import {
   PrismaApiError,
   PrismaClient,
@@ -11,6 +12,7 @@ import {
 } from "../../Client.ts";
 import {
   Deployment as PrismaDeployment,
+  type DeploymentProps,
   DeploymentProvider,
   MAX_DEPLOYMENT_ARTIFACT_BYTES,
   readUploadArtifact,
@@ -24,12 +26,14 @@ import * as Provider from "alchemy/Provider";
 import { encodeState } from "alchemy/State/StateEncoding";
 import { PlatformServices } from "alchemy/Util/PlatformServices";
 import { sha256, sha256Object } from "alchemy/Util/sha256";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
+import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -94,6 +98,7 @@ const clientBackedApi = (client: any) =>
           ? call(client.listAppDeployments, [id, query], list)
           : call(client.createAppDeployment, [id, body]);
       }
+      if (tail === "variables") return call(client.listServiceVariables, [id], list);
       if (tail === "promote") return call(client.promoteApp, [id, body]);
       if (tail === "rollback") return call(client.rollbackApp, [id, body]);
       if (tail === undefined && request.method === "GET") {
@@ -1843,6 +1848,7 @@ describe(
 
           const provider = yield* Provider.findProvider(PrismaDeployment).pipe(
             Effect.provide(deploymentProviderLive()),
+            Effect.provide(Layer.succeed(PrismaClient, currentClient({}))),
             Effect.provide(makeFakeManagementApi(unhandled).layer),
             Effect.provide(PlatformServices),
           );
@@ -2022,8 +2028,340 @@ describe(
         Effect.provide(PlatformServices),
       );
     });
+
+    describe("variables", () => {
+      it.effect("sends the variables with the create request, and records names but no value", () => {
+        const { client, creates } = variablesClient();
+
+        return Effect.gen(function* () {
+          const output = yield* createWith({
+            variables: { B_URL: Redacted.make(VARIABLE_SECRET), A_PORT: "3000" },
+          });
+
+          expect(creates).toEqual([
+            { skipCodeUpload: true, variables: { A_PORT: "3000", B_URL: VARIABLE_SECRET } },
+          ]);
+          expect(output.variableNames).toEqual(["A_PORT", "B_URL"]);
+          expect(Redacted.isRedacted(output.variablesHash!)).toBe(true);
+          expect(JSON.stringify(encodeState(output))).not.toContain(VARIABLE_SECRET);
+        }).pipe(provideVariables(client));
+      });
+
+      it.effect("sends and lists nothing when variables is unset", () => {
+        const { client, creates, lists } = variablesClient({
+          stored: [received("OLD_URL", "service")],
+        });
+
+        return Effect.gen(function* () {
+          const output = yield* createWith({
+            removableVariables: { prefix: "COMPOSER_", names: ["OLD_URL"] },
+          });
+
+          expect(creates).toEqual([{ skipCodeUpload: true }]);
+          expect(lists).toEqual([]);
+          expect(output.variablesHash).toBeUndefined();
+          expect(output.variableNames).toBeUndefined();
+
+          const diff = yield* diffWith(output, {});
+          expect(diff).toBeUndefined();
+        }).pipe(provideVariables(client));
+      });
+
+      it.effect("replaces exactly when the values differ from the recorded fingerprint", () => {
+        const { client } = variablesClient();
+
+        return Effect.gen(function* () {
+          const output = yield* createWith({ variables: { A: "1", B: Redacted.make("2") } });
+
+          expect(yield* diffWith(output, { variables: { B: "2", A: "1" } })).toBeUndefined();
+          const replaced = { action: "replace" as const };
+          expect(yield* diffWith(output, { variables: { A: "1", B: "3" } })).toEqual(replaced);
+          expect(yield* diffWith(output, { variables: { A: "1" } })).toEqual(replaced);
+          expect(
+            yield* diffWith(output, { variables: { A: "1", B: Output.asOutput("2") } as never }),
+          ).toEqual(replaced);
+        }).pipe(provideVariables(client));
+      });
+
+      it.effect("replaces a deployment that has no recorded fingerprint", () => {
+        const { client } = variablesClient();
+
+        return Effect.gen(function* () {
+          const output = yield* createWith({});
+
+          expect(yield* diffWith(output, { variables: {} })).toEqual({ action: "replace" });
+        }).pipe(provideVariables(client));
+      });
+
+      it.effect("does not replace when only the removable variables change", () => {
+        const { client } = variablesClient();
+        const variables = { A: "1" };
+
+        return Effect.gen(function* () {
+          const output = yield* createWith({
+            variables,
+            removableVariables: { prefix: "COMPOSER_", names: ["A", "OLD_URL"] },
+          });
+
+          expect(
+            yield* diffWith(output, {
+              variables,
+              removableVariables: { prefix: "COMPOSER_", names: Output.asOutput([]) as never },
+            }),
+          ).toBeUndefined();
+        }).pipe(provideVariables(client));
+      });
+
+      it.effect("removes only the variables that have the prefix or a listed name, are stored on the service and are not being set", () => {
+        const { client, creates } = variablesClient({
+          stored: [
+            received("OLD_URL", "service"),
+            received("COMPOSER_OLD", "service"),
+            received("API_URL", "service"),
+            received("USERS_OWN", "service"),
+            received("COMPOSER_KEPT", "service"),
+            received("COMPOSER_FROM_GROUP", "group"),
+            received("GROUP_URL", "group"),
+            received("OVERRIDE_URL", "override"),
+          ],
+        });
+
+        return Effect.gen(function* () {
+          const output = yield* createWith({
+            variables: { API_URL: "1", COMPOSER_KEPT: "2" },
+            removableVariables: {
+              prefix: "COMPOSER_",
+              names: ["API_URL", "GROUP_URL", "NOT_STORED", "OLD_URL", "OVERRIDE_URL"],
+            },
+          });
+
+          expect(creates).toEqual([
+            {
+              skipCodeUpload: true,
+              variables: { OLD_URL: null, COMPOSER_OLD: null, API_URL: "1", COMPOSER_KEPT: "2" },
+            },
+          ]);
+          expect(output.variableNames).toEqual(["API_URL", "COMPOSER_KEPT"]);
+        }).pipe(provideVariables(client));
+      });
+
+      it.effect("an update sends nothing and keeps what the create recorded", () => {
+        const { client, creates, lists } = variablesClient();
+
+        return Effect.gen(function* () {
+          const provider = yield* Provider.findProvider(PrismaDeployment);
+          const news = { app: "app-1", skipCodeUpload: true, variables: { A: "1" } };
+          const removableVariables = { prefix: "COMPOSER_", names: ["A", "OLD_URL"] };
+          const output = yield* createWith({ variables: news.variables, removableVariables });
+          const read = yield* provider.read!({ output, olds: news } as never);
+          const updated = yield* provider.reconcile({
+            ...reconcileBase,
+            news: { ...news, removableVariables },
+            olds: news,
+            output: read,
+          } as never);
+
+          expect(creates).toHaveLength(1);
+          expect(lists).toHaveLength(1);
+          expect(updated.variableNames).toEqual(["A"]);
+          expect(updated.variablesHash).toEqual(output.variablesHash);
+        }).pipe(provideVariables(client));
+      });
+
+      const WARNING =
+        "Variables that the service no longer uses were already removed from it. The deployment that is serving now keeps its own copy of them, but a redeploy from Console would start without them. Deploy the service successfully again before you redeploy it from Console.";
+
+      for (const [step, failing, reason] of [
+        ["start", "startDeployment", "start refused"],
+        ["promote", "promoteApp", "promotion of deployment 'deployment-1' failed"],
+      ] as const) {
+        it.effect(`warns about a redeploy from Console when ${step} fails for a service that dropped a variable`, () => {
+          const failure = new PrismaApiError({
+            method: "POST",
+            path: "/v1/fail",
+            status: 400,
+            message: `${step} refused`,
+          });
+          const messageOf = (
+            names: readonly string[],
+            stored: ReturnType<typeof received>[],
+          ) =>
+            createWith({
+              variables: { A: VARIABLE_SECRET },
+              removableVariables: { prefix: "COMPOSER_", names },
+              start: true,
+              promote: true,
+            }).pipe(
+              Effect.flip,
+              Effect.map(({ message }) => message),
+              provideVariables({
+                ...variablesClient({ stored }).client,
+                [failing]: () => Effect.fail(failure),
+              }),
+            );
+
+          return Effect.gen(function* () {
+            const removedNow = yield* messageOf(["A", "OLD"], [received("OLD", "service")]);
+            const removedBefore = yield* messageOf(["A", "OLD"], []);
+            const removedByPrefix = yield* messageOf(
+              ["A"],
+              [received("COMPOSER_OLD", "service")],
+            );
+            const nothingDropped = yield* messageOf(["A"], []);
+
+            for (const message of [removedNow, removedBefore, removedByPrefix, nothingDropped]) {
+              expect(message).toContain(reason);
+              expect(message).not.toContain(VARIABLE_SECRET);
+            }
+            expect(removedNow).toContain(WARNING);
+            expect(removedBefore).toContain(WARNING);
+            expect(removedByPrefix).toContain(WARNING);
+            expect(nothingDropped).not.toContain("Console");
+          });
+        });
+      }
+
+      it.effect("keeps the platform's error as it is when the create request is refused", () => {
+        const refusal = new PrismaApiError({
+          method: "POST",
+          path: "/v1/services/app-1/deployments",
+          status: 422,
+          message: "create refused",
+        });
+        const { client } = variablesClient();
+        const refusing = { ...client, createAppDeployment: () => Effect.fail(refusal) };
+
+        return Effect.gen(function* () {
+          const error = yield* createWith({
+            variables: { A: "1" },
+            removableVariables: { prefix: "COMPOSER_", names: ["A", "OLD"] },
+          }).pipe(Effect.flip, provideVariables(refusing as never));
+
+          expect(error.message).toContain("create refused");
+          expect(error.message).not.toContain("Console");
+          expect(error._tag).not.toBe("DeploymentOperationFailed");
+        });
+      });
+
+      it.effect("keeps the values out of the error of a lost create request", () => {
+        const { client } = variablesClient();
+        const lose = (request: HttpClientRequest.HttpClientRequest) =>
+          Effect.fail(
+            new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({
+                request,
+                description: "connection reset",
+              }),
+            }),
+          );
+
+        return Effect.gen(function* () {
+          const cause = yield* createWith({
+            variables: { A: Redacted.make(VARIABLE_SECRET) },
+          }).pipe(Effect.sandbox, Effect.flip);
+
+          const printed = [
+            Cause.pretty(cause),
+            inspect(cause, { depth: 20 }),
+            JSON.stringify(cause),
+          ].join("\n");
+          expect(printed).toContain("connection reset");
+          expect(printed).not.toContain(VARIABLE_SECRET);
+        }).pipe(
+          Effect.provide(deploymentProviderLive()),
+          Effect.provide(Layer.succeed(PrismaClient, currentClient(client))),
+          Effect.provide(Layer.succeed(HttpClient.HttpClient, HttpClient.make(lose))),
+          Effect.provide(clientBackedApi(client).layer),
+          Effect.provide(PlatformServices),
+        );
+      });
+    });
   },
 );
+
+const VARIABLE_SECRET = "VARIABLE_SECRET_SENTINEL";
+
+const received = (key: string, type: "service" | "group" | "override") => ({
+  key,
+  isManagedBySystem: false,
+  updatedAt: "2026-01-01T00:00:00Z",
+  source: type === "service" ? { type, serviceId: "app-1" } : { type, group: "preview" },
+});
+
+const variablesClient = ({ stored = [] }: { stored?: ReturnType<typeof received>[] } = {}) => {
+  const creates: unknown[] = [];
+  const lists: string[] = [];
+  let status = "new";
+  const getDeployment = (id: string) =>
+    Effect.map(redeployClient().getDeployment(id), (deployment) => ({ ...deployment, status }));
+  const client = {
+    ...redeployClient(),
+    createAppDeployment: (_id: string, body: unknown) => {
+      creates.push(body);
+      return Effect.succeed({
+        id: "deployment-1",
+        type: "deployment" as const,
+        url: "https://api.prisma.test/v1/deployments/deployment-1",
+        foundryVersionId: "foundry-1",
+        uploadUrl: null,
+      });
+    },
+    listServiceVariables: (id: string) => {
+      lists.push(id);
+      return Effect.succeed(stored);
+    },
+    getDeployment,
+    listAppDeployments: () => Effect.map(getDeployment("deployment-1"), (deployment) => [deployment]),
+    startDeployment: () => {
+      status = "running";
+      return Effect.succeed({ previewDomain: "preview.prisma.test" });
+    },
+    stopDeployment: () => {
+      status = "stopped";
+      return Effect.void;
+    },
+    deleteDeployment: () => Effect.void,
+  } as unknown as PrismaManagementClient;
+  return { client, creates, lists };
+};
+
+const provideVariables =
+  (client: PrismaManagementClient) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provide(deploymentProviderLive()),
+      Effect.provide(Layer.succeed(PrismaClient, currentClient(client))),
+      Effect.provide(clientBackedApi(client).layer),
+      Effect.provide(PlatformServices),
+    );
+
+const reconcileBase = {
+  id: "Deployment",
+  fqn: "Deployment",
+  instanceId: "00000000000000000000000000000000",
+  session: undefined as never,
+  bindings: [],
+};
+
+const createWith = (props: Partial<DeploymentProps>) =>
+  Effect.flatMap(PrismaDeployment.Provider, (provider) =>
+    provider.reconcile({
+      ...reconcileBase,
+      news: { app: "app-1", skipCodeUpload: true, ...props },
+      olds: undefined,
+      output: undefined,
+    }),
+  );
+
+const diffWith = (output: PrismaDeployment["Attributes"], props: Partial<DeploymentProps>) =>
+  Effect.flatMap(PrismaDeployment.Provider, (provider) =>
+    provider.diff!({
+      ...triggersDiffBase(undefined),
+      olds: { app: "app-1", skipCodeUpload: true },
+      news: { app: "app-1", skipCodeUpload: true, ...props },
+      output,
+    } as never),
+  );
 
 const redeployClient = () =>
   ({

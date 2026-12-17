@@ -19,8 +19,8 @@ The services, databases and buckets are run by *emulators*, which the next secti
 | Resource | Under `prisma dev` |
 | --- | --- |
 | App | a place for one service in the Compute emulator, with a port of its own |
-| Deployment | the process that runs there |
-| EnvironmentVariable | a stored value, given to the process when it starts |
+| Deployment | the process that runs there, started with the variables the deployment carries |
+| EnvironmentVariable | a value in the app's local `env.json`. Only a service that runs a dev server uses one, because it has no Deployment to carry its variables |
 | Database, Connection | a Postgres server from `@prisma/dev`, run by the Postgres emulator. All connections to it share one session, unlike on Prisma Cloud |
 | Bucket, BucketAccessKey | a folder of files, served over the S3 protocol by the bucket emulator |
 | CustomDomain | nothing: each service is reached at its `localhost` URL |

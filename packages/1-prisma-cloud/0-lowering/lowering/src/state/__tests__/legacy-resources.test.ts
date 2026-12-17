@@ -1142,4 +1142,62 @@ describe('state round-trip of legacy rows through the hosted state layer', () =>
     expect(row?.old.resourceType).toBe('Prisma.Database');
     expect(row?.old.attr).toMatchObject({ databaseId: 'db-1', databaseName: 'data' });
   });
+
+  describe('a stored variable that deployments depended on', () => {
+    const stateRow = (resourceType: string, fqn: string, downstream: string[]) =>
+      ({
+        ...legacyDatabaseRow(),
+        resourceType,
+        fqn,
+        logicalId: fqn,
+        downstream,
+        props: {},
+        attr: {},
+      }) as CreatedResourceState;
+    const VARIABLE = 'shop.web.env.API_URL';
+    const DEPENDENTS = ['shop.web.deployment', 'web-deploy', 'shop.web.env.OTHER', 'not-in-state'];
+
+    const readBack = (variable: CreatedResourceState) =>
+      runLayer((service) =>
+        Effect.gen(function* () {
+          const set = (value: CreatedResourceState) =>
+            service.set({ stack, stage, fqn: value.fqn, value });
+          yield* set(variable);
+          yield* set(stateRow('Prisma.Deployment', 'shop.web.deployment', []));
+          yield* set(stateRow('Prisma.Deployment', 'web-deploy', []));
+          yield* set(stateRow('Prisma.EnvironmentVariable', 'shop.web.env.OTHER', []));
+          return {
+            row: (yield* service.get({ stack, stage, fqn: variable.fqn })) as MigratedRow & {
+              old: MigratedRow;
+            },
+            replaced: yield* service.getReplacedResources({ stack, stage }),
+          };
+        }),
+      );
+
+    test('is read back without them, and keeps its other dependents', async () => {
+      const { row } = await readBack(stateRow('Prisma.EnvironmentVariable', VARIABLE, DEPENDENTS));
+
+      expect(row['downstream']).toEqual(['shop.web.env.OTHER', 'not-in-state']);
+    });
+
+    test('loses them in the generations it replaced too', async () => {
+      const old = stateRow('Prisma.EnvironmentVariable', VARIABLE, DEPENDENTS);
+      const { row, replaced } = await readBack({
+        ...old,
+        status: 'replaced',
+        old,
+        deleteFirst: false,
+      } as unknown as CreatedResourceState);
+
+      expect(row.old['downstream']).toEqual(['shop.web.env.OTHER', 'not-in-state']);
+      expect(replaced.find(({ fqn }) => fqn === VARIABLE)).toEqual(row as never);
+    });
+
+    test('a resource of another type keeps its dependency on deployments', async () => {
+      const { row } = await readBack(stateRow('Prisma.App', 'shop.web', DEPENDENTS));
+
+      expect(row['downstream']).toEqual(DEPENDENTS);
+    });
+  });
 });

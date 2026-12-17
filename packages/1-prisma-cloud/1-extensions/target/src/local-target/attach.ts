@@ -9,9 +9,9 @@ import type { LocalTargetAttachInput, LocalTargetAttachment } from '@internal/co
 import { computeClient } from '@internal/dev-emulators';
 import {
   type AppScope,
+  devServerEnv,
   directoryOf,
   ensureServiceInstance,
-  materializeEnv,
   movePreEnvironmentDevState,
   nodeInstancesOf,
   resolvePackageEntry,
@@ -159,13 +159,10 @@ export async function devAttach(input: LocalTargetAttachInput): Promise<LocalTar
     // stashed address-free as run() would, laid over the shell's own.
     serve: async ({ address, node, server, configuration, secrets }) => {
       const { instance } = await ensureServiceInstance(scope, address);
-      const materialized = await materializeEnv(
-        input.devDir,
-        address,
-        instance.port,
+      const materialized = await devServerEnv(input.devDir, address, instance.port, {
         configuration,
         secrets,
-      );
+      });
       const stashed = stashRows(node, address, materialized);
       const env: Record<string, string> = {};
       for (const layer of [shellEnv(), materialized, stashed]) {

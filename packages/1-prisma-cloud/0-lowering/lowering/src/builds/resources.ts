@@ -22,6 +22,8 @@ interface PlatformResource {
   readonly type: BuildResourceType;
   /** The attribute holding the platform's own id — `Deployment` does not call it `id`. */
   readonly idField: string;
+  /** The platform keeps no row for one that was deleted. Recording its deletion would make the platform refuse every later report of the build, so it is not reported. */
+  readonly rowGoneOnceDeleted?: true;
 }
 
 /**
@@ -38,13 +40,17 @@ interface PlatformResource {
  * contributes — is not a Prisma Cloud resource and is not reported.
  */
 const PLATFORM_RESOURCES: Readonly<Record<string, PlatformResource>> = {
-  'Prisma.Project': { type: 'project', idField: 'projectId' },
-  'Prisma.Database': { type: 'database', idField: 'databaseId' },
-  'Prisma.Connection': { type: 'service_key', idField: 'connectionId' },
+  'Prisma.Project': { type: 'project', idField: 'projectId', rowGoneOnceDeleted: true },
+  'Prisma.Database': { type: 'database', idField: 'databaseId', rowGoneOnceDeleted: true },
+  'Prisma.Connection': { type: 'service_key', idField: 'connectionId', rowGoneOnceDeleted: true },
   'Prisma.Bucket': { type: 'bucket', idField: 'bucketId' },
   'Prisma.App': { type: 'app', idField: 'appId' },
   'Prisma.Deployment': { type: 'deployment', idField: 'deploymentId' },
-  'Prisma.EnvironmentVariable': { type: 'config_variable', idField: 'environmentVariableId' },
+  'Prisma.EnvironmentVariable': {
+    type: 'config_variable',
+    idField: 'environmentVariableId',
+    rowGoneOnceDeleted: true,
+  },
 };
 
 /**
@@ -95,6 +101,7 @@ export function reportableResource(value: unknown): ReportableResource | undefin
   const status = value['status'];
   const action = typeof status === 'string' ? ACTION_BY_STATUS[status] : undefined;
   if (action === undefined) return undefined;
+  if (action === 'deleted' && mapping.rowGoneOnceDeleted) return undefined;
 
   const attr = value['attr'];
   if (!isRecord(attr)) return undefined;

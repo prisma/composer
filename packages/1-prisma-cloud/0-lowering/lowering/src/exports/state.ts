@@ -1,1 +1,1 @@
-export { prismaStateLayer } from '../state/layer.ts';
+export { migrateRowsOnRead, prismaStateLayer } from '../state/layer.ts';

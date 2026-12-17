@@ -16,7 +16,7 @@ import * as Prisma from '@internal/prisma-provider';
 
 [Alchemy](https://github.com/alchemy-run/alchemy) is the engine Composer deploys with. In Alchemy, a *resource* declares one piece of infrastructure, such as a database, and its *provider* creates, updates and deletes it by calling a cloud's API. Alchemy publishes a package of resources for Prisma Cloud, `@alchemy.run/prisma`, and Composer used to depend on it.
 
-The engine is still Alchemy's. All the resources except CustomDomain still call Prisma's Management API through `@distilled.cloud/prisma`, a client the Alchemy team generates from the API's published description. CustomDomain makes its own HTTP requests, except the one list of RoutingUrls its delete makes.
+The engine is still Alchemy's. All the resources except CustomDomain still call Prisma's Management API through `@distilled.cloud/prisma`, a client the Alchemy team generates from the API's published description. CustomDomain makes its own HTTP requests, except the one list of RoutingUrls its delete makes. Deployment makes one request of its own, which lists the variables a service receives.
 
 This reverses the main decision of [ADR-0048](ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md). Its decisions about how Composer uses the resources still hold.
 

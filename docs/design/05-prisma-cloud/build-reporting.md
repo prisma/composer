@@ -154,10 +154,12 @@ The mapping, keyed by resource type id:
 | --- | --- |
 | `created` | `created` |
 | `updated` | `acted_on` |
-| `deleting` | `deleted` |
+| `deleting` | `deleted`, for an App, a Deployment or a Bucket. Not reported for a Project, Database, Connection or EnvironmentVariable. |
 
 Intermediate statuses (`creating`, `updating`, `replacing`) are skipped. The
 platform's resource report is an idempotent upsert whose action never weakens.
+
+The deletion of a Project, Database, Connection or EnvironmentVariable is not reported, because the platform keeps no row for one that was deleted. It refuses to record a resource whose row is gone. If the report arrives before the deletion, the platform records it, and then refuses every later report of that build, because one of its recorded resources no longer belongs to a project. The deployments that the deploy created would then not be attached to the build. Nothing visible is lost by leaving these deletions out: when the platform lists a build's resources, it leaves out every one whose row is gone. It keeps the row of a deleted App, Deployment or Bucket, so those deletions are reported.
 
 The Project is created by container resolution, not by Alchemy, so it usually
 has no resource row; the Build's `projectId` carries the association.
@@ -185,9 +187,8 @@ from the platform.
 
 ## Accepted gaps
 
-- **`destroy` is not reported.** It is the only source of the `deleted`
-  action, but `phase` has no teardown value and `source` cannot distinguish
-  one, so a destroy would render as a deploy that deleted everything.
+- **A build does not show that it deleted a Project, Database, Connection or EnvironmentVariable.** See [the mapping](#resource-reporting-at-the-state-store) for the reason.
+- **`destroy` is not reported.** `phase` has no teardown value and `source` cannot distinguish one, so a destroy would render as a deploy that deleted everything.
 - **A killed process leaves the build `running` forever.** Nothing sweeps
   builds. An interrupt the engine catches is reported as `cancelled`; SIGKILL
   and a torn-down CI runner cannot be. CI cancellation is common, so this is

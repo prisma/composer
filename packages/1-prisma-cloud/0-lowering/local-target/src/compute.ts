@@ -80,7 +80,7 @@ async function artifactSha256(artifactPath: string): Promise<string> {
 const COMPOSER_NAMESPACE_PREFIX = 'COMPOSER_';
 
 /**
- * Scopes `env.json` to what THIS service may see: rows it owns
+ * Scopes `env.json` to what THIS service, which runs a dev server, may see: rows it owns
  * (`COMPOSER_<its address>_*`) plus every unprefixed (platform-owned,
  * app-wide) row. Materializing the app-wide set locally causes spurious
  * restarts — an early service's snapshot "completes" on the second converge
@@ -105,8 +105,12 @@ export function platformVariables(
   rows: Readonly<Record<string, string>>,
   address: string,
 ): { readonly plain: ReadonlySet<string>; readonly secrets: ReadonlySet<string> } {
-  const document = rows[`${ownKeyPrefix(address)}${INPUT_KEY_NAME}`];
-  return variablesNamedBy(document === undefined ? undefined : JSON.parse(document));
+  return variablesNamedBy(inputDocumentIn(rows, address));
+}
+
+function inputDocumentIn(rows: Readonly<Record<string, string>>, address: string): unknown {
+  const document = rows[composerKey(address, INPUT_KEY_NAME)];
+  return document === undefined ? undefined : JSON.parse(document);
 }
 
 function variablesNamedBy(document: unknown): {
@@ -171,29 +175,22 @@ export function readComputeManifest(artifactDir: string): {
   return { address: parsed.address, listens: parsed.listens !== false };
 }
 
-/**
- * A deployment's environment: its own rows, its port, the platform variables its input document names, and `PATH` and `HOME`.
- * For a service that runs its `artifact`, the `env.json` input entry is stale and left out, and the
- * platform variables come from the artifact's `inputDocument`. A dev server has no `artifact` and is
- * given the same otherwise (ADR-0056).
- */
-export async function materializeEnv(
-  devDir: string,
+export interface PlatformVariableValues {
+  readonly configuration: Readonly<Record<string, unknown>>;
+  readonly secrets: Readonly<Record<string, string>>;
+}
+
+/** A service process's environment: its `variables`, its port, the platform variables its input `document` names, and `PATH` and `HOME`. */
+export function processEnv(
   address: string,
   port: number,
-  configuration: Readonly<Record<string, unknown>>,
-  secrets: Readonly<Record<string, string>>,
-  artifact?: { readonly inputDocument?: unknown },
-): Promise<Record<string, string>> {
-  const rows = scopedEnvRows(await envStore(devDir).read(), address);
-  const inputKey = composerKey(address, INPUT_KEY_NAME);
-  if (artifact !== undefined) delete rows[inputKey];
-  const env: Record<string, string> = { ...rows };
+  variables: Readonly<Record<string, string>>,
+  document: unknown,
+  { configuration, secrets }: PlatformVariableValues,
+): Record<string, string> {
+  const env: Record<string, string> = { ...variables };
   env[composerKey(address, 'PORT')] = JSON.stringify(port);
-  const named =
-    artifact === undefined
-      ? platformVariables(rows, address)
-      : variablesNamedBy(artifact.inputDocument);
+  const named = variablesNamedBy(document);
   const setIfText = (name: string, value: unknown): void => {
     if (typeof value === 'string' && value.length > 0) env[name] = value;
   };
@@ -204,6 +201,17 @@ export async function materializeEnv(
   if (process.env['PATH'] !== undefined) env['PATH'] = process.env['PATH'];
   if (process.env['HOME'] !== undefined) env['HOME'] = process.env['HOME'];
   return env;
+}
+
+/** The environment of a service that runs a dev server, which has no deployment: its variables and input document come from `env.json` (ADR-0056). */
+export async function devServerEnv(
+  devDir: string,
+  address: string,
+  port: number,
+  platform: PlatformVariableValues,
+): Promise<Record<string, string>> {
+  const variables = scopedEnvRows(await envStore(devDir).read(), address);
+  return processEnv(address, port, variables, inputDocumentIn(variables, address), platform);
 }
 
 function artifactDirOf(devDir: string, artifactHash: string): string {
@@ -310,15 +318,23 @@ export function LocalEnvironmentVariableProvider(
   return Provider.effect(EnvironmentVariable, Effect.succeed(service));
 }
 
+const plainTexts = (
+  variables: Readonly<Record<string, string | Redacted.Redacted<string>>>,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(variables).map(([name, value]) => [
+      name,
+      Redacted.isRedacted(value) ? Redacted.value(value) : value,
+    ]),
+  );
+
 /**
  * `Prisma.Deployment` → unpacks the artifact once per hash, finds the
- * service's emulator instance and its port, builds the child's env with
- * `materializeEnv` from the input document the artifact carries, and puts the
- * deployment — the
- * emulator (re)starts the child only when the hash or env actually changed.
+ * service's emulator instance and its port, builds the child's env from the
+ * deployment's `variables` and the input document the artifact carries, and
+ * puts the deployment — the emulator (re)starts the child only when the hash or env actually changed.
  * `portMapping` is ignored on purpose: the emulator owns port allocation, and
- * the child learns its port from `COMPOSER_<ADDRESS>_PORT` in the env this
- * provider materializes.
+ * the child learns its port from `COMPOSER_<ADDRESS>_PORT` in that env.
  */
 export function LocalDeploymentProvider(
   input: LocalTargetProvidersInput,
@@ -341,13 +357,12 @@ export function LocalDeploymentProvider(
           const { address, listens } = readComputeManifest(artifactDir);
 
           const { instance } = await ensureServiceInstance(appScopeOf(input), appId);
-          const env = await materializeEnv(
-            input.devDir,
+          const env = processEnv(
             address,
             instance.port,
-            input.plainVariableText,
-            input.namedSecrets,
-            { inputDocument: readComputeInputDocument(artifactDir) },
+            plainTexts(news.variables ?? {}),
+            readComputeInputDocument(artifactDir),
+            { configuration: input.plainVariableText, secrets: input.namedSecrets },
           );
           try {
             await computeClient().putDeployment(instance.id, {
@@ -399,12 +414,14 @@ export function LocalDeploymentProvider(
             artifactPath: news.artifactPath,
             artifactContentType: news.artifactContentType,
             triggers: news.triggers,
+            variables: news.variables,
             portMapping: news.portMapping,
           };
           const previous = {
             artifactPath: olds.artifactPath,
             artifactContentType: olds.artifactContentType,
             triggers: olds.triggers,
+            variables: olds.variables,
             portMapping: olds.portMapping,
           };
           return isResolved(next) && deepEqual(next, previous)
