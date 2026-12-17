@@ -258,11 +258,15 @@ deps: { db: postgres(catalogData) }
 A `{ name, contract, config, targetRef }` object is the resource end — the module that owns the database provisions it, naming the `prisma.config.ts` path, built from the module's own file with `import.meta.url` as [`examples/store/modules/catalog`](../../examples/store/modules/catalog/) does (the deploy reads that path from its working directory, so a plain relative one points elsewhere), so the deploy can reload the emitted `contract.json` and find `migrations/`, and the ref every deploy migrates the database to:
 
 ```ts
+import { fileURLToPath } from 'node:url';
+
+const config = fileURLToPath(new URL('./prisma.config.ts', import.meta.url));
+
 const db = provision(
   postgres({
     name: 'database',
     contract: catalogData,
-    config: './prisma.config.ts',
+    config,
     targetRef: resolve([environment.name], ([name]) => (name === 'dev' ? '@contract' : name)),
   }),
 );
