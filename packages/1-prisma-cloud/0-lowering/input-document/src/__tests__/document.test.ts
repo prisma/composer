@@ -107,7 +107,7 @@ describe('readDocument', () => {
 
   test('an unset variable in an array position fails, naming the variable and the path', () => {
     expect(() => read({ list: ['a', platformMarker('LISTED', true)] }, {})).toThrow(
-      'The input field "list.1" reads the platform variable "LISTED", which has no value. An array position cannot be left out: set "LISTED" with prisma project env add.',
+      'The input field "list.1" reads the platform variable "LISTED", which has no value. An array position cannot be left out: set "LISTED" with prisma project variable add.',
     );
   });
 

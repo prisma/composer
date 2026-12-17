@@ -70,7 +70,7 @@ It stays one pull request, because moving only some of the variables would leave
 **What changes**
 
 - Before a deploy, Composer asks the platform which variables the branch receives, and checks the app's required variables against that.
-- The message for a missing variable names the branch's group. The command for a custom group is written and switched off until the CLI has released `prisma project variable add`; until then the message points to Console.
+- The message for a missing variable names the branch's group. It prints `prisma project variable add` with that group (see Release).
 - `@prisma/management-api-sdk` is raised to a version that has the new routes.
 - A changed value in that group redeploys the services that read it.
 - The guide shows how to give one environment its own values with a custom group.
@@ -99,10 +99,7 @@ It stays one pull request, because moving only some of the variables would leave
 
 0.45.0, with both slices, and no release between them. With only slice 1, the message for a missing variable on a branch with a custom group would suggest the `preview` group, which that branch does not receive. The release starts the platform's three-month notice for branch overrides.
 
-**Before the release**, both messages for a missing variable on a branch with a custom group print `prisma project variable add 'NAME=<value>' --project '<id>' --group '<name>'`: the error for a variable a service needs, and the list of the others. Without it, the list does not say which group the branch receives or where to set the variable, and losing an optional variable is the likeliest mistake after creating a group. This waits for the CLI to release the command ([prisma/prisma-cli#395](https://github.com/prisma/prisma-cli/pull/395)).
-
-- [ ] Check the released command's flags against `customGroupCommand` in `packages/1-prisma-cloud/1-extensions/target/src/preflight.ts`, then set `CLI_WRITES_CUSTOM_GROUPS` there to `true`.
-- [ ] Update the three tests that expect no command, and the guide, the skill, the decision record on platform variables and `deploy-cli.md`, which say that the CLI has none.
+**The command in the messages.** For a missing variable, the deploy prints `prisma project variable add 'NAME=<value>' --project '<id>' --group '<name>'` for every group, and the guide, the skill and the decision record on platform variables use the same commands: merged, as a third pull request. It merged before the CLI released the commands ([prisma/prisma-cli#395](https://github.com/prisma/prisma-cli/pull/395)), because the `prisma` release depends on the Composer packages and ships the Composer version that prints them. The commands were run against the platform with the `prisma` dev build that has them, and their flags match `setCommand` in `packages/1-prisma-cloud/1-extensions/target/src/preflight.ts`.
 
 ## For Ty
 

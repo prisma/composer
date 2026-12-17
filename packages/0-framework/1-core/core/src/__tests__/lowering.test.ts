@@ -1496,7 +1496,9 @@ describe('deploymentResult', () => {
     const unset = {
       name: 'MAIL_KEY',
       readers: [{ kind: 'unread', node: 'shop.mailKey' }] as const,
-      commands: ["prisma project env add 'MAIL_KEY=<value>' --project 'proj' --role production"],
+      commands: [
+        "prisma project variable add 'MAIL_KEY=<value>' --project 'proj' --group production",
+      ],
     };
 
     const result = deploymentResult('shop', Load(root), [{ address: 'shop.db', entities: [] }], {

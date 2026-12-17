@@ -805,7 +805,7 @@ describe('step events', () => {
         name: 'EMAIL_API_KEY',
         readers: [{ kind: 'field', service: 'shop.email', path: 'apiKey' }],
         commands: [
-          "prisma project env add 'EMAIL_API_KEY=<value>' --project 'proj_1' --role preview",
+          "prisma project variable add 'EMAIL_API_KEY=<value>' --project 'proj_1' --group preview",
         ],
       },
     ],
@@ -862,7 +862,7 @@ describe('step events', () => {
     const unsetBlock = [
       'Platform variables with no value:',
       '  - EMAIL_API_KEY  (read by service "shop.email", field "apiKey")',
-      "    prisma project env add 'EMAIL_API_KEY=<value>' --project 'proj_1' --role preview",
+      "    prisma project variable add 'EMAIL_API_KEY=<value>' --project 'proj_1' --group preview",
     ];
     const expected = [
       '▸ assemble services',
@@ -877,7 +877,7 @@ describe('step events', () => {
       'console: https://console.ewr.prisma.build',
       '⚠ [DEPLOY.PLATFORM_VARIABLE_UNSET] The platform variable EMAIL_API_KEY has no value.',
       '  why: It is read by service "shop.email", field "apiKey".',
-      "→ Set EMAIL_API_KEY: prisma project env add 'EMAIL_API_KEY=<value>' --project 'proj_1' --role preview",
+      "→ Set EMAIL_API_KEY: prisma project variable add 'EMAIL_API_KEY=<value>' --project 'proj_1' --group preview",
     ];
     expect(lines.filter((line) => expected.includes(line))).toEqual(expected);
     expect(
@@ -934,7 +934,7 @@ describe('step events', () => {
         {
           name: 'MAIL_FROM',
           readers: [{ kind: 'unread', node: 'shop.mail' }],
-          commands: ["prisma project env add 'MAIL_FROM=<value>' --project 'proj_1'"],
+          commands: ["prisma project variable add 'MAIL_FROM=<value>' --project 'proj_1'"],
         },
       ],
     };

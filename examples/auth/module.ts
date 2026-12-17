@@ -18,7 +18,7 @@ import opsService from './src/ops/service.ts';
  * prisma.config.ts; the root's schema checks it before anything is created.
  * The sender, EMAIL_FROM, and the credential, EMAIL_DELIVERY_CREDENTIAL, are
  * platform variables the mail service reads at boot: set them on the platform
- * with `prisma project env add`, and in .env for `prisma dev`. The credential
+ * with `prisma project variable add`, and in .env for `prisma dev`. The credential
  * is required even in `none` mode.
  */
 export default appRoot(

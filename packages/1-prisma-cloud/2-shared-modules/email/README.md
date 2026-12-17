@@ -170,7 +170,7 @@ does (see the matching `gotchas.md` entry).
 
 `deliveryMode`, `from` and `deliveryCredential` are the module's `input`. `deliveryMode` is `resend`, `smtp` or `none`, exported as `emailDeliveryModes` (and the type `EmailDeliveryMode`): bind it to one of those literals, or to a field of your root's input declared from `emailDeliveryModes`, as above, so the root's schema checks it before anything is created. With Zod, declare the field as `z.enum(emailDeliveryModes)`. A plain platform variable may hold any text, so binding its value to `deliveryMode` fails to compile. Bind `from` to a literal, a field of your root's input or the value of a `variable(...)` node, so it can vary per environment. `deliveryCredential` is a `secretString()` field: bind it to the value of a `variable.secret(...)` node the app root provisions. `deliveryMode` and `from` are wrapped fields (`field()`), so a module that passes its own wrapped field of the same type on can bind them too. `deliveryUrl` is a factory option (`email({ deliveryUrl })`), static per app: it defaults to `https://api.resend.com` and follows the mode.
 
-In the sample above, `EMAIL_DELIVERY_MODE` and `EMAIL_FROM` are root input fields: set them in the shell that runs the deploy. `EMAIL_DELIVERY_CREDENTIAL` is a platform secret: set it on the platform with `prisma project env add`.
+In the sample above, `EMAIL_DELIVERY_MODE` and `EMAIL_FROM` are root input fields: set them in the shell that runs the deploy. `EMAIL_DELIVERY_CREDENTIAL` is a platform secret: set it on the platform with `prisma project variable add`.
 
 | Name | Where it is set | Production | Preview |
 | --- | --- | --- | --- |

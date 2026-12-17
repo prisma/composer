@@ -100,32 +100,13 @@ const branchReadError = (branchId: string, path: string, problem: string, cause?
 /** `value` as one POSIX shell word: single-quoted, each embedded `'` written as `'\''`. */
 const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 
-/** True once a released `prisma` has `prisma project variable add` (prisma/prisma-cli#395). */
-const CLI_WRITES_CUSTOM_GROUPS: boolean = false;
-
-export const customGroupCommand = (name: string, projectId: string, group: string): string =>
-  `prisma project variable add ${shellQuote(`${name}=<value>`)} --project ${shellQuote(projectId)} --group ${shellQuote(group)}`;
-
-/** Empty when no released command writes to the group. */
-function setCommands(name: string, projectId: string, group: VariableGroup): readonly string[] {
-  if (group.class === 'custom') {
-    return CLI_WRITES_CUSTOM_GROUPS ? [customGroupCommand(name, projectId, group.name)] : [];
-  }
-  const variable = shellQuote(`${name}=<value>`);
-  return [
-    `prisma project env add ${variable} --project ${shellQuote(projectId)} --role ${group.class}`,
-  ];
-}
+const setCommand = (name: string, projectId: string, group: VariableGroup): string =>
+  `prisma project variable add ${shellQuote(`${name}=<value>`)} --project ${shellQuote(projectId)} --group ${shellQuote(group.name)}`;
 
 function howToSet(names: readonly string[], projectId: string, group: VariableGroup): string {
-  const them = names.length === 1 ? 'it' : 'them';
-  const commands = names.flatMap((name) => setCommands(name, projectId, group));
-  if (commands.length === 0) {
-    return `Add ${them} to the variable group "${group.name}" in the Prisma Console, then deploy again.`;
-  }
   return [
-    `Set ${them} on the platform, then deploy again:`,
-    ...commands.map((command) => `  - ${command}`),
+    `Set ${names.length === 1 ? 'it' : 'them'} on the platform, then deploy again:`,
+    ...names.map((name) => `  - ${setCommand(name, projectId, group)}`),
   ].join('\n');
 }
 
@@ -287,7 +268,7 @@ export async function runPreflight(
   const findings: UnsetPlatformVariable[] = [...unset].sort().map((name) => ({
     name,
     readers: readers.get(name) ?? [],
-    commands: setCommands(name, projectId, group),
+    commands: [setCommand(name, projectId, group)],
   }));
   input.report?.({ checked: names.length, unset: findings });
   return { updatedAt };

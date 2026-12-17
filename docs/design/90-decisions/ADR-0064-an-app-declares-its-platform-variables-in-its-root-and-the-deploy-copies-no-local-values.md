@@ -23,7 +23,7 @@ $ prisma deploy --environment staging
 ✔ check environment variables
 Platform variables with no value:
   - EMAIL_API_KEY  (read by service "shop.email", field "apiKey")
-    prisma project env add 'EMAIL_API_KEY=<value>' --project 'proj_…' --role preview
+    prisma project variable add 'EMAIL_API_KEY=<value>' --project 'proj_…' --group 'preview'
 ```
 
 ## Decision
@@ -52,7 +52,7 @@ The environment's facts, such as `environment.name`, and the values Composer cre
 - **A key is upper case or it does not exist.** The platform refuses to store a key that does not match `[A-Z_][A-Z0-9_]*`.
 - **A value is never empty.** The platform refuses an empty value, so a variable is either present with text or absent.
 - **A read returns metadata, never a value.** It returns `updatedAt`, and `isManagedBySystem` for a variable the platform owns.
-- **The operator sets a variable with the `prisma` CLI or in the Console.** `prisma project env add 'NAME=<value>' --project <id> --role production` sets it in the `production` group, and `--role preview` in the `preview` group. No released command writes to a custom group yet, so the operator does that in the Prisma Console or through the Management API.
+- **The operator sets a variable with the `prisma` CLI or in the Console.** `prisma project variable add 'NAME=<value>' --project <id> --group production` sets it in the `production` group. `--group` names any group: `production`, `preview` or a custom one.
 - **A process that exits at boot is reported running.** The deployment is started and promoted as soon as it is created. The platform reports it `running`, `prisma deploy` succeeds, and the crashing deployment is promoted. The other services in the same deploy are promoted as usual. The platform does not restart the process on its own: each request to the service boots it once and gets a 502. The boot error is only in the logs: `prisma service logs <service> --project <id>`, or `GET /v1/deployments/{id}/logs?from_start=true` in the Management API.
 - **A deployment read lists the names it received.** `GET /v1/deployments/{id}` returns `envVars`, the names of the variables on that deployment with their values redacted. It shows what a deployment received without reading its logs.
 - **Variables belong to a project.** There are no workspace-wide variables: every variable belongs to one project.
@@ -230,11 +230,11 @@ Preflight runs after the deploy has resolved the app's Project and Branch, and b
     - EMAIL_API_KEY  (read by service "shop.email", field "apiKey")
 
   Set it on the platform, then deploy again:
-    - prisma project env add 'EMAIL_API_KEY=<value>' --project 'proj_…' --role preview
+    - prisma project variable add 'EMAIL_API_KEY=<value>' --project 'proj_…' --group 'preview'
   ```
 
-  The message follows the group the branch receives, which preflight reads only when a variable is missing. For the `production` and `preview` groups it prints the command with `--role production` or `--role preview`, so the next branch that receives the group has the value too. For a custom group it prints no command and says where to add the variable: `Add it to the variable group "staging" in the Prisma Console, then deploy again.` The error then names the variables with no value that no service needs, with their readers, so the operator can set them at the same time. A variable that an array position makes required has a second line with the reason, and a line for a service that needs some of several variables ends with the schema's message.
-- **The findings.** Every variable with no value that nothing requires is listed, with its readers (a service and field, or the node that names it and that no service reads it) and the command that sets it. On a branch that receives a custom group a finding has no command, because none exists. `PreflightInput.report` takes a `PlatformVariableCheck`: the count of platform variables checked and this list, names and readers only, never a value. It carries platform-variable findings and that count, nothing else. The deploy prints the list right after the preflight step, under `Platform variables with no value:`. With `--json` it is a message whose data holds the list, and `onEvent` receives it as a `preflight-findings` event. The step's data stays `{ checked, unset }`, two counts. The deploy hands the list to `lower()` as a value, `LowerOptions.findings`, and lowering puts it into `DeploymentResult.findings`; `prisma deploy` repeats it at the end of its report ([ADR-0066](ADR-0066-deploy-runs-alchemy-in-process.md)). An extension's own preflight payload never carries it.
+  The message follows the group the branch receives, which preflight reads only when a variable is missing. The command names that group, so the next branch that receives the group has the value too. The error then names the variables with no value that no service needs, with their readers, so the operator can set them at the same time. A variable that an array position makes required has a second line with the reason, and a line for a service that needs some of several variables ends with the schema's message.
+- **The findings.** Every variable with no value that nothing requires is listed, with its readers (a service and field, or the node that names it and that no service reads it) and the command that sets it. `PreflightInput.report` takes a `PlatformVariableCheck`: the count of platform variables checked and this list, names and readers only, never a value. It carries platform-variable findings and that count, nothing else. The deploy prints the list right after the preflight step, under `Platform variables with no value:`. With `--json` it is a message whose data holds the list, and `onEvent` receives it as a `preflight-findings` event. The step's data stays `{ checked, unset }`, two counts. The deploy hands the list to `lower()` as a value, `LowerOptions.findings`, and lowering puts it into `DeploymentResult.findings`; `prisma deploy` repeats it at the end of its report ([ADR-0066](ADR-0066-deploy-runs-alchemy-in-process.md)). An extension's own preflight payload never carries it.
 - **Triggers.** Each service's deployment triggers carry `<name>:updatedAt` for each platform variable its input document points at, with `?` when the variable has no value. Changing a value on the platform and deploying again replaces exactly the deployments that read it.
 
 ### `prisma dev`

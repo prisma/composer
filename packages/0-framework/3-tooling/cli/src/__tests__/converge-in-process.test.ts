@@ -505,7 +505,7 @@ describe('deploy with the real in-process converge', () => {
     const unset: UnsetPlatformVariable = {
       name: 'EMAIL_API_KEY',
       readers: [{ kind: 'field', service: 'shop.api', path: 'apiKey' }],
-      commands: ["prisma project env add 'EMAIL_API_KEY=<value>'"],
+      commands: ["prisma project variable add 'EMAIL_API_KEY=<value>'"],
     };
     const dir = tmpDir();
     fs.writeFileSync(path.join(dir, 'prisma.config.ts'), 'export default {};\n');

@@ -186,7 +186,7 @@ export function readDocument(document: unknown, options: ReadDocumentOptions): R
 
 function unsetInArrayError(name: string, path: string): Error {
   return new Error(
-    `The input field "${path}" reads the platform variable "${name}", which has no value. An array position cannot be left out: set "${name}" with prisma project env add.`,
+    `The input field "${path}" reads the platform variable "${name}", which has no value. An array position cannot be left out: set "${name}" with prisma project variable add.`,
   );
 }
 

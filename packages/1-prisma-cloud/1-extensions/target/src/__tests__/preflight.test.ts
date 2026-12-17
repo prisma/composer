@@ -17,7 +17,7 @@ import { bucket, config, prismaPostgres, service } from '../control/config.ts';
 import { compute } from '../exports/index.ts';
 import { generatedParam } from '../param.ts';
 import { variable } from '../platform-variable.ts';
-import { customGroupCommand, type PrismaCloudPreflightInput, runPreflight } from '../preflight.ts';
+import { type PrismaCloudPreflightInput, runPreflight } from '../preflight.ts';
 import { inputVariableNames } from '../preflight-names.ts';
 import { secretVariable } from './variable-values.ts';
 
@@ -419,7 +419,7 @@ describe('the deploy check reads which variables the branch receives and sets no
       'Deploy failed. 1 platform variable a service needs has no value:\n' +
         '  - STRIPE_SECRET_KEY  (read by service "app.ingest", field "stripeKey")\n\n' +
         'Set it on the platform, then deploy again:\n' +
-        "  - prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --role production",
+        "  - prisma project variable add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --group 'production'",
     );
   });
 
@@ -437,7 +437,7 @@ describe('the deploy check reads which variables the branch receives and sets no
 
     expect(message).toEndWith(
       'Set it on the platform, then deploy again:\n' +
-        "  - prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --role preview",
+        "  - prisma project variable add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --group 'preview'",
     );
   });
 
@@ -453,7 +453,7 @@ describe('the deploy check reads which variables the branch receives and sets no
           name: 'STRIPE_SECRET_KEY',
           readers: [{ kind: 'field', service: 'app.ingest', path: 'stripeKey' }],
           commands: [
-            "prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --role preview",
+            "prisma project variable add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --group 'preview'",
           ],
         },
       ],
@@ -470,13 +470,7 @@ describe('the deploy check reads which variables the branch receives and sets no
 
     expect(state.reads[0]).toBe(VARIABLES_OF_DEFAULT_BRANCH);
     expect(message).toEndWith(
-      "  - prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --role preview",
-    );
-  });
-
-  test('the command that adds a variable to a custom group quotes the name of the group', () => {
-    expect(customGroupCommand('STRIPE_SECRET_KEY', 'proj', 'staging')).toBe(
-      "prisma project variable add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --group 'staging'",
+      "  - prisma project variable add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --group 'preview'",
     );
   });
 
@@ -485,7 +479,7 @@ describe('the deploy check reads which variables the branch receives and sets no
       state.group = STAGING_GROUP;
     });
 
-    test('a missing variable fails the deploy, naming the group to add it to and no command', async () => {
+    test('a missing variable fails the deploy, with the command that adds it to that group', async () => {
       const message = await failureOf(
         preflightWith({ graph: requiredSecretGraph(), ...preview }, { client: fakeClient(state) }),
       );
@@ -493,11 +487,12 @@ describe('the deploy check reads which variables the branch receives and sets no
       expect(message).toBe(
         'Deploy failed. 1 platform variable a service needs has no value:\n' +
           '  - STRIPE_SECRET_KEY  (read by service "app.ingest", field "stripeKey")\n\n' +
-          'Add it to the variable group "staging" in the Prisma Console, then deploy again.',
+          'Set it on the platform, then deploy again:\n' +
+          "  - prisma project variable add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --group 'staging'",
       );
     });
 
-    test('several missing variables are added to the group together', async () => {
+    test('each of several missing variables has its command', async () => {
       const graph = Load(
         appRoot('app', ({ provision }) => {
           provision(compute({ name: 'web', deps: {}, input: requiresSecrets('a', 'b'), build }), {
@@ -513,11 +508,13 @@ describe('the deploy check reads which variables the branch receives and sets no
       expect(
         await failureOf(preflightWith({ graph, ...preview }, { client: fakeClient(state) })),
       ).toEndWith(
-        'Add them to the variable group "staging" in the Prisma Console, then deploy again.',
+        'Set them on the platform, then deploy again:\n' +
+          "  - prisma project variable add 'KEY_A=<value>' --project 'proj' --group 'staging'\n" +
+          "  - prisma project variable add 'KEY_B=<value>' --project 'proj' --group 'staging'",
       );
     });
 
-    test('a missing variable that nothing requires is reported with no command', async () => {
+    test('a missing variable that nothing requires is reported with the same command', async () => {
       const { findings } = await preflightWith(
         { graph: secretGraph(), ...preview },
         { client: fakeClient(state) },
@@ -527,7 +524,9 @@ describe('the deploy check reads which variables the branch receives and sets no
         {
           name: 'STRIPE_SECRET_KEY',
           readers: [{ kind: 'field', service: 'app.ingest', path: 'stripeKey' }],
-          commands: [],
+          commands: [
+            "prisma project variable add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --group 'staging'",
+          ],
         },
       ]);
     });
@@ -654,7 +653,7 @@ describe('the deploy check reads which variables the branch receives and sets no
       'Deploy failed. 1 platform variable a service needs has no value:\n' +
         '  - STRIPE_SECRET_KEY  (read by service "app.billing", field "stripeKey")\n\n' +
         'Set it on the platform, then deploy again:\n' +
-        "  - prisma project env add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --role production\n\n" +
+        "  - prisma project variable add 'STRIPE_SECRET_KEY=<value>' --project 'proj' --group 'production'\n\n" +
         '1 more platform variable has no value, but no service requires it:\n' +
         '  - STRIPE_WEBHOOK_SECRET  (read by service "app.billing", field "webhookSecret")',
     );
@@ -918,7 +917,7 @@ describe('the deploy check of platform variable nodes', () => {
   });
 
   const commands = (name: string) => [
-    `prisma project env add '${name}=<value>' --project 'proj' --role production`,
+    `prisma project variable add '${name}=<value>' --project 'proj' --group 'production'`,
   ];
 
   const mailGraph = (schema: StandardSchemaV1<unknown, unknown>) =>
