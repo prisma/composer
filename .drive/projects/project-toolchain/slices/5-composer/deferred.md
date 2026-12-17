@@ -10,7 +10,11 @@
 
 ## Remove the engine override, and move the ORM pin to the ORM release on engine 0.12.1
 
-Done in the pull request that moves Composer to Prisma ORM 8.0.0-rc.29 (branch `chore/orm-rc29-engine-0-12-1`). It removes the root `@prisma/cli-engine` override, pins every `@prisma/orm-*` package at the ORM release on engine 0.12.1, and moves the workspace's `prisma` host to a build on engine 0.12.1, with root overrides that point the host's ORM packages at the same pin. It stays a draft until ORM 8.0.0-rc.29 is published; its description lists what changes then. After it merges, `pnpm check:orm-engine` passes, and the Composer release can follow.
+Done in prisma/composer#526, which moves Composer to Prisma ORM 8.0.0-rc.29. It removes the root `@prisma/cli-engine` override, pins every `@prisma/orm-*` package at the ORM release on engine 0.12.1, and moves the workspace's `prisma` host to a build on engine 0.12.1, with root overrides that point the host's ORM packages at the same pin. It stays a draft until ORM 8.0.0-rc.29 is published; its description lists what changes then. After it merges, `pnpm check:orm-engine` passes, and the Composer release can follow.
+
+## Move the `prisma` host to 8.0.0-rc.44, and remove the host's ORM overrides
+
+prisma/composer#526 moves the workspace's `prisma` host (the pnpm catalog pin in `pnpm-workspace.yaml`) to the dev build `8.0.0-rc.43-dev.251`, because no released `prisma` runs on engine 0.12.1 before the Composer release, and adds five root overrides that point the host's `@prisma/orm-*` packages at the workspace's ORM pin. Both exist only for the window between the Composer release and `prisma` 8.0.0-rc.44. Once rc.44 is published, move the catalog pin to it and remove the five overrides; `pnpm check:cli-engine-pin` confirms the host then shares the workspace's engine and ORM without them.
 
 ## The end-to-end scripts read one output form once prisma's `deploy` wrapper streams
 
