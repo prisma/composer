@@ -69,12 +69,28 @@ for (const file of trackedJson()) {
   byContract.set(key, group);
 }
 
+// The ORM currently writes an extension's snapshot with a placeholder
+// `export {};` in place of its types. Such a snapshot has no types to drift,
+// as long as no migration imports it.
+const importedSnapshots = new Set(
+  execFileSync('git', ['ls-files', '-z', '*migration.ts'], { encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean)
+    .flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/snapshots\/([0-9a-f]{64})\//g)])
+    .map((match) => match[1]),
+);
+
+function isSnapshotPlaceholder(member, tokens) {
+  const hash = /\/migrations\/snapshots\/([0-9a-f]{64})\//.exec(member.file)?.[1];
+  return hash !== undefined && !importedSnapshots.has(hash) && tokens.join('') === 'export{};';
+}
+
 const problems = [];
 let compared = 0;
+let skippedPlaceholders = 0;
 
 for (const members of byContract.values()) {
   if (members.length < 2) continue;
-  compared += 1;
   const typed = members.filter((member) => member.types !== undefined);
   const untyped = members.filter((member) => member.types === undefined);
 
@@ -95,12 +111,17 @@ for (const members of byContract.values()) {
       return undefined;
     }
   };
-  const [first, ...rest] = typed;
-  const expected = tokensOf(first.types);
-  if (expected === undefined) continue;
+  const withTokens = typed
+    .map((member) => ({ ...member, tokens: tokensOf(member.types) }))
+    .filter((member) => member.tokens !== undefined);
+  const placeholders = withTokens.filter((member) => isSnapshotPlaceholder(member, member.tokens));
+  skippedPlaceholders += placeholders.length;
+  const comparable = withTokens.filter((member) => !placeholders.includes(member));
+  if (comparable.length < 2) continue;
+  compared += 1;
+  const [first, ...rest] = comparable;
   for (const member of rest) {
-    const actual = tokensOf(member.types);
-    if (actual !== undefined && !sameTokens(actual, expected)) {
+    if (!sameTokens(member.tokens, first.tokens)) {
       problems.push(`${member.types}\n    differs from ${first.types}`);
     }
   }
@@ -117,4 +138,6 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-console.log(`✔ contract-snapshots: ${compared} contract(s) agree across every committed copy`);
+console.log(
+  `✔ contract-snapshots: ${compared} contract(s) agree across every committed copy; ${skippedPlaceholders} extension snapshot(s) with the ORM's placeholder types not compared`,
+);
