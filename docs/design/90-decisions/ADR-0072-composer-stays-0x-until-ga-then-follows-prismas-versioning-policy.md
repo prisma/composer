@@ -68,7 +68,7 @@ The rest of the shared policy applies as written: what a release may still chang
 - Tests fail when a release stops reading deploy state an earlier release wrote, or changes how an address or an Alchemy resource ID is computed.
 - CI runs every Node.js floor Composer declares. Today it does not run the lowest version of each line, such as 24.11.
 - The reference documentation describes every part of the surface above, because the policy covers only what it describes.
-- The major version of the first GA release is chosen. It is the major and minor of the ORM release it names, as [Why it stays `0.x` until GA](#why-it-stays-0x-until-ga-and-then-takes-the-orms-version) says.
+- The first GA release's version is chosen. Its major and minor are those of the ORM release it names, as [Why it stays `0.x` until GA](#why-it-stays-0x-until-ga-and-then-takes-the-orms-version) says.
 
 ### Until Composer is GA
 
