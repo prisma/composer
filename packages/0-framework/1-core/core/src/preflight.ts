@@ -12,7 +12,7 @@ export type PlatformVariableReader =
 export interface UnsetPlatformVariable {
   readonly name: string;
   readonly readers: readonly PlatformVariableReader[];
-  /** Shell commands that each set it, in the order to offer them. */
+  /** Shell commands that each set it, in the order to offer them. Empty when no command can set it. */
   readonly commands: readonly string[];
 }
 

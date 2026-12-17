@@ -65,14 +65,15 @@ It stays one pull request, because moving only some of the variables would leave
 
 ## Slice 2: Composer works with custom variable groups
 
-**Status:** after slice 1. The two do not depend on each other, but they change the same deploy check, so they are built one at a time. If slice 1 is ready and still waiting for the platform, slice 2 can merge first.
+**Status:** built, and checked on the real platform. It is on top of the branch of slice 1, because both change the same deploy check. The two ship together, so neither waits for long on the other.
 
 **What changes**
 
 - Before a deploy, Composer asks the platform which variables the branch receives, and checks the app's required variables against that.
-- The message for a missing variable names the branch's group. If the CLI has not released `prisma project variable`, it points to Console instead of printing a command.
+- The message for a missing variable names the branch's group. The command for a custom group is written and switched off until the CLI has released `prisma project variable add`; until then the message points to Console.
 - `@prisma/management-api-sdk` is raised to a version that has the new routes.
 - A changed value in that group redeploys the services that read it.
+- The guide shows how to give one environment its own values with a custom group.
 
 **Tests that decide whether it works**
 
@@ -85,7 +86,7 @@ It stays one pull request, because moving only some of the variables would leave
 - A deploy to a branch with a custom group, with a required variable first missing and then set.
 - A change to that variable, followed by a deploy.
 
-**Can merge when** it is ready. The routes it uses are in production.
+**Can merge when** slice 1 can, after [prisma/pdp-control-plane#6562](https://github.com/prisma/pdp-control-plane/pull/6562). The routes the check reads are in production, but until that pull request merges, creating a custom group needs early access, and the guide, which every merge to `main` publishes, describes it as open to everyone.
 
 **Replaces** the draft [prisma/composer#450](https://github.com/prisma/composer/pull/450).
 
@@ -97,6 +98,11 @@ It stays one pull request, because moving only some of the variables would leave
 ## Release
 
 0.45.0, with both slices, and no release between them. With only slice 1, the message for a missing variable on a branch with a custom group would suggest the `preview` group, which that branch does not receive. The release starts the platform's three-month notice for branch overrides.
+
+**Before the release**, both messages for a missing variable on a branch with a custom group print `prisma project variable add 'NAME=<value>' --project '<id>' --group '<name>'`: the error for a variable a service needs, and the list of the others. Without it, the list does not say which group the branch receives or where to set the variable, and losing an optional variable is the likeliest mistake after creating a group. This waits for the CLI to release the command ([prisma/prisma-cli#395](https://github.com/prisma/prisma-cli/pull/395)).
+
+- [ ] Check the released command's flags against `customGroupCommand` in `packages/1-prisma-cloud/1-extensions/target/src/preflight.ts`, then set `CLI_WRITES_CUSTOM_GROUPS` there to `true`.
+- [ ] Update the three tests that expect no command, and the guide, the skill, the decision record on platform variables and `deploy-cli.md`, which say that the CLI has none.
 
 ## For Ty
 

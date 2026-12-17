@@ -61,7 +61,8 @@
       "@prisma/composer": "workspace:*",
       "@prisma/composer-cli": "workspace:*",
       "@prisma/composer-prisma-cloud": "workspace:*",
-      "@prisma/cli-engine": "0.12.1"
+      "@prisma/cli-engine": "0.12.1",
+      "@prisma/management-api-sdk": "1.119.0"
     },
     "onlyBuiltDependencies": [
       "prisma",

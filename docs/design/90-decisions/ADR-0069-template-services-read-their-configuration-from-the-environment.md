@@ -63,7 +63,7 @@ An ORM 8 app can migrate with `prisma db migrate --to <ref> --db "$DATABASE_URL"
 - A template app deploys into a project with a default database and leaves that database, and any variable Prisma Cloud manages for it, alone.
 - A database's migration sees `DATABASE_URL` whatever the entry's key, and only the Services that consume the database wait for it; every template Service consumes every template database.
 - Moving to code keeps every address and every migration; the variables stop being set and the next deploy removes them from each service.
-- The preflight makes one more lookup for each platform variable that is set, to look for a marker an earlier release left.
+- The preflight looks for a marker an earlier release left beside each platform variable that is set. The list of what the branch receives holds the marker too, so this takes no extra call.
 - A template app's topology on the platform is the topology of the same app in code.
 
 ## Alternatives considered

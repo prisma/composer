@@ -5,10 +5,8 @@ import type {
   PreflightInput,
   UnsetPlatformVariable,
 } from '@internal/core/config';
-import { blindCast } from '@internal/foundation/casts';
 import {
   composerClientOf,
-  drivePagesAsync,
   fromEnv,
   type ManagementApiClient,
   ManagementClient,
@@ -18,8 +16,12 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { prismaCloudContainerOf } from './container.ts';
 import type { DeployPreflightPayload } from './control/preflight-payload.ts';
-import { mapWithConcurrency } from './map-with-concurrency.ts';
-import { addReader, missingVariableNames, missingVariablesText } from './missing-variables-text.ts';
+import {
+  addReader,
+  missingVariableNames,
+  missingVariablesText,
+  optionalVariablesText,
+} from './missing-variables-text.ts';
 import { resolveOrmConfig } from './orm-config.ts';
 import { isPostgresResourceNode, requiredPackHeadOf } from './orm-postgres.ts';
 import { inputVariableNames, unreadVariables } from './preflight-names.ts';
@@ -27,122 +29,54 @@ import { checkPublicUrls } from './public-url.ts';
 import { checkRequirements, type MissingVariables } from './required-variables.ts';
 import { templateVariableMarkerKey } from './template-variables.ts';
 
-type EnvClass = 'production' | 'preview';
-
-/** The variable group the platform gives a branch: production for the environment `production`, preview for any other. */
-const classFor = (branchId: string | undefined): EnvClass =>
-  branchId === undefined ? 'production' : 'preview';
-
-/** The fields of one env-var list page that preflight consumes (metadata only; values are write-only). */
-interface EnvVarListPage {
-  readonly data: readonly {
-    readonly branchId: string | null;
-    readonly updatedAt: string;
-    readonly isManagedBySystem?: boolean;
-  }[];
-  readonly pagination: { readonly nextCursor: string | null; readonly hasMore: boolean };
-}
-interface EnvVarListResult {
-  readonly data?: EnvVarListPage;
+interface BranchResponse<T> {
+  readonly data?: T;
   readonly error?: unknown;
+  readonly response: Response;
 }
 
-/**
- * One page of the env-var list. The query is `blindCast` to `never` because
- * openapi-fetch types this path's query as `never` (an SDK path/operation
- * mismatch); that same workaround defeats the client's response-type inference,
- * so the result is projected to the small shape we actually read.
- */
-async function listEnvVars(
-  client: ManagementApiClient,
-  query: { projectId: string; class: EnvClass; key: string; cursor?: string },
-): Promise<EnvVarListResult> {
-  const res = await client.GET('/v1/environment-variables', {
-    params: {
-      query: blindCast<
-        never,
-        'openapi-fetch types this list query as never; the endpoint accepts projectId/class/key/cursor'
-      >(query),
-    },
+/** The body `send` answers with, or a failure that stops the deploy and names the call and the branch. */
+async function readFromBranch<T>(
+  branchId: string,
+  path: string,
+  send: () => Promise<BranchResponse<T>>,
+): Promise<T> {
+  const { data, error, response } = await send().catch((cause: unknown) => {
+    throw branchReadError(
+      branchId,
+      path,
+      `failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+      cause,
+    );
   });
-  return blindCast<
-    EnvVarListResult,
-    'project the SDK list response to the fields preflight reads; the query-never workaround defeats response inference'
-  >(res);
+  if (data !== undefined) return data;
+  const body = error === undefined || error === '' ? 'no body' : JSON.stringify(error);
+  throw branchReadError(branchId, path, `answered HTTP ${response.status} with ${body}`);
 }
 
-interface ResolvedRow {
-  readonly updatedAt?: string;
-  readonly managedBySystem: boolean;
-}
-
-const LIST_CONCURRENCY = 8;
-
-async function readPlatformVariable(
-  client: ManagementApiClient,
-  projectId: string,
-  branchId: string | undefined,
-  key: string,
-): Promise<ResolvedRow | undefined> {
-  const cls = classFor(branchId);
-  let classRow: string | undefined;
-  let branchRow: string | undefined;
-  let managedBySystem = false;
-  await drivePagesAsync(
-    `environment variables named "${key}"`,
-    async (cursor) => {
-      const res = await listEnvVars(
-        client,
-        cursor === undefined
-          ? { projectId, class: cls, key }
-          : { projectId, class: cls, key, cursor },
-      );
-      if (res.error !== undefined) throw listFailedError(key, res.error);
-      return res.data ?? { data: [], pagination: { nextCursor: null, hasMore: false } };
-    },
-    (data) => {
-      for (const row of data) {
-        if (row.branchId === null) classRow = row.updatedAt;
-        else if (branchId !== undefined && row.branchId === branchId) branchRow = row.updatedAt;
-        else continue;
-        managedBySystem ||= row.isManagedBySystem === true;
-      }
-      return false;
-    },
+async function readBranchVariables(client: ManagementApiClient, branchId: string) {
+  const path = `/v1/branches/${branchId}/variables`;
+  const { data, pagination } = await readFromBranch(branchId, path, () =>
+    client.GET('/v1/branches/{branchId}/variables', { params: { path: { branchId } } }),
   );
-  const updatedAt = branchRow ?? classRow;
-  if (updatedAt === undefined) return undefined;
-  return { updatedAt, managedBySystem };
+  if (pagination.hasMore) {
+    throw branchReadError(
+      branchId,
+      path,
+      'answered with only the first page of a list, and this version of Composer reads one page. Upgrade Composer, then deploy again',
+    );
+  }
+  return data;
 }
 
-/** Whether `key` has a row in the scope Composer wrote its own rows to before it set variables on services: production, or the environment's branch. */
-async function composerRowExists(
-  client: ManagementApiClient,
-  projectId: string,
-  branchId: string | undefined,
-  key: string,
-): Promise<boolean> {
-  const cls = classFor(branchId);
-  let exists = false;
-  await drivePagesAsync(
-    `environment variables named "${key}"`,
-    async (cursor) => {
-      const res = await listEnvVars(
-        client,
-        cursor === undefined
-          ? { projectId, class: cls, key }
-          : { projectId, class: cls, key, cursor },
-      );
-      if (res.error !== undefined) throw listFailedError(key, res.error);
-      return res.data ?? { data: [], pagination: { nextCursor: null, hasMore: false } };
-    },
-    (data) => {
-      exists ||= data.some((row) => row.branchId === (branchId ?? null));
-      return exists;
-    },
+async function readVariableGroup(client: ManagementApiClient, branchId: string) {
+  const { data } = await readFromBranch(branchId, `/v1/branches/${branchId}`, () =>
+    client.GET('/v1/branches/{branchId}', { params: { path: { branchId } } }),
   );
-  return exists;
+  return data.variableGroup;
 }
+
+type VariableGroup = Awaited<ReturnType<typeof readVariableGroup>>;
 
 /** The preflight input typed against this extension's own client — the concrete form of the framework's erased `PreflightInput<unknown>`. */
 export type PrismaCloudPreflightInput = PreflightInput<ManagementApiClient>;
@@ -152,30 +86,64 @@ export type PrismaCloudPreflightInput = PreflightInput<ManagementApiClient>;
 const tokenRequiredError = (): Error =>
   new Error('environment variable PRISMA_SERVICE_TOKEN is required for deploy preflight.');
 
-const listFailedError = (key: string, error: unknown): Error =>
+const branchMissingError = (environment: string): Error =>
   new Error(
-    `deploy preflight: Prisma Management API error listing "${key}": ${JSON.stringify(error)}.`,
+    `deploy preflight: the container for the environment "${environment}" holds no branch id. This is a bug in Composer.`,
+  );
+
+const branchReadError = (branchId: string, path: string, problem: string, cause?: unknown): Error =>
+  new Error(
+    `Deploy failed. Composer could not check which variables the branch "${branchId}" receives: GET ${path} ${problem}.`,
+    { cause },
   );
 
 /** `value` as one POSIX shell word: single-quoted, each embedded `'` written as `'\''`. */
 const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 
-function setCommand(name: string, projectId: string, branchId: string | undefined): string {
-  const add = `prisma project env add ${shellQuote(`${name}=<value>`)} --project ${shellQuote(projectId)}`;
-  return `${add} --role ${classFor(branchId)}`;
+/** True once a released `prisma` has `prisma project variable add` (prisma/prisma-cli#395). */
+const CLI_WRITES_CUSTOM_GROUPS: boolean = false;
+
+export const customGroupCommand = (name: string, projectId: string, group: string): string =>
+  `prisma project variable add ${shellQuote(`${name}=<value>`)} --project ${shellQuote(projectId)} --group ${shellQuote(group)}`;
+
+/** Empty when no released command writes to the group. */
+function setCommands(name: string, projectId: string, group: VariableGroup): readonly string[] {
+  if (group.class === 'custom') {
+    return CLI_WRITES_CUSTOM_GROUPS ? [customGroupCommand(name, projectId, group.name)] : [];
+  }
+  const variable = shellQuote(`${name}=<value>`);
+  return [
+    `prisma project env add ${variable} --project ${shellQuote(projectId)} --role ${group.class}`,
+  ];
+}
+
+function howToSet(names: readonly string[], projectId: string, group: VariableGroup): string {
+  const them = names.length === 1 ? 'it' : 'them';
+  const commands = names.flatMap((name) => setCommands(name, projectId, group));
+  if (commands.length === 0) {
+    return `Add ${them} to the variable group "${group.name}" in the Prisma Console, then deploy again.`;
+  }
+  return [
+    `Set ${them} on the platform, then deploy again:`,
+    ...commands.map((command) => `  - ${command}`),
+  ].join('\n');
 }
 
 function requiredError(
   required: readonly MissingVariables[],
+  unset: ReadonlySet<string>,
   readers: ReadonlyMap<string, readonly PlatformVariableReader[]>,
-  commandFor: (name: string) => string,
+  projectId: string,
+  group: VariableGroup,
 ): Error {
-  const names = missingVariableNames(required);
-  const commands = names.map(commandFor).map((command) => `  - ${command}`);
+  const requiredNames = missingVariableNames(required);
+  const optionalNames = [...unset].filter((name) => !requiredNames.includes(name)).sort();
   return new Error(
-    `Deploy failed. ${missingVariablesText(required, readers)}\n\n` +
-      `Set ${names.length === 1 ? 'it' : 'them'} on the platform, then deploy again:\n` +
-      commands.join('\n'),
+    [
+      `Deploy failed. ${missingVariablesText(required, readers)}`,
+      howToSet(requiredNames, projectId, group),
+      ...(optionalNames.length === 0 ? [] : [optionalVariablesText(optionalNames, readers)]),
+    ].join('\n\n'),
   );
 }
 
@@ -241,7 +209,7 @@ export async function runPreflight(
   deps?: { readonly client?: ManagementApiClient },
 ): Promise<DeployPreflightPayload> {
   checkPublicUrls(input.graph);
-  const { projectId, branchId } = prismaCloudContainerOf(input.container);
+  const { projectId, branchId, defaultBranchId } = prismaCloudContainerOf(input.container);
 
   const services = inputManifest(input.graph).map(({ serviceAddress, binding }) => ({
     serviceAddress,
@@ -261,31 +229,27 @@ export async function runPreflight(
   }
 
   const client = composerClientOf(input.credentials) ?? deps?.client ?? (await managementClient());
-  const rows = await mapWithConcurrency(names, LIST_CONCURRENCY, (name) =>
-    readPlatformVariable(client, projectId, branchId, name),
+  const deployBranchId = branchId ?? defaultBranchId;
+  if (deployBranchId === undefined) throw branchMissingError(input.environment);
+  const received = new Map(
+    (await readBranchVariables(client, deployBranchId)).map((variable) => [variable.key, variable]),
   );
   const updatedAt = new Map<string, string>();
   const unset = new Set<string>();
   const managedBySystem: string[] = [];
-  names.forEach((name, index) => {
-    const row = rows[index];
-    if (row?.updatedAt === undefined) {
+  for (const name of names) {
+    const variable = received.get(name);
+    if (variable === undefined) {
       unset.add(name);
-      return;
+      continue;
     }
-    updatedAt.set(name, row.updatedAt);
-    if (row.managedBySystem) managedBySystem.push(name);
-  });
+    updatedAt.set(name, variable.updatedAt);
+    if (variable.isManagedBySystem) managedBySystem.push(name);
+  }
   if (managedBySystem.length > 0) throw managedBySystemError(managedBySystem);
-  const setByComposer = await mapWithConcurrency(
-    names.filter((name) => updatedAt.has(name)),
-    LIST_CONCURRENCY,
-    async (name) =>
-      (await composerRowExists(client, projectId, branchId, templateVariableMarkerKey(name)))
-        ? [name]
-        : [],
+  const leftByTemplate = [...updatedAt.keys()].filter((name) =>
+    received.has(templateVariableMarkerKey(name)),
   );
-  const leftByTemplate = setByComposer.flat();
   if (leftByTemplate.length > 0) {
     throw composerWroteVariableError(leftByTemplate, projectId, branchId, input.environment);
   }
@@ -316,12 +280,14 @@ export async function runPreflight(
     if (unset.has(use.name)) addReader(readers, use.name, use.reader);
   }
 
-  const commandFor = (name: string) => setCommand(name, projectId, branchId);
-  if (required.length > 0) throw requiredError(required, readers, commandFor);
+  const group = await readVariableGroup(client, deployBranchId);
+  if (required.length > 0) {
+    throw requiredError(required, unset, readers, projectId, group);
+  }
   const findings: UnsetPlatformVariable[] = [...unset].sort().map((name) => ({
     name,
     readers: readers.get(name) ?? [],
-    commands: [commandFor(name)],
+    commands: setCommands(name, projectId, group),
   }));
   input.report?.({ checked: names.length, unset: findings });
   return { updatedAt };
