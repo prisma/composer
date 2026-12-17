@@ -179,7 +179,7 @@ describe.skipIf(pgServer === undefined)(
         const client = createPostgresControlClient({ connection: db.url });
         await client.connect();
         try {
-          await client.bringPrismaSpaceUpToDate();
+          await client.bringPrismaContractSpaceUpToDate();
         } finally {
           await client.close();
         }

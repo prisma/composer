@@ -69,6 +69,12 @@ for (const file of trackedJson()) {
   byContract.set(key, group);
 }
 
+// The ORM writes an extension's snapshot with a placeholder `export {};` in
+// place of its types, and no migration imports it, so it has no types to drift.
+function isEmptyModule(tokens) {
+  return tokens.join('') === 'export{};';
+}
+
 const problems = [];
 let compared = 0;
 
@@ -95,11 +101,14 @@ for (const members of byContract.values()) {
       return undefined;
     }
   };
-  const [first, ...rest] = typed;
-  const expected = tokensOf(first.types);
-  if (expected === undefined) continue;
+  const withTokens = typed
+    .map((member) => ({ ...member, tokens: tokensOf(member.types) }))
+    .filter((member) => member.tokens !== undefined && !isEmptyModule(member.tokens));
+  if (withTokens.length < 2) continue;
+  const [first, ...rest] = withTokens;
+  const expected = first.tokens;
   for (const member of rest) {
-    const actual = tokensOf(member.types);
+    const actual = member.tokens;
     if (actual !== undefined && !sameTokens(actual, expected)) {
       problems.push(`${member.types}\n    differs from ${first.types}`);
     }
