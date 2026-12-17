@@ -255,7 +255,7 @@ contract is the dependency end — the service declaring what it queries:
 deps: { db: postgres(catalogData) }
 ```
 
-A `{ name, contract, config, targetRef }` object is the resource end — the module that owns the database provisions it, naming the `prisma.config.ts` path (relative to the module file) so the deploy can reload the emitted `contract.json` and find `migrations/`, and the ref every deploy migrates the database to:
+A `{ name, contract, config, targetRef }` object is the resource end — the module that owns the database provisions it, naming the `prisma.config.ts` path, built from the module's own file with `import.meta.url` as [`examples/store/modules/catalog`](../../examples/store/modules/catalog/) does (the deploy reads that path from its working directory, so a plain relative one points elsewhere), so the deploy can reload the emitted `contract.json` and find `migrations/`, and the ref every deploy migrates the database to:
 
 ```ts
 const db = provision(
