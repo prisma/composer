@@ -504,7 +504,7 @@ From then on, a variable you add to `preview` has to be added to this group as w
 
 When several custom groups match a branch, an exact name wins over the start of one, and a longer start wins over a shorter one. `production` normally receives the `production` group. The exception is a project whose default branch has the preview role: it receives what any preview branch does, and the deploy's messages name that group.
 
-**To see what an environment receives**, run `prisma project variable list --branch staging --project '<project id>'`. It names the group the branch receives, and each variable with where it comes from. It never shows a value.
+**To see what an environment receives** once it has been deployed, run `prisma project variable list --branch staging --project '<project id>'`. It names the group the branch receives, and each variable with where it comes from. No command shows a stored value.
 
 **To give one service its own value**, for example another `STRIPE_KEY` for `billing`, declare a second variable such as `BILLING_STRIPE_KEY` in the app and pass it to `billing`. Set it in every group the app's environments receive.
 
@@ -872,6 +872,8 @@ This version changes what `prisma deploy`, `prisma deploy list`, `prisma dev`, `
 Composer 0.44.0 and earlier stored the variables it sets in the project: as branch overrides for a preview environment, and as production variables for production. Every service received all of them. Composer 0.45.0 stores each one on the service that reads it.
 
 The first deploy with 0.45.0 gives every service a new deployment that carries its variables. When all of them are live, the deploy deletes the variables the earlier version stored, with the `COMPOSER__OWNS_…` ones beside them. Your own variables are not touched, and every service keeps its URL and goes on answering. If that deploy stops partway, run it again: it finishes without replacing a service twice.
+
+Upgrade `prisma` together with the Composer packages. When a variable has no value, the deploy prints a `prisma project variable add` command, which an older `prisma` does not have.
 
 Four things to know before you upgrade:
 

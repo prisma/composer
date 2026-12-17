@@ -70,7 +70,7 @@ It stays one pull request, because moving only some of the variables would leave
 **What changes**
 
 - Before a deploy, Composer asks the platform which variables the branch receives, and checks the app's required variables against that.
-- The message for a missing variable names the branch's group. Until the CLI has released `prisma project variable add`, the message for a custom group points to Console (see Release).
+- The message for a missing variable names the branch's group. It prints `prisma project variable add` with that group (see Release).
 - `@prisma/management-api-sdk` is raised to a version that has the new routes.
 - A changed value in that group redeploys the services that read it.
 - The guide shows how to give one environment its own values with a custom group.
@@ -99,9 +99,7 @@ It stays one pull request, because moving only some of the variables would leave
 
 0.45.0, with both slices, and no release between them. With only slice 1, the message for a missing variable on a branch with a custom group would suggest the `preview` group, which that branch does not receive. The release starts the platform's three-month notice for branch overrides.
 
-**Before the release**, the messages for a missing variable print `prisma project variable add 'NAME=<value>' --project '<id>' --group '<name>'` for every group: built, on the branch `feat/print-variable-command`. Without it, the messages for a custom group give no command, and for `production` and `preview` they print `prisma project env add`, which warns that it will soon be deprecated once the CLI has the new command. The guide, the skill and the decision record on platform variables use the new commands too.
-
-- [ ] Merge it once the CLI has released the command ([prisma/prisma-cli#395](https://github.com/prisma/prisma-cli/pull/395)), after checking the released command's flags against `setCommand` in `packages/1-prisma-cloud/1-extensions/target/src/preflight.ts`.
+**The command in the messages.** For a missing variable, the deploy prints `prisma project variable add 'NAME=<value>' --project '<id>' --group '<name>'` for every group, and the guide, the skill and the decision record on platform variables use the same commands: merged, as a third pull request. It could merge only after the CLI released the commands ([prisma/prisma-cli#395](https://github.com/prisma/prisma-cli/pull/395)), with the `prisma` version in `pnpm-workspace.yaml` raised to that release and its flags checked against `setCommand` in `packages/1-prisma-cloud/1-extensions/target/src/preflight.ts`.
 
 ## For Ty
 
