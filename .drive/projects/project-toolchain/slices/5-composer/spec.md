@@ -16,7 +16,7 @@ The project `project-toolchain` lives in prisma/prisma-cli (`.drive/projects/pro
 1. **Engine 0.11.0.** Develop against `https://pkg.pr.new/@prisma/cli-engine@449`; pin the released `0.11.0` before the pull request is ready.
 2. **Data lines as fields.** Every `stdout` presentation returns field arrays, which the engine escapes. Composer's `dataLine` helper goes. No output changes.
 3. **`deploy`.**
-   - Declares `streams: true`. prisma-cli's `prisma deploy` wrapper declares its own output form: in prisma 8.0.0-rc.43 it prints one envelope, so the end-to-end scripts read both forms until the wrapper streams (see `deferred.md`).
+   - Declares `streams: true`. prisma-cli's `prisma deploy` wrapper declares its own output form: in prisma 8.0.0-rc.43 it printed one envelope, so the end-to-end scripts read both forms; from 8.0.0-rc.45 it streams (see `deferred.md`).
    - Result: `{ app: { name }, environment, nodes: [{ address, entities: [{ kind, id, url?, details? }] }], durationMs }`. No `summary` wrapper and no `null`. Entity `kind` is an open set, because the target names it.
    - Platform variables with no value (`findings.unset`) become `warn` diagnostics, one per variable, with a new code registered under ADR-0044. They leave the result.
    - A deploy stopped by a signal returns its `DEPLOY.INTERRUPTED` failure; the engine reports `CLI.ABORTED` with that failure in `diagnostics`, exit 130 or 143. The handler no longer rethrows the signal.
@@ -45,7 +45,7 @@ Out: readers in other repositories (create-prisma, `prisma/cloud-deploy-action`)
 - `prisma/cloud-deploy-action` `summary.mjs` accepts a report only when `app` and `failure` are a string or object or `null`. With version 3 it ignores the report and warns. It needs to accept an absent `app` and `failure` before a `prisma` release carries this Composer.
 - create-prisma's report reader requires `version: 2`, and its deploy reader reads `summary`. Slice 6.
 - Names, agreed with slice 3b (pippi-32) for prisma-cli's `docs/reference/output-names.md`: `app{name}`, `environment` (Composer's; on Prisma Cloud it maps to a Branch), `nodes`, `address`, `entities`, `kind` (node and entity), `url` (an absolute URI where a node answers, any kind), `status`, `runs`, `stopped`, `emulators`, `running`, `instances`, `labels`, `durationMs`.
-- prisma-cli's `createDeployCommand` wraps Composer's `deploy` in its own command with no `exitCodes`. The engine checks exit 4 against the wrapper, finds it undeclared, and ends the run as `CLI.INTERNAL_ERROR`, exit 1, with no result. A `prisma` release that pins this Composer needs the wrapper to declare `exitCodes: composerDeploy.exitCodes` first; prisma-cli's slice 3c (pippi-32) does that. The wrapper's own output form (one envelope in 8.0.0-rc.43, while Composer's command streams) is prisma-cli's decision too.
+- In prisma 8.0.0-rc.43, prisma-cli's `createDeployCommand` wrapped Composer's `deploy` in its own command with no `exitCodes` and printed one envelope. The engine checked exit 4 against the wrapper, found it undeclared, and ended the run as `CLI.INTERNAL_ERROR`, exit 1, with no result. prisma 8.0.0-rc.45, the first release that pins this Composer, declares `exitCodes` and `streams: true` on the wrapper (prisma-cli's slice 3c).
 
 ## Done when
 
