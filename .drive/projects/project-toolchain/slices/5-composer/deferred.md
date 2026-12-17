@@ -10,7 +10,7 @@
 
 ## Remove the engine override, and move the ORM pin to the ORM release on engine 0.12.1
 
-The root `package.json` overrides `@prisma/cli-engine` to `0.12.1` for every package, because the pinned Prisma ORM toolchain (8.0.0-rc.28) still declares engine `0.10.4` as a peer. That lets `main` build and test on 0.12.1 before the ORM release that requires it exists. But an override is not published: a Composer release that works only through it would put two engines, or the wrong one, into its users' installs. Will is holding the ORM, Composer and CLI releases so they go out in that order. So, in one pull request, once the ORM release that requires engine 0.12.1 is out (prisma/orm#31454 moves the ORM to it): remove the root override, move every `@prisma/orm-*` pin to that release, and regenerate the lockfile. Until then `pnpm check:orm-engine` refuses a Composer release: it runs on a release pull request (one that changes the root version) and again in the publish workflow.
+Done in the pull request that moves Composer to Prisma ORM 8.0.0-rc.29 (branch `chore/orm-rc29-engine-0-12-1`). It removes the root `@prisma/cli-engine` override, pins every `@prisma/orm-*` package at the ORM release on engine 0.12.1, and moves the workspace's `prisma` host to a build on engine 0.12.1, with root overrides that point the host's ORM packages at the same pin. It stays a draft until ORM 8.0.0-rc.29 is published; its description lists what changes then. After it merges, `pnpm check:orm-engine` passes, and the Composer release can follow.
 
 ## The end-to-end scripts read one output form once prisma's `deploy` wrapper streams
 
