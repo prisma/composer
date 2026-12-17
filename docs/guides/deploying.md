@@ -1037,10 +1037,11 @@ Composer 0.41.0 used Prisma ORM 8.0.0-rc.26, whose `prisma contract emit` left y
    - **An environment the step 3 merge deployed, whose ref names your newest contract.** Sign it after that deploy has finished.
    - **An environment the merge did not deploy**, such as an open pull request's preview environment. Its branch may be at another contract than yours. Merge this upgrade into that branch and let it deploy, then sign it from that branch's checkout.
    - **An environment whose ref names an older contract than your newest.** Do not sign it: `db sign` would sign it at your newest contract, which its database is not at. The first deploy after its ref moves to a newer contract applies the migrations and writes the right signature. Until then, a new database created for that ref fails `prisma db verify` the same way. Run `prisma db verify` again after that deploy.
+5. Then follow [Upgrading to Prisma ORM 8.0.0-rc.29](#upgrading-to-prisma-orm-800-rc29).
 
 ### Upgrading from Composer 0.41.1
 
-Composer 0.41.1 used Prisma ORM 8.0.0-rc.27, and the ORM's guide from rc.27 to rc.28 has no entries. Upgrade the packages as step 1 above says, and run `prisma contract emit` from the directory of each `prisma.config.ts`. If it warns with `MIGRATION.CONTRACT_SNAPSHOT_PROFILE_NOT_UPDATED`, do as step 5 of the main upgrade says: the hash script shipped with Composer 0.41.1 could write new hashes over a snapshot with the names from before rc.13. Then run your checks and deploy as usual. Nothing needs signing.
+Composer 0.41.1 used Prisma ORM 8.0.0-rc.27, and the ORM's guide from rc.27 to rc.28 has no entries. Upgrade the packages as step 1 above says, and run `prisma contract emit` from the directory of each `prisma.config.ts`. If it warns with `MIGRATION.CONTRACT_SNAPSHOT_PROFILE_NOT_UPDATED`, do as step 5 of the main upgrade says: the hash script shipped with Composer 0.41.1 could write new hashes over a snapshot with the names from before rc.13. Then run your checks and deploy as usual. Nothing needs signing. Then follow [Upgrading to Prisma ORM 8.0.0-rc.29](#upgrading-to-prisma-orm-800-rc29).
 
 ## Driving deploys from code
 
