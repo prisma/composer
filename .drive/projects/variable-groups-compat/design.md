@@ -163,7 +163,7 @@ The glossary needs entries for variable group and service variable, and correcti
 ## What this does not cover
 
 - **Passwords in deploy state.** Composer's deploy state holds database passwords and generated keys in plain text today, and still would. Fixing that is separate work, tracked in TML-3816.
-- **Giving each template Service only the variables it needs.** Service variables make this possible.
+- **Giving each template Service only the variables it needs.** Service variables would make it possible, but it is not worth building: an app gets that by moving the Service to code, which is why the template exists.
 
 ## Alternatives considered
 
