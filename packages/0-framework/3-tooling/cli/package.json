@@ -25,7 +25,7 @@
     "@internal/assemble": "workspace:0.45.0",
     "@internal/core": "workspace:0.45.0",
     "@internal/foundation": "workspace:0.45.0",
-    "@prisma/cli-engine": "0.12.2",
+    "@prisma/cli-engine": "0.12.5",
     "chokidar": "^4.0.3",
     "dotenv-flow": "4.1.0"
   },

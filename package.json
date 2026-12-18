@@ -61,7 +61,12 @@
     "overrides": {
       "@prisma/composer": "workspace:*",
       "@prisma/composer-cli": "workspace:*",
-      "@prisma/composer-prisma-cloud": "workspace:*"
+      "@prisma/composer-prisma-cloud": "workspace:*",
+      "@prisma/orm-family-sql": "8.0.1-dev.122",
+      "@prisma/orm-framework": "8.0.1-dev.122",
+      "@prisma/orm-postgres": "8.0.1-dev.122",
+      "@prisma/orm-target-postgres": "8.0.1-dev.122",
+      "@prisma/orm-toolchain": "8.0.1-dev.122"
     },
     "onlyBuiltDependencies": [
       "prisma",
