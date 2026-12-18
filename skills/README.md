@@ -22,8 +22,8 @@ read — `.claude/skills/`, `.cursor/skills/`, `.agents/skills/`,
 `.windsurf/skills/`:
 
 ```bash
-pnpm add @prisma/composer
-pnpm add -D prisma
+pnpm add -E @prisma/composer
+pnpm add -D -E prisma
 pnpm prisma skills sync
 ```
 

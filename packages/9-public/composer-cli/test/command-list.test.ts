@@ -12,6 +12,7 @@ import { SCHEMA_FILES } from '../src/schemas.ts';
 
 interface ListedCommand {
   readonly commandPath: string;
+  readonly maturity: string;
   readonly streams: boolean;
   readonly runsUntilStopped: boolean;
   readonly maySpawn: boolean;
@@ -42,10 +43,11 @@ const published = (path: keyof typeof OUTPUT_SCHEMA_FILES) =>
   publishedSchema(OUTPUT_SCHEMA_FILES[path]);
 
 describe('the command list', () => {
-  test('declares how each command prints, what it promises, its exit codes and where its result schema is', async () => {
+  test('declares each command a preview, and how it prints, what it promises, its exit codes and where its result schema is', async () => {
     const declared = (await listedCommands()).map(
       ({
         commandPath,
+        maturity,
         streams,
         runsUntilStopped,
         maySpawn,
@@ -54,6 +56,7 @@ describe('the command list', () => {
         exitCodes,
       }) => ({
         commandPath,
+        maturity,
         streams,
         runsUntilStopped,
         maySpawn,
@@ -66,6 +69,7 @@ describe('the command list', () => {
     expect(declared).toEqual([
       {
         commandPath: 'deploy',
+        maturity: 'preview',
         streams: true,
         runsUntilStopped: false,
         maySpawn: false,
@@ -75,6 +79,7 @@ describe('the command list', () => {
       },
       {
         commandPath: 'deploy list',
+        maturity: 'preview',
         streams: false,
         runsUntilStopped: false,
         maySpawn: false,
@@ -84,6 +89,7 @@ describe('the command list', () => {
       },
       {
         commandPath: 'dev',
+        maturity: 'preview',
         streams: true,
         runsUntilStopped: true,
         maySpawn: true,
@@ -93,6 +99,7 @@ describe('the command list', () => {
       },
       {
         commandPath: 'dev stop',
+        maturity: 'preview',
         streams: false,
         runsUntilStopped: false,
         maySpawn: false,
@@ -102,6 +109,7 @@ describe('the command list', () => {
       },
       {
         commandPath: 'dev url',
+        maturity: 'preview',
         streams: false,
         runsUntilStopped: false,
         maySpawn: false,
@@ -111,6 +119,7 @@ describe('the command list', () => {
       },
       {
         commandPath: 'emulator list',
+        maturity: 'preview',
         streams: false,
         runsUntilStopped: false,
         maySpawn: false,
@@ -119,6 +128,13 @@ describe('the command list', () => {
         exitCodes: [],
       },
     ]);
+  });
+
+  test('every command is preview until Composer is GA (ADR-0072)', async () => {
+    const commands = await listedCommands();
+
+    expect(commands.length).toBeGreaterThan(0);
+    expect(commands.filter(({ maturity }) => maturity !== 'preview')).toEqual([]);
   });
 
   test('every schema a command names, and the run report schema, is written at build and exported', () => {

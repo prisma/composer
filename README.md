@@ -30,8 +30,8 @@ the package; `prisma skills sync` copies it into the skill directories your
 agent runtimes read:
 
 ```sh
-pnpm add @prisma/composer
-pnpm add -D prisma
+pnpm add -E @prisma/composer
+pnpm add -D -E prisma
 pnpm prisma skills sync
 ```
 
@@ -139,7 +139,8 @@ compiler-checked edge.
 ## Getting started
 
 ```sh
-pnpm add @prisma/composer @prisma/composer-prisma-cloud arktype
+pnpm add -E @prisma/composer @prisma/composer-prisma-cloud
+pnpm add arktype
 ```
 
 Start with **[Getting started](docs/guides/getting-started.md)** — an empty

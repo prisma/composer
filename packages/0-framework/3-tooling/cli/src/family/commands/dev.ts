@@ -447,6 +447,7 @@ async function superviseRestarts(ctx: DevContext) {
 
 export const createDevCommand = (operations: ComposerOperations) =>
   defineCommand({
+    maturity: 'preview',
     runsUntilStopped: true,
     maySpawn: true,
     promisedEvents: ['endpoint'],
