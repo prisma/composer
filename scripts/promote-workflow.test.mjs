@@ -144,6 +144,42 @@ describe('the promotion jobs of publish.yml', () => {
   });
 });
 
+describe('the inputs', () => {
+  function runStep(step, env) {
+    return spawnSync('bash', ['-e', '-c', step.run], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, ...env },
+    });
+  }
+
+  it('a promotion refuses a dist-tag other than the default', () => {
+    const step = workflow.jobs.check.steps.find((s) => s.name === 'Check the inputs');
+    const promote = { VERSION: '0.46.0', DRY_RUN: 'true' };
+    assert.equal(runStep(step, { ...promote, DIST_TAG: 'next' }).status, 0);
+    const result = runStep(step, { ...promote, DIST_TAG: 'beta' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, /dist-tag is for publishing; a promotion always moves latest/);
+  });
+
+  it('a publish refuses allow-downgrade', () => {
+    const step = workflow.jobs.publish.steps.find((s) => s.name === 'Check the inputs');
+    assert.equal(step.if, '${{ inputs.allow-downgrade }}');
+    const result = runStep(step, {});
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, /allow-downgrade applies only to a promotion/);
+  });
+});
+
+describe('concurrency', () => {
+  it("keeps promotions out of the publishes' group, and gives every promotion but a real one from main a group per branch, so it cannot replace a waiting real promotion", () => {
+    assert.equal(
+      workflow.concurrency.group,
+      "${{ inputs.promote-version == '' && 'npm-publish' || ((github.ref == 'refs/heads/main' && !inputs.dry-run) && 'npm-promote' || format('npm-promote-dry-run-{0}', github.ref)) }}",
+    );
+    assert.equal(workflow.concurrency['cancel-in-progress'], false);
+  });
+});
+
 describe('the npm version check', () => {
   const step = workflow.jobs.promote.steps.find((s) => s.name === 'Check the npm version');
 

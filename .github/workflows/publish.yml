@@ -400,9 +400,9 @@ jobs:
 
     steps:
       # A move through OIDC needs npm 11.21.0 or later on the 11 line, or 12.2.0
-      # or later. The runner image's default npm is older (10.9 with Node 22),
-      # so the exact version is pinned and installed outside any checkout, with
-      # no scripts.
+      # or later. The runner image's own npm may be older than 11.21.0, so the
+      # exact version is pinned and installed outside any checkout, with no
+      # scripts.
       - name: Install npm
         run: |
           npm install --prefix "$RUNNER_TEMP/npm" --no-save --no-audit --no-fund --ignore-scripts npm@11.21.3
