@@ -40,7 +40,7 @@ export interface OrmMigrationProps {
 }
 
 export interface OrmMigrationAttributes {
-  /** The storage hash the application space is signed at after the migrate (the ORM's `signatureHash`). */
+  /** The storage hash the application space is signed at after the migrate (the ORM's `signature.storageHash`). */
   readonly storageHash: string;
 }
 
