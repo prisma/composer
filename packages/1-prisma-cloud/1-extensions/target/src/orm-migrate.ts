@@ -213,14 +213,9 @@ async function runMigration(opts: {
         : { target: { kind: 'ref', ref: { name: opts.targetRef, ...ref } } }),
     });
     if (!result.ok) throw result.failure;
-    const {
-      migrationsApplied,
-      databasePoliciesUpdated,
-      signature: { storageHash: signatureHash },
-      summary,
-    } = result.value;
+    const { migrationsApplied, databasePoliciesUpdated, signature, summary } = result.value;
     const changed = migrationsApplied > 0 || (databasePoliciesUpdated?.length ?? 0) > 0;
-    return { signatureHash, summary: changed ? summary : undefined };
+    return { signatureHash: signature.storageHash, summary: changed ? summary : undefined };
   } finally {
     await client.close();
   }
