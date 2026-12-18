@@ -42,6 +42,21 @@ export function ormEngineViolations({ engine, ormPackages, overrides }) {
   return violations;
 }
 
+/**
+ * A release peers the ORM at its exact pin, so a dev build of the ORM there would ask every user to
+ * install that dev build.
+ * @param {readonly { name: string, version: string, path: string }[]} ormPackages
+ * @returns {string[]}
+ */
+export function ormDevBuildViolations(ormPackages) {
+  return ormPackages
+    .filter((pkg) => semver.prerelease(pkg.version)?.[0] === 'dev')
+    .map(
+      (pkg) =>
+        `${pkg.name}@${pkg.version} (${pkg.path}) is an ORM dev build. A release would ask its users to install it. Move every ORM pin to an ORM release first.`,
+    );
+}
+
 /** Every installed `@prisma/orm-*` copy under `nodeModules`, nested ones included. Symlinks, such as workspace packages, are not followed. */
 export function installedOrmPackages(nodeModules) {
   if (!existsSync(nodeModules)) return [];
@@ -82,7 +97,8 @@ if (isDirectRun()) {
 
   // With --release-pr, only a pull request that changes the root version is checked: the publish
   // workflow checks every release, and this stops one that cannot publish from merging.
-  if (process.argv.includes('--release-pr')) {
+  const releasePr = process.argv.includes('--release-pr');
+  if (releasePr) {
     const baseRef = process.env['GITHUB_BASE_REF'];
     const baseVersion = baseRef ? JSON.parse(basePackageJson(rootDir, baseRef)).version : undefined;
     if (baseVersion === undefined || baseVersion === root.version) {
@@ -95,11 +111,18 @@ if (isDirectRun()) {
   const ormPackages = packageDirs(rootDir).flatMap((dir) =>
     installedOrmPackages(join(dir, 'node_modules')),
   );
+  const relativeOrmPackages = ormPackages.map((pkg) => ({
+    ...pkg,
+    path: relative(rootDir, pkg.path),
+  }));
   const violations = ormEngineViolations({
     engine,
-    ormPackages: ormPackages.map((pkg) => ({ ...pkg, path: relative(rootDir, pkg.path) })),
+    ormPackages: relativeOrmPackages,
     overrides: root.pnpm?.overrides ?? {},
   });
+  if (releasePr) {
+    violations.push(...ormDevBuildViolations(relativeOrmPackages));
+  }
   if (violations.length > 0) {
     console.error(`check-orm-engine: Composer cannot be released on ${ENGINE} ${engine}:`);
     for (const line of violations) console.error(`  - ${line}`);

@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { installedOrmPackages, ormEngineViolations } from './check-orm-engine.mjs';
+import {
+  installedOrmPackages,
+  ormDevBuildViolations,
+  ormEngineViolations,
+} from './check-orm-engine.mjs';
 
 const toolchain = (engine) => ({
   name: '@prisma/orm-toolchain',
@@ -107,5 +111,26 @@ describe('installedOrmPackages', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('ormDevBuildViolations', () => {
+  it('accepts ORM releases, release candidates included', () => {
+    assert.deepEqual(
+      ormDevBuildViolations([toolchain('0.12.5'), { ...toolchain(undefined), version: '8.0.0' }]),
+      [],
+    );
+  });
+
+  it('names an ORM dev build, and the fix', () => {
+    const [violation, ...rest] = ormDevBuildViolations([
+      { ...toolchain('0.12.5'), version: '8.0.1-dev.122' },
+    ]);
+    assert.deepEqual(rest, []);
+    assert.match(
+      violation,
+      /@prisma\/orm-toolchain@8\.0\.1-dev\.122 \(node_modules\/@prisma\/orm-toolchain\) is an ORM dev build/,
+    );
+    assert.match(violation, /Move every ORM pin to an ORM release first/);
   });
 });
