@@ -28,18 +28,13 @@ catalogs:
       specifier: 4.2.0
       version: 4.2.0
     prisma:
-      specifier: 8.0.0-rc.44-dev.256
-      version: 8.0.0-rc.44-dev.256
+      specifier: 8.0.0-rc.45
+      version: 8.0.0-rc.45
 
 overrides:
   '@prisma/composer': workspace:*
   '@prisma/composer-cli': workspace:*
   '@prisma/composer-prisma-cloud': workspace:*
-  '@prisma/orm-family-sql': 8.0.0-rc.29
-  '@prisma/orm-framework': 8.0.0-rc.29
-  '@prisma/orm-postgres': 8.0.0-rc.29
-  '@prisma/orm-target-postgres': 8.0.0-rc.29
-  '@prisma/orm-toolchain': 8.0.0-rc.29
 
 importers:
 
@@ -135,7 +130,7 @@ importers:
         version: 8.20.4
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -166,7 +161,7 @@ importers:
         version: 1.3.14
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -200,7 +195,7 @@ importers:
         version: 1.3.14
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -246,7 +241,7 @@ importers:
         version: 19.2.3(@types/react@19.2.17)
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -298,7 +293,7 @@ importers:
         version: 8.20.4
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -323,7 +318,7 @@ importers:
         version: 1.3.14
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -372,7 +367,7 @@ importers:
         version: 8.20.4
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -403,7 +398,7 @@ importers:
         version: 1.3.14
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -449,7 +444,7 @@ importers:
         version: 1.3.14
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -495,7 +490,7 @@ importers:
         version: 8.20.4
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -544,7 +539,7 @@ importers:
         version: 8.20.4
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -655,7 +650,7 @@ importers:
         version: 17.4.2
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -739,7 +734,7 @@ importers:
         version: 1.3.14
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       tsdown:
         specifier: ^0.22.7
         version: 0.22.12(typescript@6.0.3)
@@ -1918,7 +1913,7 @@ importers:
         version: 7.0.6
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -1952,7 +1947,7 @@ importers:
         version: 14.3.0
       prisma:
         specifier: 'catalog:'
-        version: 8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
+        version: 8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3)
       shiki:
         specifier: ^4.2.0
         version: 4.3.1
@@ -5118,8 +5113,8 @@ packages:
       typescript:
         optional: true
 
-  prisma@8.0.0-rc.44-dev.256:
-    resolution: {integrity: sha512-hisCjiFlGCBgysKAfEYDlQIw3HfxIRaVbc6jRd/C/5dJT7WYABhtMgMRvpwPW3lldbTfx9m/LFjEgpnRmY59bA==}
+  prisma@8.0.0-rc.45:
+    resolution: {integrity: sha512-DVEhNBhmnoemsvTb5hM9KUSw3Jyprvm5ZKN2ERwCphwPo5D1c3nCNEETGAssZX7/UpX9lseuQZhqVZW+uGbSWg==}
     engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     hasBin: true
 
@@ -8909,7 +8904,7 @@ snapshots:
       - react-dom
     optional: true
 
-  prisma@8.0.0-rc.44-dev.256(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3):
+  prisma@8.0.0-rc.45(@types/node@26.1.2)(@types/pg@8.20.4)(magicast@0.5.5)(pg@8.22.0)(temporal-polyfill@1.0.8)(typescript@6.0.3):
     dependencies:
       '@manypkg/tools': 2.1.2
       '@prisma/cli-engine': 0.12.2(@prisma/management-api-sdk@1.119.0)(magicast@0.5.5)

@@ -23,9 +23,7 @@ minimumReleaseAgeExclude:
 # One pin, so a host bump is one line; scripts/check-cli-engine-pin.mjs checks
 # that every manifest uses it and that the host shares the workspace engine.
 catalog:
-  # A dev build until prisma 8.0.0-rc.44 is released, with the root overrides
-  # in package.json pointing its ORM packages at the workspace's pin.
-  prisma: 8.0.0-rc.44-dev.256
+  prisma: 8.0.0-rc.45
   # alchemy's own @alchemy.run/* packages move with it, at one release. The two
   # @distilled.cloud packages move together: @distilled.cloud/prisma depends on
   # @distilled.cloud/core at that exact version. See the upgrade-alchemy-effect skill.
