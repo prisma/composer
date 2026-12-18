@@ -50,7 +50,7 @@ export function ormEngineViolations({ engine, ormPackages, overrides }) {
  */
 export function ormDevBuildViolations(ormPackages) {
   return ormPackages
-    .filter((pkg) => semver.prerelease(pkg.version)?.includes('dev'))
+    .filter((pkg) => /-dev\.\d+$/.test(pkg.version))
     .map(
       (pkg) =>
         `${pkg.name}@${pkg.version} (${pkg.path}) is a dev build of the ORM. No prisma release can depend on one, so it could not carry this Composer release. Move the ORM pins to the ORM release on this engine.`,

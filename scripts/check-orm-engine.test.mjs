@@ -87,6 +87,13 @@ describe('ormDevBuildViolations', () => {
     assert.match(violation, /@prisma\/orm-framework@8\.0\.1-dev\.122 .* is a dev build of the ORM/);
     assert.match(violation, /Move the ORM pins to the ORM release on this engine/);
   });
+
+  it('names a dev build made from a release candidate', () => {
+    assert.equal(
+      ormDevBuildViolations([{ ...toolchain('0.11.0'), version: '8.0.0-rc.1-dev.3' }]).length,
+      1,
+    );
+  });
 });
 
 describe('installedOrmPackages', () => {
