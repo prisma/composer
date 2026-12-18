@@ -54,7 +54,8 @@
     "semver": "^7.8.5",
     "skills": "^1.5.17",
     "turbo": "^2.10.5",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "yaml": "^2.9.1"
   },
   "pnpm": {
     "overrides": {
