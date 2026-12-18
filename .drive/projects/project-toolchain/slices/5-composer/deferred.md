@@ -19,3 +19,7 @@ For a bug in Composer or an extension, the run report's `failure.code` is `DEPLO
 ## The `prisma` release that carries Composer's preview labels records five lowered levels
 
 Composer's commands now declare the `preview` maturity. `prisma` 8.0.0-rc.45, the newest release, lists `dev`, `dev url`, `dev stop`, `deploy list` and `emulator list` as GA, and prisma-cli's `pnpm check:compat` refuses a release that lowers a command's maturity unless `packages/cli/cli-breaks.json` records it. So the `prisma` release that moves to the Composer release with these labels adds five `maturity-lowered` entries there, with `"lastRelease": "8.0.0-rc.45"`. prisma-cli's GA-levels decision (prisma/prisma-cli#472) allows these breaks before 8.0.
+
+## Composer's ORM pin and CI's `prisma` host are dev builds on engine 0.12.5
+
+Composer pins the ORM dev build 8.0.1-dev.122 and engine 0.12.5, and CI's `prisma` host is the dev build 8.0.0-rc.45-dev.266, with root overrides pointing its ORM packages at the workspace's pin. Once an ORM release and a `prisma` release on engine 0.12.5 exist, move the ORM pins and the catalog's `prisma` to them, drop those overrides, and re-emit contracts. The release notes of the next Composer release tell users to upgrade the ORM packages with it and run `prisma contract emit`: the new ORM adds the `db.fullJoin` and `db.rightJoin` capabilities, which change every contract's profile hash.
