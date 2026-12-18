@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 /**
- * Checks a published release before `.github/workflows/promote.yml` moves
- * `latest` to it, and writes what to move. It moves no tag and needs no
- * token (docs/oss/versioning.md).
+ * Checks a published release before the promotion jobs of
+ * `.github/workflows/publish.yml` move `latest` to it, and writes what to
+ * move. It moves no tag and needs no token (docs/oss/versioning.md).
  *
  * Usage: node scripts/promote-release.ts <version> [--release-root <dir>]
  *                                        [--allow-downgrade] [--plan-out <file>]

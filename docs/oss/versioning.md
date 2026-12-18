@@ -47,8 +47,8 @@ building on a false assumption.
   [npm provenance attestation](https://docs.npmjs.com/generating-provenance-statements)
   tying it to this repository and the workflow run that produced it (provenance requires
   the repo to be public, which it is).
-- Moving `latest` needs an npm token, because trusted publishing does not cover `npm dist-tag`. The [`Promote a release to latest`](../../.github/workflows/promote.yml) workflow reads a short-lived, package-limited token from the `npm-promote` environment, which holds it only for the length of a promotion (see [Promote a release to `latest`](#promote-a-release-to-latest)).
-- The `Publish to npm` workflow only produces a real publish from `main`. Its dry-runs are permitted from any branch via `workflow_dispatch` (see below); every step that mutates external state is independently guarded. The `Promote a release to latest` workflow likewise moves `latest` only from `main`.
+- Only a run of the same workflow with `promote-version` set moves `latest`, and it also signs in to npm through trusted publishing, so it needs no npm token either. npm lets a workflow move a package's dist-tags only when the package's trusted publisher has "Allow npm dist-tag" ticked, so every published package has it ticked on its `publish.yml` trusted publisher. No npm token is stored anywhere (see [Promote a release to `latest`](#promote-a-release-to-latest)).
+- The `Publish to npm` workflow only produces a real publish from `main`. Its dry-runs are permitted from any branch via `workflow_dispatch` (see below); every step that mutates external state is independently guarded. A promotion likewise moves `latest` only from `main`.
 
 ## Mechanism: how we deliver the contract
 
@@ -89,24 +89,25 @@ Between releases, every merge to `main` publishes a `<base>-dev.N` build under `
 
 ## Promote a release to `latest`
 
-The [`Promote a release to latest`](../../.github/workflows/promote.yml) workflow moves `latest` to a published release on every package the release published (the packages in `packages/9-public/` at the release's tag). It runs in three jobs, so that the npm token meets no code from the repository and no repository write access:
+Run the [`Publish to npm`](../../.github/workflows/publish.yml) workflow by hand with `promote-version` set to a published release's version, and it publishes nothing: it moves `latest` to that release on every package the release published (the packages in `packages/9-public/` at the release's tag). Its `dry-run` switch is on by default, and its `allow-downgrade` switch is off. A promotion runs in three jobs, so that the job able to move tags meets no code from the repository and no repository write access:
 
-- **check** holds no npm token and can only read. It runs [`scripts/promote-release.ts`](../../scripts/promote-release.ts) from the workflow's own ref against the release's tag, `v<version>`, which it checks out as data only. A dry run ends here, and may come from a branch, to try a change to the workflow. It refuses unless:
+- **check** cannot sign in to npm and can only read the repository. It runs [`scripts/promote-release.ts`](../../scripts/promote-release.ts) from the workflow's own ref against the release's tag, `v<version>`, which it checks out as data only. A dry run ends here, and may come from a branch, to try a change to the workflow. It refuses unless:
   - a real run is on `main`;
   - the tag's commit is on `main`, and the release's GitHub Release exists;
   - every package has the version on npm;
   - every Prisma ORM version the release pins is already the ORM's `latest`. If it is not, move the ORM's `latest` to the pinned version first;
   - no package's `latest` would move back to an older release, unless the run sets `allow-downgrade`.
-- **promote** runs only on a real run from `main`. It holds the token, has no repository permissions and checks out nothing: it moves `latest` for each package in the plan the check job wrote, after checking each name and version in it. Packages already on the version are left alone, so a second run is harmless, and a run that failed partway finishes when re-run.
-- **mark-latest** gives the release's GitHub Release GitHub's "Latest" mark. It holds no npm token.
+- **promote** runs only on a real run from `main`, in the `npm-promote` environment. It is the only promotion job that can sign in to npm, through trusted publishing, and it has no repository permissions and checks out nothing: it moves `latest` for each package in the plan the check job wrote, after checking each name and version in it. Packages already on the version are left alone, so a second run is harmless, and a run that failed partway finishes when re-run. Moving a tag through trusted publishing needs npm 11.21.0 or later, newer than the runner's own, so the job installs a pinned npm first.
+- **mark-latest** gives the release's GitHub Release GitHub's "Latest" mark. It cannot sign in to npm.
 
-npm trusted publishing covers `npm publish` only, not `npm dist-tag`, so a real run needs an npm token. The repository keeps none between promotions. Before the first promotion, do the [one-time setup](#one-time-setup-the-npm-promote-environment-maintainers). Then:
+The `npm-promote` environment accepts runs from `main` only and has a required reviewer, so a real promotion waits until a maintainer approves the run. A repository admin sets both under the repository's **Settings → Environments**. A dry run does not use the environment.
 
-1. Run the checks with a dry run, which needs no token: `gh workflow run promote.yml -R prisma/composer --ref main -f version=<version>`. Its log lists the packages and the ORM pins it compared.
-2. On npmjs.com, create a **granular access token** with read and write access to the packages the dry run listed and nothing else, the shortest expiry npm allows, and **Bypass two-factor authentication** ticked (without it, `npm dist-tag add` in CI fails asking for a one-time password).
-3. Add it to the `npm-promote` environment: `gh secret set NPM_PROMOTE_TOKEN --env npm-promote -R prisma/composer`. It prompts for the value, so the token is not on your command line or in your shell history.
-4. Run the promotion: `gh workflow run promote.yml -R prisma/composer --ref main -f version=<version> -f dry-run=false`.
-5. As soon as the run finishes, delete the secret (`gh secret delete NPM_PROMOTE_TOKEN --env npm-promote -R prisma/composer`) and revoke the token on npmjs.com.
+1. Run the checks with a dry run: `gh workflow run publish.yml -R prisma/composer --ref main -f promote-version=<version>`. Its log lists the packages and the ORM pins it compared.
+2. Run the promotion: `gh workflow run publish.yml -R prisma/composer --ref main -f promote-version=<version> -f dry-run=false`, and approve the run when GitHub asks.
+
+**If a move fails with "This trusted publisher cannot manage dist-tags",** that package's trusted publisher does not have "Allow npm dist-tag" ticked. A package maintainer opens the package's settings on npmjs.com (`https://www.npmjs.com/package/<name>/access`), ticks "Allow npm dist-tag" on its `publish.yml` trusted publisher, and runs the promotion again. A new package needs this once, after its trusted publisher is created (see [One-time setup: trusted publishing](#one-time-setup-trusted-publishing-maintainers)). The `npm trust` command cannot set this permission, so it is set on the website.
+
+**What the environment's approval protects.** It protects the workflow as it is on `main`. npm checks only the workflow's file name, not the branch or the environment, so a modified copy of `publish.yml` started from another branch could also move tags without approval. That is no new exposure: the same copy could already publish a new version under `latest`, since trusted publishing lets a publish name any tag. Starting a workflow by hand needs write access to the repository, so both are limited to maintainers. The same holds for code that the publish job runs, such as a build script or a dependency: it already has the means to publish, and moving a tag adds little to that.
 
 Rolling `latest` back to an older Composer release works the same way, with `-f allow-downgrade=true`. The ORM check still refuses it while the ORM's `latest` is newer than the ORM version that release pins: move the ORM's `latest` back to that version first, then promote. Moving Composer's `latest` back by hand (`npm dist-tag add <package>@<version> latest`, for each package) is a last resort: `@prisma/composer-prisma-cloud` takes the ORM as an exact peer dependency, so installing it and the ORM both at `latest` then fails, and GitHub's "Latest" mark stays on the newer release until you move it (`gh release edit v<version> --latest`).
 
@@ -116,6 +117,8 @@ Before merging anything that touches the publish pipeline, run the workflow's dr
 **Actions → Publish to npm → Run workflow**, leave **dry-run** checked. It builds, packs,
 runs the dependency gate, and does `pnpm publish --dry-run` — no registry writes, no
 GitHub Release. This is safe from any branch.
+
+After changing the promotion jobs of `publish.yml` or `scripts/promote-release.ts`, run the same workflow on your branch with `promote-version` set to the newest release's version and **dry-run** left checked. Its check job runs your branch's script against that release's tag and changes nothing. The job that moves the tags runs only from `main`.
 
 ## One-time setup: trusted publishing (maintainers)
 
@@ -138,12 +141,5 @@ package (e.g. a new `@prisma/composer-<target>`)._
    - Repository: `composer`
    - Workflow filename: `publish.yml`
    - Environment: leave blank
-   - Allowed action: **npm publish**
+   - Allowed actions: **npm publish** and **Allow npm dist-tag**. The second lets a promotion move the package's `latest`; `npm trust` cannot set it, so tick it on the website.
 3. From then on, remove any token you used and let the workflow publish via OIDC.
-
-## One-time setup: the `npm-promote` environment (maintainers)
-
-Do this before the first promotion. Only a repository admin can.
-
-1. Create the environment: **Settings → Environments → New environment**, named `npm-promote`. Under **Deployment branches and tags**, allow only `main`: while the token is in the environment, this is what stops a workflow on another branch from reading it. Optionally add a required reviewer, so each promotion waits for an approval. The environment holds no secret between promotions.
-2. Check each published package's **Settings → Publishing access** on npmjs.com. If it disallows tokens, the promotion's `npm dist-tag add` fails, and a maintainer moves `latest` by hand instead (`npm dist-tag add <package>@<version> latest`, for each package).

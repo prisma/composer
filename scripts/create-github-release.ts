@@ -4,8 +4,8 @@
  * Creates the GitHub Release `v<VERSION>` at `GITHUB_SHA`, or retargets it on
  * a rerun. The release's notes from `docs/releases/v<VERSION>.md` come first
  * (ADR-0072), then GitHub's generated list of merged pull requests.
- * `--latest=false`: promote.yml gives the release GitHub's "Latest" mark when
- * it moves npm `latest`.
+ * `--latest=false`: the mark-latest job of publish.yml gives the release
+ * GitHub's "Latest" mark when it moves npm `latest`.
  */
 
 import { execFileSync } from 'node:child_process';

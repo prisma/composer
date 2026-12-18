@@ -148,7 +148,10 @@ describe('planDispatchPublish', () => {
   });
 
   it('refuses latest, which only promotion moves', () => {
-    assert.throws(() => planDispatchPublish('0.9.0', 'latest'), /cannot publish under "latest"/);
+    assert.throws(
+      () => planDispatchPublish('0.9.0', 'latest'),
+      /cannot publish under "latest".*promote-version=0\.9\.0/,
+    );
   });
 
   it('refuses dev, which holds dev builds', () => {
