@@ -50,7 +50,7 @@ export function ormEngineViolations({ engine, ormPackages, overrides }) {
  */
 export function ormDevBuildViolations(ormPackages) {
   return ormPackages
-    .filter((pkg) => semver.prerelease(pkg.version)?.[0] === 'dev')
+    .filter((pkg) => /-dev\.\d+$/.test(pkg.version))
     .map(
       (pkg) =>
         `${pkg.name}@${pkg.version} (${pkg.path}) is an ORM dev build. A release would ask its users to install it. Move every ORM pin to an ORM release first.`,
@@ -97,7 +97,9 @@ if (isDirectRun()) {
 
   // With --release-pr, only a pull request that changes the root version is checked: the publish
   // workflow checks every release, and this stops one that cannot publish from merging.
+  // A release (--release, or a release pull request) also refuses ORM dev builds; a dev publish accepts them.
   const releasePr = process.argv.includes('--release-pr');
+  const release = releasePr || process.argv.includes('--release');
   if (releasePr) {
     const baseRef = process.env['GITHUB_BASE_REF'];
     const baseVersion = baseRef ? JSON.parse(basePackageJson(rootDir, baseRef)).version : undefined;
@@ -120,7 +122,7 @@ if (isDirectRun()) {
     ormPackages: relativeOrmPackages,
     overrides: root.pnpm?.overrides ?? {},
   });
-  if (releasePr) {
+  if (release) {
     violations.push(...ormDevBuildViolations(relativeOrmPackages));
   }
   if (violations.length > 0) {

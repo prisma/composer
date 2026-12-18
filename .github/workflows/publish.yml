@@ -162,9 +162,10 @@ jobs:
 
       # The pinned Prisma ORM requires the engine Composer pins, and nothing
       # overrides the engine: an override is not published, so a release that
-      # works only through one would break its users.
+      # works only through one would break its users. A release also refuses
+      # an ORM dev build, which it would ask its users to install.
       - name: Check the pinned ORM requires the same engine
-        run: pnpm check:orm-engine
+        run: pnpm check:orm-engine ${{ steps.version.outputs.release == 'true' && '--release' || '' }}
 
       # The agent skill ships inside the @prisma/composer tarball and must
       # carry the version stamp this run just wrote.

@@ -117,7 +117,10 @@ describe('installedOrmPackages', () => {
 describe('ormDevBuildViolations', () => {
   it('accepts ORM releases, release candidates included', () => {
     assert.deepEqual(
-      ormDevBuildViolations([toolchain('0.12.5'), { ...toolchain(undefined), version: '8.0.0' }]),
+      ormDevBuildViolations([
+        { ...toolchain('0.12.5'), version: '8.0.0-rc.29' },
+        { ...toolchain(undefined), version: '8.0.0' },
+      ]),
       [],
     );
   });
@@ -132,5 +135,12 @@ describe('ormDevBuildViolations', () => {
       /@prisma\/orm-toolchain@8\.0\.1-dev\.122 \(node_modules\/@prisma\/orm-toolchain\) is an ORM dev build/,
     );
     assert.match(violation, /Move every ORM pin to an ORM release first/);
+  });
+
+  it('names a dev build made from a release candidate', () => {
+    assert.equal(
+      ormDevBuildViolations([{ ...toolchain('0.12.5'), version: '8.0.0-rc.1-dev.3' }]).length,
+      1,
+    );
   });
 });
