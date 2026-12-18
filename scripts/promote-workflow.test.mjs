@@ -75,6 +75,8 @@ function runMove(
         PLAN: JSON.stringify(plan),
         VERSION: version,
         RUNNER_TEMP: dir,
+        GITHUB_RUN_ID: '7',
+        GITHUB_RUN_ATTEMPT: '1',
         GITHUB_OUTPUT: output,
         SEMVER_LT: semverLt,
         ALLOW_DOWNGRADE: String(allowDowngrade),
@@ -88,7 +90,7 @@ function runMove(
         .filter((line) => line.startsWith('dist-tag add') && line.endsWith(' latest')),
       probes: read(calls)
         .split('\n')
-        .filter((line) => line.endsWith(' promote-check')),
+        .filter((line) => line.endsWith(' promote-check-7-1')),
       output: read(output).trim(),
     };
   } finally {
@@ -224,8 +226,8 @@ describe('the permission check before any move', () => {
       {
         moves: [],
         probes: names.flatMap((name) => [
-          `dist-tag add ${name}@0.46.0 promote-check`,
-          `dist-tag rm ${name} promote-check`,
+          `dist-tag add ${name}@0.46.0 promote-check-7-1`,
+          `dist-tag rm ${name} promote-check-7-1`,
         ]),
       },
     );
@@ -243,11 +245,14 @@ describe('the permission check before any move', () => {
     );
   });
 
-  it('reports a throwaway tag it cannot remove, and moves nothing, since an add of a tag already there writes nothing', () => {
+  it('warns about a throwaway tag it cannot remove, and still moves, since adding a tag new to the run proved the permission', () => {
     const result = runMove(plan, { removalFails: ['@prisma/composer'] });
-    assert.notEqual(result.status, 0);
-    assert.deepEqual(result.moves, []);
-    assert.match(result.log, /Could not remove the promote-check tag from: @prisma\/composer\./);
+    assert.equal(result.status, 0, result.log);
+    assert.equal(result.moves.length, 3);
+    assert.match(
+      result.log,
+      /Could not remove the promote-check-7-1 tag from: @prisma\/composer\./,
+    );
   });
 });
 
@@ -379,8 +384,9 @@ describe('the move step and a plan older than latest', () => {
 });
 
 // Runs the mark-latest step against a stand-in GitHub client. `latest` is the tag of GitHub's
-// current Latest release, if any.
-function runMark(version, { latest, allowDowngrade = false } = {}) {
+// current Latest release; leave it out for a repository with none, or set `lookupFails` for a
+// lookup that fails for another reason.
+function runMark(version, { latest, lookupFails = false, allowDowngrade = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'promote-mark-'));
   try {
     const calls = join(dir, 'calls');
@@ -389,9 +395,11 @@ function runMark(version, { latest, allowDowngrade = false } = {}) {
       [
         '#!/bin/bash',
         `echo "$*" >> "${calls}"`,
-        latest === undefined
-          ? 'if [ "$1" = api ]; then exit 1; fi'
-          : `if [ "$1" = api ]; then echo ${latest}; exit 0; fi`,
+        lookupFails
+          ? 'if [ "$1" = api ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi'
+          : latest === undefined
+            ? 'if [ "$1" = api ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi'
+            : `if [ "$1" = api ]; then echo ${latest}; exit 0; fi`,
         'exit 0',
         '',
       ].join('\n'),
@@ -403,6 +411,7 @@ function runMark(version, { latest, allowDowngrade = false } = {}) {
         PATH: `${dir}:${process.env.PATH}`,
         VERSION: version,
         GITHUB_REPOSITORY: 'prisma/composer',
+        RUNNER_TEMP: dir,
         SEMVER_LT: semverLt,
         ALLOW_DOWNGRADE: String(allowDowngrade),
       },
@@ -432,6 +441,13 @@ describe('the mark-latest step', () => {
     assert.notEqual(result.status, 0);
     assert.deepEqual(result.edits, []);
     assert.match(result.log, /v0\.47\.0, newer than v0\.46\.0.*allow-downgrade/);
+  });
+
+  it('marks nothing when reading the current Latest release fails, since a move back cannot be ruled out', () => {
+    const result = runMark('0.46.0', { lookupFails: true });
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(result.edits, []);
+    assert.match(result.log, /Reading the repository's Latest release failed/);
   });
 
   it('marks an older release Latest with allow-downgrade on', () => {
