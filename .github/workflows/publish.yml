@@ -166,6 +166,11 @@ jobs:
       - name: Check the pinned ORM requires the same engine
         run: pnpm check:orm-engine
 
+      # A release must pin an ORM release: no prisma release can depend on an ORM dev build.
+      - name: Check a release pins an ORM release, not a dev build
+        if: ${{ steps.version.outputs.release == 'true' }}
+        run: pnpm check:orm-engine --release
+
       # The agent skill ships inside the @prisma/composer tarball and must
       # carry the version stamp this run just wrote.
       - name: Check the skill ships in the tarball

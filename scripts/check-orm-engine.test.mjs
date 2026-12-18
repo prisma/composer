@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { installedOrmPackages, ormEngineViolations } from './check-orm-engine.mjs';
+import {
+  installedOrmPackages,
+  ormDevBuildViolations,
+  ormEngineViolations,
+} from './check-orm-engine.mjs';
 
 const toolchain = (engine) => ({
   name: '@prisma/orm-toolchain',
@@ -63,6 +67,25 @@ describe('ormEngineViolations', () => {
     assert.deepEqual(check('>=0.11.0 <0.12.0'), []);
     assert.deepEqual(check('^0.11.0'), []);
     assert.equal(check('~0.10.4').length, 1);
+  });
+});
+
+describe('ormDevBuildViolations', () => {
+  it('accepts ORM releases and release candidates', () => {
+    assert.deepEqual(
+      ormDevBuildViolations([toolchain('0.11.0'), { ...toolchain('0.11.0'), version: '8.0.1' }]),
+      [],
+    );
+  });
+
+  it('names an ORM dev build, and the fix', () => {
+    const [violation, ...rest] = ormDevBuildViolations([
+      toolchain('0.11.0'),
+      { ...toolchain('0.11.0'), name: '@prisma/orm-framework', version: '8.0.1-dev.122' },
+    ]);
+    assert.deepEqual(rest, []);
+    assert.match(violation, /@prisma\/orm-framework@8\.0\.1-dev\.122 .* is a dev build of the ORM/);
+    assert.match(violation, /Move the ORM pins to the ORM release on this engine/);
   });
 });
 

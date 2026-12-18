@@ -35,7 +35,7 @@ jobs:
         run: pnpm check:release-notes
       # A release pull request turns red here, before it merges, when its release could not
       # publish: the publish workflow runs the same check on every release.
-      - name: Check a release pull request pins an ORM on Composer's engine, with no engine override
+      - name: Check a release pull request pins an ORM release on Composer's engine, with no engine override
         run: pnpm check:orm-engine:release-pr
 
   typecheck:

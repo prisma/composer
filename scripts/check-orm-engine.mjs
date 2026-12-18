@@ -1,5 +1,6 @@
 // A Composer release must run on the engine its pinned Prisma ORM requires, and must not rely on the root
-// override that forces one engine on everything, because an override is not published.
+// override that forces one engine on everything, because an override is not published. A release must also
+// pin an ORM release: a `prisma` release cannot depend on a dev build, so it could never carry that Composer.
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -42,6 +43,20 @@ export function ormEngineViolations({ engine, ormPackages, overrides }) {
   return violations;
 }
 
+/**
+ * The installed ORM packages that are dev builds, which a Composer release must not pin.
+ * @param {readonly { name: string, version: string, path: string }[]} ormPackages
+ * @returns {string[]}
+ */
+export function ormDevBuildViolations(ormPackages) {
+  return ormPackages
+    .filter((pkg) => semver.prerelease(pkg.version)?.includes('dev'))
+    .map(
+      (pkg) =>
+        `${pkg.name}@${pkg.version} (${pkg.path}) is a dev build of the ORM. No prisma release can depend on one, so it could not carry this Composer release. Move the ORM pins to the ORM release on this engine.`,
+    );
+}
+
 /** Every installed `@prisma/orm-*` copy under `nodeModules`, nested ones included. Symlinks, such as workspace packages, are not followed. */
 export function installedOrmPackages(nodeModules) {
   if (!existsSync(nodeModules)) return [];
@@ -82,6 +97,7 @@ if (isDirectRun()) {
 
   // With --release-pr, only a pull request that changes the root version is checked: the publish
   // workflow checks every release, and this stops one that cannot publish from merging.
+  const release = process.argv.includes('--release') || process.argv.includes('--release-pr');
   if (process.argv.includes('--release-pr')) {
     const baseRef = process.env['GITHUB_BASE_REF'];
     const baseVersion = baseRef ? JSON.parse(basePackageJson(rootDir, baseRef)).version : undefined;
@@ -95,11 +111,18 @@ if (isDirectRun()) {
   const ormPackages = packageDirs(rootDir).flatMap((dir) =>
     installedOrmPackages(join(dir, 'node_modules')),
   );
-  const violations = ormEngineViolations({
-    engine,
-    ormPackages: ormPackages.map((pkg) => ({ ...pkg, path: relative(rootDir, pkg.path) })),
-    overrides: root.pnpm?.overrides ?? {},
-  });
+  const relativeOrmPackages = ormPackages.map((pkg) => ({
+    ...pkg,
+    path: relative(rootDir, pkg.path),
+  }));
+  const violations = [
+    ...ormEngineViolations({
+      engine,
+      ormPackages: relativeOrmPackages,
+      overrides: root.pnpm?.overrides ?? {},
+    }),
+    ...(release ? ormDevBuildViolations(relativeOrmPackages) : []),
+  ];
   if (violations.length > 0) {
     console.error(`check-orm-engine: Composer cannot be released on ${ENGINE} ${engine}:`);
     for (const line of violations) console.error(`  - ${line}`);
