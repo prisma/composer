@@ -383,11 +383,11 @@ Two kinds of Postgres dependency:
    `export const orm = db.clientWith({ extensions: [pgvectorRuntime] })`,
    where `pgvectorRuntime` is the default export of
    `@prisma/orm-extension-pgvector/runtime`; other runtime options, such as
-   `middleware`, go in the same object. Install the pack at exactly the
-   `@prisma/orm-postgres` version: the pack names the ORM's packages as
-   peers at its own version, so with a mismatch npm refuses the install and
-   pnpm, Yarn and Bun only warn, and the client rejects the extension's
-   values. Composer never looks extensions up itself;
+   `middleware`, go in the same object. Install the pack from the same
+   ORM release as `@prisma/orm-postgres`, at its exact version (an early
+   access pack is numbered like 8.0.1-ea.0): with a pack newer than the app's
+   ORM, npm refuses the install and pnpm, Yarn and Bun only warn, and the
+   client may reject the extension's values. Composer never looks extensions up itself;
    with `binding.client` instead, the first access throws
    "Contract requires extension pack(s) 'pgvector'".
 

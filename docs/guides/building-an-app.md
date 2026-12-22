@@ -304,7 +304,7 @@ If your schema uses a column type from a Prisma ORM extension pack, such as `emb
 extension vector {}
 ```
 
-The client also needs the pack's runtime extension. Install the pack, `@prisma/orm-extension-pgvector`, at exactly the version of `@prisma/orm-postgres` that Composer names, and pass its runtime extension:
+The client also needs the pack's runtime extension. Install the pack, `@prisma/orm-extension-pgvector`, from the same ORM release as the `@prisma/orm-postgres` that Composer names, at its exact version, and pass its runtime extension:
 
 ```ts
 import pgvectorRuntime from '@prisma/orm-extension-pgvector/runtime';
@@ -319,7 +319,7 @@ Composer does not look extensions up from the contract. If you use
 not provide matching component(s)`. A service that reads only `db.url`
 needs no extensions.
 
-The exact version matters. The pack names the ORM's packages (`@prisma/orm-framework`, `@prisma/orm-family-sql` and the others) as peer dependencies at its own exact version. With a pack version different from the app's, npm refuses the install, and pnpm, Yarn and Bun warn and install it anyway; the client then rejects or mishandles the runtime extension without a clear error.
+The pack works with the ORM release it was published in and later 8.x ones. With a pack newer than the app's ORM, npm refuses the install, and pnpm, Yarn and Bun warn and install it anyway; the client may then reject or mishandle the runtime extension without a clear error. A pack that is still early access has its own number in the same ORM release, such as 8.0.1-ea.0.
 
 ## Reusable Modules
 
