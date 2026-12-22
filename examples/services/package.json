@@ -1,6 +1,6 @@
 {
   "name": "@prisma/example-services",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,14 +8,14 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1085.0",
-    "@prisma/composer": "workspace:0.45.0",
-    "@prisma/composer-cli": "workspace:0.45.0",
-    "@prisma/composer-prisma-cloud": "workspace:0.45.0",
-    "@prisma/orm-family-sql": "8.0.1-dev.145",
-    "@prisma/orm-framework": "8.0.1-dev.145",
-    "@prisma/orm-postgres": "8.0.1-dev.145",
-    "@prisma/orm-target-postgres": "8.0.1-dev.145",
-    "@prisma/orm-toolchain": "8.0.1-dev.145",
+    "@prisma/composer": "workspace:0.46.0",
+    "@prisma/composer-cli": "workspace:0.46.0",
+    "@prisma/composer-prisma-cloud": "workspace:0.46.0",
+    "@prisma/orm-family-sql": "8.0.0-rc.30",
+    "@prisma/orm-framework": "8.0.0-rc.30",
+    "@prisma/orm-postgres": "8.0.0-rc.30",
+    "@prisma/orm-target-postgres": "8.0.0-rc.30",
+    "@prisma/orm-toolchain": "8.0.0-rc.30",
     "pg": "8.22.0"
   },
   "devDependencies": {
