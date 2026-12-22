@@ -19,6 +19,22 @@
 const REPUBLISH_BLOCKED_MESSAGE = /You cannot publish over the previously published versions/;
 
 /**
+ * Sigstore's transparency log already holds an entry for this upload.
+ * That does not prove the version reached the registry: publishing again
+ * gives the real answer.
+ */
+const TLOG_CONFLICT_MESSAGE = /TLOG_CREATE_ENTRY_ERROR|creating tlog entry - \(409\)/;
+
+/**
+ * The registry holds an upload of this version that it has not published
+ * yet, usually the npm client's own first attempt. Only the
+ * republish-blocked message above proves that it was published.
+ */
+const STAGED_MESSAGE = /Cannot publish over previously staged version/;
+
+const RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
+
+/**
  * Decide whether a `pnpm publish` invocation should count as a success.
  *
  * A non-zero exit with npm's "cannot publish over previously published
@@ -35,10 +51,27 @@ const REPUBLISH_BLOCKED_MESSAGE = /You cannot publish over the previously publis
  */
 export function classifyPublishResult({ code, output }) {
   if (code === 0) {
-    return { ok: true, alreadyPublished: false };
+    return { ok: true, alreadyPublished: false, retryable: false };
   }
   if (REPUBLISH_BLOCKED_MESSAGE.test(output)) {
-    return { ok: true, alreadyPublished: true };
+    return { ok: true, alreadyPublished: true, retryable: false };
   }
-  return { ok: false, alreadyPublished: false };
+  const retryable = TLOG_CONFLICT_MESSAGE.test(output) || STAGED_MESSAGE.test(output);
+  return { ok: false, alreadyPublished: false, retryable };
+}
+
+/** Publishes, and publishes again after a wait while the result is retryable. */
+export async function publishUntilSettled(publish, wait) {
+  let result = await publish();
+  let classification = classifyPublishResult(result);
+  for (const delay of RETRY_DELAYS_MS) {
+    if (!classification.retryable) break;
+    console.log(
+      `retrying ${result.name} in ${delay / 1000} s after transient publish failure (exit ${result.code})`,
+    );
+    await wait(delay);
+    result = await publish();
+    classification = classifyPublishResult(result);
+  }
+  return { result, classification };
 }
