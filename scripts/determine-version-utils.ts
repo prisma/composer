@@ -61,6 +61,19 @@ export function nextDevVersion(base: string, latestDevTag: string | undefined): 
   return `${base}-dev.${buildNumber}`;
 }
 
+/**
+ * The newest `<base>-dev.N` build in `versions`. The registry shows a build only minutes after
+ * accepting it, so `versions` has to include the git tags as well as the `dev` dist-tag: a number
+ * read from the dist-tag alone can already belong to another commit.
+ */
+export function latestDevVersionOf(base: string, versions: readonly string[]): string | undefined {
+  const numbers = versions
+    .map((version) => version.match(DEV_VERSION_PATTERN))
+    .filter((match) => match?.[1] === base)
+    .map((match) => Number(match?.[2]));
+  return numbers.length === 0 ? undefined : `${base}-dev.${Math.max(...numbers)}`;
+}
+
 export type PreviousVersionLookup =
   | { available: true; version: string | undefined }
   | { available: false };

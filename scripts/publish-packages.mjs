@@ -29,16 +29,15 @@
  *     recovery path) completes cleanly for packages that already
  *     landed and only retries the ones that didn't. See
  *     `publish-packages-utils.mjs` for the classification rule.
- *   - A failure that may still turn out published (the registry is
- *     processing an earlier upload, or the transparency log already has
- *     the entry) is published again, up to three times, after a wait.
+ *   - A package whose signature could not be recorded in the transparency
+ *     log is published once more: only the second answer shows whether the
+ *     version reached the registry.
  *   - Each worker's stdout/stderr is captured and printed grouped by
  *     package (with GitHub Actions `::group::` markers when running
  *     under Actions) so failures are easy to find in interleaved CI logs.
  */
 
 import { execFileSync, spawn } from 'node:child_process';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 import { publishUntilSettled } from './publish-packages-utils.mjs';
 
@@ -114,7 +113,7 @@ async function worker() {
   for (;;) {
     const pkg = queue.shift();
     if (!pkg) return;
-    const { result, classification } = await publishUntilSettled(() => publishOne(pkg), sleep);
+    const { result, classification } = await publishUntilSettled(() => publishOne(pkg));
     const { ok, alreadyPublished } = classification;
     completed += 1;
     if (alreadyPublished) alreadyPublishedCount += 1;

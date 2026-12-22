@@ -19,7 +19,7 @@
  *                          fall behind the release.
  *                         Otherwise, `<base>-dev.N`, dist-tag `dev`
  *                          (N is the next available build number,
- *                          discovered by querying npm).
+ *                          from npm and the git tags).
  * - `workflow_dispatch` → `<base>` (no suffix), dist-tag from
  *                          `INPUT_DIST_TAG` (defaults to `next`; `latest`
  *                          and `dev` are refused). The manual escape
@@ -38,6 +38,7 @@ import { dirname, join } from 'pathe';
 import type { PreviousVersionLookup } from './determine-version-utils.ts';
 import {
   assertCanonicalBase,
+  latestDevVersionOf,
   planDispatchPublish,
   planPushPublish,
 } from './determine-version-utils.ts';
@@ -75,7 +76,15 @@ function run(command: string): string | undefined {
 }
 
 function getLatestDevVersion(): string | undefined {
-  return run(`npm view "${PACKAGE_NAME}" dist-tags.dev`);
+  const distTag = run(`npm view "${PACKAGE_NAME}" dist-tags.dev`);
+  const gitTags = execFileSync('git', ['tag', '--list', 'v*-dev.*'], {
+    cwd: rootDir,
+    encoding: 'utf-8',
+  });
+  return latestDevVersionOf(baseVersion, [
+    ...(distTag === undefined ? [] : [distTag]),
+    ...gitTags.split('\n').map((tag) => tag.replace(/^v/, '')),
+  ]);
 }
 
 /**

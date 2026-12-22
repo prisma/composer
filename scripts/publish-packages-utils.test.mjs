@@ -43,7 +43,7 @@ describe('classifyPublishResult', () => {
     assert.deepEqual(result, { ok: false, alreadyPublished: false, retryable: false });
   });
 
-  it('asks for a retry when the transparency log already has the entry', () => {
+  it('asks for a retry when the transparency log already has the entry (409)', () => {
     const result = classifyPublishResult({
       code: 1,
       output: 'npm error code TLOG_CREATE_ENTRY_ERROR\nnpm error error creating tlog entry - (409)',
@@ -53,51 +53,41 @@ describe('classifyPublishResult', () => {
 });
 
 describe('publishUntilSettled', () => {
-  const staged = {
+  const logError = {
     name: '@prisma/composer',
     code: 1,
     output:
-      'npm error code E409\nnpm error 409 Conflict - PUT https://registry.npmjs.org/@prisma%2fcomposer - Cannot publish over previously staged version "0.46.0".',
-  };
-  const published = {
-    name: '@prisma/composer',
-    code: 1,
-    output: 'npm error You cannot publish over the previously published versions: 0.46.0.',
+      'npm error code TLOG_CREATE_ENTRY_ERROR\nnpm error error creating tlog entry - (500) unexpected result from transparency log',
   };
 
   function registryAnswering(...results) {
-    const waits = [];
     let calls = 0;
-    return {
-      waits,
-      calls: () => calls,
-      publish: async () => results[Math.min(calls++, results.length - 1)],
-      wait: async (ms) => {
-        waits.push(ms);
-      },
-    };
+    return { calls: () => calls, publish: async () => results[calls++] };
   }
 
-  it('publishes a staged version again until the registry says it is published', async () => {
-    const registry = registryAnswering(staged, staged, published);
-    const settled = await publishUntilSettled(registry.publish, registry.wait);
-    assert.deepEqual(settled, {
+  it('takes the second answer after a transparency log error', async () => {
+    const published = {
+      name: '@prisma/composer',
+      code: 1,
+      output: 'npm error You cannot publish over the previously published versions: 0.46.0.',
+    };
+    const registry = registryAnswering(logError, published);
+    assert.deepEqual(await publishUntilSettled(registry.publish), {
       result: published,
       classification: { ok: true, alreadyPublished: true, retryable: false },
     });
-    assert.deepEqual(registry.waits, [5_000, 15_000]);
   });
 
-  it('fails when the registry never publishes the staged version', async () => {
-    const registry = registryAnswering(staged);
-    const { classification } = await publishUntilSettled(registry.publish, registry.wait);
+  it('fails when the second answer is the same error', async () => {
+    const registry = registryAnswering(logError, logError);
+    const { classification } = await publishUntilSettled(registry.publish);
     assert.equal(classification.ok, false);
-    assert.deepEqual(registry.waits, [5_000, 15_000, 30_000]);
+    assert.equal(registry.calls(), 2);
   });
 
   it('does not repeat a failure that is not retryable', async () => {
     const registry = registryAnswering({ name: 'x', code: 1, output: 'npm error code ENEEDAUTH' });
-    const { classification } = await publishUntilSettled(registry.publish, registry.wait);
+    const { classification } = await publishUntilSettled(registry.publish);
     assert.equal(classification.ok, false);
     assert.equal(registry.calls(), 1);
   });
