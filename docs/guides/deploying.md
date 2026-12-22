@@ -987,7 +987,7 @@ Composer 0.45.0 uses Prisma ORM 8.0.0-rc.29. This version uses 8.0.0-rc.30. If y
 
    - **An app that uses the auth module needs the `format-version-0-refused` step.** The copy of that module's migrations under `migrations/auth/` has no format version, and every command that reads it now stops with `MIGRATION.FORMAT_VERSION_MISSING`. The script in that step adds it and changes no hash.
    - **An app that uses the pgvector, PostGIS or citext package** has more to do. Read [the notes for it](#an-app-that-uses-pgvector-postgis-or-citext) first.
-   - **A model declared with `@@base` now has a collection of its own rows only.** `db.orm.public.Bug` used to read, update and delete every row of the table its base model stores. No error and no type check reports the change, so check each use before you deploy, as the ORM's `variant-model-collection-is-its-base-narrowed` says.
+   - **A model declared with `@@base` now has a collection of its own rows only.** This is `db.orm.public.Bug` for a model `Bug`. Without `@@map` on the model, the collection used to read, update and delete every row of the base model's table. With `@@map`, a delete now also removes the row in the base model's table. No error and no type check reports the change, so check each use before you deploy, as the ORM's `variant-model-collection-is-its-base-narrowed` says.
    - **`prisma contract emit` changes the profile hash of nearly every contract,** because the ORM adds three capabilities to its PostgreSQL lists (`db.fullJoin`, `db.rightJoin` and `db.indexNullsOrder`). That needs no migration. If `storageHash` in `contract.json` changed too, plan one migration, as the ORM's "Emit and plan" says, and point each environment's ref at it with `prisma migration ref set <environment> <migration directory>`.
 4. Commit what the instructions changed and what emit wrote, including the snapshots under `migrations/snapshots/`. Merge, and let each environment deploy.
 5. Sign each database that existed before the upgrade, once. See [Sign each existing database](#sign-each-existing-database).
@@ -1010,7 +1010,7 @@ It changes only the signatures: your app's, and those of extensions with their o
 - If it refuses with "This database's change policy permits only migrations", add `--force`. That overrides only this refusal: `db sign` still checks that the database matches the contract.
 - `db sign` signs the newest contract in your checkout, so the database must be at it. If you planned a migration in step 3, check that this environment's ref names it and that its deploy has run.
 
-A database created after the upgrade needs no signing. Neither does one you change with `prisma db update` instead of migrations, as a `rawPostgres()` or `prismaPostgres()` database can be: run `prisma db update` on it once, which signs your app's contract. If you use an extension with tables of its own, run `prisma db sign --no-advance-ref` after it, which also updates the record of that extension. A `postgres()` database always has migrations, the local one too, because every deploy and every `prisma dev` migrates it.
+A database created after the upgrade needs no signing. Neither does one you change with `prisma db update` instead of migrations, as a `rawPostgres()` or `prismaPostgres()` database can be: run `prisma db update` on it once, which signs your app's contract. A `postgres()` database always has migrations, the local one too, because every deploy and every `prisma dev` migrates it.
 
 ### An app that uses pgvector, PostGIS or citext
 
