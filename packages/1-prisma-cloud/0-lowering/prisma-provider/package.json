@@ -1,6 +1,6 @@
 {
   "name": "@internal/prisma-provider",
-  "version": "0.46.0",
+  "version": "0.47.0",
   "type": "module",
   "sideEffects": false,
   "description": "Composer's copy of Alchemy's Prisma Cloud resources.",
@@ -19,7 +19,7 @@
     "@distilled.cloud/core": "catalog:",
     "@distilled.cloud/prisma": "catalog:",
     "@effect/platform-node": "catalog:",
-    "@internal/foundation": "workspace:0.46.0",
+    "@internal/foundation": "workspace:0.47.0",
     "@prisma/dev": "^0.25.2",
     "alchemy": "catalog:",
     "effect": "catalog:"
@@ -33,8 +33,8 @@
     }
   },
   "devDependencies": {
-    "@internal/cli": "workspace:0.46.0",
-    "@internal/tsdown-config": "workspace:0.46.0",
+    "@internal/cli": "workspace:0.47.0",
+    "@internal/tsdown-config": "workspace:0.47.0",
     "@types/bun": "^1.3.13",
     "@types/node": "^26.0.1",
     "@types/ws": "^8.18.2",
