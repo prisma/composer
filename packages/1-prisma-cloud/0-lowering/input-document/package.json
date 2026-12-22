@@ -14,7 +14,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@cfworker/json-schema": "4.1.6"
+    "@cfworker/json-schema": "4.1.8"
   },
   "devDependencies": {
     "@internal/tsdown-config": "workspace:0.47.0",

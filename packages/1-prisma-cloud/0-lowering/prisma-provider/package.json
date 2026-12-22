@@ -20,7 +20,7 @@
     "@distilled.cloud/prisma": "catalog:",
     "@effect/platform-node": "catalog:",
     "@internal/foundation": "workspace:0.47.0",
-    "@prisma/dev": "^0.25.2",
+    "@prisma/dev": "^0.27.0",
     "alchemy": "catalog:",
     "effect": "catalog:"
   },
