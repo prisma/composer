@@ -376,6 +376,9 @@ Two kinds of Postgres dependency:
    `targetRef`, the ref every deploy migrates the database to (below).
    Client options never go on the dependency declaration. A contract that
    uses an extension type (for example `pgvector.Vector(length: 1024)`)
+   declares the PostgreSQL extension itself (`extension vector {}` in
+   `contract.prisma`), or its migration fails with
+   `type "vector" does not exist`. It also
    needs the pack's runtime extension when the client is built:
    `export const orm = db.clientWith({ extensions: [pgvectorRuntime] })`,
    where `pgvectorRuntime` is the default export of

@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'pathe';
+import semver from 'semver';
 import { overriddenPackage } from './pnpm-override-key.mjs';
 
 const ORM_PACKAGE_PATTERN = /^@prisma\/orm-/;
@@ -40,7 +41,7 @@ export function ormPinViolations(manifests) {
     }
   }
   if (versions.size <= 1) return [];
-  const newest = [...versions.keys()].sort().at(-1);
+  const newest = [...versions.keys()].sort(semver.compare).at(-1);
   const violations = [];
   for (const { path, deps } of manifests) {
     for (const [name, version] of Object.entries(deps)) {

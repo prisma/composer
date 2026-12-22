@@ -298,12 +298,13 @@ them:
 The options belong to the code that uses the client, not to the dependency
 declaration, which only states what the service needs.
 
-If your schema uses a column type from a Prisma ORM extension pack, such as
-`embedding pgvector.Vector(length: 1024)?` with
-`@prisma/orm-extension-pgvector` listed in `prisma.config.ts`, the client
-needs that pack's runtime extension. Install the pack in the app at exactly
-the version of `@prisma/orm-postgres` that Composer names, and pass its
-runtime extension:
+If your schema uses a column type from a Prisma ORM extension pack, such as `embedding pgvector.Vector(length: 1024)?`, list the pack in `prisma.config.ts` and declare the PostgreSQL extension in your contract. The pack brings the type; your contract's declaration makes a migration create the extension, and without it that migration fails with `type "vector" does not exist`:
+
+```prisma
+extension vector {}
+```
+
+The client also needs the pack's runtime extension. Install the pack, `@prisma/orm-extension-pgvector`, at exactly the version of `@prisma/orm-postgres` that Composer names, and pass its runtime extension:
 
 ```ts
 import pgvectorRuntime from '@prisma/orm-extension-pgvector/runtime';

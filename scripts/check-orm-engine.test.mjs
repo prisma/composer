@@ -73,7 +73,11 @@ describe('ormEngineViolations', () => {
 describe('ormDevBuildViolations', () => {
   it('accepts ORM releases and release candidates', () => {
     assert.deepEqual(
-      ormDevBuildViolations([toolchain('0.11.0'), { ...toolchain('0.11.0'), version: '8.0.1' }]),
+      ormDevBuildViolations([
+        toolchain('0.11.0'),
+        { ...toolchain('0.11.0'), version: '8.0.1' },
+        { ...toolchain('0.11.0'), version: '8.0.1-ea.0' },
+      ]),
       [],
     );
   });

@@ -10,7 +10,7 @@
 
 ## Report the signatures `db migrate` removes during a deploy
 
-Since ORM 8.0.1-dev.122, `db migrate` removes the signatures of contract spaces the project no longer has, and reports them in `removedSignatures` and `signaturesNotRemoved` on its result. Composer's migrate step (`packages/1-prisma-cloud/1-extensions/target/src/orm-migrate.ts`) reads only the applied count, the policies and the signature, so a deploy says nothing about them while `prisma db migrate` does. Nothing breaks. Pass both through to the deploy's summary so a user sees what a deploy removed or could not remove.
+Since ORM 8.0.0-rc.30, `db migrate` removes the signatures of contract spaces the project no longer has, and reports them in `removedSignatures` and `signaturesNotRemoved` on its result. Composer's migrate step (`packages/1-prisma-cloud/1-extensions/target/src/orm-migrate.ts`) reads only the applied count, the policies and the signature, so a deploy says nothing about them while `prisma db migrate` does. Nothing breaks. Pass both through to the deploy's summary so a user sees what a deploy removed or could not remove.
 
 ## The end-to-end scripts can now read one output form
 
@@ -24,9 +24,6 @@ For a bug in Composer or an extension, the run report's `failure.code` is `DEPLO
 
 Composer's commands now declare the `preview` maturity. `prisma` 8.0.0-rc.45, the newest release, lists `dev`, `dev url`, `dev stop`, `deploy list` and `emulator list` as GA, and prisma-cli's `pnpm check:compat` refuses a release that lowers a command's maturity unless `packages/cli/cli-breaks.json` records it. So the `prisma` release that moves to the Composer release with these labels adds five `maturity-lowered` entries there, with `"lastRelease": "8.0.0-rc.45"`. prisma-cli's GA-levels decision (prisma/prisma-cli#472) allows these breaks before 8.0.
 
-## Composer's ORM pin and CI's `prisma` host are dev builds on engine 0.12.5
+## CI's `prisma` host is a dev build until `prisma` releases on Composer 0.46.0
 
-Composer pins the ORM dev build 8.0.1-dev.122 and engine 0.12.5. CI's `prisma` host is the dev build 8.0.0-rc.45-dev.266, with root overrides pointing its ORM packages at the workspace's pin. The overrides are needed because that `prisma` build depends on ORM 8.0.1-dev.114, which requires engine 0.12.4; without them it would load a second ORM on another engine. Main publishes dev builds as usual, but `pnpm check:orm-engine --release` (run by the publish workflow on a release, and by CI on a release pull request) refuses to release Composer while it pins an ORM dev build, because no `prisma` release can depend on one.
-
-1. When the ORM releases on engine 0.12.5: move the ORM pins and the root ORM overrides to that release, run `pnpm contracts:emit`, and add an upgrade section to `docs/guides/deploying.md` for it, replacing "This version uses 8.0.0-rc.29". The new ORM adds the `db.fullJoin` and `db.rightJoin` capabilities, which change every contract's profile hash. So users upgrade the ORM packages with Composer, run `prisma contract emit`, and sign every database that existed before the upgrade once with `prisma db sign --no-advance-ref` (the ORM's `full-join-capability` upgrade note): deploys still succeed, but `prisma db verify` fails against an unsigned database. The section gives the Composer form of signing, as step 4 of "Upgrading to Prisma ORM 8.0.0-rc.29" does, for each environment and the local dev database. The pgvector section of `docs/guides/building-an-app.md` must also say that an app now declares `extension vector {}` in its contract (the ORM's `application-declares-extensions` upgrade note). Then Composer can release.
-2. When `prisma` releases on that Composer: move the catalog's `prisma` to it and remove the root ORM overrides.
+Composer 0.46.0 pins Prisma ORM 8.0.0-rc.30. CI's `prisma` host is still the dev build 8.0.0-rc.45-dev.267, with root overrides pointing its ORM packages at the workspace's pin, because no `prisma` release on engine 0.12.5 existed when Composer released. When `prisma` releases on Composer 0.46.0, move the catalog's `prisma` to it and remove the root ORM overrides.
