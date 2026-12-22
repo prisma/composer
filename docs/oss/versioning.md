@@ -11,7 +11,7 @@ Composer is not Generally Available (GA) and stays at `0.x` versions until it is
 - **Any minor may contain breaking changes.** A `0.43.0` → `0.44.0` upgrade may remove APIs, change behaviour, the `deploy` section of `prisma.config.ts`, the commands, the deploy state, or the addresses and IDs of deployed resources.
 - **Fixes go into the newest release only.** Once `0.44.0` ships, `0.43.x` receives no further updates.
 - **Every release's notes list each breaking change and what to do,** including whether deployed environments must be destroyed and deployed again. The release pull request carries them in `docs/releases/v<version>.md` ([format](../releases/README.md)); see [Cut the next minor](#procedure-cut-the-next-minor).
-- **Install matching versions.** Each release names one exact Prisma ORM version, and each `prisma` release depends on one exact Composer version. An application lists its Composer packages at the version its `prisma` carries, and its ORM packages at the version that Composer release names.
+- **Install matching versions.** Each release names one exact Prisma ORM release, and each `prisma` release depends on one exact Composer version. An application lists its Composer packages at the version its `prisma` carries, and its ORM packages at the versions of the ORM release that Composer release names (an ORM package that is still early access has its own, such as 8.0.1-ea.0).
 
 You can always read a single number, the root [`package.json`](../../package.json) `version` of any commit, and know exactly what you have.
 

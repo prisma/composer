@@ -230,9 +230,9 @@ shipped migrations materialise) → deploy. The deploy preflight fails loudly
 when a wired database's config is missing the pack or is at a stale head.
 A version whose section below says otherwise needs those steps instead.
 
-### Upgrading to Prisma ORM 8.0.0-rc.30
+### Upgrading to Prisma ORM 8.0.1
 
-The ORM now refuses a stored migration file that has no format version, and your copy of this pack's migrations in `migrations/auth/` has none. Before you run any other `prisma` command on the new version, run the ORM's script that adds it: follow [Upgrading to Prisma ORM 8.0.0-rc.30](../../../../docs/guides/deploying.md#upgrading-to-prisma-orm-800-rc30). The tables and the hashes do not change.
+The ORM now refuses a stored migration file that has no format version, and your copy of this pack's migrations in `migrations/auth/` has none. Before you run any other `prisma` command on the new version, run the ORM's script that adds it: follow [Upgrading to Prisma ORM 8.0.1](../../../../docs/guides/deploying.md#upgrading-to-prisma-orm-801). The tables and the hashes do not change.
 
 ### Upgrading to a required `targetRef`
 

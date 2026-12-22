@@ -2,6 +2,8 @@
 
 Amended 2026-12-17: from release 8.0, `prisma` takes the ORM's major and minor version, and its patch number counts its own releases (prisma/prisma-cli's [versioning policy](https://github.com/prisma/prisma-cli/blob/main/docs/oss/versioning.md), built in prisma/prisma-cli#467). Composer stays `0.x` until GA, and from its first GA release takes the same major and minor as the ORM and `prisma`. Until then an application lists Composer, `prisma` and its ORM packages at exact versions, and Composer's commands declare the `preview` maturity. This record said Composer's and `prisma`'s versions had no tie to the ORM's; the sections below now say what replaced that.
 
+Amended 2026-12-22: Composer 0.47.0 names Prisma ORM 8.0.1, a generally available release, so depending on release candidates is no longer a reason Composer is not GA. The other two reasons stand.
+
 ## Decision
 
 Prisma Composer is not Generally Available (GA). Its packages stay at `0.x` versions, and any release may break them. From its first GA release, Composer follows the [Prisma versioning and support policy](https://www.prisma.io/docs/versioning-and-support) that Prisma ORM follows, with the public surface this record defines, and takes the ORM's major and minor version, as `prisma` does. Until then, the promises under [Until Composer is GA](#until-composer-is-ga) hold.
@@ -26,7 +28,7 @@ Composer is three packages: `@prisma/composer` (the framework), `@prisma/compose
 A GA promise says an upgrade within a major needs no change to your code, your files or what the product stored for you. Composer cannot keep that promise today, for reasons outside its own code as well as inside it:
 
 - **It calls platform endpoints that are still experimental.** Deploy state lives behind Prisma Cloud's state API ([ADR-0045](ADR-0045-deploy-state-lives-behind-the-platform-state-api.md)), and platform variables are written through the environment-variable endpoints ([ADR-0064](ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md)). The platform marks both experimental. It serves one live API to every installed Composer version, so a change there breaks versions users already have, whatever Composer promised.
-- **It depends on Prisma ORM release candidates.** `@prisma/composer-prisma-cloud` takes the ORM's database package as a peer dependency at one exact version ([ADR-0046](ADR-0046-the-orm-facade-is-a-peer-dependency.md)). While that version is a release candidate, an ORM upgrade may break Composer's users too.
+- **Until 0.47.0, it depended on Prisma ORM release candidates.** `@prisma/composer-prisma-cloud` takes the ORM's database package as a peer dependency at one exact version ([ADR-0046](ADR-0046-the-orm-facade-is-a-peer-dependency.md)). While that version was a release candidate, an ORM upgrade could break Composer's users too.
 - **Its surface still changes.** The configuration section, the commands and the stored deploy state have all changed shape across recent releases, and the move of deploy state to the platform state API needed a destroy and redeploy of every environment.
 
 ### Why it stays `0.x` until GA, and then takes the ORM's version
