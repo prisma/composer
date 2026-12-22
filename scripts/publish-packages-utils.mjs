@@ -19,6 +19,14 @@
 const REPUBLISH_BLOCKED_MESSAGE = /You cannot publish over the previously published versions/;
 
 /**
+ * Recording the package's signature in Sigstore's transparency log failed:
+ * the log had an error of its own (500), or already holds the entry (409).
+ * Neither shows whether the version reached the registry, so publishing
+ * again gives the real answer.
+ */
+const TLOG_FAILURE_MESSAGE = /TLOG_CREATE_ENTRY_ERROR|creating tlog entry - \(409\)/;
+
+/**
  * Decide whether a `pnpm publish` invocation should count as a success.
  *
  * A non-zero exit with npm's "cannot publish over previously published
@@ -35,10 +43,23 @@ const REPUBLISH_BLOCKED_MESSAGE = /You cannot publish over the previously publis
  */
 export function classifyPublishResult({ code, output }) {
   if (code === 0) {
-    return { ok: true, alreadyPublished: false };
+    return { ok: true, alreadyPublished: false, retryable: false };
   }
   if (REPUBLISH_BLOCKED_MESSAGE.test(output)) {
-    return { ok: true, alreadyPublished: true };
+    return { ok: true, alreadyPublished: true, retryable: false };
   }
-  return { ok: false, alreadyPublished: false };
+  const retryable = TLOG_FAILURE_MESSAGE.test(output);
+  return { ok: false, alreadyPublished: false, retryable };
+}
+
+/** Publishes, and publishes once more when the first result is retryable. */
+export async function publishUntilSettled(publish) {
+  const result = await publish();
+  const classification = classifyPublishResult(result);
+  if (!classification.retryable) return { result, classification };
+  console.log(
+    `retrying ${result.name} after transient publish failure (exit ${result.code}):\n${result.output.trimEnd()}`,
+  );
+  const retried = await publish();
+  return { result: retried, classification: classifyPublishResult(retried) };
 }

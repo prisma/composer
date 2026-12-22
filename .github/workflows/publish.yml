@@ -120,6 +120,7 @@ jobs:
           # determine-version.ts compares the root `package.json` version at
           # `github.event.before` to HEAD to decide dev vs release; a multi-commit
           # push can place `before` arbitrarily far back, so fetch full history.
+          # It also numbers a dev build from the git tags, which this fetches too.
           fetch-depth: 0
 
       - uses: ./.github/actions/setup

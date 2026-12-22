@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   assertCanonicalBase,
   computeNextMinor,
+  latestDevVersionOf,
   nextDevVersion,
   parseVersion,
   planDispatchPublish,
@@ -78,6 +79,23 @@ describe('nextDevVersion', () => {
 
   it('starts at dev.1 when the dev tag is not a dev shape', () => {
     assert.equal(nextDevVersion('0.8.0', '0.8.0'), '0.8.0-dev.1');
+  });
+});
+
+describe('latestDevVersionOf', () => {
+  it('counts a tagged build that the registry does not show yet', () => {
+    assert.equal(
+      latestDevVersionOf('0.45.0', ['0.45.0-dev.8', '0.45.0-dev.9', '0.45.0-dev.10']),
+      '0.45.0-dev.10',
+    );
+  });
+
+  it('counts a registry build that has no tag', () => {
+    assert.equal(latestDevVersionOf('0.45.0', ['0.45.0-dev.10', '0.45.0-dev.9']), '0.45.0-dev.10');
+  });
+
+  it('ignores builds of other releases, and tags that are not versions', () => {
+    assert.equal(latestDevVersionOf('0.46.0', ['0.45.0-dev.9', '0.46.0-dev.old', '']), undefined);
   });
 });
 
