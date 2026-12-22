@@ -57,7 +57,9 @@ export async function publishUntilSettled(publish) {
   const result = await publish();
   const classification = classifyPublishResult(result);
   if (!classification.retryable) return { result, classification };
-  console.log(`retrying ${result.name} after transient publish failure (exit ${result.code})`);
+  console.log(
+    `retrying ${result.name} after transient publish failure (exit ${result.code}):\n${result.output.trimEnd()}`,
+  );
   const retried = await publish();
   return { result: retried, classification: classifyPublishResult(retried) };
 }

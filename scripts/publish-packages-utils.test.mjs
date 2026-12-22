@@ -46,7 +46,7 @@ describe('classifyPublishResult', () => {
   it('asks for a retry when the transparency log already has the entry (409)', () => {
     const result = classifyPublishResult({
       code: 1,
-      output: 'npm error code TLOG_CREATE_ENTRY_ERROR\nnpm error error creating tlog entry - (409)',
+      output: 'npm error error creating tlog entry - (409)',
     });
     assert.deepEqual(result, { ok: false, alreadyPublished: false, retryable: true });
   });
@@ -64,6 +64,13 @@ describe('publishUntilSettled', () => {
     let calls = 0;
     return { calls: () => calls, publish: async () => results[calls++] };
   }
+
+  it('prints what the first attempt said before it publishes again', async (t) => {
+    const log = t.mock.method(console, 'log', () => {});
+    await publishUntilSettled(registryAnswering(logError, logError).publish);
+    assert.equal(log.mock.callCount(), 1);
+    assert.ok(log.mock.calls[0].arguments[0].includes(logError.output));
+  });
 
   it('takes the second answer after a transparency log error', async () => {
     const published = {
