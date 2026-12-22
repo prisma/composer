@@ -22,7 +22,7 @@
     "@store/catalog": "workspace:0.46.0",
     "arktype": "^2.2.3",
     "pg": "8.22.0",
-    "temporal-polyfill": "1.0.8"
+    "temporal-polyfill": "1.0.9"
   },
   "peerDependencies": {
     "@prisma/composer": "workspace:0.46.0",

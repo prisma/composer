@@ -19,7 +19,7 @@
     "@prisma/orm-toolchain": "8.0.0-rc.30",
     "effect": "catalog:",
     "pg": "8.22.0",
-    "temporal-polyfill": "1.0.8"
+    "temporal-polyfill": "1.0.9"
   },
   "devDependencies": {
     "@prisma/composer": "workspace:0.46.0",
