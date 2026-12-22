@@ -1000,7 +1000,7 @@ It changes only the signatures: your app's, and those of extensions with their o
 - If it refuses with "This database's change policy permits only migrations", add `--force`. That overrides only this refusal: `db sign` still checks that the database matches the contract.
 - `db sign` signs the newest contract in your checkout, so the database must be at it. If you planned a migration in step 3, check that this environment's ref names it and that its deploy has run.
 
-A database created after the upgrade needs no signing.
+A database created after the upgrade needs no signing. Neither does one you change with `prisma db update` instead of migrations, as a `rawPostgres()` or `prismaPostgres()` database can be: run `prisma db update` on it once, which signs it. A `postgres()` database always has migrations, the local one too, because every deploy and every `prisma dev` migrates it.
 
 ### An app that uses pgvector, PostGIS or citext
 
