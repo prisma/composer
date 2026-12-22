@@ -29,6 +29,9 @@
  *     recovery path) completes cleanly for packages that already
  *     landed and only retries the ones that didn't. See
  *     `publish-packages-utils.mjs` for the classification rule.
+ *   - A package whose signature could not be recorded in the transparency
+ *     log is published once more: only the second answer shows whether the
+ *     version reached the registry.
  *   - Each worker's stdout/stderr is captured and printed grouped by
  *     package (with GitHub Actions `::group::` markers when running
  *     under Actions) so failures are easy to find in interleaved CI logs.
@@ -36,7 +39,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 
-import { classifyPublishResult } from './publish-packages-utils.mjs';
+import { publishUntilSettled } from './publish-packages-utils.mjs';
 
 const args = process.argv.slice(2);
 let tag;
@@ -110,8 +113,8 @@ async function worker() {
   for (;;) {
     const pkg = queue.shift();
     if (!pkg) return;
-    const result = await publishOne(pkg);
-    const { ok, alreadyPublished } = classifyPublishResult(result);
+    const { result, classification } = await publishUntilSettled(() => publishOne(pkg));
+    const { ok, alreadyPublished } = classification;
     completed += 1;
     if (alreadyPublished) alreadyPublishedCount += 1;
     const status = alreadyPublished ? '↺' : ok ? '✓' : '✗';
