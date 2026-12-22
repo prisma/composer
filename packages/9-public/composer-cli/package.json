@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "@prisma/composer": "workspace:0.45.0",
-    "@prisma/management-api-sdk": "^1.119.0",
+    "@prisma/management-api-sdk": "^1.126.0",
     "alchemy": "catalog:",
     "effect": "catalog:",
     "esbuild": "^0.28.1"

@@ -41,7 +41,7 @@
     "dotenv-flow": "4.1.0",
     "effect": "catalog:",
     "esbuild": "^0.28.1",
-    "@prisma/management-api-sdk": "^1.119.0"
+    "@prisma/management-api-sdk": "^1.126.0"
   },
   "peerDependencies": {
     "arktype": "^2.2.3",

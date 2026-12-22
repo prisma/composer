@@ -50,7 +50,7 @@
     "@prisma/composer": "workspace:0.45.0",
     "@prisma/compute-sdk": "0.53.0",
     "@prisma/dev": "^0.25.2",
-    "@prisma/management-api-sdk": "^1.119.0",
+    "@prisma/management-api-sdk": "^1.126.0",
     "@prisma/orm-toolchain": "8.0.1-dev.145",
     "@standard-schema/spec": "^1.1.0",
     "alchemy": "catalog:",

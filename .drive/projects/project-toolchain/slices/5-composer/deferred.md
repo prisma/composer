@@ -26,4 +26,4 @@ Composer's commands now declare the `preview` maturity. `prisma` 8.0.0-rc.45, th
 
 ## CI's `prisma` host is a dev build until `prisma` releases on Composer 0.46.0
 
-Composer 0.46.0 pins Prisma ORM 8.0.0-rc.30. CI's `prisma` host is still the dev build 8.0.0-rc.45-dev.267, with root overrides pointing its ORM packages at the workspace's pin, because no `prisma` release on engine 0.12.5 existed when Composer released. When `prisma` releases on Composer 0.46.0, move the catalog's `prisma` to it and remove the root ORM overrides.
+Composer 0.46.0 pins Prisma ORM 8.0.0-rc.30. CI's `prisma` host is still the dev build 8.0.0-rc.45-dev.267, with root overrides pointing its ORM packages at the workspace's pin, because no `prisma` release on engine 0.12.5 existed when Composer released. When `prisma` releases on Composer 0.46.0, move the catalog's `prisma` to it and remove the root ORM overrides, and the override that gives this dev build `@prisma/management-api-sdk` `^1.126.0` in place of its exact 1.119.0.
