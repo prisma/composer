@@ -41,7 +41,10 @@ export function ormPinViolations(manifests) {
     }
   }
   if (versions.size <= 1) return [];
-  const newest = [...versions.keys()].sort(semver.compare).at(-1);
+  const newest = [...versions.keys()]
+    .filter((version) => semver.valid(version))
+    .sort(semver.compare)
+    .at(-1);
   const violations = [];
   for (const { path, deps } of manifests) {
     for (const [name, version] of Object.entries(deps)) {

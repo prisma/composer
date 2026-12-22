@@ -69,6 +69,17 @@ describe('ormPinViolations', () => {
     }
   });
 
+  it('reports a pin that is a range or a tag beside an exact one', () => {
+    for (const spec of ['^8.0.0', 'next']) {
+      const violations = ormPinViolations([
+        { path: 'a/package.json', deps: { '@prisma/orm-toolchain': '8.0.1' } },
+        { path: 'b/package.json', deps: { '@prisma/orm-postgres': spec } },
+      ]);
+      assert.equal(violations.length, 1);
+      assert.ok(violations[0].startsWith(`b/package.json: @prisma/orm-postgres@${spec} disagrees`));
+    }
+  });
+
   it('reports a root override of an ORM package that names another version than the manifests', () => {
     const root = {
       pnpm: {
