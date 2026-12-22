@@ -7,6 +7,11 @@
 // `@@map("Gadget")` keeps the physical table capitalized (PSL lowercases by
 // default) so the emitted storageHash matches byte-for-byte.
 
+capabilities {
+  +postgres17
+  +postgresDriver
+}
+
 model Gadget {
   id    String @id @onCreate(uuid(4))
   label String
