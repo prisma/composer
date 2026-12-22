@@ -230,6 +230,10 @@ shipped migrations materialise) → deploy. The deploy preflight fails loudly
 when a wired database's config is missing the pack or is at a stale head.
 A version whose section below says otherwise needs those steps instead.
 
+### Upgrading to Prisma ORM 8.0.0-rc.30
+
+The ORM now refuses a stored migration file that has no format version, and your copy of this pack's migrations in `migrations/auth/` has none. Before you run any other `prisma` command on the new version, run the ORM's script that adds it: follow [Upgrading to Prisma ORM 8.0.0-rc.30](../../../../docs/guides/deploying.md#upgrading-to-prisma-orm-800-rc30). The tables and the hashes do not change.
+
 ### Upgrading to a required `targetRef`
 
 The app's database now needs `targetRef`, and every deploy runs the ORM's migrate to it, for the auth pack's contract space as for the app's. Add `targetRef` to the app's `postgres({ ... })` as shown above, commit a ref per environment you deploy with `prisma migration ref set <environment> <newest migration directory>` (run where the app's `prisma.config.ts` is), and remove any placeholder `db: { connection: … }` from that `prisma.config.ts`. The auth pack's own space always migrates to its shipped head.

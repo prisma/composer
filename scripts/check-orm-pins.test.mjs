@@ -57,6 +57,18 @@ describe('ormPinViolations', () => {
     assert.match(violations[0], /8\.0\.0-rc\.4/);
   });
 
+  it('takes a release as newer than its own early access and dev builds', () => {
+    const pins = (version) => [
+      { path: 'a/package.json', deps: { '@prisma/orm-toolchain': '8.0.1' } },
+      { path: 'b/package.json', deps: { '@prisma/orm-postgres': version } },
+    ];
+    for (const older of ['8.0.1-ea.0', '8.0.1-dev.144', '8.0.0-rc.30']) {
+      const violations = ormPinViolations(pins(older));
+      assert.equal(violations.length, 1);
+      assert.match(violations[0], /^b\/package\.json: .* disagrees with 8\.0\.1,/);
+    }
+  });
+
   it('reports a root override of an ORM package that names another version than the manifests', () => {
     const root = {
       pnpm: {
