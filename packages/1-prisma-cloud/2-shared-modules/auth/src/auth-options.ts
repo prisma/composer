@@ -81,6 +81,18 @@ function hardenedPool(databaseUrl: string): pg.Pool {
   return pool;
 }
 
+/**
+ * Behind `authProxy()` every visitor has the app's address, so they share one
+ * counter per path. Only paths that read or end an existing session, and
+ * accept nothing that can be guessed, may be listed here.
+ */
+const unlimitedSessionPaths = {
+  '/get-session': false,
+  '/token': false,
+  '/jwks': false,
+  '/sign-out': false,
+} as const;
+
 export function buildAuthOptions(inputs: AuthOptionsInputs): BetterAuthOptions {
   const send = async (
     purpose: keyof AuthTemplates,
@@ -134,7 +146,7 @@ export function buildAuthOptions(inputs: AuthOptionsInputs): BetterAuthOptions {
     user: { deleteUser: { enabled: true } },
     // Better Auth's own defaults, stated explicitly so they are pinned.
     session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
-    rateLimit: { enabled: true },
+    rateLimit: { enabled: true, customRules: unlimitedSessionPaths },
     // NO advanced.database.generateId override (spec erratum, verified at
     // better-auth 1.6.24): `generateId: false` DISABLES generation and
     // expects a database default the pack schema deliberately lacks —

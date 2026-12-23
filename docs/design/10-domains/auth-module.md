@@ -21,7 +21,7 @@ Better Auth schema contract and authored migrations. The consumer lists it in
 `extensionPacks` in their `prisma.config.ts`. The deploy's one migration step
 then brings every contract space in the database to its head, the database
 records one contract signature per space, and consumer models get a foreign key to
-`auth:User` through Prisma ORM's cross-contract relations. A dedicated auth
+`auth:auth.User` through Prisma ORM's cross-contract relations. A dedicated auth
 database is the same mechanism with an empty app space; it is not a separate
 mode.
 
@@ -35,6 +35,8 @@ Rejected:
   satisfaction" later). This assumed Prisma ORM could not hold several
   contracts in one database. It can: contract spaces, pack-shipped migrations
   and per-space signatures are all shipped Prisma ORM features.
+
+The emitted contract names the extension, and the ORM refuses to build a client for it without a runtime component of the same id. The package ships that as its own entrypoint, `/auth/runtime`, which the app passes to `db.clientWith` ([ADR-0055](../90-decisions/ADR-0055-the-postgres-binding-builds-clients-with-the-apps-options.md)). It is not a member of the pack, so the pack's migrations and contract stay out of the app's bundle.
 
 ## The schema check runs at deploy time
 
@@ -73,6 +75,12 @@ browser-facing side is unchanged: same paths, same `createAuthClient`, and
 any UI kit works. What changes is in-process `auth.api.*` calls; their
 replacement is JWKS verification plus rpc, which is Better Auth's own
 documented multi-service pattern.
+
+## Rate limits count all proxied visitors together
+
+Better Auth limits requests per path and client address. Prisma Compute's proxy replaces `x-forwarded-for` with the address of whoever connected, so for traffic through `authProxy()` that address is the app's, and all its visitors share one counter per path. The blanket limit (100 requests, restarting only after 10 seconds without an allowed one) would therefore refuse steady session checks from signed-in people. `auth-options.ts` exempts exactly the paths that only read or end an existing session and accept nothing that can be guessed: `/get-session`, `/token`, `/jwks` and `/sign-out`. Every other path keeps its limit. Sign-in, sign-up, password reset and magic link have Better Auth's stricter ones, and `/verify-password` and `/delete-user` take a password and have only the blanket one, so a general exemption would allow guessing.
+
+Not solved: visitors still share the sign-in limit. The obvious fix, `authProxy()` forwarding the visitor's address, was rejected because the auth service is public and a raw HTTP port has no service key ([ADR-0054](../90-decisions/ADR-0054-raw-http-is-the-untyped-tier-of-service-connections.md)). Anyone could call it directly with a forged address and get around the limit. See [`.drive/deferred.md`](../../../.drive/deferred.md).
 
 ## Embedded use is a plain library export, not a module
 
