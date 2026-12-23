@@ -28,7 +28,7 @@ import { inputVariableNames, unreadVariables } from './preflight-names.ts';
 import { checkPublicUrls } from './public-url.ts';
 import { checkRequirements, type MissingVariables } from './required-variables.ts';
 import { templateVariableMarkerKey, templateVariables } from './template-variables.ts';
-import { isPlatformKey, isSetByComposer } from './variable-name.ts';
+import { isDatabaseName, isSetByComposer } from './variable-name.ts';
 
 interface BranchResponse<T> {
   readonly data?: T;
@@ -282,7 +282,8 @@ export async function runPreflight(
   const findings: UnsetPlatformVariable[] = [...missing].sort().map((name) => ({
     name,
     readers: readers.get(name) ?? [],
-    commands: isPlatformKey(name) ? [setCommand(name, projectId, group)] : [],
+    // The value at hand is often a development database's URL, so no command invites pasting it.
+    commands: isDatabaseName(name) ? [] : [setCommand(name, projectId, group)],
   }));
   input.report?.({ checked, unset: findings });
   return { updatedAt };

@@ -907,6 +907,45 @@ describe('step events', () => {
     ).toBeLessThan(lines.findIndex((line) => line.includes('DEPLOY.PLATFORM_VARIABLE_UNSET')));
   });
 
+  test('a variable with no command is listed by name and reason, with no next action', async () => {
+    const unset: PreflightFindings = {
+      unset: [
+        {
+          name: 'DATABASE_URL',
+          readers: [{ kind: 'left-out-file', service: 'shop.web', file: '.env' }],
+          commands: [],
+        },
+      ],
+    };
+    const { cli } = composerCli({
+      fixtures: {
+        deploy: ok({ summary: { app: 'shop', nodes: [], findings: unset }, durationMs: 850 }),
+        deployEvents: [{ kind: 'preflight-findings', findings: unset }],
+      },
+    });
+
+    const person = await cli.run(['deploy', '--entry', 'src/service.ts'], AS_TTY);
+    const json = await cli.run(['deploy', '--entry', 'src/service.ts', '--json'], AS_TTY);
+
+    const text = plain(person.stderr);
+    expect(text).toContain(
+      'Platform variables with no value:\n' +
+        '  - DATABASE_URL  (set in ".env" of service "shop.web", which the deploy does not upload)\n',
+    );
+    expect(text).toContain(
+      '⚠ [DEPLOY.PLATFORM_VARIABLE_UNSET] The platform variable DATABASE_URL has no value.\n' +
+        '  why: It is set in ".env" of service "shop.web", which the deploy does not upload.\n',
+    );
+    expect(text).not.toContain('→');
+    expect(json.envelope?.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'DEPLOY.PLATFORM_VARIABLE_UNSET',
+        why: 'It is set in ".env" of service "shop.web", which the deploy does not upload.',
+        nextActions: [],
+      }),
+    ]);
+  });
+
   test("each resource Alchemy applies is a step under apply, and Alchemy's log lines are messages", async () => {
     const step = {
       name: 'apply-resource',

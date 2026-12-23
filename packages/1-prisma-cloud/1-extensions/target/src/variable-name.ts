@@ -18,10 +18,7 @@ const RESERVED_NAMES: ReadonlyMap<string, string> = new Map([
   ['HOME', SHELL_REASON],
 ]);
 
-/** What Prisma Cloud accepts as a variable's key. An app cannot declare one that starts with an underscore, but the platform stores it. */
-const PLATFORM_KEY = /^[A-Z_][A-Z0-9_]*$/;
-
-export const isPlatformKey = (name: string): boolean => PLATFORM_KEY.test(name);
+export const isDatabaseName = (name: string): boolean => DATABASE_NAMES.has(name);
 
 const BOOT_NAMES: ReadonlySet<string> = new Set(['PORT', 'HOST']);
 
@@ -51,7 +48,7 @@ export function assertVariableName(
       `${factory} name "${name}" is reserved: names starting with COMPOSER_ are Composer's own variables on the platform.`,
     );
   }
-  if (mayBeDatabaseUrl && DATABASE_NAMES.has(name)) return;
+  if (mayBeDatabaseUrl && isDatabaseName(name)) return;
   const reason = RESERVED_NAMES.get(name);
   if (reason !== undefined) {
     throw new Error(`${factory} name "${name}" is reserved: ${reason}`);

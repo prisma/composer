@@ -1,4 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { appRoot, isSecretPointer, Load, module, secretSource } from '@internal/core';
 import type {
   AppConfiguration,
@@ -10,6 +14,8 @@ import { platformVariableReaderText } from '@internal/core/config';
 import { secretString } from '@internal/foundation/arktype';
 import { isSecretString } from '@internal/foundation/secret';
 import type { ManagementApiClient } from '@internal/lowering';
+import node from '@internal/node';
+import { assemble } from '@internal/node/control';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { type } from 'arktype';
 import { PrismaCloudContainer } from '../container.ts';
@@ -625,20 +631,82 @@ describe('the deploy check reads which variables the branch receives and sets no
       expect(state.reads).toEqual([]);
     });
 
-    test('a name the platform cannot store has no command', async () => {
+    test('a database URL the branch lacks is reported with no command', async () => {
       const result = await preflightWith(
         {
           graph: noSecretGraph(),
           ...production,
-          leftOutVariables: leftOutOf('mail_key', '_MAIL_KEY'),
+          leftOutVariables: leftOutOf('DATABASE_URL', 'DATABASE_URL_POOLED'),
         },
         { client: fakeClient(state) },
       );
 
-      expect(result.findings.unset.map(({ name, commands }) => [name, commands.length])).toEqual([
-        ['_MAIL_KEY', 1],
-        ['mail_key', 0],
+      const readers = [{ kind: 'left-out-file' as const, service: 'app.ingest', file: '.env' }];
+      expect(result.findings.unset).toEqual([
+        { name: 'DATABASE_URL', readers, commands: [] },
+        { name: 'DATABASE_URL_POOLED', readers, commands: [] },
       ]);
+    });
+
+    test('a database URL that Prisma Cloud manages on the branch is not reported', async () => {
+      state.variables = [{ key: 'DATABASE_URL', isManagedBySystem: true }];
+
+      const result = await preflightWith(
+        { graph: noSecretGraph(), ...production, leftOutVariables: leftOutOf('DATABASE_URL') },
+        { client: fakeClient(state) },
+      );
+
+      expect(result.findings).toEqual({ unset: [] });
+    });
+
+    test('no piece of a value in a real env file reaches the findings or their text', async () => {
+      const app = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-env-file-'));
+      try {
+        const pieces = [
+          'plantedFirstLine',
+          'c2VjcmV0LXRhaWw',
+          'JBSWY3DPEHPK3PXP',
+          'sk-live_abc-DEF',
+        ];
+        const [first, base64, base32, token] = pieces;
+        fs.mkdirSync(path.join(app, 'dist'));
+        fs.writeFileSync(path.join(app, 'service.ts'), 'export default {};');
+        fs.writeFileSync(path.join(app, 'dist', 'server.js'), '');
+        fs.writeFileSync(
+          path.join(app, 'dist', '.env'),
+          `PRIVATE_KEY=${first}\n${base64}=="\n${base64}=,\n${base32}====\n${token}=foo\n`,
+        );
+        const bundle = await assemble({
+          address: 'app.ingest',
+          cwd: app,
+          configDirectory: app,
+          build: node({
+            module: pathToFileURL(path.join(app, 'service.ts')).href,
+            dir: 'dist',
+            entry: 'server.js',
+          }),
+        });
+
+        const { findings } = await preflightWith(
+          {
+            graph: noSecretGraph(),
+            ...production,
+            leftOutVariables: { 'app.ingest': bundle.leftOutVariables ?? [] },
+          },
+          { client: fakeClient(state) },
+        );
+
+        expect(findings.unset.map((variable) => variable.name)).toEqual(['PRIVATE_KEY']);
+        const text = findings.unset
+          .flatMap((variable) => variable.readers.map(platformVariableReaderText))
+          .join('\n');
+        for (const piece of pieces) {
+          expect(JSON.stringify(findings)).not.toContain(piece);
+          expect(text).not.toContain(piece);
+        }
+      } finally {
+        fs.rmSync(app, { recursive: true, force: true });
+      }
     });
 
     test('one the app also declares is one finding with both readers, and counts once', async () => {
