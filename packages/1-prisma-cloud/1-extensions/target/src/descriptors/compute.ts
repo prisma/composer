@@ -283,7 +283,7 @@ export function computeDescriptor(
           .filter((edge) => edge.kind === 'dependency' && edge.to === id)
           .flatMap((edge) => Object.values(lowered.get(edge.from) ?? {}))
           .filter(Output.isOutput);
-        const { platformVariableVersion } = preflightView(preflight);
+        const { platformVariableVersion, leftOutVersions } = preflightView(preflight);
         const template = yield* templateVariableValues(ctx, o().region);
         const variables = { ...serialized.variables, ...template.variables };
         const count = Object.keys(variables).length;
@@ -314,10 +314,12 @@ export function computeDescriptor(
           // HMAC of the value, and renaming it would redeploy every hosted
           // deployment once.
           triggers: Object.fromEntries(
-            serialized.platformVariables.map((name) => [
-              `${name}:updatedAt`,
-              platformVariableVersion(name) ?? '?',
-            ]),
+            [
+              ...Object.entries(leftOutVersions(address)),
+              ...serialized.platformVariables.map(
+                (name) => [name, platformVariableVersion(name) ?? '?'] as const,
+              ),
+            ].map(([name, version]) => [`${name}:updatedAt`, version]),
           ),
           variables,
           ...removable,

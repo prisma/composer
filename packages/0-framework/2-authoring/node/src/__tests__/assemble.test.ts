@@ -384,6 +384,40 @@ describe('assemble() — the directory form', () => {
     // Bundle.watch names the whole dir, not just the entry file — a rebuild
     // may touch only a sibling entry doesn't import (ADR-0041).
     expect(result.watch).toEqual([path.join(serviceDir, 'dist', 'server')]);
+    expect(Object.keys(result).sort()).toEqual(['dir', 'entry', 'watch']);
+  }, 20_000);
+
+  test('leaves out every env file, keeps the built directory as it is, and names the variables of the ones at its root', async () => {
+    const serviceDir = makeServiceDir();
+    const planted = 'never-described-91c2';
+    const built = writeTree(path.join(serviceDir, 'dist', 'server'), {
+      'start.js': 'export default "app-entry";\n',
+      '.env': `STRIPE_KEY=${planted}\nNODE_ENV=${planted}`,
+      '.env.example': `EXAMPLE=${planted}`,
+      'nested/.env.production': `NESTED=${planted}`,
+      'node_modules/db/.env': `PACKAGE_ONLY=${planted}`,
+      'node_modules/db/index.js': '',
+    });
+    const before = treeContents(built);
+    writeServiceModule(serviceDir);
+
+    const result = await assemble({
+      configDirectory: '/',
+      build: node({ module: moduleUrl(serviceDir), dir: '../dist/server', entry: 'start.js' }),
+      address: 'chat.web',
+      cwd: makeCwd(),
+    });
+
+    expect(treeContents(path.join(result.dir, 'bundle'))).toEqual([
+      'node_modules/db/index.js',
+      'start.js',
+    ]);
+    expect(treeContents(built)).toEqual(before);
+    expect(result.leftOutVariables).toEqual([
+      { name: 'STRIPE_KEY', file: '.env' },
+      { name: 'NODE_ENV', file: '.env' },
+    ]);
+    expect(JSON.stringify(result)).not.toContain(planted);
   }, 20_000);
 
   test('boots an entry nested inside the tree, reported relative to bundle/', async () => {
@@ -1025,6 +1059,37 @@ describe('assemble() with dependencies', () => {
         filesStaged: 2,
         bytesStaged: expect.any(Number),
       },
+    ]);
+  }, 20_000);
+
+  test("dependencies: 'external' leaves out an env file that a staged package reads", async () => {
+    const serviceDir = serviceWithInstalledImport();
+    writeTree(path.join(serviceDir, 'node_modules', 'runtime-fixture'), {
+      '.env': 'PACKAGE_ONLY=fake',
+      'index.js':
+        "import fs from 'node:fs';\nexport const marker = fs.readFileSync(new URL('./.env', import.meta.url), 'utf8');\n",
+    });
+    const reports: Report[] = [];
+
+    const result = await assemble({
+      configDirectory: '/',
+      build: node({
+        module: moduleUrl(serviceDir),
+        dir: '../dist/server',
+        entry: 'entry.mjs',
+        dependencies: 'external',
+      }),
+      address: 'svc',
+      cwd: makeCwd(),
+      report: (data) => reports.push(data),
+    });
+
+    expect(reports[0]?.['filesStaged']).toBe(3);
+    expect(treeContents(path.join(result.dir, 'bundle'))).toEqual([
+      'chunk.mjs',
+      'entry.mjs',
+      'node_modules/runtime-fixture/index.js',
+      'node_modules/runtime-fixture/package.json',
     ]);
   }, 20_000);
 

@@ -2,6 +2,8 @@
 
 Superseded in part by [ADR-0047](ADR-0047-compute-assembly-preserves-safe-runtime-topology.md): assembly may trace the declared entry's runtime files and preserve symlinks whose targets remain inside the final bundle; it still never dereferences a link or guesses an entry.
 
+Amended by [ADR-0074](ADR-0074-assembly-leaves-env-files-out-of-the-bundle.md): assembly leaves every `.env` file out of the bundle.
+
 ## Decision
 
 The framework never initiates or configures a user's build, except the commands
@@ -29,15 +31,7 @@ disciplines bound it — each was violated in the first real out-of-repo deploy:
   manifest** (`nextjs()` reads `.next/required-server-files.json`'s
   `relativeAppDir`) — it neither walks the tree nor computes the location from an
   assumed depth.
-- **No laundering.** `node_modules` ships exactly as the build produced it. A
-  symlinked (non-hoisted) `node_modules` is a **hard error** at package time,
-  never dereferenced — the user's to fix (a hoisted linker: npm, or pnpm/bun
-  `node-linker=hoisted`), because that same non-flat install also crashes a Next
-  standalone server at boot. *(Amended by
-  [ADR-0047](ADR-0047-compute-assembly-preserves-safe-runtime-topology.md): a
-  symlink whose resolved target stays inside the assembled bundle is preserved
-  as a symlink; only links that escape the bundle or dangle are hard errors. A
-  link is still never dereferenced.)*
+- **No laundering.** `node_modules` ships exactly as the build produced it. A symlinked (non-hoisted) `node_modules` is a **hard error** at package time, never dereferenced — the user's to fix (a hoisted linker: npm, or pnpm/bun `node-linker=hoisted`), because that same non-flat install also crashes a Next standalone server at boot. *(Amended by [ADR-0047](ADR-0047-compute-assembly-preserves-safe-runtime-topology.md): a symlink whose resolved target stays inside the assembled bundle is preserved as a symlink; only links that escape the bundle or dangle are hard errors. A link is still never dereferenced.)* *(Amended by [ADR-0074](ADR-0074-assembly-leaves-env-files-out-of-the-bundle.md): env files inside `node_modules` are left out.)*
 - **Code boundary, not runtime.** A plain `node()` service relies on the Compute
   runtime's `bun` auto-install for the dynamic requires its bundler missed (e.g.
   `pg/lib/*`); a `nextjs()` artifact *disables* auto-install (its `sharp` /

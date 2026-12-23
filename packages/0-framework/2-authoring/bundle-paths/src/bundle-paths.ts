@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { isEnvFileName } from './env-file-name.ts';
 
 export type BundleLinkStrategy = 'symlink' | 'junction' | 'symlink-with-copy-fallback';
 
@@ -231,6 +232,12 @@ export async function assertBundleSymlinksStayInside(bundleDir: string): Promise
         try {
           realTarget = await fs.promises.realpath(full);
         } catch {
+          const target = await fs.promises.readlink(full);
+          if (target.split(/[\\/]/).some(isEnvFileName)) {
+            throw new Error(
+              `the symlink ${full} points at ${target}, an env file that Composer leaves out of the bundle. Remove the link from your build output, and set the variables the service needs on the platform.`,
+            );
+          }
           throw new Error(`the assembled bundle contains a dangling symlink: ${full}`);
         }
         if (!isWithin(realRoot, realTarget)) {

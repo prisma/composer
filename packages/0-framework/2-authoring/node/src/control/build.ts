@@ -7,7 +7,8 @@
  *
  * Two forms, chosen by the descriptor: without `dir`, `entry` is a single
  * file and only that file is copied. With `dir`, the whole directory is copied
- * verbatim and `entry` names the file inside it that boots. Either form with
+ * verbatim, without its env files (ADR-0074), and `entry` names the file inside
+ * it that boots. Either form with
  * `dependencies: 'external'` also follows the declared entry's static runtime
  * dependency graph and stages those files beside the output. The staging root
  * is derived from the declared paths and the traced files themselves — never
@@ -36,6 +37,7 @@ import {
   copyTreeVerbatim,
   createBundleLink,
   isWithin,
+  leaveOutEnvFiles,
 } from '@internal/bundle-paths';
 import type { BuildAdapter } from '@internal/core';
 import type { ExtensionDescriptor } from '@internal/core/config';
@@ -455,6 +457,7 @@ export async function assemble(input: AssembleInput): Promise<Bundle> {
     });
     input.report?.({ form, dependencies, ...counts });
   }
+  const leftOutVariables = await leaveOutEnvFiles(bundleDir, bundleDir);
   await assertBundleSymlinksStayInside(bundleDir);
 
   return {
@@ -464,6 +467,7 @@ export async function assemble(input: AssembleInput): Promise<Bundle> {
     // watch the whole dir (== source too) — a rebuild may touch only a
     // sibling of entry (ADR-0041).
     watch: [runnable.source],
+    ...(leftOutVariables.length === 0 ? {} : { leftOutVariables }),
   };
 }
 

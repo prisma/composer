@@ -1,0 +1,60 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseEnv } from 'node:util';
+import { isWithin } from './bundle-paths.ts';
+import { isEnvFileName } from './env-file-name.ts';
+
+/** The files Next.js documents for a production server. A name set in several has the value of the first. */
+const PRODUCTION_ENV_FILES = ['.env.production.local', '.env.local', '.env.production', '.env'];
+
+/** The usual form of an environment variable name. `parseEnv` also returns pieces of an unquoted value that spans lines. */
+const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]*$/;
+
+const BYTE_ORDER_MARK = /^\uFEFF/;
+
+export interface EnvFileVariable {
+  readonly name: string;
+  /** The name of the file that sets it, such as `.env`. */
+  readonly file: string;
+}
+
+async function readFileInBundle(bundleDir: string, file: string): Promise<string | undefined> {
+  if (!fs.existsSync(file)) return undefined;
+  const target = await fs.promises.realpath(file);
+  if (!isWithin(await fs.promises.realpath(bundleDir), target)) return undefined;
+  if (!(await fs.promises.stat(target)).isFile()) return undefined;
+  return fs.promises.readFile(target, 'utf8');
+}
+
+async function serverVariables(
+  bundleDir: string,
+  serverDir: string,
+): Promise<readonly EnvFileVariable[]> {
+  const found = new Map<string, { readonly file: string; readonly hasValue: boolean }>();
+  for (const file of PRODUCTION_ENV_FILES) {
+    const text = await readFileInBundle(bundleDir, path.join(serverDir, file));
+    if (text === undefined) continue;
+    for (const [name, value = ''] of Object.entries(parseEnv(text.replace(BYTE_ORDER_MARK, '')))) {
+      if (!VARIABLE_NAME.test(name) || found.has(name)) continue;
+      found.set(name, { file, hasValue: value !== '' && !value.startsWith('=') });
+    }
+  }
+  return [...found].flatMap(([name, { file, hasValue }]) => (hasValue ? [{ name, file }] : []));
+}
+
+async function removeEnvFiles(directory: string): Promise<void> {
+  for (const entry of await fs.promises.readdir(directory, { withFileTypes: true })) {
+    const full = path.join(directory, entry.name);
+    if (isEnvFileName(entry.name)) await fs.promises.rm(full, { recursive: true, force: true });
+    else if (entry.isDirectory()) await removeEnvFiles(full);
+  }
+}
+
+export async function leaveOutEnvFiles(
+  bundleDir: string,
+  serverDir: string,
+): Promise<readonly EnvFileVariable[]> {
+  const variables = await serverVariables(bundleDir, serverDir);
+  await removeEnvFiles(bundleDir);
+  return variables;
+}

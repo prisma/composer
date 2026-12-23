@@ -229,10 +229,16 @@ function redactReader(
       };
     case 'unread':
       return { kind: 'unread', node: redaction.redact(reader.node) };
+    case 'left-out-file':
+      return {
+        kind: 'left-out-file',
+        service: redaction.redact(reader.service),
+        file: redaction.redact(reader.file),
+      };
   }
 }
 
-/** `variable` with every text in it redacted: its name, each reader's names and each command. */
+/** `variable` with every text in it redacted: its name, each reader's names, each command and the advice. */
 export function redactUnsetPlatformVariable(
   variable: UnsetPlatformVariable,
   redaction: SecretRedaction,
@@ -241,6 +247,7 @@ export function redactUnsetPlatformVariable(
     name: redaction.redact(variable.name),
     readers: variable.readers.map((reader) => redactReader(reader, redaction)),
     commands: variable.commands.map((command) => redaction.redact(command)),
+    ...(variable.advice === undefined ? {} : { advice: redaction.redact(variable.advice) }),
   };
 }
 

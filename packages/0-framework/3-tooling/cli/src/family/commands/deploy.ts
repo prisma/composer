@@ -7,7 +7,7 @@ import type { EngineEvent } from '@prisma/cli-engine';
 import { defineCommand, flag } from '@prisma/cli-engine';
 import { notOk, ok } from '@prisma/cli-engine/protocol';
 import type { DeployedNodeSummary } from '../../deployment-summary.ts';
-import { type Diagnostic, toDiagnostic } from '../../diagnostic.ts';
+import { type Diagnostic, fixAsNextActions, toDiagnostic } from '../../diagnostic.ts';
 import {
   DEFAULT_DEPLOY_ENVIRONMENT,
   type DeployEvent,
@@ -123,11 +123,12 @@ function unsetVariableDiagnostic(variable: UnsetPlatformVariable): Diagnostic {
     ...(variable.readers.length === 0
       ? {}
       : { why: `It is ${variable.readers.map(platformVariableReaderText).join('; ')}.` }),
-    nextActions: variable.commands.map((command) => ({
-      kind: 'run-command',
-      label: `Set ${variable.name}`,
-      command,
-    })),
+    nextActions: [
+      ...variable.commands.map(
+        (command) => ({ kind: 'run-command', label: `Set ${variable.name}`, command }) as const,
+      ),
+      ...fixAsNextActions(variable.advice),
+    ],
     meta: { name: variable.name, readers: variable.readers },
   };
 }
