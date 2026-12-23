@@ -22,8 +22,8 @@ The real rule is **no guessing, no laundering** — do not "helpfully" violate i
   not compute it.
 - Never derive identity from file paths, and never write an absolute
   deploy-machine path into an artifact. Uniqueness comes from the graph address.
-- A symlink in a bundle is a hard error ("use a hoisted node_modules"), never
-  dereferenced or represented. Ship `node_modules` as the build produced it.
+- A symlink ships as a symlink when its target stays inside the bundle. One that points outside or at nothing is a hard error. Never dereference one (ADR-0047).
+- Ship `node_modules` and the rest of the build output as the build produced it, except `.env` and `.env.*` entries, which assembly leaves out at any depth (ADR-0074).
 - Never write deploy output into `node_modules` or the user's build output;
   staging is deploy-owned, keyed by graph address; the user's tree goes under
   `bundle/`.

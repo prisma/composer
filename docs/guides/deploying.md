@@ -534,7 +534,7 @@ The `check environment variables` step asks Prisma Cloud which variables the env
       prisma project variable add 'STRIPE_WEBHOOK_SECRET=<value>' --project 'proj_…' --group 'production'
   ```
 
-  The deploy ends with one warning for each, `DEPLOY.PLATFORM_VARIABLE_UNSET`, which says who reads it and gives the command that sets it:
+  The deploy ends with one warning for each, `DEPLOY.PLATFORM_VARIABLE_UNSET`, which says who reads it and gives the command that sets it (for `DATABASE_URL`, [advice instead](#env-files-are-not-uploaded)):
 
   ```text
   ⚠ [DEPLOY.PLATFORM_VARIABLE_UNSET] The platform variable STRIPE_WEBHOOK_SECRET has no value.
@@ -554,9 +554,9 @@ Every deployment on Prisma Cloud receives every platform variable its environmen
 
 ### `.env` files are not uploaded
 
-The deploy leaves every file named `.env`, or whose name starts with `.env.`, out of what it uploads, wherever it sits in your build output, `node_modules` included. So `.env.production` is left out too, also when it is committed. `next build` copies `.env` and `.env.production` into its standalone output, and without this your local values would reach the live service. Your build output itself is not changed, and neither are values the build has already written into it, such as `NEXT_PUBLIC_*`.
+For services built with `nextjs()` or `node()`, and for template Services, the deploy leaves every file named `.env`, or whose name starts with `.env.`, out of what it uploads, wherever it sits in your build output, `node_modules` included. So `.env.production` is left out too, also when it is committed. `next build` copies `.env` and `.env.production` into its standalone output, and without this your local values would reach the live service. Your build output itself is not changed, and neither are values the build has already written into it, such as `NEXT_PUBLIC_*`.
 
-If the live service would have read a variable from one of those files and the environment does not receive it, the deploy names it, right after the `check environment variables` step and again at the end:
+If one of those files sets a variable that the environment does not receive, the deploy names it, right after the `check environment variables` step and again at the end:
 
 ```text
 Platform variables with no value:
@@ -564,11 +564,15 @@ Platform variables with no value:
     prisma project variable add 'STRIPE_KEY=<value>' --project 'proj_…' --group 'production'
 ```
 
-If the service needs the variable, run the command and deploy again. If only your computer needs it, ignore the line. The deploy prints names, never values. It looks at `.env.production.local`, `.env.local`, `.env.production` and `.env` beside the Next.js `server.js`, or at the root of the directory `node()` ships, and skips empty values. It lists only names in upper case, such as `STRIPE_KEY`. If your code reads `stripe_key` from a `.env` file, you get no warning: rename it, because Prisma Cloud stores only upper-case names.
+If the service needs the variable, run the command and deploy again. The service then gets a new deployment with the value, also when your build output did not change, and again whenever you change the value and deploy. If only your computer needs the variable, ignore the line.
+
+The deploy prints names, never values. For `nextjs()`, it lists what Next.js would have read when the server started: the variables in `.env.production.local`, `.env.local`, `.env.production` and `.env` beside `server.js`. For `node()`, it looks at the same files at the root of the directory you ship. Your service had those values only if its own code opened the file. Empty values are skipped. For a template Service, the files are left out but nothing is listed, so set the variables its code reads yourself.
+
+Deploy an environment from one place. If your computer has a `.env` and CI does not, a variable that the file sets and the environment receives counts as a change each time you switch between them, and the service is deployed again. It lists only names in upper case, such as `STRIPE_KEY`. If your code reads `stripe_key` from a `.env` file, you get no warning: rename it, because Prisma Cloud stores only upper-case names.
 
 Put quotes around a value that spans several lines, such as a private key. Without them, each later line that holds a `=` can be read as a variable of its own, and a piece of the value could be listed as a name.
 
-**`DATABASE_URL` and `DATABASE_URL_POOLED` are listed without a command.** Do not copy the value from `.env` if it is your development database. If your app declares its database, for example with `postgres()`, the service gets the URL from that, and you can ignore the line. If your code reads `process.env.DATABASE_URL` itself, set the URL of the database this environment should use, in the group the environment receives:
+**`DATABASE_URL` and `DATABASE_URL_POOLED` are listed with advice and no command.** Do not copy the value from `.env` if it is your development database. If your app declares its database, for example with `postgres()`, the service gets the URL from that, and you can ignore the line. If your code reads `process.env.DATABASE_URL` itself, set the URL of the database this environment should use, in the group the environment receives (`production`, `preview` or a custom one). For example, for production:
 
 ```sh
 prisma project variable add 'DATABASE_URL=<value>' --project '<project id>' --group production
@@ -873,11 +877,12 @@ footguns with diagnoses, kept current as we hit them.
 
 The deploy used to upload the `.env` and `.env.production` that `next build` copies into its output, and any `.env` file in a directory that `node()` ships. The live service could read them. It no longer uploads them ([`.env` files are not uploaded](#env-files-are-not-uploaded)).
 
-If your app relied on such a file, for example a committed `.env.production`, the first deploy with this version succeeds and the live service no longer has those values. Before you upgrade:
+If your app relied on such a file, for example a committed `.env.production`, the first deploy with this version succeeds and the live service no longer has those values.
 
-1. Set each value the service reads at run time in the variable group its environment receives: `prisma project variable add 'NAME=<value>' --project '<project id>' --group production`, and the same with `--group preview` for your previews. A value that is not secret can go in `env` in `next.config` instead.
-2. Deploy, and read the variables listed under `Platform variables with no value:`. Each one that a `.env` file sets is one the environment does not have.
-3. If a file you uploaded held secrets, replace those secrets: earlier deployments still contain the file.
+1. Before you upgrade, open the `.env` files your build output holds, and set each value the service reads at run time in the variable group its environment receives: `prisma project variable add 'NAME=<value>' --project '<project id>' --group production`, and the same with `--group preview` for your previews. Do not copy a development `DATABASE_URL`: set the URL of the database that environment should use, or nothing if your app declares its database. A value that is not secret can go in `env` in `next.config` instead.
+2. Upgrade `prisma` together with the Composer packages. An older `prisma` leaves the files out too, but does not list the variables.
+3. Deploy, first to an environment other than production, and read the variables listed under `Platform variables with no value:`. Each one that a `.env` file sets is one the environment does not have.
+4. If a file you uploaded held secrets, replace those secrets: earlier deployments still contain the file.
 
 ## Upgrading to the new `--json` results and run report
 
