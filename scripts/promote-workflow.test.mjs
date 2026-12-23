@@ -36,12 +36,11 @@ function read(file) {
 
 const TOOLS = ['npm', 'gh', 'curl'];
 
-/** Calls `use` with a folder that holds a stand-in for each of `TOOLS`. One without lines here refuses to run. */
-function withStandIns(lines, use) {
+function withStandIns(standIns, use) {
   const dir = mkdtempSync(join(tmpdir(), 'promote-workflow-'));
   try {
     for (const tool of TOOLS) {
-      const body = lines(dir)[tool] ?? [`echo "unexpected: ${tool} $*" >&2`, 'exit 96'];
+      const body = standIns(dir)[tool] ?? [`echo "unexpected: ${tool} $*" >&2`, 'exit 96'];
       writeFileSync(join(dir, tool), ['#!/usr/bin/env bash', ...body, ''].join('\n'));
       chmodSync(join(dir, tool), 0o755);
     }
@@ -51,25 +50,23 @@ function withStandIns(lines, use) {
   }
 }
 
-/**
- * Runs a step's shell with the stand-ins in `dir`. A startup file can put the real tools first on
- * `PATH`, and a test that then runs `gh release edit` changes a real release. So bash loads none,
- * and runs nothing of the step unless it finds every stand-in.
- */
+// A startup file can put the real `gh` first on `PATH`, and the step would then change a real release.
 function runShell(dir, script, env = {}) {
   const onlyStandIns = TOOLS.map(
     (tool) =>
       `[ "$(command -v ${tool})" = "${join(dir, tool)}" ] || { echo "${tool} is not the stand-in" >&2; exit 97; }`,
   );
-  return spawnSync(
+  const result = spawnSync(
     'bash',
     ['--noprofile', '--norc', '-e', '-c', [...onlyStandIns, script].join('\n')],
     { encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, ...env }, timeout: 20_000 },
   );
+  if (result.status === 97) throw new Error(result.stderr);
+  return result;
 }
 
 describe('the stand-ins', () => {
-  it('are the only tools a step can reach, even when a startup file changes PATH', () => {
+  it('are what bash finds for npm, gh and curl, or the step does not run, even when a startup file changes PATH', () => {
     withStandIns(
       () => ({ gh: ['echo stand-in'] }),
       (dir) => {
@@ -81,9 +78,10 @@ describe('the stand-ins', () => {
         writeFileSync(join(other, 'gh'), `#!/usr/bin/env bash\ntouch "${other}/called"\n`);
         chmodSync(join(other, 'gh'), 0o755);
         writeFileSync(join(dir, 'startup'), `PATH="${other}:$PATH"\n`);
-        const result = runShell(dir, 'gh', { BASH_ENV: join(dir, 'startup') });
-        assert.equal(result.status, 97);
-        assert.match(result.stderr, /gh is not the stand-in/);
+        assert.throws(
+          () => runShell(dir, 'gh', { BASH_ENV: join(dir, 'startup') }),
+          /gh is not the stand-in/,
+        );
         assert.equal(existsSync(join(other, 'called')), false);
       },
     );

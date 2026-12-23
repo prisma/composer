@@ -247,6 +247,10 @@ jobs:
       # evaluates on the floor version.
       - name: Import every published entrypoint on the floor
         run: pnpm check:floor-imports
+      # bun runs this test, and the test runs the built server under `node`.
+      - name: Start the local streams server on the floor
+        working-directory: packages/9-public/composer-prisma-cloud
+        run: bun test test/streams-testing-node.test.ts
 
   cast-ratchet:
     name: Cast ratchet
