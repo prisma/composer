@@ -441,6 +441,8 @@ token, workspace, or network is involved. Five consequences worth knowing:
 
   A `.env` that only your framework loads (Next.js, for example) does not count, because Composer reads each secret before the dev server starts (see [Dev servers](#dev-servers)).
 
+  A service that runs its built artifact has no `.env` files at all: they are left out of the artifact, as they are on a deploy.
+
   `prisma dev` treats as secrets only the values under the names of the graph's platform secrets, and redacts those values in what it prints. The other values in `.env` and the shell are not secrets to it, and print as they are, apart from values that look like credentials, such as a long value under a name containing `TOKEN` or `KEY`.
 
   Each service that runs its built artifact gets only the platform variables its own input points at. A dev server also gets everything in your shell. In a service that runs its artifact, code that reads `process.env.X` directly, where `X` is bound by another service, gets nothing under `prisma dev`. On Prisma Cloud every service receives every platform variable set for its environment, so do not rely on this isolation there.

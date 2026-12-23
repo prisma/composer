@@ -1,0 +1,69 @@
+# ADR-0074: Assembly leaves `.env` files out of the bundle, and the deploy names the variables the service will miss
+
+## Decision
+
+`next build` with `output: 'standalone'` copies the app's `.env` and `.env.production` into `.next/standalone`. The deploy does not upload them:
+
+```text
+.next/standalone/apps/web/        the bundle
+  server.js                 →       server.js
+  .env                              (left out)
+  .env.production                   (left out)
+```
+
+```text
+✔ check environment variables (1.2s)
+Platform variables with no value:
+  - STRIPE_KEY  (set in ".env" of service "shop.web", which the deploy does not upload)
+    prisma project variable add 'STRIPE_KEY=<value>' --project 'proj_…' --group 'production'
+```
+
+**What is left out.** Assembly removes every entry named `.env`, or whose name starts with `.env.`, from the bundle it has staged. That holds at any depth, inside `node_modules` too, for a file, a folder or a symlink, and for every build adapter Composer ships. A symlink is removed as a link, and its target is not touched. The user's build output is not changed. Values the build wrote into its own output, such as `NEXT_PUBLIC_*` and prerendered pages, stay as they are.
+
+**What the deploy says.** The bundle an assembler returns lists the variables the running service would have read from the files that were left out: `Bundle.leftOutVariables`, each with its name and the name of the file. The CLI hands the lists to every extension's preflight, by service address, as `PreflightInput.leftOutVariables`. The Prisma Cloud preflight adds the ones the environment's branch does not receive to its findings, with a `PlatformVariableReader` of kind `left-out-file`. So they are printed, returned and reported like every other platform variable with no value ([ADR-0064](ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md)).
+
+A variable is on the bundle's list when:
+
+- it is set in `.env.production.local`, `.env.local`, `.env.production` or `.env`, the files Next.js documents for a production server, in the folder of the app's `server.js` for `nextjs()` and at the root of the built directory for `node()`. When several files set it, the first of them in that order counts;
+- its value is not empty;
+- for `nextjs()`, it is not `NEXT_PUBLIC_*`, which the build has already written into its output, and not `NODE_ENV`, which the standalone server sets.
+
+The Prisma Cloud preflight then drops `PORT`, `HOST`, every `COMPOSER_` name and the app's template variables, such as `API_URL` ([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)), because boot or Composer sets those. A name the platform cannot store, such as one in lower case, is listed with no command.
+
+**It is a warning.** Such a variable does not fail the deploy, is not part of the preflight payload, and so causes no new deployment. It also does not trigger the refusals for a variable Prisma Cloud manages or Composer wrote. When the app also declares it as a platform variable, it is one finding with both readers, and the service's schema decides whether it is required.
+
+**Only names leave the assembler.** No value from an env file reaches the bundle's description, an event, an error, a log or the run report. The parser reads a later line of a value that spans lines without quotes as a new variable, so part of a private key or a URL with a password could appear as a name. The assembler therefore lists only names the `dotenv` format allows, and drops a name whose value is only the `=` that ends base64 text.
+
+## Reasoning
+
+**An uploaded `.env` moves local values to a remote environment.** ADR-0064 decides that the deploy copies no value from the developer's `.env` to the platform, because `.env` is read for every environment and can carry a developer's key to production. The build output was a second way for the same values to get there: Next.js reads the file when the server starts and fills in any variable the environment lacks. A live service could write to a development database, and nobody would be told.
+
+**The name decides, because a name is a fixed rule.** The same build always gives the same artifact, on every machine, and the rule fits in one sentence. Assembly does only documented, deterministic steps ([ADR-0005](ADR-0005-users-build-the-framework-assembles.md)). The Compute SDK, which builds template Services, leaves out the same names, so an app behaves the same whether it deploys as a template Service or from code.
+
+**`node_modules` is included** because a workspace package staged there, such as `packages/db`, can hold its own `.env`.
+
+**The deploy says what is missing, because leaving the file out can break an app that worked.** Such an app relied on the file without its author knowing. The platform knows which variables the branch receives, so the list holds only what is really missing, and a line goes away once the operator sets the variable. The deploy cannot tell whether the code reads the variable, and a `.env` also holds values that only the developer's computer needs, so it warns and does not fail.
+
+**The two fields are general.** A build adapter knows which files it left out and what the service would have read from them. A target knows which variables an environment supplies. Neither `leftOutVariables` field names a framework or a platform.
+
+## Consequences
+
+- An app that relied on a committed `.env.production` must set those values in the variable group its environment receives, or, for a value that is not secret, in `env` in `next.config`.
+- An app that declares no platform variable and has a left-out variable now makes the preflight's calls to Prisma Cloud. As for every other app, a read that fails stops the deploy. An app with neither makes no call, as before.
+- A file whose own name does not match, such as `prod.env`, ships. A symlink with another name that points at a left-out file dangles, and assembly refuses it as it refuses every dangling link.
+- Under `prisma dev`, a service that runs its built artifact gets the same bundle, so it has no env files either. A dev server such as `next dev` runs in the app's folder and still loads its own.
+
+## Alternatives considered
+
+- **Leave out what Git ignores.** Rejected: the answer depends on the repository and the machine, and needs Git at deploy time. It is also hard to predict: Prisma's Next.js starter ignores `.env*`, while other apps commit `.env.production`.
+- **Keep `.env.production`.** Rejected: it is not reliably free of secrets, and a server built with `next build` reads it in every environment, previews included. A template Service already loses it.
+- **Refuse to deploy while an env file is in the build output.** Rejected: `next build` puts it there for almost every app, and the author has no setting to stop it.
+- **Warn about every variable in the files, without asking the platform.** Rejected: the warning would stay after the operator set the variables, and people stop reading a warning that is always there.
+- **Pass the values on to the platform.** Rejected: this is the implicit copy ADR-0064 rejects.
+
+## Related
+
+- [ADR-0005](ADR-0005-users-build-the-framework-assembles.md): what assembly may do to the build output.
+- [ADR-0047](ADR-0047-compute-assembly-preserves-safe-runtime-topology.md): how the bundle keeps symlinks.
+- [ADR-0064](ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md): platform variables and the preflight.
+- [deploying.md](../../guides/deploying.md) and [deploy-cli.md](../10-domains/deploy-cli.md).

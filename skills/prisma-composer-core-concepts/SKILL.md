@@ -287,6 +287,7 @@ bite:
    copied verbatim, so the server must resolve siblings against
    `import.meta.url`, not the working directory. The tree must contain no
    symlinks: the packager rejects them, names the link, and assembly fails.
+   Entries named `.env` or `.env.*` are left out, at any depth.
 3. **A build that leaves packages external sets `dependencies: 'external'`**
    (either form). Deploy then traces `entry` and stages the installed
    packages it imports, which can take minutes on a large build. Astro's Node
@@ -299,7 +300,9 @@ bite:
    calls `load()` needs `export const dynamic = 'force-dynamic'`, because
    the runtime environment variables don't exist at build time and Next ignores
    runtime env for prerendered routes. `prisma dev` needs no build for it: it
-   runs `next dev` instead (see Local development).
+   runs `next dev` instead (see Local development). The `.env` and
+   `.env.production` that Next copies into its output are not uploaded: set
+   what the server reads at run time on the platform.
 5. **Always build before `deploy`, and before `dev` for a service without a
    dev server.** Neither builds for you. `node({ ..., dev: ['bun', '--watch',
    'server.ts'] })` gives a node service a dev server: `prisma dev` runs that
@@ -454,7 +457,7 @@ creates no platform rows. Changing a node's address (its name without an
 explicit `id`, its `id`, or its module) makes a new entity: the next deploy
 deletes the old rows, and a database's or bucket's data with them.
 
-**Progress.** `prisma deploy` prints each step as it starts and finishes, with its duration (`✔ assemble web (3m 42s)`), and ends with the real total (`Deployed <app> to <environment> in 5m 25s.`). Steps: load config and app, one assemble per service, connect to project and branch, check environment variables, plan and apply (one step: alchemy does both in one process), record result. A slow assemble is usually a Node service with `dependencies: 'external'`, whose runtime dependencies are being traced. With `--json`, each step is a `step-started`/`step-finished` line whose `data` holds `durationMs` plus whatever the build adapter or deploy target reported; those extra fields vary, so don't parse them as a stable format. The `--json` result is `{ app: { name }, environment, nodes, durationMs }`; each platform variable with no value is a `DEPLOY.PLATFORM_VARIABLE_UNSET` warning in the envelope's `diagnostics`. Ctrl-C ends a deploy with `CLI.ABORTED`, `DEPLOY.INTERRUPTED` in its diagnostics and exit 130. `--report <path>` writes the run report, the outcome as JSON (`version: 3`, schema `@prisma/composer-cli/cli/run-report.schema.json`; `failure` in the CLI's diagnostic shape, a failed converge's errors in `failure.meta.reasons`); the run report is written for a failed deploy too, but not when `prisma` refuses the command before the deploy starts. A deploy that succeeded but cannot write it still completes `ok: true` with its result, exits 4 and reports `DEPLOY.REPORT_UNWRITABLE` as an `error` diagnostic: the app is live, so do not retry or roll back. The `deploy` operation's `onEvent` receives the same steps, its result's `durationMs` is the total, and its `summary.findings` lists the platform variables with no value.
+**Progress.** `prisma deploy` prints each step as it starts and finishes, with its duration (`✔ assemble web (3m 42s)`), and ends with the real total (`Deployed <app> to <environment> in 5m 25s.`). Steps: load config and app, one assemble per service, connect to project and branch, check environment variables, plan and apply (one step: alchemy does both in one process), record result. A slow assemble is usually a Node service with `dependencies: 'external'`, whose runtime dependencies are being traced. With `--json`, each step is a `step-started`/`step-finished` line whose `data` holds `durationMs` plus whatever the build adapter or deploy target reported; those extra fields vary, so don't parse them as a stable format. The `--json` result is `{ app: { name }, environment, nodes, durationMs }`; each platform variable with no value is a `DEPLOY.PLATFORM_VARIABLE_UNSET` warning in the envelope's `diagnostics`. One described as `set in ".env" of service …` comes from a `.env` file in the build output. The deploy uploads no `.env` or `.env.*` file, `.env.production` included, so the live service does not get that value: if the service reads it, set it with the printed command. Ctrl-C ends a deploy with `CLI.ABORTED`, `DEPLOY.INTERRUPTED` in its diagnostics and exit 130. `--report <path>` writes the run report, the outcome as JSON (`version: 3`, schema `@prisma/composer-cli/cli/run-report.schema.json`; `failure` in the CLI's diagnostic shape, a failed converge's errors in `failure.meta.reasons`); the run report is written for a failed deploy too, but not when `prisma` refuses the command before the deploy starts. A deploy that succeeded but cannot write it still completes `ok: true` with its result, exits 4 and reports `DEPLOY.REPORT_UNWRITABLE` as an `error` diagnostic: the app is live, so do not retry or roll back. The `deploy` operation's `onEvent` receives the same steps, its result's `durationMs` is the total, and its `summary.findings` lists the platform variables with no value.
 
 **Environments.** An environment is a named place the app runs, chosen with
 `--environment` at deploy time, never written in the topology. The identical

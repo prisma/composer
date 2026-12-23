@@ -44,7 +44,8 @@ build (`next build`, `tsdown`, …) produces the runnable. Downstream, the
 framework assembles the deploy artifact, but only by **documented, deterministic**
 steps: it validates the built output, adds its boot wrapper, and performs the
 app-type's documented deploy step (a Next app gets its `.next/static`+`public/`
-copied in exactly as the Next docs prescribe). What it must **never** do is
+copied in exactly as the Next docs prescribe) and leaves out every `.env` file, by
+name ([ADR-0074](../90-decisions/ADR-0074-assembly-leaves-env-files-out-of-the-bundle.md)). What it must **never** do is
 *guess* or *launder*: no filename guessing (the wrapper's name is dictated), no
 monorepo-depth inference (the app's location in a standalone tree is *found* by
 locating `server.js`, not computed), no baking absolute paths into artifacts, and

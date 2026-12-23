@@ -496,7 +496,7 @@ To give `staging` other values than your other preview environments, add a custo
 
    `--starts-with pr-` in place of `--equals` matches every branch name that starts with `pr-`, which gives all those environments this one group.
 
-4. Run `prisma deploy --environment staging`. It replaces the services that read a changed variable. It stops if a variable a service needs is not in the group. If an optional one is missing, it only warns. It says nothing about a variable that the code reads from `process.env` and the app does not declare.
+4. Run `prisma deploy --environment staging`. It replaces the services that read a changed variable. It stops if a variable a service needs is not in the group. If an optional one is missing, it only warns. It says nothing about a variable that the code reads from `process.env` and the app does not declare, unless a [`.env` file in your build output](#env-files-are-not-uploaded) sets it.
 
 You can do the same on the project's Variables page in the Prisma Console.
 
@@ -543,6 +543,7 @@ The `check environment variables` step asks Prisma Cloud which variables the env
   ```
 
   The service starts without that field, and its schema decides what that means. A platform variable node that no service reads is listed the same way, once, named by its node: `named by resource "shop.emailFrom", read by no service`. That includes a secret that a module receives and passes to no service.
+- **A variable that only a `.env` file in your build output sets** is listed the same way, and never fails the deploy. See [`.env` files are not uploaded](#env-files-are-not-uploaded).
 - **A variable Prisma Cloud manages itself** (`isManagedBySystem`) fails the deploy, naming it. Rename it in your app.
 
 A new app's first deploy creates its project, then stops at this step if a service needs a variable, and says how to set each one, with the new project's id. Set the variables and deploy again.
@@ -550,6 +551,20 @@ A new app's first deploy creates its project, then stops at this step if a servi
 At boot, an unset or empty variable leaves its field out of the service's input, and the service's schema decides. A service whose schema refuses the input fails at boot, and the error ends with the names of the variables that had no value. **Prisma Cloud still reports a service that fails at boot as running, and the deploy promotes it**, so the deploy succeeds; the error is in `prisma service logs <service> --project <project id>`.
 
 Every deployment on Prisma Cloud receives every platform variable its environment receives, including the ones another service reads. Under `prisma dev` each service receives only its own.
+
+### `.env` files are not uploaded
+
+The deploy leaves every file named `.env`, or whose name starts with `.env.`, out of what it uploads, wherever it sits in your build output, `node_modules` included. So `.env.production` is left out too, also when it is committed. `next build` copies `.env` and `.env.production` into its standalone output, and without this your local values would reach the live service. Your build output itself is not changed, and neither are values the build has already written into it, such as `NEXT_PUBLIC_*`.
+
+If the live service would have read a variable from one of those files and the environment does not receive it, the deploy names it, right after the `check environment variables` step and again at the end:
+
+```text
+Platform variables with no value:
+  - STRIPE_KEY  (set in ".env" of service "shop.web", which the deploy does not upload)
+    prisma project variable add 'STRIPE_KEY=<value>' --project 'proj_…' --group 'production'
+```
+
+If the service needs the variable, run the command and deploy again. If only your computer needs it, ignore the line. The deploy prints names, never values. It looks at `.env.production.local`, `.env.local`, `.env.production` and `.env` beside the Next.js `server.js`, or at the root of the directory `node()` ships, and skips empty values. Prisma Cloud takes only upper-case names, so a name such as `stripe_key` is listed without a command: rename it in your code.
 
 ### Names
 
@@ -845,6 +860,16 @@ What deployed apps actually run into, and what to do about it:
 When something misbehaves in ways these don't explain, check
 [`gotchas.md`](../../gotchas.md) at the repo root — the catalogue of platform
 footguns with diagnoses, kept current as we hit them.
+
+## Upgrading to deploys without `.env` files
+
+The deploy used to upload the `.env` and `.env.production` that `next build` copies into its output, and any `.env` file in a directory that `node()` ships. The live service could read them. It no longer uploads them ([`.env` files are not uploaded](#env-files-are-not-uploaded)).
+
+If your app relied on such a file, for example a committed `.env.production`, the first deploy with this version succeeds and the live service no longer has those values. Before you upgrade:
+
+1. Set each value the service reads at run time in the variable group its environment receives: `prisma project variable add 'NAME=<value>' --project '<project id>' --group production`, and the same with `--group preview` for your previews. A value that is not secret can go in `env` in `next.config` instead.
+2. Deploy, and read the variables listed under `Platform variables with no value:`. Each one that a `.env` file sets is one the environment does not have.
+3. If a file you uploaded held secrets, replace those secrets: earlier deployments still contain the file.
 
 ## Upgrading to the new `--json` results and run report
 

@@ -718,7 +718,7 @@ Here `mailer` is a service of the app whose input schema declares `from: field(t
 
 - **`provision()` returns the value**, with `id`, the node's address, on it. Pass it into a service's or a module's input like any other value. The node's default id is the name in camel case, so `EMAIL_FROM` is `shop.emailFrom`; give it another with `provision(variable({ name }), { id: 'sender' })`.
 - **Only the app root provisions one.** A platform variable names something outside the app, the names form one space per deployed app, and the root is the app. In a `module()` body, `provision(variable(…))` fails to compile, with an error that names `appRoot()`. A module that needs the value declares a field in its `input`, and the root passes the value down. So a root built with `module()` cannot declare a platform variable: build it with `appRoot()`.
-- **The operator sets the value on the platform**, in the variable group the environment receives. For the `preview` group: `prisma project variable add 'STRIPE_SECRET_KEY=<value>' --project '<project id>' --group preview`. The deploy does not copy it from `.env` or your shell. At deploy, preflight checks that the environment has the variable, and fails, saying how to set it, when a service's schema requires a variable that has no value ([Deploying § Platform variables](deploying.md#platform-variables)). The framework carries only the variable's *name*; the platform injects the value straight into the running instance. Under `prisma dev` a plain variable's value comes from the `config` adapters and a secret's from the `secrets` adapters ([Running locally](running-locally.md)).
+- **The operator sets the value on the platform**, in the variable group the environment receives. For the `preview` group: `prisma project variable add 'STRIPE_SECRET_KEY=<value>' --project '<project id>' --group preview`. The deploy does not copy it from `.env` or your shell, and does not upload a `.env` file that is in your build output. At deploy, preflight checks that the environment has the variable, and fails, saying how to set it, when a service's schema requires a variable that has no value ([Deploying § Platform variables](deploying.md#platform-variables)). The framework carries only the variable's *name*; the platform injects the value straight into the running instance. Under `prisma dev` a plain variable's value comes from the `config` adapters and a secret's from the `secrets` adapters ([Running locally](running-locally.md)).
 - **The node creates nothing.** It is not sent to the platform's application topology, and the deploy report has no line for it. The loaded graph lists it, with each service that reads it in `graph.valueReads`. A node no service reads is listed under "Platform variables with no value" when it has none, as `named by resource "shop.emailFrom", read by no service`.
 
 A name is an upper-case letter followed by upper-case letters, digits and underscores, such as `STRIPE_SECRET_KEY`. Any name starting with `COMPOSER_`, and `DATABASE_URL`, `DATABASE_URL_POOLED`, `PORT`, `PATH` and `HOME`, are reserved. A name has one meaning in an app: two nodes with one name, or a platform variable and a root input field with one name, fail before anything is created, naming the variable and both places. Declare each platform variable once and pass its value to every module that needs it. A node's value bound as a service's whole input also fails: bind it to one field.
@@ -1128,7 +1128,7 @@ hostname opt-in, your code does not change.
 ## Builds
 
 The framework never bundles your code — it assembles what your build
-produced, byte for byte. Two build adapters ship:
+produced, byte for byte, without its `.env` files ([Deploying § `.env` files are not uploaded](deploying.md#env-files-are-not-uploaded)). Two build adapters ship:
 
 **`node` — any plain server process.** Point `entry` at the file your build
 produced. By default deploy copies exactly that and never ships
@@ -1158,7 +1158,7 @@ finds its siblings exactly where the build left them — resolve them against
 `import.meta.url`, not the working directory.
 
 Nothing is guessed: you name the directory and the entry, and that is what
-ships. Two things to know:
+ships. Three things to know:
 
 - Symlinks are kept as symlinks, never followed and copied. A link whose target
   resolves inside the built output ships as-is. A link that points outside it,
@@ -1167,6 +1167,7 @@ ships. Two things to know:
   machine.
 - `entry` must be a file inside `dir`. Pointing it outside with `../` is an
   error, not an escape hatch. Only `dir` is copied verbatim.
+- `.env` files are left out: every entry in `dir` named `.env` or starting with `.env.`, at any depth. Set the variables your server reads on the platform. The deploy lists the ones the environment lacks.
 
 **Packages your build leaves external.** Both forms take `dependencies`, which
 says what your build did with installed packages, in the words bundlers use
@@ -1210,6 +1211,8 @@ whole build; the adapter just needs to know where the app lives:
 ```ts
 build: nextjs({ module: import.meta.url, appDir: '..' })
 ```
+
+`next build` copies `.env` and `.env.production` into its standalone output, and the deploy leaves them out. Values the build has already used, such as `NEXT_PUBLIC_*`, are in the output and ship. A variable your server reads while it runs has to be set on the platform; the deploy lists the ones that are missing ([Deploying § `.env` files are not uploaded](deploying.md#env-files-are-not-uploaded)).
 
 Add `nextjsBuild()` from `@prisma/composer/nextjs/control` to the deploy
 config's `extensions`. And remember: any page or action that calls
