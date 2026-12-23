@@ -52,12 +52,12 @@ describe('createOperationsDouble()', () => {
 
     const named = await createOperationsDouble().operations.deploy({ ...input, name: 'given' }, {});
     await createOperationsDouble().operations.deploy(input, {});
-    await createOperationsDouble({
-      deploy: ok({ summary, durationMs: 0 }),
-    }).operations.deploy(input, {});
+    const shop = createOperationsDouble({ deploy: ok({ summary, durationMs: 0 }) });
+    await shop.operations.deploy(input, {});
+    await shop.operations.deploy({ ...input, name: 'given' }, {});
 
     expect(named.ok).toBe(true);
-    expect(names).toEqual(['given', 'app', 'shop']);
+    expect(names).toEqual(['given', 'app', 'shop', 'given']);
   });
 
   test("a refusal from the input's check fails the deploy, before any fixture event", async () => {

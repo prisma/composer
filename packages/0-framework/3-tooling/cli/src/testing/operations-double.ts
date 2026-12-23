@@ -117,8 +117,9 @@ export function createOperationsDouble(fixtures: OperationsDoubleFixtures = {}):
     deploy: async (input, operationDeps) => {
       calls.deploy.push(input);
       deps.deploy.push(operationDeps);
-      const app = fixtures.deploy?.ok === true ? fixtures.deploy.value.summary.app : input.name;
-      const refusal = await refusalOf(input.beforeAssemble, app ?? 'app');
+      const fixtureApp =
+        fixtures.deploy?.ok === true ? fixtures.deploy.value.summary.app : undefined;
+      const refusal = await refusalOf(input.beforeAssemble, input.name ?? fixtureApp ?? 'app');
       if (refusal !== undefined) return notOk(refusal);
       for (const event of fixtures.deployEvents ?? []) {
         try {

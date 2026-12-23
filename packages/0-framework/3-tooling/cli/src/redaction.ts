@@ -268,8 +268,8 @@ function redactData(value: unknown, redaction: SecretRedaction): unknown {
 }
 
 /**
- * `error` with every value `redaction` hides removed from its summary, `why`, `fix`, next actions and
- * every string in its `meta`. The code, severity, `where` and docs link are kept. The cause is dropped, because
+ * `error` with every value `redaction` hides removed from its summary, `why`, `fix`, next actions, docs
+ * link and every string in its `meta`. The code, severity and `where` are kept. The cause is dropped, because
  * it holds the same text unredacted and a renderer may print it.
  */
 export function redactError(
@@ -288,7 +288,7 @@ export function redactError(
             Object.entries(error.meta).map(([key, value]) => [key, redactData(value, redaction)]),
           ),
         }),
-    ...(error.docsUrl === undefined ? {} : { docsUrl: error.docsUrl }),
+    ...(error.docsUrl === undefined ? {} : { docsUrl: redaction.redact(error.docsUrl) }),
   });
   return withNextActions(
     redacted,

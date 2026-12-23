@@ -458,34 +458,43 @@ describe('deploy()', () => {
       ]);
     });
 
-    test('a refusal fails the deploy with its error, in the run report too, and nothing is assembled or created', async () => {
-      const { result, log, steps, report } = await deployChecked({
-        check: () => notOk(refusal),
-      });
-
-      if (result === undefined || result.ok) throw new Error('expected the deploy to be refused');
-      expect(CliStructuredError.is(result.failure)).toBe(true);
-      expect(result.failure).toMatchObject({
-        code: 'PROJECT.LINK_MISMATCH',
-        message: 'This folder is linked to another project.',
-        why: 'The name leads elsewhere.',
-        fix: 'Pass --name.',
-      });
-      expect(log).toEqual(['check stated']);
-      expect(steps).toEqual(['prepare ok', 'record ok']);
-      expect(report).toMatchObject({
-        outcome: 'failed',
-        failure: {
-          code: 'PROJECT.LINK_MISMATCH',
-          summary: 'This folder is linked to another project.',
-          why: 'The name leads elsewhere.',
-          nextActions: [{ kind: 'user-choice', label: 'Pass --name.' }],
+    test.each<[string, () => ReturnType<BeforeAssemble>]>([
+      ['returned', () => notOk(refusal)],
+      [
+        'thrown',
+        () => {
+          throw refusal;
         },
-      });
-    });
+      ],
+    ])(
+      'a refusal %s fails the deploy with its error, in the run report too, and nothing is assembled or created',
+      async (_how, check) => {
+        const { result, log, steps, report } = await deployChecked({ check });
+
+        if (result === undefined || result.ok) throw new Error('expected the deploy to be refused');
+        expect(CliStructuredError.is(result.failure)).toBe(true);
+        expect(result.failure).toMatchObject({
+          code: 'PROJECT.LINK_MISMATCH',
+          message: 'This folder is linked to another project.',
+          why: 'The name leads elsewhere.',
+          fix: 'Pass --name.',
+        });
+        expect(log).toEqual(['check stated']);
+        expect(steps).toEqual(['prepare ok', 'record ok']);
+        expect(report).toMatchObject({
+          outcome: 'failed',
+          failure: {
+            code: 'PROJECT.LINK_MISMATCH',
+            summary: 'This folder is linked to another project.',
+            why: 'The name leads elsewhere.',
+            nextActions: [{ kind: 'user-choice', label: 'Pass --name.' }],
+          },
+        });
+      },
+    );
 
     test('an app secret the refusal quotes is redacted everywhere, its next actions included', async () => {
-      const secret = 'quoted app value 41';
+      const secret = 'quoted-app-value-41';
       const { result, report } = await deployChecked({
         secrets: { WEBHOOK_SIG: secret },
         check: () => ({
@@ -493,6 +502,8 @@ describe('deploy()', () => {
           failure: Object.assign(new Error(`Refused ${secret}.`), {
             code: 'PROJECT.LINK_MISMATCH' as const,
             why: `It is ${secret}.`,
+            docsUrl: `https://acme.example/${secret}`,
+            meta: { url: new URL(`https://acme.example/?key=${secret}`), nested: [{ secret }] },
             nextActions: [
               { kind: 'run-command' as const, label: `Use ${secret}`, command: `run ${secret}` },
             ],
@@ -500,6 +511,10 @@ describe('deploy()', () => {
         }),
       });
 
+      const elsewhere = {
+        docsUrl: 'https://acme.example/[redacted]',
+        meta: { url: 'https://acme.example/?key=[redacted]', nested: [{ secret: '[redacted]' }] },
+      };
       const nextActions = [
         { kind: 'run-command', label: 'Use [redacted]', command: 'run [redacted]' },
       ];
@@ -507,14 +522,46 @@ describe('deploy()', () => {
       expect(result.failure).toMatchObject({
         message: 'Refused [redacted].',
         why: 'It is [redacted].',
+        ...elsewhere,
         nextActions,
       });
       expect(report.failure).toMatchObject({
         summary: 'Refused [redacted].',
         why: 'It is [redacted].',
+        ...elsewhere,
         nextActions,
       });
     });
+
+    test('meta that is not JSON is left out of the refusal', async () => {
+      const meta: Record<string, unknown> = {};
+      meta['self'] = meta;
+      const { result } = await deployChecked({
+        check: () => notOk(Object.assign(new Error('Refused.'), { code: 'A.B' as const, meta })),
+      });
+
+      if (result === undefined || result.ok) throw new Error('expected the deploy to be refused');
+      expect(result.failure.code).toBe('A.B');
+      expect(result.failure.meta).toBeUndefined();
+    });
+
+    test.each([
+      ['nothing', undefined],
+      ['false', false],
+      ['a failure without ok', { failure: refusal }],
+      ['ok: false without a failure', { ok: false }],
+      ['ok: false with a text', { ok: false, failure: 'no' }],
+      ['an error without a code', { ok: false, failure: new Error('no') }],
+    ])(
+      'an answer that is %s is a defect that names the check, and the deploy stops',
+      async (_what, answer) => {
+        const { thrown, log, report } = await deployChecked({ check: () => answer as never });
+
+        expect(thrown).toMatchObject({ message: expect.stringContaining('beforeAssemble') });
+        expect(log).toEqual(['check stated']);
+        expect(report.failure.code).toBe('DEPLOY.UNEXPECTED');
+      },
+    );
 
     test('an app that fails the graph check is refused for that, and the check is not called', async () => {
       const { result, log } = await deployChecked({

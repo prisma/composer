@@ -29,7 +29,7 @@ export type DeployEvent =
 /** A failed deploy. `reportFailure` is `DEPLOY.REPORT_UNWRITABLE` when its run report could not be written either; like any field beyond the envelope's, `toEnvelope()` leaves it out. */
 export class DeployFailure extends CliStructuredError {
   declare readonly reportFailure?: CliStructuredError;
-  /** The next actions of the error a `beforeAssemble` check refused the deploy with, in place of `fix`. */
+  /** The next actions of the error a `beforeAssemble` check refused the deploy with, in place of `fix`. `toEnvelope()` leaves them out. */
   declare readonly nextActions?: readonly ConvergeNextAction[];
 
   /** The deploy's own failure, with the run report's when that could not be written either. */
@@ -84,8 +84,8 @@ export interface DeployInput {
   /**
    * Called once with the app's resolved name, after the app is loaded and checked, and before any
    * service is assembled or anything is created on a platform. The deploy fails with the error
-   * it returns, which the run report records. A structured error it throws counts as returned;
-   * anything else it throws rejects the deploy.
+   * it returns, which the run report records. An error with a dotted upper-case `code` that
+   * it throws counts as returned; any other throw, or any other answer, rejects the deploy.
    */
   readonly beforeAssemble?: BeforeAssemble | undefined;
   /** Each step as it starts and finishes, in real time. Rendering is the host's. */

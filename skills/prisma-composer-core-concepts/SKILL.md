@@ -560,14 +560,10 @@ never look for a config file, but refuse what the CLI refuses before any work
 starts (`CONFIG.FIELD_UNKNOWN` for the whole export instead of its `deploy`
 property, `CONFIG.FILE_RETIRED`, `CONFIG.FILE_MISSING`); the deploy re-imports
 `file`, so `value` must be its `deploy` property. Failures come back as
-`{ ok: false, failure }` with a dotted `failure.code` from a closed registry
+`{ ok: false, failure }` with a dotted `failure.code` from a closed registry, or your own from `beforeAssemble`
 (e.g. `ASSEMBLE.BUILD_FAILED`, `DEPLOY.ENGINE_FAILED`,
 `DEPS.EXECUTOR_UNLOADABLE`); branch on the code, not the message. A
-non-structured rejection out of an operation is a bug in composer, or in your
-`beforeAssemble` check, not an expected failure. `deploy` takes that check,
-`beforeAssemble({ name })`, to refuse an app by its resolved name before anything is
-built or created: it returns `{ ok: true }` or `{ ok: false, failure }`, and
-that error, your own `code` included, becomes the deploy's `failure`.
+rejected promise is a bug in Composer or in your `beforeAssemble`. To refuse an app by its resolved name before anything is built, pass `deploy` a `beforeAssemble({ name })` that returns `{ ok: true }` or `{ ok: false, failure }`. `failure` is an `Error` with the fields of `DeployRefusal`: a dotted upper-case `code`, and `nextActions` such as `{ kind: 'run-command', label, command }`. It comes back as `result.failure`. For every failure, print `why` and `nextActions` or `fix` yourself, because `message` leaves them out.
 
 ## Local development
 
