@@ -11,7 +11,10 @@ export type UrlVariableNode = ResourceNode<
   { readonly name: string; readonly service: string }
 >;
 
-/** The variable `name`, holding the URL of the Service provisioned beside this node as `service`. */
+/**
+ * The variable `name`, holding the URL of the Service provisioned beside this node as `service`.
+ * For tools that write a template app out as code, not for app authors: in code, read another Service's URL through a connection.
+ */
 export function urlVariable(opts: { id: string; name: string; service: string }): UrlVariableNode {
   return resource({
     name: opts.id,
