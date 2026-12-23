@@ -1,9 +1,6 @@
 /**
- * The pack's identity constants — the ONE place each value lives, so
- * adopting Prisma ORM's own Better Auth extension later is a contained
- * swap. Import-light on purpose: the runtime side (authDb's pack
- * requirement, the store's schema qualification) reads these without
- * loading the pack's migrations into an app bundle.
+ * The pack's identity constants. Import-light on purpose: the runtime side
+ * reads these without loading the pack's migrations into an app bundle.
  */
 import contractJson from './contract.json' with { type: 'json' };
 
