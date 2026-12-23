@@ -4837,6 +4837,49 @@ describe('the operations read the app configuration and the app secrets from the
     expect(seen).toEqual([{ configuration: { A: 'a', B: 'later' }, secrets: { S: 's' } }]);
   });
 
+  test('deploy hands preflight the variables assembly left out of each bundle, and succeeds with them reported', async () => {
+    const app = makeAppDir('left-out');
+    const seen: unknown[] = [];
+    const events: DeployEvent[] = [];
+    const leftOut = [{ name: 'STRIPE_KEY', file: '.env' }];
+    const unset: UnsetPlatformVariable = {
+      name: 'STRIPE_KEY',
+      readers: [{ kind: 'left-out-file', service: 'left-out.app', file: '.env' }],
+      commands: [],
+    };
+
+    const result = await silently(() =>
+      deployWithDeps(
+        {
+          config: composerConfig(
+            fakeConfig({
+              preflight: async (input) => {
+                seen.push(input.leftOutVariables);
+                input.report?.({ checked: 1, unset: [unset] });
+                return undefined;
+              },
+            }),
+          ),
+          entry: app.entryPath,
+          environment: 'staging',
+          cwd: app.dir,
+          onEvent: (event) => events.push(event),
+        },
+        {
+          runAssembler: async (node) => ({
+            ...(await fakeAssembler(node)),
+            leftOutVariables: leftOut,
+          }),
+          appConvergeEntry: appConvergeEntry(applied),
+        },
+      ),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(seen).toEqual([{ 'left-out.app': leftOut }]);
+    expect(events).toContainEqual({ kind: 'preflight-findings', findings: { unset: [unset] } });
+  });
+
   test('destroy reads no secrets', async () => {
     const app = makeAppDir();
     fs.mkdirSync(path.join(app.dir, '.alchemy'), { recursive: true });

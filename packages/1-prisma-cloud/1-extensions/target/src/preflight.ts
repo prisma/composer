@@ -27,7 +27,8 @@ import { isPostgresResourceNode, requiredPackHeadOf } from './orm-postgres.ts';
 import { inputVariableNames, unreadVariables } from './preflight-names.ts';
 import { checkPublicUrls } from './public-url.ts';
 import { checkRequirements, type MissingVariables } from './required-variables.ts';
-import { templateVariableMarkerKey } from './template-variables.ts';
+import { templateVariableMarkerKey, templateVariables } from './template-variables.ts';
+import { isPlatformKey, isSetByComposer } from './variable-name.ts';
 
 interface BranchResponse<T> {
   readonly data?: T;
@@ -204,8 +205,18 @@ export async function runPreflight(
   const names = [
     ...new Set([...services.flatMap((service) => service.names), ...unread.map((use) => use.name)]),
   ];
-  if (names.length === 0) {
-    input.report?.({ checked: 0, unset: [] });
+  const templateNames = new Set(templateVariables(input.graph).map((variable) => variable.name));
+  const leftOut = Object.entries(input.leftOutVariables ?? {}).flatMap(([service, variables]) =>
+    variables
+      .filter(({ name }) => !isSetByComposer(name) && !templateNames.has(name))
+      .map(({ name, file }) => ({
+        name,
+        reader: { kind: 'left-out-file', service, file } as const,
+      })),
+  );
+  const checked = new Set([...names, ...leftOut.map((variable) => variable.name)]).size;
+  if (checked === 0) {
+    input.report?.({ checked, unset: [] });
     return { updatedAt: new Map() };
   }
 
@@ -234,8 +245,9 @@ export async function runPreflight(
   if (leftByTemplate.length > 0) {
     throw composerWroteVariableError(leftByTemplate, projectId, branchId, input.environment);
   }
-  if (unset.size === 0) {
-    input.report?.({ checked: names.length, unset: [] });
+  const missingLeftOut = leftOut.filter((variable) => !received.has(variable.name));
+  if (unset.size === 0 && missingLeftOut.length === 0) {
+    input.report?.({ checked, unset: [] });
     return { updatedAt };
   }
 
@@ -260,17 +272,19 @@ export async function runPreflight(
   for (const use of unread) {
     if (unset.has(use.name)) addReader(readers, use.name, use.reader);
   }
+  for (const { name, reader } of missingLeftOut) addReader(readers, name, reader);
+  const missing = new Set([...unset, ...missingLeftOut.map((variable) => variable.name)]);
 
   const group = await readVariableGroup(client, deployBranchId);
   if (required.length > 0) {
-    throw requiredError(required, unset, readers, projectId, group);
+    throw requiredError(required, missing, readers, projectId, group);
   }
-  const findings: UnsetPlatformVariable[] = [...unset].sort().map((name) => ({
+  const findings: UnsetPlatformVariable[] = [...missing].sort().map((name) => ({
     name,
     readers: readers.get(name) ?? [],
-    commands: [setCommand(name, projectId, group)],
+    commands: isPlatformKey(name) ? [setCommand(name, projectId, group)] : [],
   }));
-  input.report?.({ checked: names.length, unset: findings });
+  input.report?.({ checked, unset: findings });
   return { updatedAt };
 }
 

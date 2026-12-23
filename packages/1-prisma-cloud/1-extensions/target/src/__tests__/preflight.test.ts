@@ -19,6 +19,7 @@ import { generatedParam } from '../param.ts';
 import { variable } from '../platform-variable.ts';
 import { type PrismaCloudPreflightInput, runPreflight } from '../preflight.ts';
 import { inputVariableNames } from '../preflight-names.ts';
+import { templateVariableMarkerKey } from '../template-variables.ts';
 import { secretVariable } from './variable-values.ts';
 
 /** An ArkType copy of `value`: a transform elsewhere in the schema makes ArkType copy its whole input. */
@@ -561,6 +562,127 @@ describe('the deploy check reads which variables the branch receives and sets no
       { checked: 1, ...first.findings },
       { checked: 1, unset: [] },
     ]);
+  });
+
+  describe('variables of files assembly left out', () => {
+    const leftOutOf = (...names: string[]) => ({
+      'app.ingest': names.map((name) => ({ name, file: '.env' })),
+    });
+
+    test('one the branch lacks is reported with its file, its service and the command', async () => {
+      const result = await preflightWith(
+        { graph: noSecretGraph(), ...production, leftOutVariables: leftOutOf('MAIL_KEY') },
+        { client: fakeClient(state) },
+      );
+
+      expect(result.findings.unset).toEqual([
+        {
+          name: 'MAIL_KEY',
+          readers: [{ kind: 'left-out-file', service: 'app.ingest', file: '.env' }],
+          commands: [
+            "prisma project variable add 'MAIL_KEY=<value>' --project 'proj' --group 'production'",
+          ],
+        },
+      ]);
+      expect(result.findings.unset[0]?.readers.map(platformVariableReaderText)).toEqual([
+        'set in ".env" of service "app.ingest", which the deploy does not upload',
+      ]);
+      expect(result.updatedAt.size).toBe(0);
+    });
+
+    test('ones the branch receives are not reported, refused or handed back with a time', async () => {
+      state.variables = [
+        { key: 'MAIL_KEY' },
+        { key: 'MANAGED', isManagedBySystem: true },
+        { key: 'API_URL' },
+        { key: templateVariableMarkerKey('API_URL') },
+      ];
+
+      const result = await preflightWith(
+        {
+          graph: noSecretGraph(),
+          ...production,
+          leftOutVariables: leftOutOf('MAIL_KEY', 'MANAGED', 'API_URL'),
+        },
+        { client: fakeClient(state) },
+      );
+
+      expect(result).toEqual({ updatedAt: new Map(), findings: { unset: [] } });
+      expect(state.reads).toEqual([VARIABLES_OF_DEFAULT_BRANCH]);
+    });
+
+    test('names boot or Composer sets are not looked up', async () => {
+      const result = await preflightWith(
+        {
+          graph: noSecretGraph(),
+          ...production,
+          leftOutVariables: leftOutOf('PORT', 'HOST', 'COMPOSER_INPUT'),
+        },
+        { client: fakeClient(state) },
+      );
+
+      expect(result.findings).toEqual({ unset: [] });
+      expect(state.reads).toEqual([]);
+    });
+
+    test('a name the platform cannot store has no command', async () => {
+      const result = await preflightWith(
+        {
+          graph: noSecretGraph(),
+          ...production,
+          leftOutVariables: leftOutOf('mail_key', '_MAIL_KEY'),
+        },
+        { client: fakeClient(state) },
+      );
+
+      expect(result.findings.unset.map(({ name, commands }) => [name, commands.length])).toEqual([
+        ['_MAIL_KEY', 1],
+        ['mail_key', 0],
+      ]);
+    });
+
+    test('one the app also declares is one finding with both readers, and counts once', async () => {
+      const reports: PlatformVariableCheck[] = [];
+      const result = await preflightWith(
+        {
+          graph: secretGraph(),
+          ...production,
+          leftOutVariables: leftOutOf('STRIPE_SECRET_KEY'),
+          report: (check) => reports.push(check),
+        },
+        { client: fakeClient(state) },
+      );
+
+      expect(result.findings.unset.map((variable) => variable.readers)).toEqual([
+        [
+          { kind: 'field', service: 'app.ingest', path: 'stripeKey' },
+          { kind: 'left-out-file', service: 'app.ingest', file: '.env' },
+        ],
+      ]);
+      expect(reports.map((check) => check.checked)).toEqual([1]);
+    });
+
+    test('a required declared one still fails the deploy, and the error lists the others', async () => {
+      const message = await failureOf(
+        preflightWith(
+          {
+            graph: requiredSecretGraph(),
+            ...production,
+            leftOutVariables: leftOutOf('STRIPE_SECRET_KEY', 'MAIL_KEY'),
+          },
+          { client: fakeClient(state) },
+        ),
+      );
+
+      expect(message).toStartWith(
+        'Deploy failed. 1 platform variable a service needs has no value:\n' +
+          '  - STRIPE_SECRET_KEY  (read by service "app.ingest", field "stripeKey"; set in ".env" of service "app.ingest", which the deploy does not upload)\n',
+      );
+      expect(message).toEndWith(
+        '1 more platform variable has no value, but no service requires it:\n' +
+          '  - MAIL_KEY  (set in ".env" of service "app.ingest", which the deploy does not upload)',
+      );
+    });
   });
 
   test('a graph with no platform variable makes no platform call and returns nothing', async () => {
@@ -1227,6 +1349,19 @@ describe("runPreflight — a template database's and bucket's variables", () => 
 
   beforeEach(() => {
     state = emptyState();
+  });
+
+  test('a left-out file that sets a name they use is not reported', async () => {
+    const result = await preflightWith(
+      {
+        graph: shopGraph(),
+        ...production,
+        leftOutVariables: { 'shop.api': [{ name: 'DATABASE_URL', file: '.env' }] },
+      },
+      { client: fakeClient(state) },
+    );
+
+    expect(result.findings).toEqual({ unset: [] });
   });
 
   test('passes when the user, or Prisma Cloud, already set a name they use', async () => {
