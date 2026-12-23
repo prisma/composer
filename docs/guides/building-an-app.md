@@ -321,7 +321,7 @@ needs no extensions.
 
 The pack works with the ORM release it was published in and later 8.x ones. With a pack newer than the app's ORM, npm refuses the install, and pnpm, Yarn and Bun warn and install it anyway; the client may then reject or mishandle the runtime extension without a clear error. A pack that is still early access has its own number in the same ORM release, such as 8.0.1-ea.0.
 
-If the `auth` module's tables share a database with your own, `db.client` throws for the same reason: build the client with the module's runtime extension, as [its README](../../packages/1-prisma-cloud/2-shared-modules/auth/README.md#the-pack) shows. All visitors who sign in through `authProxy()` share one limit of 3 attempts in 10 seconds, and further ones are answered `429`; session checks have no limit.
+If the `auth` module's tables share a database with your own, `db.client` throws for the same reason: build the client with the module's runtime extension, as [its README](../../packages/1-prisma-cloud/2-shared-modules/auth/README.md#the-pack) shows. All visitors who come through `authProxy()` share each of its [rate limits](../../packages/1-prisma-cloud/2-shared-modules/auth/README.md#rate-limits), such as 3 password sign-ins in 10 seconds or 5 magic-link requests in 60, and get `429` beyond them; session checks have no limit.
 
 ## Reusable Modules
 

@@ -160,6 +160,39 @@ describe.skipIf(pgServer === undefined)('startLocalAuthServer — the full local
     expect(await signedOut.json()).toBeNull();
   });
 
+  test('get-session extends a session older than a day and sets its cookie, unless disableRefresh=true', async () => {
+    const authApi = await rawHttp().connection.hydrate({ url: server.url });
+    const sql = new SQL(db.url);
+    const day = 86_400_000;
+    const daysLeft = async () => {
+      const [row] = await sql`select "expiresAt" from auth.session where token = ${sessionToken}`;
+      return Math.round((new Date(row.expiresAt).getTime() - Date.now()) / day);
+    };
+    const getSession = async (query: string) => {
+      const res = await authApi.fetch(`/api/auth/get-session${query}`, {
+        headers: { cookie: sessionCookie },
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ user: { id: userId } });
+      return res.headers.getSetCookie();
+    };
+    try {
+      const inFiveDays = new Date(Date.now() + 5 * day).toISOString();
+      await sql`update auth.session set "expiresAt" = ${inFiveDays}::timestamptz where token = ${sessionToken}`;
+      expect(await daysLeft()).toBe(5);
+
+      expect(await getSession('?disableRefresh=true')).toEqual([]);
+      expect(await daysLeft()).toBe(5);
+
+      expect((await getSession('')).join()).toContain('better-auth.session_token=');
+      expect(await daysLeft()).toBe(7);
+
+      expect(await getSession('')).toEqual([]);
+    } finally {
+      await sql.end();
+    }
+  });
+
   test('the bearer token authenticates /api/auth/get-session', async () => {
     const res = await api('/api/auth/get-session', {
       headers: { authorization: `Bearer ${bearerToken}` },

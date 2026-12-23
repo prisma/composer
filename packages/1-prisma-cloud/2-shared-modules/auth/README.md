@@ -10,7 +10,7 @@ instance secret is platform-minted.
 
 Three ports, one service behind them — least privilege is a WIRING choice:
 
-- **`api`** (a raw HTTP port, `rawHttpContract` from `@prisma/composer/http`) — the public Better Auth surface (`/api/auth/*`): signup, login, logout, self-service account deletion, JWKS, token minting. Publicly reachable, with no service key (unlike the rpc ports) — it IS the authentication: Better Auth authenticates each request itself (logout and account deletion need a signed-in session) and rate limits it (see Rate limits below). Two consumer dependencies bind to it:
+- **`api`** (a raw HTTP port, `rawHttpContract` from `@prisma/composer/http`) — the public Better Auth surface (`/api/auth/*`): signup, login, logout, self-service account deletion, JWKS, token minting. Publicly reachable, with no service key (unlike the rpc ports) — it IS the authentication: Better Auth authenticates each request itself (account deletion needs a signed-in session) and rate limits it (see Rate limits below). Two consumer dependencies bind to it:
   - `rawHttp()` from `@prisma/composer/http` → `{ url, fetch }` — what `authProxy()` consumes. Any raw HTTP slot accepts this port, so a test double or another auth server can fill the same slot.
   - `jwtVerifier()` → `verify(token)` — stateless JWT verification over the instance's JWKS (jose remote JWKS, 30 s clock tolerance). Resolves `null` for ANY invalid token content; throws only on operational errors (JWKS unreachable). No DB access — that is its whole value.
 - **`session`** (rpc) — consumer-facing online checks: `getSession(token)`
@@ -28,7 +28,7 @@ Three ports, one service behind them — least privilege is a WIRING choice:
 Wire each port only where it belongs: the app gets `api` + `session`; the
 back office alone gets `admin`.
 
-`/api/auth/*` is the browser surface. Better Auth origin-checks any request other than a `GET` that looks like it came from a browser — one carrying a cookie, an `Origin`/`Referer`, or any `Sec-Fetch-*` header — and refuses a missing `Origin` with `403 MISSING_OR_NULL_ORIGIN`. Node's built-in `fetch` sends `Sec-Fetch-Mode` on every request, so a Node script that posts to `/api/auth/*` (directly or through `authProxy`) is refused unless it sends an `Origin` that is in `trustedOrigins` (the module's `baseUrl`). Server-to-server work belongs on the rpc ports instead.
+`/api/auth/*` is the browser surface. Better Auth checks the origin of any request other than a `GET` that carries a cookie, and of sign-in and sign-up requests that look like they came from a browser because they carry an `Origin`, a `Referer` or any `Sec-Fetch-*` header. It refuses a missing `Origin` with `403 MISSING_OR_NULL_ORIGIN`. Node's built-in `fetch` sends `Sec-Fetch-Mode` on every request, so a Node script that signs in or up (directly or through `authProxy`) is refused unless it sends an `Origin` that is in `trustedOrigins` (the module's `baseUrl`). Server-to-server work belongs on the rpc ports instead, except reading a visitor's session from their cookie ([below](#who-is-signed-in-in-a-page-rendered-on-the-server)).
 
 ## Golden-path wiring
 
@@ -112,24 +112,27 @@ const proxy = authProxy(authApi);
 
 The database is a BOUNDARY dependency: the root decides dedicated vs shared. `baseUrl` is the public origin browsers see (scheme+host, no trailing slash, no path) — bind it with `serviceOrigin('<app>.<service>')`, the service's full address, so each environment trusts its own URL, or a field of the root's input, such as `input.AUTH_BASE_URL`, for a custom domain. The instance secret is platform-minted inside the module; rotation is unsupported in v1 (rotating would invalidate every session and the encrypted jwks rows).
 
-A complete, deployable copy of this wiring lives in `examples/auth`.
+`examples/auth` is a complete, deployable app with a database of its own for auth: its contract has no app tables, and its `api` service doesn't depend on `db`.
 
 ## Who is signed in, in a page rendered on the server
 
-The browser sends your app only a cookie. Pass it to the auth service through the `authApi` dependency:
+The browser sends your app only a signed cookie. `session.getSession(token)` takes the token inside it, which your app can't check, so pass the cookie to the auth service through the `authApi` dependency:
 
 ```ts
+import { type } from 'arktype';
+
+const sessionAnswer = type({ user: { id: 'string', email: 'string' } }).or('null');
+
 export async function signedInUser(request: Request): Promise<{ id: string; email: string } | null> {
-  const response = await authApi.fetch('/api/auth/get-session', {
+  const response = await authApi.fetch('/api/auth/get-session?disableRefresh=true', {
     headers: { cookie: request.headers.get('cookie') ?? '' },
   });
   if (response.status !== 200) throw new Error(`get-session answered ${response.status}`);
-  const session = await response.json();
-  return session === null ? null : session.user;
+  return sessionAnswer.assert(await response.json())?.user ?? null;
 }
 ```
 
-A visitor who isn't signed in gets `200` with `null`. Any other status means the check failed, not that the visitor is signed out, so show an error and not the sign-in page. About once a day the answer also carries a `set-cookie` header that extends the session. Copy it onto your page's response, or the visitor's cookie expires seven days after they signed in.
+A visitor who isn't signed in gets `200` with `null`. Any other status means the check failed, not that the visitor is signed out, so show an error and not the sign-in page. `disableRefresh=true` reads the session without extending it, so there is no new cookie to pass on. A session read only this way ends seven days after sign-in. It is extended when the browser itself calls `/api/auth/get-session` through `authProxy()`.
 
 ## Rate limits
 
@@ -144,6 +147,10 @@ Better Auth counts requests per path and client address, in the memory of each r
 | everything else | 100 in 10 seconds |
 
 Attempts less than ten seconds apart keep adding up, so the fourth sign-in is refused until ten seconds after the last allowed one. The other limits work the same way with their own times. A refused request is answered `429` with `X-Retry-After` in seconds. The limits can't be changed today.
+
+The four paths without a limit are the ones apps call routinely for every visitor, so their number grows with your traffic. The only secret any of them accepts is a random 32-character session token, which can't practically be guessed. Anyone who calls the auth service directly can also send these without limit, and most cost a database query.
+
+**One person can lock everybody out.** Because the counters are shared, someone who keeps attempting sign-ins through your app keeps everybody else from signing in, and the same goes for every other limited path.
 
 ## Provisioning accounts
 
@@ -231,11 +238,17 @@ Better Auth's tables (`user`, `session`, `account`, `verification`, `jwks` — P
 ```ts
 // prisma.config.ts
 import authPack from '@prisma/composer-prisma-cloud/auth/pack';
-import { defineConfig as orm } from '@prisma/orm-postgres/config';
+import { defineConfig as orm, postgres17, postgresDriver } from '@prisma/orm-postgres/config';
 import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
-  orm: orm({ contract: './contract.prisma', extensions: [authPack] }),
+  orm: orm({
+    contract: {
+      path: './contract.prisma',
+      requiredCapabilities: [...postgres17, ...postgresDriver],
+    },
+    extensions: [authPack],
+  }),
   // deploy: …
 });
 ```
@@ -306,7 +319,7 @@ The script also gives the rewritten `0001_init` migration a new hash, and each d
 
 ## Sessions & JWTs
 
-Stateless JWTs by default: 15-minute TTL, EdDSA via the instance's JWKS at `/api/auth/jwks`. The JWT's claims are `sub`, `sid`, `email`, `emailVerified` and `exp`. The object `verify()` returns names them `userId`, `sessionId`, `email`, `emailVerified` and `expiresAt` (a `Date`), and holds the whole payload in `claims`. Cookie sessions last 7 days (rolling, refreshed daily).
+Stateless JWTs by default: 15-minute TTL, EdDSA via the instance's JWKS at `/api/auth/jwks`. `verify()` requires the claims `sub`, `sid`, `email`, `emailVerified` and `exp`, and returns them as `userId`, `sessionId`, `email`, `emailVerified` and `expiresAt` (a `Date`). The token also carries the rest of the user record, such as `name`, `image`, `role` and the ban fields; the whole payload is in `claims`. Cookie sessions last 7 days (rolling, refreshed daily).
 
 The trade-off is explicit: a revoked/banned session's already-minted JWTs
 keep verifying until they expire (≤ 15 min). A route that needs instant

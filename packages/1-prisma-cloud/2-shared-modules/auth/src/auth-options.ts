@@ -81,7 +81,8 @@ function hardenedPool(databaseUrl: string): pg.Pool {
   return pool;
 }
 
-// List only paths that read or end an existing session and accept nothing that can be guessed.
+// Apps call these routinely for every visitor, and the only secret any of them accepts is a random
+// 32-character session token. A path that takes anything easier to guess must keep its limit.
 const unlimitedSessionPaths = {
   '/get-session': false,
   '/token': false,
