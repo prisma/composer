@@ -31,14 +31,22 @@ function check({
 }) {
   const dir = mkdtempSync(join(tmpdir(), 'promote-release-'));
   try {
-    const manifestDir = join(dir, 'release', 'packages', '9-public', 'composer');
-    mkdirSync(manifestDir, { recursive: true });
+    for (const [folder, name] of [
+      ['a', '@prisma/composer-prisma-cloud'],
+      ['b', '@prisma/composer'],
+    ] as const) {
+      const manifestDir = join(dir, 'release', 'packages', '9-public', folder);
+      mkdirSync(manifestDir, { recursive: true });
+      writeFileSync(join(manifestDir, 'package.json'), JSON.stringify({ name }));
+    }
     writeFileSync(join(dir, 'release', 'package.json'), '{"version":"0.47.0"}');
-    writeFileSync(join(manifestDir, 'package.json'), '{"name":"@prisma/composer"}');
     const answers: Record<string, string> = {
       '@prisma/composer@0.47.0 version': '0.47.0',
       '@prisma/composer@0.47.0 dependencies --json': '{"@prisma/orm-toolchain":"8.0.1"}',
       '@prisma/composer@0.47.0 peerDependencies --json': '',
+      '@prisma/composer-prisma-cloud@0.47.0 version': '0.47.0',
+      '@prisma/composer-prisma-cloud@0.47.0 dependencies --json': '',
+      '@prisma/composer-prisma-cloud@0.47.0 peerDependencies --json': '',
       '@prisma/orm-toolchain@8.0.1 version': ormPublished ? '8.0.1' : '',
     };
     writeFileSync(
@@ -57,7 +65,7 @@ function check({
       [
         '#!/usr/bin/env bash',
         'case "${@: -1}" in',
-        `  */@prisma%2fcomposer/dist-tags) latest='${latest}';;`,
+        `  */@prisma%2fcomposer/dist-tags | */@prisma%2fcomposer-prisma-cloud/dist-tags) latest='${latest}';;`,
         `  */@prisma%2form-toolchain/dist-tags) latest='${ormLatest}';;`,
         '  *) exit 1;;',
         'esac',
@@ -92,7 +100,10 @@ function check({
 
 const plan = {
   version: '0.47.0',
-  packages: [{ name: '@prisma/composer', version: '0.47.0' }],
+  packages: [
+    { name: '@prisma/composer', version: '0.47.0' },
+    { name: '@prisma/composer-prisma-cloud', version: '0.47.0' },
+  ],
   waitsFor: [{ name: '@prisma/orm-toolchain', version: '8.0.1' }],
 };
 

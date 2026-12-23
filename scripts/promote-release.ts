@@ -90,7 +90,7 @@ const names = readdirSync(publicDir)
   .filter((file) => existsSync(file))
   .map(readJson)
   .flatMap((manifest) => (!manifest.private && manifest.name ? [manifest.name] : []))
-  .sort();
+  .sort(); // The move order: prisma's promotion relies on it (docs/oss/versioning.md).
 if (names.length === 0) fail(`No published package found in ${publicDir}.`);
 
 /** `npm view`, with `undefined` when npm has no such package or version. */
