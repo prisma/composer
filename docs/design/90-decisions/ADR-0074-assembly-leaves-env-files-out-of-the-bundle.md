@@ -25,14 +25,15 @@ Platform variables with no value:
 A variable is on the bundle's list when:
 
 - it is set in `.env.production.local`, `.env.local`, `.env.production` or `.env`, the files Next.js documents for a production server, in the folder of the app's `server.js` for `nextjs()` and at the root of the built directory for `node()`. When several files set it, the first of them in that order counts;
-- its value is not empty;
+- its name has the usual form of an environment variable name, `^[A-Z_][A-Z0-9_]*$`;
+- its value is not empty and does not start with `=`;
 - for `nextjs()`, it is not `NEXT_PUBLIC_*`, which the build has already written into its output, and not `NODE_ENV`, which the standalone server sets.
 
-The Prisma Cloud preflight then drops `PORT`, `HOST`, every `COMPOSER_` name and the app's template variables, such as `API_URL` ([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)), because boot or Composer sets those. A name the platform cannot store, such as one in lower case, is listed with no command.
+The Prisma Cloud preflight then drops `PORT`, `HOST`, every `COMPOSER_` name and the app's template variables, such as `API_URL` ([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)), because boot or Composer sets those. `DATABASE_URL` and `DATABASE_URL_POOLED` are listed with no command.
 
 **It is a warning.** Such a variable does not fail the deploy, is not part of the preflight payload, and so causes no new deployment. It also does not trigger the refusals for a variable Prisma Cloud manages or Composer wrote. When the app also declares it as a platform variable, it is one finding with both readers, and the service's schema decides whether it is required.
 
-**Only names leave the assembler.** No value from an env file reaches the bundle's description, an event, an error, a log or the run report. The parser reads a later line of a value that spans lines without quotes as a new variable, so part of a private key or a URL with a password could appear as a name. The assembler therefore lists only names the `dotenv` format allows, and drops a name whose value is only the `=` that ends base64 text.
+**Only names leave the assembler.** The assembler never puts a variable's value in the bundle's description, so none reaches an event, an error, a log or the run report. One limit remains. The parser reads a later line of a value that spans lines without quotes as a new variable, so a piece of a private key or a token can look like a name. The rules on the name and on a value that starts with `=` drop nearly all such pieces: base64 text and tokens hold lower-case letters or other characters, and padded base32 ends in `=`. They cannot drop all of them, because an upper-case line such as `ABCD=x` inside a value looks exactly like a variable. `ABCD` is then printed. Quoting a value that spans lines avoids it.
 
 ## Reasoning
 
@@ -44,13 +45,16 @@ The Prisma Cloud preflight then drops `PORT`, `HOST`, every `COMPOSER_` name and
 
 **The deploy says what is missing, because leaving the file out can break an app that worked.** Such an app relied on the file without its author knowing. The platform knows which variables the branch receives, so the list holds only what is really missing, and a line goes away once the operator sets the variable. The deploy cannot tell whether the code reads the variable, and a `.env` also holds values that only the developer's computer needs, so it warns and does not fail.
 
+**A database URL gets no command.** The value at hand is the one in `.env`, which is usually a development database, and a command to paste it into would point production at that database. Composer already refuses an app that declares either name, because an app declares its database and reads the URL from that connection. The names are still listed, because an app that reads `process.env.DATABASE_URL` stops working without it.
+
 **The two fields are general.** A build adapter knows which files it left out and what the service would have read from them. A target knows which variables an environment supplies. Neither `leftOutVariables` field names a framework or a platform.
 
 ## Consequences
 
 - An app that relied on a committed `.env.production` must set those values in the variable group its environment receives, or, for a value that is not secret, in `env` in `next.config`.
 - An app that declares no platform variable and has a left-out variable now makes the preflight's calls to Prisma Cloud. As for every other app, a read that fails stops the deploy. An app with neither makes no call, as before.
-- A file whose own name does not match, such as `prod.env`, ships. A symlink with another name that points at a left-out file dangles, and assembly refuses it as it refuses every dangling link.
+- A variable whose name has lower-case letters is not listed, so an app that reads `stripe_key` from such a file gets no warning. The same holds for the form `KEY: value`, which Next.js accepts and Node's parser ignores.
+- A file whose own name does not match, such as `prod.env`, ships. The same holds for the target of a `.env` symlink, when the target is in the build output under another name. A symlink with another name that points at a left-out file dangles, and assembly refuses it as it refuses every dangling link.
 - Under `prisma dev`, a service that runs its built artifact gets the same bundle, so it has no env files either. A dev server such as `next dev` runs in the app's folder and still loads its own.
 
 ## Alternatives considered
@@ -59,6 +63,8 @@ The Prisma Cloud preflight then drops `PORT`, `HOST`, every `COMPOSER_` name and
 - **Keep `.env.production`.** Rejected: it is not reliably free of secrets, and a server built with `next build` reads it in every environment, previews included. A template Service already loses it.
 - **Refuse to deploy while an env file is in the build output.** Rejected: `next build` puts it there for almost every app, and the author has no setting to stop it.
 - **Warn about every variable in the files, without asking the platform.** Rejected: the warning would stay after the operator set the variables, and people stop reading a warning that is always there.
+- **List every name, whatever its form.** Rejected: that prints pieces of a value that spans lines without quotes. Prisma Cloud stores no name with a lower-case letter, so the operator could not set one anyway.
+- **Print the command for `DATABASE_URL` too.** Rejected: it invites the operator to paste the development database's URL into production.
 - **Pass the values on to the platform.** Rejected: this is the implicit copy ADR-0064 rejects.
 
 ## Related

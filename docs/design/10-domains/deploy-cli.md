@@ -236,15 +236,7 @@ every node already carries:
 - **Nodes are pure data.** A node carries `extension` (the extension's package
   name) and `type` (its node ID within it); a build *descriptor* carries the
   same pair plus its path fields. A build written in an authoring module carries `{ extension, type, module, entry }`: where the user's build puts its output, never how to produce it, with `entry` and any kind-specific path resolved relative to `dirname(module)`. A build written in `prisma.config.ts` itself, such as a template Service's `commands` build, has no `module`: its paths resolve against the folder of `prisma.config.ts`, which `assemble` and `serve` receive as `configDirectory` (ADR-0004).
-- **Registries route everything.** Services, resources, and build descriptors
-  all resolve the same way: `extensions[x.extension].nodes[x.type]`. A
-  community extension works with zero changes anywhere — the app imports its
-  descriptor in the config. Heavy control-plane code lives only in `/control`
-  entries, which nothing reachable from app code imports. The assemble entry's
-  contract
-  is `assemble({ build: descriptor }) → { dir, entry, watch?, leftOutVariables? }`
-  (`@prisma/composer/deploy`'s `AssembleInput`/`Bundle` — defined once there,
-  imported by every adapter and by `@internal/assemble` itself).
+- **Registries route everything.** Services, resources, and build descriptors all resolve the same way: `extensions[x.extension].nodes[x.type]`. A community extension works with zero changes anywhere — the app imports its descriptor in the config. Heavy control-plane code lives only in `/control` entries, which nothing reachable from app code imports. The assemble entry's contract is `assemble({ build: descriptor }) → { dir, entry, watch?, leftOutVariables? }` (`@prisma/composer/deploy`'s `AssembleInput`/`Bundle` — defined once there, imported by every adapter and by `@internal/assemble` itself).
 - **`@internal/assemble`** owns the orchestration this seam drives: routing
   every service node in the loaded graph to its registry's assemble entry
   (one bundle per full address — the root is always a Module). The CLI is

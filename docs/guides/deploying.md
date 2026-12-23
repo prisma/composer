@@ -564,7 +564,15 @@ Platform variables with no value:
     prisma project variable add 'STRIPE_KEY=<value>' --project 'proj_…' --group 'production'
 ```
 
-If the service needs the variable, run the command and deploy again. If only your computer needs it, ignore the line. The deploy prints names, never values. It looks at `.env.production.local`, `.env.local`, `.env.production` and `.env` beside the Next.js `server.js`, or at the root of the directory `node()` ships, and skips empty values. Prisma Cloud takes only upper-case names, so a name such as `stripe_key` is listed without a command: rename it in your code.
+If the service needs the variable, run the command and deploy again. If only your computer needs it, ignore the line. The deploy prints names, never values. It looks at `.env.production.local`, `.env.local`, `.env.production` and `.env` beside the Next.js `server.js`, or at the root of the directory `node()` ships, and skips empty values. It lists only names in upper case, such as `STRIPE_KEY`. If your code reads `stripe_key` from a `.env` file, you get no warning: rename it, because Prisma Cloud stores only upper-case names.
+
+Put quotes around a value that spans several lines, such as a private key. Without them, each later line that holds a `=` can be read as a variable of its own, and a piece of the value could be listed as a name.
+
+**`DATABASE_URL` and `DATABASE_URL_POOLED` are listed without a command.** Do not copy the value from `.env` if it is your development database. If your app declares its database, for example with `postgres()`, the service gets the URL from that, and you can ignore the line. If your code reads `process.env.DATABASE_URL` itself, set the URL of the database this environment should use, in the group the environment receives:
+
+```sh
+prisma project variable add 'DATABASE_URL=<value>' --project '<project id>' --group production
+```
 
 ### Names
 

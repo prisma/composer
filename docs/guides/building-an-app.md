@@ -1127,8 +1127,7 @@ hostname opt-in, your code does not change.
 
 ## Builds
 
-The framework never bundles your code — it assembles what your build
-produced, byte for byte, without its `.env` files ([Deploying § `.env` files are not uploaded](deploying.md#env-files-are-not-uploaded)). Two build adapters ship:
+The framework never bundles your code — it assembles what your build produced, byte for byte, without its `.env` files ([Deploying § `.env` files are not uploaded](deploying.md#env-files-are-not-uploaded)). Two build adapters ship:
 
 **`node` — any plain server process.** Point `entry` at the file your build
 produced. By default deploy copies exactly that and never ships
@@ -1157,8 +1156,7 @@ copies the whole tree verbatim and boots the file you named, so the server
 finds its siblings exactly where the build left them — resolve them against
 `import.meta.url`, not the working directory.
 
-Nothing is guessed: you name the directory and the entry, and that is what
-ships. Three things to know:
+Nothing is guessed: you name the directory and the entry, and that is what ships. Three things to know:
 
 - Symlinks are kept as symlinks, never followed and copied. A link whose target
   resolves inside the built output ships as-is. A link that points outside it,
