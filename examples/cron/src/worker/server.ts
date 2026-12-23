@@ -8,13 +8,14 @@ import service from './service.ts';
 
 const port = service.port();
 
-// The trivial target the schedule fires: both jobs just prove they were
+// The trivial target the schedule fires: each job just proves it was
 // reached (the real work — an ingest job, an MRR refresh, whatever — is the
 // app's, not this framework's, concern).
 const handler = serve(service, {
   rpc: {
     tick: async () => ({ ok: true }),
     refreshMrr: async () => ({ ok: true }),
+    sendReminders: async () => ({ ok: true }),
   },
 });
 export default handler;

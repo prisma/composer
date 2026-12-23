@@ -41,6 +41,10 @@ export function createFakeWorker(): FakeWorker {
         calls.push('refreshMrr');
         return { ok: true };
       },
+      sendReminders: async ({ scheduledAt }) => {
+        calls.push(`sendReminders ${scheduledAt}`);
+        return { ok: true };
+      },
     },
   });
   return { fetch, calls };

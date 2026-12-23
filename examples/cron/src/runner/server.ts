@@ -25,6 +25,11 @@ const handler = serveSchedule(service, schedule, {
     fired('heartbeat');
     return deps.worker.tick({});
   },
+  // A run can happen twice, so the worker gets the slot to recognize a repeat by.
+  sendReminders: (deps, { scheduledAt }) => {
+    fired('sendReminders');
+    return deps.worker.sendReminders({ scheduledAt: scheduledAt.toISOString() });
+  },
 });
 export default handler;
 

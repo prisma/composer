@@ -5,7 +5,7 @@ import workerService from './src/worker/service.ts';
 
 /**
  * The cron example: a worker (the target), a runner that implements
- * `trigger(jobId)` via `serveSchedule` and depends on the worker, and the
+ * `trigger` via `serveSchedule` and depends on the worker, and the
  * reusable cron scheduler — composed by `cron()`. Each provision takes its id
  * from the node's own name (`worker`, and `cron` from the cron module), so the
  * root wires the worker's exposed `rpc` port into the cron module's `worker`
