@@ -40,12 +40,12 @@ describe('runScheduler()', () => {
     ]);
   });
 
-  test('daily jobs run exactly once a day when the app is deployed every few hours', () => {
+  test('daily jobs run exactly once a day when the scheduler is replaced every few hours', () => {
     const clock = new FakeClock(at('2026-03-05T15:10:00Z'));
     const runs: Run[] = [];
     const jobs = { cleanup: '24h', sendReminders: { daily: '02:00', timeZone: 'America/Chicago' } };
 
-    // Seven days, across the clock change on 2026-03-08, with a deploy every 5 hours.
+    // Seven days, across the clock change on 2026-03-08, with a new scheduler every 5 hours.
     let running = start(clock, jobs, runs);
     while (clock.now < at('2026-03-12T15:10:00Z')) {
       clock.advanceTo(clock.now + 5 * 3_600_000);

@@ -4,8 +4,8 @@
  * defineSchedule -> runScheduler -> the trigger contract over real HTTP ->
  * serveSchedule's jobId dispatch -> the worker. Boots the REAL runner entry
  * (`dist/runner/server.mjs`, unmodified) via `bootstrapService` against a fake
- * worker on a loopback `Bun.serve`, then drives two `runScheduler`s, as during
- * a deploy, over real trigger clients pointed at the booted runner. The clock
+ * worker on a loopback `Bun.serve`, then drives two `runScheduler`s, as while a
+ * deploy replaces the scheduler, over real trigger clients pointed at the booted runner. The clock
  * and timers are fakes, never real time. Run via `bun test`.
  */
 import { describe, expect, test } from 'bun:test';
