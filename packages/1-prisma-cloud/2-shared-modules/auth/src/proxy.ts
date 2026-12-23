@@ -21,16 +21,18 @@ function codeOf(error: unknown): string {
   return error.name;
 }
 
-// The first segment after `/api/auth/`. A later one can be a token, as in `/reset-password/<token>`.
-function actionOf(pathname: string): string {
-  return /^\/api\/auth\/([^/]+)/.exec(pathname)?.[1] ?? '';
+// Only a first segment that looks like an action name: the rest of a path can hold a token.
+function loggablePath(pathname: string): string {
+  if (!/^\/api\/auth(\/|$)/.test(pathname)) return 'a path outside /api/auth';
+  const action = /^\/api\/auth\/([a-z-]+)(\/|$)/.exec(pathname)?.[1];
+  return action === undefined ? '/api/auth' : `/api/auth/${action}`;
 }
 
 /**
  * Forwards method, body (streamed, not buffered), and all request headers
  * except `host`; sets `x-forwarded-host`/`x-forwarded-proto` from the
- * incoming request. The target URL is `new URL(pathname + search, api.url)`
- * — NO path rewriting: mount it so the incoming pathname already begins
+ * incoming request. The target is the auth service's URL with the incoming
+ * path and query — NO path rewriting: mount it so the incoming pathname already begins
  * `/api/auth` (Better Auth's basePath). The upstream response passes
  * through as-is (status, headers including set-cookie, body streamed);
  * `redirect: 'manual'` so 302s reach the browser. No retry, no timeout
@@ -40,7 +42,10 @@ function actionOf(pathname: string): string {
 export function authProxy(api: AuthProxyTarget): (request: Request) => Promise<Response> {
   return async (request) => {
     const incoming = new URL(request.url);
-    const target = new URL(incoming.pathname + incoming.search, api.url);
+    // Set on the service's URL, not resolved against it: a path like `//other.example` would change the host.
+    const target = new URL(api.url);
+    target.pathname = incoming.pathname;
+    target.search = incoming.search;
 
     const headers = new Headers(request.headers);
     headers.delete('host');
@@ -66,7 +71,7 @@ export function authProxy(api: AuthProxyTarget): (request: Request) => Promise<R
       });
     } catch (error) {
       console.error(
-        `auth proxy: ${request.method} /api/auth/${actionOf(incoming.pathname)}: no response from the auth service (${codeOf(error)})`,
+        `auth proxy: ${request.method} ${loggablePath(incoming.pathname)}: could not forward the request to the auth service (${codeOf(error)})`,
       );
       return new Response('auth proxy: upstream unreachable', { status: 502 });
     }

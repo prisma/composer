@@ -90,6 +90,18 @@ describe('authProxy', () => {
     expect(headers['x-custom']).toBe('kept');
   });
 
+  test('a path that starts with // still goes to the auth service', async () => {
+    seen = [];
+    const res = await proxy()(
+      new Request('https://app.example//other.example/steal?a=1', {
+        headers: { cookie: 'better-auth.session_token=abc' },
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.path).toEndWith('/other.example/steal?a=1');
+  });
+
   test('passes a redirect through untouched instead of following it', async () => {
     const res = await proxy()(new Request('https://app.example/api/auth/redirect'));
     expect(res.status).toBe(302);
@@ -128,7 +140,17 @@ describe('authProxy', () => {
     expect(
       await logOf502('https://app.example/api/auth/reset-password/PATHTOKEN?token=QUERYTOKEN'),
     ).toBe(
-      'auth proxy: GET /api/auth/reset-password: no response from the auth service (ConnectionRefused)',
+      'auth proxy: GET /api/auth/reset-password: could not forward the request to the auth service (ConnectionRefused)',
+    );
+  });
+
+  test.each([
+    ['/api/auth/reset-password%2FPATHTOKEN', '/api/auth'],
+    ['/api/auth', '/api/auth'],
+    ['/elsewhere/PATHTOKEN', 'a path outside /api/auth'],
+  ])('a 502 for %s names only %s', async (path, logged) => {
+    expect(await logOf502(`https://app.example${path}`)).toBe(
+      `auth proxy: GET ${logged}: could not forward the request to the auth service (ConnectionRefused)`,
     );
   });
 
@@ -148,7 +170,9 @@ describe('authProxy', () => {
     try {
       expect(
         await logOf502('https://app.example/api/auth/magic-link/verify?token=QUERYTOKEN'),
-      ).toBe(`auth proxy: GET /api/auth/magic-link: no response from the auth service (${code})`);
+      ).toBe(
+        `auth proxy: GET /api/auth/magic-link: could not forward the request to the auth service (${code})`,
+      );
     } finally {
       fetchSpy.mockRestore();
     }
