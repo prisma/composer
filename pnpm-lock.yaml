@@ -1175,6 +1175,9 @@ importers:
         specifier: 'catalog:'
         version: 4.2.0
     devDependencies:
+      '@internal/nextjs':
+        specifier: workspace:0.47.0
+        version: link:../../../0-framework/2-authoring/nextjs
       '@internal/tsdown-config':
         specifier: workspace:0.47.0
         version: link:../../../0-framework/0-foundation/tsdown-config

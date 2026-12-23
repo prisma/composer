@@ -33,7 +33,9 @@ import {
   assertBundleSymlinksStayInside,
   copyTreeVerbatim,
   createBundleLink,
+  isEnvFileName,
   isWithin,
+  leaveOutEnvFiles,
   repairWindowsDirectorySymlinks,
 } from '@internal/bundle-paths';
 import type { BuildAdapter } from '@internal/core';
@@ -132,10 +134,12 @@ async function hasSymlinkAncestor(root: string, candidate: string): Promise<bool
   return false;
 }
 
+/** The links staging may repair. Env files are left out of the bundle, so the target of one is not staged. */
 async function collectSymlinks(root: string): Promise<string[]> {
   const links: string[] = [];
   async function visit(directory: string): Promise<void> {
     for (const entry of await fs.promises.readdir(directory, { withFileTypes: true })) {
+      if (isEnvFileName(entry.name)) continue;
       const entryPath = path.join(directory, entry.name);
       if (entry.isSymbolicLink()) links.push(entryPath);
       else if (entry.isDirectory()) await visit(entryPath);
@@ -264,6 +268,10 @@ export function standaloneServerPath(build: NextjsBuildAdapter): string {
   return path.join(appDir, '.next', 'standalone', appRelFrom(manifest, appDir), 'server.js');
 }
 
+/** `next build` writes each `NEXT_PUBLIC_` value into its output, and the standalone server sets `NODE_ENV`. */
+const isSetByNext = (name: string): boolean =>
+  name.startsWith('NEXT_PUBLIC_') || name === 'NODE_ENV';
+
 export async function assemble(input: AssembleInput): Promise<Bundle> {
   if (!isNextjsBuild(input.build)) {
     throw new Error(
@@ -313,6 +321,10 @@ export async function assemble(input: AssembleInput): Promise<Bundle> {
     await copyTreeVerbatim(publicSrc, path.join(appOut, 'public'));
   }
 
+  const leftOutVariables = (await leaveOutEnvFiles(bundleDir, appOut)).filter(
+    ({ name }) => !isSetByNext(name),
+  );
+
   // Fail here, at the cause, rather than in the packager: a dangling or
   // escaping link left by the standalone tree or by a staged store payload is
   // reported against the assembled bundle it came from.
@@ -338,6 +350,7 @@ export async function assemble(input: AssembleInput): Promise<Bundle> {
     dir: workDir,
     entry: path.posix.join('bundle', appRel.split(path.sep).join('/'), 'server.js'),
     watch: [standaloneRoot, ...stagedLinkTargets],
+    ...(leftOutVariables.length === 0 ? {} : { leftOutVariables }),
   };
 }
 

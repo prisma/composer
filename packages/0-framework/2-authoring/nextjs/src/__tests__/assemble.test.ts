@@ -155,6 +155,66 @@ describe('assemble()', () => {
     expect(fs.existsSync(path.join(root, '.next', 'standalone', 'main.mjs'))).toBe(false);
     // Bundle.watch names the standalone output dir (ADR-0041).
     expect(result.watch).toEqual([path.join(root, '.next', 'standalone')]);
+    expect(Object.keys(result).sort()).toEqual(['dir', 'entry', 'watch']);
+  }, 20_000);
+
+  test('leaves out every env file, keeps the build output as it is, and names the variables the server would have read', async () => {
+    const root = makeAppRoot();
+    const { appRel } = writeNextBuild(root);
+    const standalone = path.join(root, '.next', 'standalone');
+    const planted = 'never-described-91c2';
+    const envFiles = {
+      [path.join(standalone, appRel, '.env')]:
+        `STRIPE_KEY=${planted}\nNEXT_PUBLIC_SITE=${planted}\nNODE_ENV=${planted}\nEMPTY=`,
+      [path.join(standalone, appRel, '.env.production')]: `MAIL_KEY=${planted}`,
+      [path.join(standalone, '.env')]: `ROOT_ONLY=${planted}`,
+      [path.join(standalone, 'node_modules', 'next', '.env')]: `PACKAGE_ONLY=${planted}`,
+      [path.join(root, 'public', '.env.example')]: `EXAMPLE=${planted}`,
+    };
+    for (const [file, text] of Object.entries(envFiles)) fs.writeFileSync(file, text);
+
+    const result = await assemble({
+      configDirectory: '/',
+      address: 'storefront.web',
+      cwd: root,
+      build: nextjs({ module: moduleUrl(root), appDir: '..' }),
+    });
+
+    const names = fs
+      .readdirSync(result.dir, { recursive: true, withFileTypes: true })
+      .map((entry) => entry.name);
+    expect(names).toContain('server.js');
+    expect(names.filter((name) => name.startsWith('.env'))).toEqual([]);
+    for (const [file, text] of Object.entries(envFiles)) {
+      expect(fs.readFileSync(file, 'utf8')).toBe(text);
+    }
+    expect(result.leftOutVariables).toEqual([
+      { name: 'MAIL_KEY', file: '.env.production' },
+      { name: 'STRIPE_KEY', file: '.env' },
+    ]);
+    expect(JSON.stringify(result)).not.toContain(planted);
+  }, 20_000);
+
+  test('does not stage the missing target of a symlink named .env', async () => {
+    const root = makeAppRoot();
+    const { appRel } = writeNextBuild(root);
+    fs.mkdirSync(path.join(root, 'config'));
+    fs.writeFileSync(path.join(root, 'config', 'secrets'), 'STRIPE_KEY=fake');
+    fs.symlinkSync(
+      path.join('..', '..', 'config', 'secrets'),
+      path.join(root, '.next', 'standalone', appRel, '.env'),
+      'file',
+    );
+
+    const result = await assemble({
+      configDirectory: '/',
+      address: 'storefront.web',
+      cwd: root,
+      build: nextjs({ module: moduleUrl(root), appDir: '..' }),
+    });
+
+    expect(fs.existsSync(path.join(result.dir, 'bundle', 'config'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'config', 'secrets'))).toBe(true);
   }, 20_000);
 
   test('standaloneServerPath locates the app server.js (the integration-test seam)', () => {

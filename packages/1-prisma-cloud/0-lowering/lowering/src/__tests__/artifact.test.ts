@@ -2,7 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as zlib from 'node:zlib';
+import nextjs from '@internal/nextjs';
+import { assemble as assembleNextjs } from '@internal/nextjs/control';
+import node from '@internal/node';
+import { assemble as assembleNode } from '@internal/node/control';
 import { packageComputeArtifact, readComputeInputDocument } from '../compute/artifact.ts';
 
 function makeBundle(files: Record<string, string>): string {
@@ -617,4 +622,58 @@ describe('readComputeInputDocument', () => {
       expect(() => readComputeInputDocument(unpacked(bootData))).toThrow(/it is not a JSON object/);
     }
   });
+});
+
+describe('an app whose build output holds env files', () => {
+  const ENV_FILES = ['.env', '.env.production', 'nested/.env', 'node_modules/db/.env'];
+
+  const appWithOutputIn = (output: string): string =>
+    makeBundle({
+      'service.ts': 'export default {};',
+      '.next/required-server-files.json': JSON.stringify({ relativeAppDir: '' }),
+      ...Object.fromEntries(
+        ['server.js', 'node_modules/db/index.js', ...ENV_FILES].map((file) => [
+          `${output}/${file}`,
+          'STRIPE_KEY=fake',
+        ]),
+      ),
+    });
+
+  const pack = async (kind: 'node' | 'nextjs', app: string) => {
+    const module = pathToFileURL(path.join(app, 'service.ts')).href;
+    const input = { address: 'shop.web', cwd: app, configDirectory: app };
+    const bundle =
+      kind === 'node'
+        ? await assembleNode({
+            ...input,
+            build: node({ module, dir: 'dist', entry: 'server.js' }),
+          })
+        : await assembleNextjs({ ...input, build: nextjs({ module, appDir: '.' }) });
+    return packageComputeArtifact({
+      id: 'web',
+      bundleDir: bundle.dir,
+      appEntry: bundle.entry,
+      address: 'shop.web',
+    });
+  };
+
+  test.each([
+    ['node', 'dist'],
+    ['nextjs', '.next/standalone'],
+  ] as const)(
+    'built with %s() is packaged as if it held none',
+    async (kind, output) => {
+      const app = appWithOutputIn(output);
+      const artifact = await pack(kind, app);
+      const { names } = readTar(fs.readFileSync(artifact.path));
+
+      expect(names).toContain('bundle/server.js');
+      expect(names).toContain('bundle/node_modules/db/index.js');
+      expect(names.filter((name) => path.posix.basename(name).startsWith('.env'))).toEqual([]);
+
+      for (const file of ENV_FILES) fs.rmSync(path.join(app, output, file));
+      expect((await pack(kind, app)).sha256).toBe(artifact.sha256);
+    },
+    20_000,
+  );
 });

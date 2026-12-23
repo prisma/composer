@@ -36,6 +36,7 @@ import {
   copyTreeVerbatim,
   createBundleLink,
   isWithin,
+  leaveOutEnvFiles,
 } from '@internal/bundle-paths';
 import type { BuildAdapter } from '@internal/core';
 import type { ExtensionDescriptor } from '@internal/core/config';
@@ -455,6 +456,7 @@ export async function assemble(input: AssembleInput): Promise<Bundle> {
     });
     input.report?.({ form, dependencies, ...counts });
   }
+  const leftOutVariables = await leaveOutEnvFiles(bundleDir, bundleDir);
   await assertBundleSymlinksStayInside(bundleDir);
 
   return {
@@ -464,6 +466,7 @@ export async function assemble(input: AssembleInput): Promise<Bundle> {
     // watch the whole dir (== source too) — a rebuild may touch only a
     // sibling of entry (ADR-0041).
     watch: [runnable.source],
+    ...(leftOutVariables.length === 0 ? {} : { leftOutVariables }),
   };
 }
 
