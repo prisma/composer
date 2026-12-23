@@ -16,14 +16,7 @@ rejected.
 Better Auth owns its Postgres tables. Consumers need real foreign keys to the
 auth user table, and the framework must be able to check the schema is there.
 
-The auth package ships a Prisma ORM extension pack (`id: 'auth'`) with the
-Better Auth schema contract and authored migrations. The consumer lists it in
-`extensionPacks` in their `prisma.config.ts`. The deploy's one migration step
-then brings every contract space in the database to its head, the database
-records one contract signature per space, and consumer models get a foreign key to
-`auth:auth.User` through Prisma ORM's cross-contract relations. A dedicated auth
-database is the same mechanism with an empty app space; it is not a separate
-mode.
+The auth package ships a Prisma ORM extension pack (`id: 'auth'`) with the Better Auth schema contract and authored migrations. The consumer lists it in `extensionPacks` in their `prisma.config.ts`. The deploy's one migration step then brings every contract space in the database to its head, the database records one contract signature per space, and consumer models get a foreign key to `auth:auth.User` through Prisma ORM's cross-contract relations. A dedicated auth database is the same mechanism with an empty app space; it is not a separate mode.
 
 Rejected:
 

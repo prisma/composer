@@ -10,20 +10,9 @@ instance secret is platform-minted.
 
 Three ports, one service behind them — least privilege is a WIRING choice:
 
-- **`api`** (a raw HTTP port, `rawHttpContract` from `@prisma/composer/http`)
-  — the public Better Auth surface
-  (`/api/auth/*`): signup, login, logout, self-service account deletion,
-  JWKS, token minting. Publicly reachable, with no service key (unlike the
-  rpc ports) — it IS the authentication: Better Auth authenticates each
-  request itself (logout and account deletion need a signed-in session)
-  and rate limits it (see Rate limits below). Two consumer dependencies bind to it:
-  - `rawHttp()` from `@prisma/composer/http` → `{ url, fetch }` — what
-    `authProxy()` consumes. Any raw HTTP slot accepts this port, so a test
-    double or another auth server can fill the same slot.
-  - `jwtVerifier()` → `verify(token)` — stateless JWT verification over the
-    instance's JWKS (jose remote JWKS, 30 s clock tolerance). Resolves
-    `null` for ANY invalid token content; throws only on operational
-    errors (JWKS unreachable). No DB access — that is its whole value.
+- **`api`** (a raw HTTP port, `rawHttpContract` from `@prisma/composer/http`) — the public Better Auth surface (`/api/auth/*`): signup, login, logout, self-service account deletion, JWKS, token minting. Publicly reachable, with no service key (unlike the rpc ports) — it IS the authentication: Better Auth authenticates each request itself (logout and account deletion need a signed-in session) and rate limits it (see Rate limits below). Two consumer dependencies bind to it:
+  - `rawHttp()` from `@prisma/composer/http` → `{ url, fetch }` — what `authProxy()` consumes. Any raw HTTP slot accepts this port, so a test double or another auth server can fill the same slot.
+  - `jwtVerifier()` → `verify(token)` — stateless JWT verification over the instance's JWKS (jose remote JWKS, 30 s clock tolerance). Resolves `null` for ANY invalid token content; throws only on operational errors (JWKS unreachable). No DB access — that is its whole value.
 - **`session`** (rpc) — consumer-facing online checks: `getSession(token)`
   (null for unknown/expired/banned-owner — one shape, no error; a revoked
   session is a deleted row, so this is the instant-logout read) and
@@ -39,27 +28,24 @@ Three ports, one service behind them — least privilege is a WIRING choice:
 Wire each port only where it belongs: the app gets `api` + `session`; the
 back office alone gets `admin`.
 
-`/api/auth/*` is the browser surface. Better Auth origin-checks any request
-that looks like it came from a browser — one carrying a cookie, an
-`Origin`/`Referer`, or any `Sec-Fetch-*` header — and refuses a missing
-`Origin` with `403 MISSING_OR_NULL_ORIGIN`. Node's built-in `fetch` sends
-`Sec-Fetch-Mode` on every request, so a Node script calling `/api/auth/*`
-(directly or through `authProxy`) is refused unless it sends an `Origin`
-that is in `trustedOrigins` (the module's `baseUrl`). Server-to-server work
-belongs on the rpc ports instead.
+`/api/auth/*` is the browser surface. Better Auth origin-checks any request other than a `GET` that looks like it came from a browser — one carrying a cookie, an `Origin`/`Referer`, or any `Sec-Fetch-*` header — and refuses a missing `Origin` with `403 MISSING_OR_NULL_ORIGIN`. Node's built-in `fetch` sends `Sec-Fetch-Mode` on every request, so a Node script that posts to `/api/auth/*` (directly or through `authProxy`) is refused unless it sends an `Origin` that is in `trustedOrigins` (the module's `baseUrl`). Server-to-server work belongs on the rpc ports instead.
 
 ## Golden-path wiring
 
 ```ts
 // module.ts (the root)
 import { appRoot, resolve } from '@prisma/composer';
-import { serviceOrigin } from '@prisma/composer-prisma-cloud';
+import { serviceOrigin, variable } from '@prisma/composer-prisma-cloud';
 import { auth } from '@prisma/composer-prisma-cloud/auth';
+import { email, emailDeliveryModes } from '@prisma/composer-prisma-cloud/email';
 import { postgres } from '@prisma/composer-prisma-cloud/orm';
+import { type } from 'arktype';
 import { appContract } from './src/contract.ts';
 import apiService from './src/api/service.ts';
 
-export default appRoot('app', ({ environment, provision }) => {
+const appInput = type({ EMAIL_DELIVERY_MODE: type.enumerated(...emailDeliveryModes) });
+
+export default appRoot('app', { input: appInput }, ({ environment, input, provision }) => {
   const db = provision(
     postgres({
       name: 'database',
@@ -69,29 +55,48 @@ export default appRoot('app', ({ environment, provision }) => {
     }),
     { id: 'database' },
   );
+  const mail = provision(email(), {
+    id: 'mail',
+    input: {
+      deliveryMode: input.EMAIL_DELIVERY_MODE,
+      from: 'accounts@example.com',
+      deliveryCredential: provision(variable.secret({ name: 'EMAIL_DELIVERY_CREDENTIAL' })),
+    },
+  });
   const identity = provision(auth(), {
     id: 'auth',
-    deps: { db },
+    deps: { db, email: mail.send },
     input: { baseUrl: serviceOrigin('app.api') }, // the PUBLIC app origin
   });
   provision(apiService, {
     id: 'api',
-    deps: { authApi: identity.api, verifier: identity.api, session: identity.session },
+    deps: { db, authApi: identity.api, verifier: identity.api, session: identity.session },
   });
 });
 ```
 
+`email` is required: sign-up, password reset and magic links send mail. `EMAIL_DELIVERY_MODE` and `EMAIL_DELIVERY_CREDENTIAL` are explained in the [email module](../email/README.md).
+
 Every deploy migrates the database to its `targetRef`. Here `prisma dev` migrates to the contract the commit emits, and a deploy to the environment `production` migrates to the ref `migrations/app/refs/production.json`, which you commit after planning a migration: `prisma migration ref set production <newest migration directory>`.
 
 ```ts
-// src/api/service.ts: the app service declares its three dependencies
+// src/api/service.ts: the app service declares its dependencies
 import { rawHttp } from '@prisma/composer/http';
+import node from '@prisma/composer/node';
 import { rpc } from '@prisma/composer/service-rpc';
+import { compute } from '@prisma/composer-prisma-cloud';
 import { authSessionContract, jwtVerifier } from '@prisma/composer-prisma-cloud/auth';
+import { postgres } from '@prisma/composer-prisma-cloud/orm';
+import { appContract } from '../contract.ts';
 
 export default compute({
   name: 'api',
-  deps: { authApi: rawHttp(), verifier: jwtVerifier(), session: rpc(authSessionContract) },
+  deps: {
+    db: postgres(appContract),
+    authApi: rawHttp(),
+    verifier: jwtVerifier(),
+    session: rpc(authSessionContract),
+  },
   build: node({ module: import.meta.url, entry: 'server.js' }),
 });
 ```
@@ -109,6 +114,23 @@ The database is a BOUNDARY dependency: the root decides dedicated vs shared. `ba
 
 A complete, deployable copy of this wiring lives in `examples/auth`.
 
+## Who is signed in, in a page rendered on the server
+
+The browser sends your app only a cookie. Pass it to the auth service through the `authApi` dependency:
+
+```ts
+export async function signedInUser(request: Request): Promise<{ id: string; email: string } | null> {
+  const response = await authApi.fetch('/api/auth/get-session', {
+    headers: { cookie: request.headers.get('cookie') ?? '' },
+  });
+  if (response.status !== 200) throw new Error(`get-session answered ${response.status}`);
+  const session = await response.json();
+  return session === null ? null : session.user;
+}
+```
+
+A visitor who isn't signed in gets `200` with `null`. Any other status means the check failed, not that the visitor is signed out, so show an error and not the sign-in page. About once a day the answer also carries a `set-cookie` header that extends the session. Copy it onto your page's response, or the visitor's cookie expires seven days after they signed in.
+
 ## Rate limits
 
 Better Auth counts requests per path and client address, in the memory of each running instance. Behind `authProxy()` the auth service sees your app's address, not the visitor's, so **all visitors who come through the app share each limit**:
@@ -121,7 +143,7 @@ Better Auth counts requests per path and client address, in the memory of each r
 | `/request-password-reset`, `/send-verification-email` | 3 in 60 seconds |
 | everything else | 100 in 10 seconds |
 
-A count restarts only after a full window with no allowed request. A refused request is answered `429` with `X-Retry-After` in seconds.
+Attempts less than ten seconds apart keep adding up, so the fourth sign-in is refused until ten seconds after the last allowed one. The other limits work the same way with their own times. A refused request is answered `429` with `X-Retry-After` in seconds. The limits can't be changed today.
 
 ## Provisioning accounts
 
@@ -200,36 +222,27 @@ const { removed } = await admin.removeUser({ userId });
 `removed: false` means no such user, so a retried deletion is not an
 error. No mail is sent.
 
-Both paths delete the `user` row, its sessions, and its accounts. Pending
-verification tokens are left to expire: an unused magic link (the email,
-5 minutes) or reset (the user id, 1 hour); Better Auth deletes expired
-tokens the next time it checks any token. Your own rows follow your foreign
-key onto `auth:auth.User`: `onDelete: Cascade` deletes them with the user,
-`Restrict` refuses the deletion, and without an FK nothing links them.
-Data outside the database (uploaded files, other stores) needs your own
-cleanup first — route that deletion through your service and
-`removeUser`. Already-minted JWTs keep verifying until they expire
-(≤ 15 min, see Sessions & JWTs); `session.getSession(token)` is `null`
-immediately.
+Both paths delete the `user` row, its sessions, and its accounts. Pending verification tokens are left to expire: an unused magic link (the email, 5 minutes) or reset (the user id, 1 hour); Better Auth deletes expired tokens the next time it checks any token. Your own rows follow your foreign key onto `auth:auth.User`: `onDelete: Cascade` deletes them with the user, `Restrict` refuses the deletion, and without an FK nothing links them. Data outside the database (uploaded files, other stores) needs your own cleanup first — route that deletion through your service and `removeUser`. Already-minted JWTs keep verifying until they expire (≤ 15 min, see Sessions & JWTs); `session.getSession(token)` is `null` immediately.
 
 ## The pack
 
-Better Auth's tables (`user`, `session`, `account`, `verification`, `jwks` —
-Postgres schema `auth`) ship as a Prisma ORM extension pack with authored
-migrations — Better Auth's own migrator never runs anywhere. Consumers:
+Better Auth's tables (`user`, `session`, `account`, `verification`, `jwks` — Postgres schema `auth`) ship as a Prisma ORM extension pack with authored migrations — Better Auth's own migrator never runs anywhere. Consumers:
 
 ```ts
 // prisma.config.ts
 import authPack from '@prisma/composer-prisma-cloud/auth/pack';
-export default defineConfig({ ..., extensions: [authPack] });
+import { defineConfig as orm } from '@prisma/orm-postgres/config';
+import { definePrismaConfig } from 'prisma/config';
+
+export default definePrismaConfig({
+  orm: orm({ contract: './contract.prisma', extensions: [authPack] }),
+  // deploy: …
+});
 ```
 
-Run `prisma migration plan` once — it materialises the pack's shipped
-migrations into `migrations/auth/` — and deploy: the ONE migration step
-creates and evolves the auth tables beside your own, marker-signed per
-space. On a shared database your own contract can FK `auth:auth.User`
-(cross-space relations are non-navigable in the generated client; the value
-is the real constraint):
+`authPack` goes in the ORM's `extensions`, under `orm`. The `deploy` section has its own `extensions`, for deploy targets and build adapters.
+
+Run `prisma migration plan` once — it materialises the pack's shipped migrations into `migrations/auth/` — and deploy: the ONE migration step creates and evolves the auth tables beside your own, marker-signed per space. On a shared database your own contract can FK `auth:auth.User` (cross-space relations are non-navigable in the generated client; the value is the real constraint):
 
 ```prisma
 model Profile {
@@ -248,7 +261,7 @@ const { db } = service.load();
 export const orm = db.clientWith({ extensions: [authRuntime] });
 ```
 
-`db.client` throws in that setup (`RUNTIME.MISSING_EXTENSION_PACK`), because your contract names the `auth` extension and `db.client` is built without it. `/auth/runtime` is separate from `/auth/pack` so that your server bundle doesn't carry the pack's migrations.
+`db.client` throws in that setup (`RUNTIME.MISSING_EXTENSION_PACK`), because your contract names the `auth` extension and `db.client` is built without it.
 
 Upgrade procedure: bump this package → `prisma migration plan` (the new
 shipped migrations materialise) → deploy. The deploy preflight fails loudly
@@ -293,10 +306,7 @@ The script also gives the rewritten `0001_init` migration a new hash, and each d
 
 ## Sessions & JWTs
 
-Stateless JWTs by default: 15-minute TTL, EdDSA via the instance's JWKS at
-`/api/auth/jwks`. Verified claims: `sub` (userId), `sid` (sessionId),
-`email`, `emailVerified`, `exp`. Cookie sessions last 7 days (rolling,
-refreshed daily).
+Stateless JWTs by default: 15-minute TTL, EdDSA via the instance's JWKS at `/api/auth/jwks`. The JWT's claims are `sub`, `sid`, `email`, `emailVerified` and `exp`. The object `verify()` returns names them `userId`, `sessionId`, `email`, `emailVerified` and `expiresAt` (a `Date`), and holds the whole payload in `claims`. Cookie sessions last 7 days (rolling, refreshed daily).
 
 The trade-off is explicit: a revoked/banned session's already-minted JWTs
 keep verifying until they expire (≤ 15 min). A route that needs instant
