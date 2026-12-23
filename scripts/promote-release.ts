@@ -18,7 +18,7 @@
  * `latest` yet stops only a rollback: otherwise the promote job waits for it.
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,15 +112,14 @@ function npmView(spec: string, ...fields: string[]): string | undefined {
 /** The current `latest`, read from an address the registry does not cache, unlike `npm view`'s. */
 function latestOf(name: string): string | undefined {
   const url = `https://registry.npmjs.org/-/package/${name.replace('/', '%2f')}/dist-tags`;
-  const answer = execFileSync(
+  const { status, stdout, stderr } = spawnSync(
     'curl',
-    ['-sS', '--max-time', '30', '--retry', '3', '-w', '\n%{http_code}', url],
+    ['-fsS', '--max-time', '30', '--retry', '3', '-w', '\n%{http_code}', url],
     { encoding: 'utf-8' },
-  ).trim();
-  const [body, status] = [answer.slice(0, answer.lastIndexOf('\n')), answer.slice(-3)];
-  if (status === '404') return undefined;
-  if (status !== '200') throw new Error(`Reading the latest of ${name} failed: HTTP ${status}.`);
-  return JSON.parse(body).latest;
+  );
+  if (status === 0) return JSON.parse(stdout.slice(0, stdout.lastIndexOf('\n'))).latest;
+  if (stdout.endsWith('\n404')) return undefined;
+  throw new Error(`Reading the latest of ${name} failed: ${stderr}`);
 }
 
 const onNpm = (name: string, version: string) => ({

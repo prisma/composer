@@ -17,15 +17,18 @@ import { fileURLToPath } from 'node:url';
 const script = fileURLToPath(new URL('./promote-release.ts', import.meta.url));
 
 // Checks the promotion of a release 0.47.0 that pins one ORM package at 8.0.1, against a stand-in
-// npm. `ormLatest` and `latest` are the current latest of the ORM package and of Composer.
+// npm. `ormLatest` and `latest` are the current latest of the ORM package and of Composer, and
+// `ormStatus` is the registry's HTTP status for the ORM package.
 function check({
   latest = '0.46.0',
   ormLatest,
+  ormStatus = 200,
   ormPublished = true,
   allowDowngrade = false,
 }: {
   latest?: string;
-  ormLatest: string;
+  ormLatest?: string;
+  ormStatus?: number;
   ormPublished?: boolean;
   allowDowngrade?: boolean;
 }) {
@@ -64,11 +67,13 @@ function check({
       join(dir, 'curl'),
       [
         '#!/usr/bin/env bash',
+        'status=200',
         'case "${@: -1}" in',
         `  */@prisma%2fcomposer/dist-tags | */@prisma%2fcomposer-prisma-cloud/dist-tags) latest='${latest}';;`,
-        `  */@prisma%2form-toolchain/dist-tags) latest='${ormLatest}';;`,
+        `  */@prisma%2form-toolchain/dist-tags) latest='${ormLatest}'; status=${ormStatus};;`,
         '  *) exit 1;;',
         'esac',
+        'if [ "$status" != 200 ]; then printf "\\n$status"; echo "curl: (22) HTTP $status" >&2; exit 22; fi',
         'printf \'{"latest":"%s"}\\n200\' "$latest"',
         '',
       ].join('\n'),
@@ -123,6 +128,22 @@ describe('promote-release.ts', () => {
     assert.equal(result.status, 0, result.log);
     assert.deepEqual(result.plan, plan);
     assert.doesNotMatch(result.log, /::notice::/);
+  });
+
+  it('waits for a pinned package whose latest the registry does not have', () => {
+    const result = check({ ormStatus: 404 });
+    assert.equal(result.status, 0, result.log);
+    assert.match(result.log, /@prisma\/orm-toolchain@8\.0\.1 \(latest is not set\)/);
+  });
+
+  it('stops, and says why, when reading a latest fails', () => {
+    const result = check({ ormStatus: 503 });
+    assert.notEqual(result.status, 0);
+    assert.match(
+      result.log,
+      /Reading the latest of @prisma\/orm-toolchain failed: curl: \(22\) HTTP 503/,
+    );
+    assert.equal(result.plan, undefined);
   });
 
   for (const [what, options, message] of [

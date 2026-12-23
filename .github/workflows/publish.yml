@@ -97,7 +97,7 @@ env:
   # cache this address; what npm view reads can be five minutes old.
   LATEST_OF: |
     latest_of() {
-      curl -fsS --max-time 30 "https://registry.npmjs.org/-/package/${1/\//%2f}/dist-tags" | jq -r '.latest // empty'
+      curl -fsS --max-time 30 --retry 3 "https://registry.npmjs.org/-/package/${1/\//%2f}/dist-tags" | jq -r '.latest // empty'
     }
 
 jobs:
@@ -525,7 +525,7 @@ jobs:
             waiting=""
             while read -r name version <&3; do
               if ! latest="$(latest_of "$name" 2>"$RUNNER_TEMP/latest.err")"; then
-                waiting+=", $name@$version (reading its latest failed: $(head -n 1 "$RUNNER_TEMP/latest.err"))"
+                waiting+=", $name@$version (reading its latest failed: $(tail -n 1 "$RUNNER_TEMP/latest.err"))"
               elif [ "$latest" = "$version" ]; then
                 continue
               elif [[ $latest =~ $version_re && ! $latest =~ -dev\.[0-9]+$ ]] && semver_lt "$version" "$latest"; then
