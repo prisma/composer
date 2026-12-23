@@ -1,7 +1,3 @@
-/**
- * An app whose own tables share the auth module's database builds its client
- * with the auth runtime extension, against a real Postgres.
- */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as path from 'node:path';
 import { dataContract, type PostgresBinding, postgres } from '@internal/prisma-cloud/orm';

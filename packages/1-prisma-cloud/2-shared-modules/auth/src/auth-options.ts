@@ -81,11 +81,7 @@ function hardenedPool(databaseUrl: string): pg.Pool {
   return pool;
 }
 
-/**
- * Behind `authProxy()` every visitor has the app's address, so they share one
- * counter per path. Only paths that read or end an existing session, and
- * accept nothing that can be guessed, may be listed here.
- */
+// List only paths that read or end an existing session and accept nothing that can be guessed.
 const unlimitedSessionPaths = {
   '/get-session': false,
   '/token': false,

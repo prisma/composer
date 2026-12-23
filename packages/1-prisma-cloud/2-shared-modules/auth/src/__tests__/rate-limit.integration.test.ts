@@ -1,8 +1,3 @@
-/**
- * Which paths the auth service limits, over the real Better Auth handler.
- * Every request of a test comes from one address, as every visitor's does
- * once an app proxies it.
- */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { makeClient } from '@internal/service-rpc';
 import { authAdminContract } from '../contract.ts';
@@ -35,6 +30,7 @@ describe.skipIf(pgServer === undefined)('rate limits when all visitors share one
   let server: LocalAuthServer;
   let cookie: string;
 
+  // One address for all requests, as when an app proxies its visitors.
   const send = (path: string, init: RequestInit, address = '10.10.0.20') =>
     fetch(`${server.url}/api/auth${path}`, {
       ...init,
