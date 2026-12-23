@@ -5,13 +5,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { parse } from 'yaml';
+import { isOlderVersion } from './promote-release-utils.ts';
 
 const workflow = parse(
   readFileSync(new URL('../.github/workflows/publish.yml', import.meta.url), 'utf8'),
 );
 const moveStep = workflow.jobs.promote.steps.find((step) => step.id === 'move');
+const prepareStep = workflow.jobs.promote.steps.find((step) => step.id === 'prepare');
+const waitStep = workflow.jobs.promote.steps.find((step) => step.id === 'wait');
 const markStep = workflow.jobs['mark-latest'].steps.at(-1);
-const semverLt = workflow.env.SEMVER_LT;
+const { SEMVER_LT: semverLt, LATEST_OF } = workflow.env;
+const latestUrl = (name) =>
+  `https://registry.npmjs.org/-/package/${name.replaceAll('/', '%2f')}/dist-tags`;
 
 function read(file) {
   try {
@@ -21,7 +26,7 @@ function read(file) {
   }
 }
 
-// Runs the move step against a stand-in registry client that logs its calls. `latest` gives a
+// Runs the check of the plan and the move step against a stand-in registry client that logs its calls. `latest` gives a
 // package's current latest; `missing` lists name@version the registry lacks; `failing` lists
 // name@version whose move of latest fails; `unticked` lists packages whose trusted publisher
 // refuses every tag change; `removalFails` lists packages whose throwaway tag cannot be removed.
@@ -45,18 +50,11 @@ function runMove(
     writeFileSync(
       join(dir, 'npm'),
       [
-        '#!/bin/bash',
+        '#!/usr/bin/env bash',
         `echo "$*" >> "${calls}"`,
         'if [ "$1" = view ] && [ "$3" = version ]; then',
         `  for m in ${list(missing)}; do [ "$m" = "$2" ] && exit 0; done`,
         '  echo "${2##*@}"; exit 0',
-        'fi',
-        'if [ "$1" = view ]; then',
-        `  for f in ${list(lookupFailsOnce)}; do [ "$f" = "$2" ] && [ ! -e "${dir}/lookup-failed" ] && touch "${dir}/lookup-failed" && exit 1; done`,
-        ...Object.entries(latest).map(
-          ([name, current]) => `  [ "$2" = "${name}" ] && echo "${current}" && exit 0`,
-        ),
-        '  echo 0.0.0; exit 0',
         'fi',
         `for r in ${list(removalFails)}; do [ "$2" = rm ] && [ "$3" = "$r" ] && exit 1; done`,
         `for u in ${list(unticked)}; do [ "$1" = dist-tag ] && [ "\${3%@*}" = "$u" ] && exit 1; done`,
@@ -65,26 +63,48 @@ function runMove(
         '',
       ].join('\n'),
     );
+    writeFileSync(
+      join(dir, 'curl'),
+      [
+        '#!/usr/bin/env bash',
+        'case "${@: -1}" in',
+        ...lookupFailsOnce.map(
+          (name) =>
+            `  ${latestUrl(name)}) [ -e "${dir}/failed" ] || { touch "${dir}/failed"; exit 22; };;&`,
+        ),
+        ...Object.entries(latest).map(
+          ([name, current]) => `  ${latestUrl(name)}) echo '{"latest":"${current}"}';;`,
+        ),
+        `  *) echo '{"latest":"0.0.0"}';;`,
+        'esac',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(dir, 'curl'), 0o755);
     chmodSync(join(dir, 'npm'), 0o755);
     const output = join(dir, 'output');
     writeFileSync(output, '');
-    const result = spawnSync('bash', ['-e', '-c', moveStep.run], {
-      encoding: 'utf8',
-      env: {
-        PATH: `${dir}:${process.env.PATH}`,
-        PLAN: JSON.stringify(plan),
-        VERSION: version,
-        RUNNER_TEMP: dir,
-        GITHUB_RUN_ID: '7',
-        GITHUB_RUN_ATTEMPT: '1',
-        GITHUB_OUTPUT: output,
-        SEMVER_LT: semverLt,
-        ALLOW_DOWNGRADE: String(allowDowngrade),
-      },
-    });
+    const run = (step) =>
+      spawnSync('bash', ['--norc', '-e', '-c', step.run], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          PLAN: JSON.stringify(plan),
+          VERSION: version,
+          RUNNER_TEMP: dir,
+          GITHUB_RUN_ID: '7',
+          GITHUB_RUN_ATTEMPT: '1',
+          GITHUB_OUTPUT: output,
+          SEMVER_LT: semverLt,
+          LATEST_OF,
+          ALLOW_DOWNGRADE: String(allowDowngrade),
+        },
+      });
+    const prepared = run(prepareStep);
+    const result = prepared.status === 0 ? run(moveStep) : prepared;
     return {
       status: result.status,
-      log: `${result.stdout}${result.stderr}`,
+      log: `${prepared.stdout}${prepared.stderr}${result.stdout}${result.stderr}`,
       moves: read(calls)
         .split('\n')
         .filter((line) => line.startsWith('dist-tag add') && line.endsWith(' latest')),
@@ -148,7 +168,7 @@ describe('the promotion jobs of publish.yml', () => {
 
 describe('the inputs', () => {
   function runStep(step, env) {
-    return spawnSync('bash', ['-e', '-c', step.run], {
+    return spawnSync('bash', ['--norc', '-e', '-c', step.run], {
       encoding: 'utf8',
       env: { PATH: process.env.PATH, ...env },
     });
@@ -188,9 +208,9 @@ describe('the npm version check', () => {
   function accepts(version) {
     const dir = mkdtempSync(join(tmpdir(), 'promote-npm-version-'));
     try {
-      writeFileSync(join(dir, 'npm'), `#!/bin/bash\necho ${version}\n`);
+      writeFileSync(join(dir, 'npm'), `#!/usr/bin/env bash\necho ${version}\n`);
       chmodSync(join(dir, 'npm'), 0o755);
-      const result = spawnSync('bash', ['-e', '-c', step.run], {
+      const result = spawnSync('bash', ['--norc', '-e', '-c', step.run], {
         encoding: 'utf8',
         env: { PATH: `${dir}:${process.env.PATH}`, SEMVER_LT: semverLt },
       });
@@ -314,8 +334,162 @@ describe('the move step', () => {
   });
 });
 
+// `latest` lists what each reading of a package gives, the last one repeating: `undefined` is a
+// latest that is not set, and 'fails' a reading that fails.
+function runWait(
+  waitsFor,
+  {
+    promotionPlan = JSON.stringify({ ...plan, waitsFor }),
+    latest = {},
+    limitSeconds = 10,
+    allowDowngrade = false,
+  } = {},
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'promote-wait-'));
+  try {
+    const calls = join(dir, 'calls');
+    writeFileSync(
+      join(dir, 'curl'),
+      [
+        '#!/usr/bin/env bash',
+        'url="${@: -1}"',
+        `echo "$url" >> "${calls}"`,
+        `reading=$(grep -cxF -- "$url" "${calls}")`,
+        'case "$url" in',
+        ...Object.entries(latest).map(
+          ([name, readings]) =>
+            `  ${latestUrl(name)}) readings=(${readings.map((r) => `"${r ?? ''}"`).join(' ')});;`,
+        ),
+        '  *) exit 22;;',
+        'esac',
+        'if ((reading > ${#readings[@]})); then reading=${#readings[@]}; fi',
+        'current="${readings[reading - 1]}"',
+        '[ "$current" = fails ] && echo "curl: (22) HTTP 403" >&2 && exit 22',
+        'if [ -n "$current" ]; then printf \'{"latest":"%s"}\' "$current"; else echo \'{"next":"8.0.1"}\'; fi',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(dir, 'curl'), 0o755);
+    const result = spawnSync('bash', ['--norc', '-e', '-c', waitStep.run], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        PLAN: promotionPlan,
+        RUNNER_TEMP: dir,
+        VERSION: plan.version,
+        SEMVER_LT: semverLt,
+        LATEST_OF,
+        ALLOW_DOWNGRADE: String(allowDowngrade),
+        WAIT_LIMIT_SECONDS: String(limitSeconds),
+        WAIT_INTERVAL_SECONDS: '0',
+      },
+      timeout: 20_000,
+    });
+    return {
+      status: result.status,
+      log: `${result.stdout}${result.stderr}`,
+      calls: read(calls).split('\n').filter(Boolean),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe('the wait for the ORM versions the release pins', () => {
+  const toolchain = { name: '@prisma/orm-toolchain', version: '8.0.1' };
+  const postgres = { name: '@prisma/orm-postgres', version: '8.0.1' };
+
+  it('comes after the permission check and before the move, and the job outlives its limit', () => {
+    const { steps, 'timeout-minutes': timeout } = workflow.jobs.promote;
+    assert.ok(steps.indexOf(prepareStep) < steps.indexOf(waitStep));
+    assert.ok(steps.indexOf(waitStep) < steps.indexOf(moveStep));
+    assert.ok(timeout * 60 > Number(waitStep.env.WAIT_LIMIT_SECONDS) + 600);
+    assert.ok(Number(waitStep.env.WAIT_INTERVAL_SECONDS) > 0);
+  });
+
+  it('goes on at once when every pinned version is at latest', () => {
+    const result = runWait([toolchain, postgres], {
+      latest: { [toolchain.name]: ['8.0.1'], [postgres.name]: ['8.0.1'] },
+    });
+    assert.equal(result.status, 0, result.log);
+    assert.equal(result.calls.length, 2);
+  });
+
+  it('waits until every pinned version is at latest, through an unset latest, a dev build and a failed reading', () => {
+    const result = runWait([toolchain, postgres], {
+      latest: {
+        [toolchain.name]: ['8.0.0-rc.30', '8.0.1'],
+        [postgres.name]: [undefined, '8.1.0-dev.1', 'fails', '8.0.1'],
+      },
+    });
+    assert.equal(result.status, 0, result.log);
+    assert.equal(result.calls.length, 8);
+    assert.match(
+      result.log,
+      /Waiting for .*@prisma\/orm-toolchain@8\.0\.1 \(latest is 8\.0\.0-rc\.30\)/,
+    );
+  });
+
+  it('fails when the limit passes, naming only what is not at latest and saying that a rerun is safe', () => {
+    const result = runWait([toolchain, postgres], {
+      latest: { [toolchain.name]: ['8.0.1'], [postgres.name]: ['8.0.0-rc.30'] },
+      limitSeconds: 0,
+    });
+    assert.notEqual(result.status, 0);
+    const error = result.log.split('\n').find((line) => line.startsWith('::error::'));
+    assert.match(error, /@prisma\/orm-postgres@8\.0\.1 \(latest is 8\.0\.0-rc\.30\)/);
+    assert.doesNotMatch(error, /orm-toolchain/);
+    assert.match(error, /Nothing moved\..*re-run/);
+  });
+
+  it('says why a reading failed', () => {
+    const result = runWait([toolchain], {
+      latest: { [toolchain.name]: ['fails'] },
+      limitSeconds: 0,
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.log, /reading its latest failed: curl: \(22\) HTTP 403/);
+  });
+
+  for (const allowDowngrade of [false, true]) {
+    it(`fails at once when latest has gone past a pinned version, with allow-downgrade ${allowDowngrade ? 'on' : 'off'}`, () => {
+      const result = runWait([toolchain, postgres], {
+        latest: { [toolchain.name]: ['8.0.0-rc.30'], [postgres.name]: ['8.0.2'] },
+        allowDowngrade,
+      });
+      assert.notEqual(result.status, 0);
+      assert.equal(result.calls.length, 2);
+      assert.match(
+        result.log,
+        /::error::.*@prisma\/orm-postgres is 8\.0\.2, newer than the 8\.0\.1.*Nothing moved/,
+      );
+    });
+  }
+
+  for (const [what, entry] of [
+    ['a package outside the ORM', { name: 'left-pad', version: '1.0.0' }],
+    ['a version that is not a version', { name: toolchain.name, version: '8.0.1 --tag x' }],
+  ]) {
+    it(`refuses ${what}, before any registry call`, () => {
+      const result = runWait([entry]);
+      assert.notEqual(result.status, 0);
+      assert.deepEqual(result.calls, []);
+      assert.match(result.log, /::error::/);
+    });
+  }
+
+  it('waits for nothing when the release pins no ORM version, and refuses a plan that does not say', () => {
+    assert.equal(runWait([]).status, 0);
+    for (const promotionPlan of ['', JSON.stringify(plan)]) {
+      const result = runWait([], { promotionPlan });
+      assert.notEqual(result.status, 0);
+      assert.match(result.log, /does not say which ORM versions to wait for/);
+    }
+  });
+});
+
 describe('semver_lt', () => {
-  it('orders versions by Semantic Versioning precedence, prerelease identifiers included', () => {
+  it("orders versions by Semantic Versioning precedence, as the check script's isOlderVersion does", () => {
     const ordered = [
       '0.9.0',
       '0.45.0',
@@ -323,13 +497,23 @@ describe('semver_lt', () => {
       '0.46.0-dev.10',
       '0.46.0',
       '0.46.1',
-      '1.0.0-rc.1',
       '1.0.0',
+      '8.0.0-rc.9',
+      '8.0.0-rc.30',
+      '8.0.0',
+      '8.0.1-ea',
+      '8.0.1-ea.0',
+      '8.0.1',
       '10.0.0',
     ];
     const pairs = ordered.flatMap((lower, index) =>
       ordered.slice(index + 1).map((higher) => [lower, higher]),
     );
+    for (const [i, a] of ordered.entries()) {
+      for (const [j, b] of ordered.entries()) {
+        assert.equal(isOlderVersion(a, b), i < j, `${a} against ${b}`);
+      }
+    }
     const script = [
       semverLt,
       ...pairs.map(
@@ -338,7 +522,10 @@ describe('semver_lt', () => {
       ),
       ...ordered.map((version) => `! semver_lt ${version} ${version} || echo "wrong: ${version}"`),
     ].join('\n');
-    const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { LC_ALL: 'C' } });
+    const result = spawnSync('bash', ['--norc', '-c', script], {
+      encoding: 'utf8',
+      env: { LC_ALL: 'C' },
+    });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, '');
   });
@@ -393,7 +580,7 @@ function runMark(version, { latest, lookupFails = false, allowDowngrade = false 
     writeFileSync(
       join(dir, 'gh'),
       [
-        '#!/bin/bash',
+        '#!/usr/bin/env bash',
         `echo "$*" >> "${calls}"`,
         lookupFails
           ? 'if [ "$1" = api ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi'
@@ -405,7 +592,7 @@ function runMark(version, { latest, lookupFails = false, allowDowngrade = false 
       ].join('\n'),
     );
     chmodSync(join(dir, 'gh'), 0o755);
-    const result = spawnSync('bash', ['-e', '-c', markStep.run], {
+    const result = spawnSync('bash', ['--norc', '-e', '-c', markStep.run], {
       encoding: 'utf8',
       env: {
         PATH: `${dir}:${process.env.PATH}`,
@@ -413,6 +600,7 @@ function runMark(version, { latest, lookupFails = false, allowDowngrade = false 
         GITHUB_REPOSITORY: 'prisma/composer',
         RUNNER_TEMP: dir,
         SEMVER_LT: semverLt,
+        LATEST_OF,
         ALLOW_DOWNGRADE: String(allowDowngrade),
       },
     });

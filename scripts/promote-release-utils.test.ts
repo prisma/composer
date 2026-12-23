@@ -3,9 +3,9 @@ import { describe, it } from 'node:test';
 
 import {
   assertReleaseVersion,
+  checkOrmPins,
   collectOrmPins,
-  isOlderRelease,
-  ormPinsNotLatest,
+  isRollback,
   planPromotion,
   promotionPlan,
 } from './promote-release-utils.ts';
@@ -61,24 +61,47 @@ describe('planPromotion', () => {
   });
 });
 
-describe('promotionPlan', () => {
-  it('lists every package at the release version', () => {
-    assert.deepEqual(promotionPlan('0.41.0', ['@prisma/composer', '@prisma/composer-cli']), {
-      version: '0.41.0',
-      packages: [
-        { name: '@prisma/composer', version: '0.41.0' },
-        { name: '@prisma/composer-cli', version: '0.41.0' },
-      ],
-    });
+describe('a latest on a development build', () => {
+  it('is not a release, so moving off it is not back', () => {
+    const [move] = planPromotion('0.46.0', [
+      { name: 'a', hasVersion: true, latest: '0.47.0-dev.3' },
+    ]).moves;
+    assert.equal(move?.back, false);
   });
 });
 
-describe('isOlderRelease', () => {
-  it('compares each part as a number', () => {
-    assert.equal(isOlderRelease('0.9.0', '0.10.0'), true);
-    assert.equal(isOlderRelease('0.10.0', '0.9.0'), false);
-    assert.equal(isOlderRelease('1.0.0', '0.99.99'), false);
-    assert.equal(isOlderRelease('0.41.0', '0.41.0'), false);
+describe('isRollback', () => {
+  const moving = (...froms: string[]) =>
+    planPromotion(
+      '0.46.0',
+      ['0.46.0', ...froms].map((latest, i) => ({ name: `p${i}`, hasVersion: true, latest })),
+    );
+
+  it('is a run allowed to go back, in which every move left goes back', () => {
+    assert.equal(isRollback(moving('0.47.0', '0.47.0'), true), true);
+    assert.equal(isRollback(moving('0.47.0'), false), false);
+    assert.equal(isRollback(moving('0.47.0', '0.45.0'), true), false);
+    assert.equal(isRollback(moving(), true), false);
+  });
+});
+
+describe('promotionPlan', () => {
+  it('lists every package at the release version, and every ORM pin the promotion waits for', () => {
+    assert.deepEqual(
+      promotionPlan(
+        '0.41.0',
+        ['@prisma/composer', '@prisma/composer-cli'],
+        [{ name: '@prisma/orm-toolchain', version: '8.0.0-rc.26' }],
+      ),
+      {
+        version: '0.41.0',
+        packages: [
+          { name: '@prisma/composer', version: '0.41.0' },
+          { name: '@prisma/composer-cli', version: '0.41.0' },
+        ],
+        waitsFor: [{ name: '@prisma/orm-toolchain', version: '8.0.0-rc.26' }],
+      },
+    );
   });
 });
 
@@ -112,25 +135,40 @@ describe('collectOrmPins', () => {
   });
 });
 
-describe('ormPinsNotLatest', () => {
-  it('returns the pins whose package latest is elsewhere', () => {
-    const latest: Record<string, string> = {
-      '@prisma/orm-toolchain': '8.0.0-rc.26',
-      '@prisma/orm-postgres': '8.0.0-rc.25',
-    };
-    assert.deepEqual(
-      ormPinsNotLatest(
-        [
-          { name: '@prisma/orm-toolchain', version: '8.0.0-rc.26' },
-          { name: '@prisma/orm-postgres', version: '8.0.0-rc.26' },
-          { name: '@prisma/orm-framework', version: '8.0.0-rc.26' },
-        ],
-        (name) => latest[name],
-      ),
-      [
-        { name: '@prisma/orm-postgres', version: '8.0.0-rc.26' },
-        { name: '@prisma/orm-framework', version: '8.0.0-rc.26' },
-      ],
-    );
+describe('checkOrmPins', () => {
+  const pin = { name: '@prisma/orm-toolchain', version: '8.0.1' };
+  const check = (hasVersion: boolean, latest: string | undefined) => {
+    const { missing, superseded, waiting } = checkOrmPins([{ ...pin, hasVersion, latest }]);
+    return { missing: missing.length, superseded: superseded.length, waiting: waiting.length };
+  };
+
+  it('has nothing to report for a pin that is at latest', () => {
+    assert.deepEqual(check(true, '8.0.1'), { missing: 0, superseded: 0, waiting: 0 });
+  });
+
+  it('waits for a pin whose latest is older, unset or a dev build', () => {
+    for (const latest of ['8.0.0-rc.30', '8.0.1-ea.0', undefined, '8.1.0-dev.1']) {
+      assert.deepEqual(
+        check(true, latest),
+        { missing: 0, superseded: 0, waiting: 1 },
+        latest ?? 'not set',
+      );
+    }
+  });
+
+  it('reports a pin whose latest is a newer release', () => {
+    for (const latest of ['8.0.2', '8.1.0-rc.1']) {
+      assert.deepEqual(check(true, latest), { missing: 0, superseded: 1, waiting: 0 }, latest);
+    }
+  });
+
+  it('reports a pin that is not on npm, whatever its latest', () => {
+    for (const latest of ['8.0.0-rc.30', '8.0.2', undefined]) {
+      assert.deepEqual(
+        check(false, latest),
+        { missing: 1, superseded: 0, waiting: 0 },
+        latest ?? 'not set',
+      );
+    }
   });
 });

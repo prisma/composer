@@ -93,6 +93,12 @@ env:
       done
       ((${#a_ids[@]} < ${#b_ids[@]}))
     }
+  # The current latest of a package, empty when not set. The registry does not
+  # cache this address; what npm view reads can be five minutes old.
+  LATEST_OF: |
+    latest_of() {
+      curl -fsS --max-time 30 --retry 3 "https://registry.npmjs.org/-/package/${1/\//%2f}/dist-tags" | jq -r '.latest // empty'
+    }
 
 jobs:
   publish:
@@ -306,7 +312,9 @@ jobs:
   #   - check: read-only, no id-token. Runs this workflow's own scripts on the
   #     release's tag, checked out as data only, and outputs what to move. A
   #     dry run ends here, from any branch.
-  #   - promote: main only, not a dry run. Moves the tags through npm trusted
+  #   - promote: main only, not a dry run. Waits until the ORM versions the
+  #     release pins are at latest, so that both promotions can be started and
+  #     approved together, then moves the tags. It does so through npm trusted
   #     publishing (OIDC), which allows it for each package whose trusted
   #     publisher has "Allow npm dist-tag" ticked. Checks out nothing and has
   #     no repository permissions. npm grants that permission to this whole
@@ -399,6 +407,7 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' && !inputs.dry-run && inputs.promote-version != '' }}
     runs-on: ubuntu-latest
     environment: npm-promote
+    timeout-minutes: 90
     permissions:
       id-token: write # npm trusted publishing (OIDC)
     outputs:
@@ -430,16 +439,14 @@ jobs:
       # trusted publishing (OIDC): it exchanges this job's GitHub identity token
       # for a short-lived npm token per package. No npm token is stored anywhere,
       # and NODE_AUTH_TOKEN must stay unset, since any value blocks OIDC.
-      - name: Move latest
-        id: move
+      - name: Check the plan and npm's permission to move tags
+        id: prepare
         env:
           PLAN: ${{ needs.check.outputs.plan }}
           VERSION: ${{ inputs.promote-version }}
-          ALLOW_DOWNGRADE: ${{ inputs.allow-downgrade }}
         run: |
           set -euo pipefail
           export LC_ALL=C
-          eval "$SEMVER_LT"
           version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           name_re='^@prisma/composer(-[a-z0-9-]+)?$'
           release="$(jq -r '.version' <<<"$PLAN")"
@@ -452,8 +459,6 @@ jobs:
             [ "$version" = "$release" ] || { echo "::error::The plan gives $name \"$version\", not the release's $release."; exit 1; }
           done 3<<<"$entries"
 
-          # A latest on a development build, which a package's first publish
-          # leaves, is not a release, so moving off it is never a move back.
           while read -r name version <&3; do
             if ! found="$(npm view "$name@$version" version 2>/dev/null)"; then
               echo "::error::Reading $name@$version from the registry failed. Nothing moved. Run the workflow again."
@@ -463,21 +468,14 @@ jobs:
               echo "::error::$name@$version is not on the registry. Nothing moved."
               exit 1
             fi
-            if ! current="$(npm view "$name" dist-tags.latest 2>/dev/null)"; then
-              echo "::error::Reading the current latest of $name failed, so a move back cannot be ruled out. Nothing moved. Run the workflow again."
-              exit 1
-            fi
-            if [ -n "$current" ] && [[ ! $current =~ -dev\.[0-9]+$ ]] && semver_lt "$version" "$current" && [ "$ALLOW_DOWNGRADE" != "true" ]; then
-              echo "::error::Moving latest for $name from $current back to $version would go back to an older release. Nothing moved. The plan may be from an earlier run; to roll latest back on purpose, run the workflow with allow-downgrade on."
-              exit 1
-            fi
           done 3<<<"$entries"
 
           # A package whose trusted publisher cannot move tags would stop the
           # run part-way, leaving latest split across releases. So every package
-          # proves the permission first, by adding and removing a throwaway tag
-          # on the release's version. Promoting the release latest already names
-          # therefore checks every package and moves nothing.
+          # proves the permission first, before the wait for the ORM, by adding and
+          # removing a throwaway tag on the release's version. Promoting the
+          # release latest already names therefore checks every package and moves
+          # nothing.
           # The tag is new to this run, so its add is a real write that proves
           # the permission, and no tag anyone else uses is touched.
           probe="promote-check-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -498,9 +496,90 @@ jobs:
             exit 1
           fi
 
+      # A rerun reuses an old plan, so this reads every pin.
+      - name: Wait for the pinned versions
+        id: wait
+        env:
+          PLAN: ${{ needs.check.outputs.plan }}
+          VERSION: ${{ inputs.promote-version }}
+          WAIT_LIMIT_SECONDS: 3600
+          WAIT_INTERVAL_SECONDS: 15
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          eval "$SEMVER_LT"
+          eval "$LATEST_OF"
+          version_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          name_re='^@prisma/orm-[a-z0-9-]+$'
+          pins="$(jq -rn 'input | .waitsFor | if type == "array" then .[] else error("no waitsFor list") end | "\(.name) \(.version)"' <<<"$PLAN")" || { echo "::error::The plan does not say which ORM versions to wait for. Nothing moved."; exit 1; }
+          if [ -z "$pins" ]; then
+            echo "$VERSION pins no ORM version, so there is nothing to wait for."
+            exit 0
+          fi
+          while read -r name version <&3; do
+            [[ $name =~ $name_re && $version =~ $version_re ]] || { echo "::error::The plan waits for \"$name\" at \"$version\", which is not a version of an ORM package. Nothing moved."; exit 1; }
+          done 3<<<"$pins"
+
+          reported=""
+          while true; do
+            waiting=""
+            while read -r name version <&3; do
+              if ! latest="$(latest_of "$name" 2>"$RUNNER_TEMP/latest.err")"; then
+                waiting+=", $name@$version (reading its latest failed: $(tail -n 1 "$RUNNER_TEMP/latest.err"))"
+              elif [ "$latest" = "$version" ]; then
+                continue
+              elif [[ $latest =~ $version_re && ! $latest =~ -dev\.[0-9]+$ ]] && semver_lt "$version" "$latest"; then
+                echo "::error::The latest of $name is $latest, newer than the $version that $VERSION pins. Nothing moved. Release Composer on that ORM, or move the ORM's latest back first."
+                exit 1
+              else
+                waiting+=", $name@$version (latest is ${latest:-not set})"
+              fi
+            done 3<<<"$pins"
+            waiting="${waiting#, }"
+            if [ -z "$waiting" ]; then
+              echo "Every ORM version that $VERSION pins is at latest."
+              exit 0
+            fi
+            if ((SECONDS >= WAIT_LIMIT_SECONDS)); then
+              echo "::error::Stopped waiting after $((WAIT_LIMIT_SECONDS / 60)) minutes. Not at latest: $waiting. Nothing moved. Promote the ORM, then re-run this job."
+              exit 1
+            fi
+            if [ "$waiting" != "$reported" ]; then
+              echo "Waiting for the ORM's promotion: $waiting"
+              reported="$waiting"
+            fi
+            sleep "$WAIT_INTERVAL_SECONDS"
+          done
+
+      - name: Move latest
+        id: move
+        env:
+          PLAN: ${{ needs.check.outputs.plan }}
+          VERSION: ${{ inputs.promote-version }}
+          ALLOW_DOWNGRADE: ${{ inputs.allow-downgrade }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          eval "$SEMVER_LT"
+          eval "$LATEST_OF"
+          entries="$(jq -r '.packages[] | "\(.name) \(.version)"' <<<"$PLAN")"
+
+          # A latest on a development build, which a package's first publish
+          # leaves, is not a release, so moving off it is never a move back.
+          while read -r name version <&3; do
+            if ! current="$(latest_of "$name")"; then
+              echo "::error::Reading the current latest of $name failed, so a move back cannot be ruled out. Nothing moved. Run the workflow again."
+              exit 1
+            fi
+            if [ -n "$current" ] && [[ ! $current =~ -dev\.[0-9]+$ ]] && semver_lt "$version" "$current" && [ "$ALLOW_DOWNGRADE" != "true" ]; then
+              echo "::error::Moving latest for $name from $current back to $version would go back to an older release. Nothing moved. The plan may be from an earlier run; to roll latest back on purpose, run the workflow with allow-downgrade on."
+              exit 1
+            fi
+          done 3<<<"$entries"
+
           moved=()
           while read -r name version <&3; do
-            if [ "$(npm view "$name" dist-tags.latest)" = "$version" ]; then
+            if [ "$(latest_of "$name")" = "$version" ]; then
               echo "$name: latest is already $version"
               continue
             fi
@@ -512,7 +591,7 @@ jobs:
               exit 1
             fi
           done 3<<<"$entries"
-          echo "version=$release" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   mark-latest:
     name: Mark the GitHub Release as Latest

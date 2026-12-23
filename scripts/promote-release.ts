@@ -11,21 +11,24 @@
  * `--release-root` is a checkout of the release's tag, `v<version>`, read as
  * data only: its root `package.json` and the manifests in
  * `packages/9-public/`, the only place publishable packages live. It
- * defaults to this repository. Stops when any package is not on npm at the
- * version, when a Prisma ORM version the release pins is not the ORM's
- * `latest`, and when a move would take `latest` back to an older release
- * unless `--allow-downgrade` is given.
+ * defaults to this repository. Stops when any package, or a Prisma ORM version
+ * the release pins, is not on npm, when the ORM's `latest` is newer than a
+ * pinned version, and when a move would take `latest` back to an older release
+ * unless `--allow-downgrade` is given. A pinned version that is not the ORM's
+ * `latest` yet stops only a rollback: otherwise the promote job waits for it.
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
   assertReleaseVersion,
+  checkOrmPins,
   collectOrmPins,
-  ormPinsNotLatest,
+  isRollback,
+  type OrmPinOnNpm,
   type PackageOnNpm,
   type PublishedManifest,
   planPromotion,
@@ -87,7 +90,7 @@ const names = readdirSync(publicDir)
   .filter((file) => existsSync(file))
   .map(readJson)
   .flatMap((manifest) => (!manifest.private && manifest.name ? [manifest.name] : []))
-  .sort();
+  .sort(); // The move order: prisma's promotion relies on it (docs/oss/versioning.md).
 if (names.length === 0) fail(`No published package found in ${publicDir}.`);
 
 /** `npm view`, with `undefined` when npm has no such package or version. */
@@ -106,13 +109,25 @@ function npmView(spec: string, ...fields: string[]): string | undefined {
   }
 }
 
-const latestOf = (name: string) => npmView(name, 'dist-tags.latest');
+/** The current `latest`, read from an address the registry does not cache, unlike `npm view`'s. */
+function latestOf(name: string): string | undefined {
+  const url = `https://registry.npmjs.org/-/package/${name.replaceAll('/', '%2f')}/dist-tags`;
+  const { status, stdout, stderr } = spawnSync(
+    'curl',
+    ['-fsS', '--max-time', '30', '--retry', '3', '-w', '\n%{http_code}', url],
+    { encoding: 'utf-8' },
+  );
+  if (status === 0) return JSON.parse(stdout.slice(0, stdout.lastIndexOf('\n'))).latest;
+  if (stdout.endsWith('\n404')) return undefined;
+  throw new Error(`Reading the latest of ${name} failed: ${stderr}`);
+}
 
-const packages: PackageOnNpm[] = names.map((name) => ({
-  name,
-  hasVersion: npmView(`${name}@${release}`, 'version') === release,
+const onNpm = (name: string, version: string) => ({
+  hasVersion: npmView(`${name}@${version}`, 'version') === version,
   latest: latestOf(name),
-}));
+});
+
+const packages: PackageOnNpm[] = names.map((name) => ({ name, ...onNpm(name, release) }));
 const promotion = planPromotion(release, packages);
 
 console.log(`Promoting release ${release} to latest:`);
@@ -130,22 +145,32 @@ const manifests: PublishedManifest[] = names.map((name) => ({
   dependencies: dependencyField(name, 'dependencies'),
   peerDependencies: dependencyField(name, 'peerDependencies'),
 }));
-const ormPins = collectOrmPins(manifests);
-const ormLatest = new Map(ormPins.map((pin) => [pin.name, latestOf(pin.name)]));
-const ormLatestOf = (name: string) => ormLatest.get(name);
+const ormPins: OrmPinOnNpm[] = collectOrmPins(manifests).map((pin) => ({
+  ...pin,
+  ...onNpm(pin.name, pin.version),
+}));
 for (const pin of ormPins) {
-  console.log(
-    `  ORM pin ${pin.name}@${pin.version}: latest is ${ormLatestOf(pin.name) ?? '(none)'}`,
+  console.log(`  ORM pin ${pin.name}@${pin.version}: latest is ${pin.latest ?? '(none)'}`);
+}
+const ormCheck = checkOrmPins(ormPins);
+const listPins = (pins: readonly OrmPinOnNpm[]) =>
+  pins.map((pin) => `${pin.name}@${pin.version} (latest is ${pin.latest ?? 'not set'})`).join(', ');
+if (ormCheck.missing.length > 0) {
+  fail(
+    `Not promoting: ${release} pins Prisma ORM versions that are not on npm: ${listPins(ormCheck.missing)}.`,
   );
 }
-const ormMismatched = ormPinsNotLatest(ormPins, ormLatestOf);
-if (ormMismatched.length > 0) {
-  const listed = ormMismatched
-    .map((pin) => `${pin.name}@${pin.version} (latest is ${ormLatestOf(pin.name) ?? 'unset'})`)
-    .join(', ');
+if (ormCheck.superseded.length > 0) {
   fail(
-    `Not promoting: ${release} pins Prisma ORM versions that are not the ORM's latest: ${listed}. ` +
-      "If the ORM's latest is older, promote the ORM first. If it is newer, users would get this release with an ORM it was not released with: release Composer on that ORM, or move the ORM's latest back first.",
+    `Not promoting: the ORM's latest is newer than the versions ${release} pins: ${listPins(ormCheck.superseded)}. ` +
+      "Users would get this release with an ORM it was not released with. Release Composer on that ORM, or move the ORM's latest back first.",
+  );
+}
+
+if (ormCheck.waiting.length > 0 && isRollback(promotion, allowDowngrade)) {
+  fail(
+    `Not promoting: this rolls back to a release that pins Prisma ORM versions newer than the ORM's latest: ${listPins(ormCheck.waiting)}. ` +
+      "Move the ORM's latest to those versions first.",
   );
 }
 
@@ -165,6 +190,12 @@ for (const move of promotion.moves) {
   );
 }
 
+if (ormCheck.waiting.length > 0) {
+  console.log(
+    `::notice::If promoted now, latest would not move until these pinned ORM versions are latest: ${listPins(ormCheck.waiting)}.`,
+  );
+}
+
 if (planOut !== undefined) {
-  writeFileSync(planOut, `${JSON.stringify(promotionPlan(release, names))}\n`);
+  writeFileSync(planOut, `${JSON.stringify(promotionPlan(release, names, ormPins))}\n`);
 }
