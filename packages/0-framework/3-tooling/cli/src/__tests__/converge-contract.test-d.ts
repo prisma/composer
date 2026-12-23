@@ -33,11 +33,13 @@ interface BundleAt2 {
   readonly dir: string;
   readonly entry: string;
   readonly watch?: readonly string[];
+  readonly leftOutVariables?: readonly { readonly name: string; readonly file: string }[];
 }
 
 type PlatformVariableReaderAt2 =
   | { readonly kind: 'field'; readonly service: string; readonly path: string }
-  | { readonly kind: 'unread'; readonly node: string };
+  | { readonly kind: 'unread'; readonly node: string }
+  | { readonly kind: 'left-out-file'; readonly service: string; readonly file: string };
 
 interface PreflightFindingsAt2 {
   readonly unset: readonly {

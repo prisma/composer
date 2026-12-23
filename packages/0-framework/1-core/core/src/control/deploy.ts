@@ -19,7 +19,7 @@ import {
   type ServiceNode,
   slotsOf,
 } from '../node.ts';
-import type { PreflightFindings, PreflightPayload } from '../preflight.ts';
+import type { LeftOutVariable, PreflightFindings, PreflightPayload } from '../preflight.ts';
 import type {
   CallerCredentials,
   ContainerInstance,
@@ -271,6 +271,8 @@ export interface Bundle {
    * field still compiles; a bundle without it is simply not watched.
    */
   readonly watch?: readonly string[];
+  /** The variables the running service would have read from files that assembly left out of the bundle. Absent when there are none. */
+  readonly leftOutVariables?: readonly LeftOutVariable[];
 }
 
 /** Shared input shape for every extension's build descriptor. */

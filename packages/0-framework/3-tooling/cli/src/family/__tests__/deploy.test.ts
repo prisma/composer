@@ -757,6 +757,11 @@ describe('what a successful run presents', () => {
                   commands: ['prisma env set EMAIL_API_KEY'],
                 },
                 { name: 'MAIL_FROM', readers: [], commands: [] },
+                {
+                  name: 'STRIPE_KEY',
+                  readers: [{ kind: 'left-out-file', service: 'shop.web', file: '.env' }],
+                  commands: ['prisma env set STRIPE_KEY'],
+                },
               ],
             },
           },
@@ -789,6 +794,23 @@ describe('what a successful run presents', () => {
           severity: 'warn',
           summary: 'The platform variable MAIL_FROM has no value.',
           nextActions: [],
+        },
+        {
+          code: 'DEPLOY.PLATFORM_VARIABLE_UNSET',
+          severity: 'warn',
+          summary: 'The platform variable STRIPE_KEY has no value.',
+          why: 'It is set in ".env" of service "shop.web", which the deploy does not upload.',
+          nextActions: [
+            {
+              kind: 'run-command',
+              label: 'Set STRIPE_KEY',
+              command: 'prisma env set STRIPE_KEY',
+            },
+          ],
+          meta: {
+            name: 'STRIPE_KEY',
+            readers: [{ kind: 'left-out-file', service: 'shop.web', file: '.env' }],
+          },
         },
       ],
     });

@@ -229,6 +229,12 @@ function redactReader(
       };
     case 'unread':
       return { kind: 'unread', node: redaction.redact(reader.node) };
+    case 'left-out-file':
+      return {
+        kind: 'left-out-file',
+        service: redaction.redact(reader.service),
+        file: redaction.redact(reader.file),
+      };
   }
 }
 
