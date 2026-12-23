@@ -314,6 +314,8 @@ export default defineConfig([
     outDir: 'dist/streams',
     exports: false,
     clean: false,
+    // Under Node, the stand-in loads these from the folder of the file it is bundled into.
+    copy: `${streamsDist}/hash_vendor`,
     skipNodeModulesBundle: false,
     external: [/^bun$/, /^bun:/],
     noExternal: [/^@internal\//, ...inputDocumentRuntimeDependencies],

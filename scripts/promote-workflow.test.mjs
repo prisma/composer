@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -26,6 +34,62 @@ function read(file) {
   }
 }
 
+const TOOLS = ['npm', 'gh', 'curl'];
+
+/** Calls `use` with a folder that holds a stand-in for each of `TOOLS`. One without lines here refuses to run. */
+function withStandIns(lines, use) {
+  const dir = mkdtempSync(join(tmpdir(), 'promote-workflow-'));
+  try {
+    for (const tool of TOOLS) {
+      const body = lines(dir)[tool] ?? [`echo "unexpected: ${tool} $*" >&2`, 'exit 96'];
+      writeFileSync(join(dir, tool), ['#!/usr/bin/env bash', ...body, ''].join('\n'));
+      chmodSync(join(dir, tool), 0o755);
+    }
+    return use(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Runs a step's shell with the stand-ins in `dir`. A startup file can put the real tools first on
+ * `PATH`, and a test that then runs `gh release edit` changes a real release. So bash loads none,
+ * and runs nothing of the step unless it finds every stand-in.
+ */
+function runShell(dir, script, env = {}) {
+  const onlyStandIns = TOOLS.map(
+    (tool) =>
+      `[ "$(command -v ${tool})" = "${join(dir, tool)}" ] || { echo "${tool} is not the stand-in" >&2; exit 97; }`,
+  );
+  return spawnSync(
+    'bash',
+    ['--noprofile', '--norc', '-e', '-c', [...onlyStandIns, script].join('\n')],
+    { encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, ...env }, timeout: 20_000 },
+  );
+}
+
+describe('the stand-ins', () => {
+  it('are the only tools a step can reach, even when a startup file changes PATH', () => {
+    withStandIns(
+      () => ({ gh: ['echo stand-in'] }),
+      (dir) => {
+        assert.equal(runShell(dir, 'gh').stdout, 'stand-in\n');
+        assert.equal(runShell(dir, 'npm').status, 96);
+
+        const other = join(dir, 'other');
+        mkdirSync(other);
+        writeFileSync(join(other, 'gh'), `#!/usr/bin/env bash\ntouch "${other}/called"\n`);
+        chmodSync(join(other, 'gh'), 0o755);
+        writeFileSync(join(dir, 'startup'), `PATH="${other}:$PATH"\n`);
+        const result = runShell(dir, 'gh', { BASH_ENV: join(dir, 'startup') });
+        assert.equal(result.status, 97);
+        assert.match(result.stderr, /gh is not the stand-in/);
+        assert.equal(existsSync(join(other, 'called')), false);
+      },
+    );
+  });
+});
+
 // Runs the check of the plan and the move step against a stand-in registry client that logs its calls. `latest` gives a
 // package's current latest; `missing` lists name@version the registry lacks; `failing` lists
 // name@version whose move of latest fails; `unticked` lists packages whose trusted publisher
@@ -43,79 +107,58 @@ function runMove(
     lookupFailsOnce = [],
   } = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), 'promote-move-'));
-  try {
-    const calls = join(dir, 'calls');
-    const list = (values) => values.map((value) => `"${value}"`).join(' ');
-    writeFileSync(
-      join(dir, 'npm'),
-      [
-        '#!/usr/bin/env bash',
-        `echo "$*" >> "${calls}"`,
-        'if [ "$1" = view ] && [ "$3" = version ]; then',
-        `  for m in ${list(missing)}; do [ "$m" = "$2" ] && exit 0; done`,
-        '  echo "${2##*@}"; exit 0',
-        'fi',
-        `for r in ${list(removalFails)}; do [ "$2" = rm ] && [ "$3" = "$r" ] && exit 1; done`,
-        `for u in ${list(unticked)}; do [ "$1" = dist-tag ] && [ "\${3%@*}" = "$u" ] && exit 1; done`,
-        `for f in ${list(failing)}; do [ "$f" = "$3" ] && [ "$4" = latest ] && exit 1; done`,
-        'exit 0',
-        '',
-      ].join('\n'),
-    );
-    writeFileSync(
-      join(dir, 'curl'),
-      [
-        '#!/usr/bin/env bash',
-        'case "${@: -1}" in',
-        ...lookupFailsOnce.map(
-          (name) =>
-            `  ${latestUrl(name)}) [ -e "${dir}/failed" ] || { touch "${dir}/failed"; exit 22; };;&`,
-        ),
-        ...Object.entries(latest).map(
-          ([name, current]) => `  ${latestUrl(name)}) echo '{"latest":"${current}"}';;`,
-        ),
-        `  *) echo '{"latest":"0.0.0"}';;`,
-        'esac',
-        '',
-      ].join('\n'),
-    );
-    chmodSync(join(dir, 'curl'), 0o755);
-    chmodSync(join(dir, 'npm'), 0o755);
+  const list = (values) => values.map((value) => `"${value}"`).join(' ');
+  const standIns = (dir) => ({
+    npm: [
+      `echo "$*" >> "${dir}/calls"`,
+      'if [ "$1" = view ] && [ "$3" = version ]; then',
+      `  for m in ${list(missing)}; do [ "$m" = "$2" ] && exit 0; done`,
+      '  echo "${2##*@}"; exit 0',
+      'fi',
+      `for r in ${list(removalFails)}; do [ "$2" = rm ] && [ "$3" = "$r" ] && exit 1; done`,
+      `for u in ${list(unticked)}; do [ "$1" = dist-tag ] && [ "\${3%@*}" = "$u" ] && exit 1; done`,
+      `for f in ${list(failing)}; do [ "$f" = "$3" ] && [ "$4" = latest ] && exit 1; done`,
+      'exit 0',
+    ],
+    curl: [
+      'case "${@: -1}" in',
+      ...lookupFailsOnce.map(
+        (name) =>
+          `  ${latestUrl(name)}) [ -e "${dir}/failed" ] || { touch "${dir}/failed"; exit 22; };;&`,
+      ),
+      ...Object.entries(latest).map(
+        ([name, current]) => `  ${latestUrl(name)}) echo '{"latest":"${current}"}';;`,
+      ),
+      `  *) echo '{"latest":"0.0.0"}';;`,
+      'esac',
+    ],
+  });
+  return withStandIns(standIns, (dir) => {
     const output = join(dir, 'output');
     writeFileSync(output, '');
     const run = (step) =>
-      spawnSync('bash', ['--norc', '-e', '-c', step.run], {
-        encoding: 'utf8',
-        env: {
-          PATH: `${dir}:${process.env.PATH}`,
-          PLAN: JSON.stringify(plan),
-          VERSION: version,
-          RUNNER_TEMP: dir,
-          GITHUB_RUN_ID: '7',
-          GITHUB_RUN_ATTEMPT: '1',
-          GITHUB_OUTPUT: output,
-          SEMVER_LT: semverLt,
-          LATEST_OF,
-          ALLOW_DOWNGRADE: String(allowDowngrade),
-        },
+      runShell(dir, step.run, {
+        PLAN: JSON.stringify(plan),
+        VERSION: version,
+        RUNNER_TEMP: dir,
+        GITHUB_RUN_ID: '7',
+        GITHUB_RUN_ATTEMPT: '1',
+        GITHUB_OUTPUT: output,
+        SEMVER_LT: semverLt,
+        LATEST_OF,
+        ALLOW_DOWNGRADE: String(allowDowngrade),
       });
     const prepared = run(prepareStep);
     const result = prepared.status === 0 ? run(moveStep) : prepared;
+    const calls = read(join(dir, 'calls')).split('\n');
     return {
       status: result.status,
       log: `${prepared.stdout}${prepared.stderr}${result.stdout}${result.stderr}`,
-      moves: read(calls)
-        .split('\n')
-        .filter((line) => line.startsWith('dist-tag add') && line.endsWith(' latest')),
-      probes: read(calls)
-        .split('\n')
-        .filter((line) => line.endsWith(' promote-check-7-1')),
+      moves: calls.filter((line) => line.startsWith('dist-tag add') && line.endsWith(' latest')),
+      probes: calls.filter((line) => line.endsWith(' promote-check-7-1')),
       output: read(output).trim(),
     };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 const plan = {
@@ -132,6 +175,8 @@ describe('the promotion jobs of publish.yml', () => {
     assert.deepEqual(promote.permissions, { 'id-token': 'write' });
     assert.ok(promote.steps.every((step) => step.uses === undefined));
     assert.deepEqual(check.permissions, { contents: 'read' });
+    // promote-together in prisma/prisma-cli finds this job by its name.
+    assert.equal(check.name, 'Check the promotion');
     assert.deepEqual(workflow.jobs['mark-latest'].permissions, { contents: 'write' });
     assert.deepEqual(workflow.permissions, {});
     assert.match(promote.if, /refs\/heads\/main/);
@@ -168,10 +213,10 @@ describe('the promotion jobs of publish.yml', () => {
 
 describe('the inputs', () => {
   function runStep(step, env) {
-    return spawnSync('bash', ['--norc', '-e', '-c', step.run], {
-      encoding: 'utf8',
-      env: { PATH: process.env.PATH, ...env },
-    });
+    return withStandIns(
+      () => ({}),
+      (dir) => runShell(dir, step.run, env),
+    );
   }
 
   it('a promotion refuses a dist-tag other than the default', () => {
@@ -206,18 +251,10 @@ describe('the npm version check', () => {
   const step = workflow.jobs.promote.steps.find((s) => s.name === 'Check the npm version');
 
   function accepts(version) {
-    const dir = mkdtempSync(join(tmpdir(), 'promote-npm-version-'));
-    try {
-      writeFileSync(join(dir, 'npm'), `#!/usr/bin/env bash\necho ${version}\n`);
-      chmodSync(join(dir, 'npm'), 0o755);
-      const result = spawnSync('bash', ['--norc', '-e', '-c', step.run], {
-        encoding: 'utf8',
-        env: { PATH: `${dir}:${process.env.PATH}`, SEMVER_LT: semverLt },
-      });
-      return result.status === 0;
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    return withStandIns(
+      () => ({ npm: [`echo ${version}`] }),
+      (dir) => runShell(dir, step.run, { SEMVER_LT: semverLt }).status === 0,
+    );
   }
 
   it('accepts only an npm that can move a dist-tag through trusted publishing', () => {
@@ -345,54 +382,41 @@ function runWait(
     allowDowngrade = false,
   } = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), 'promote-wait-'));
-  try {
-    const calls = join(dir, 'calls');
-    writeFileSync(
-      join(dir, 'curl'),
-      [
-        '#!/usr/bin/env bash',
-        'url="${@: -1}"',
-        `echo "$url" >> "${calls}"`,
-        `reading=$(grep -cxF -- "$url" "${calls}")`,
-        'case "$url" in',
-        ...Object.entries(latest).map(
-          ([name, readings]) =>
-            `  ${latestUrl(name)}) readings=(${readings.map((r) => `"${r ?? ''}"`).join(' ')});;`,
-        ),
-        '  *) exit 22;;',
-        'esac',
-        'if ((reading > ${#readings[@]})); then reading=${#readings[@]}; fi',
-        'current="${readings[reading - 1]}"',
-        '[ "$current" = fails ] && echo "curl: (22) HTTP 403" >&2 && exit 22',
-        'if [ -n "$current" ]; then printf \'{"latest":"%s"}\' "$current"; else echo \'{"next":"8.0.1"}\'; fi',
-        '',
-      ].join('\n'),
-    );
-    chmodSync(join(dir, 'curl'), 0o755);
-    const result = spawnSync('bash', ['--norc', '-e', '-c', waitStep.run], {
-      encoding: 'utf8',
-      env: {
-        PATH: `${dir}:${process.env.PATH}`,
-        PLAN: promotionPlan,
-        RUNNER_TEMP: dir,
-        VERSION: plan.version,
-        SEMVER_LT: semverLt,
-        LATEST_OF,
-        ALLOW_DOWNGRADE: String(allowDowngrade),
-        WAIT_LIMIT_SECONDS: String(limitSeconds),
-        WAIT_INTERVAL_SECONDS: '0',
-      },
-      timeout: 20_000,
+  const standIns = (dir) => ({
+    curl: [
+      'url="${@: -1}"',
+      `echo "$url" >> "${dir}/calls"`,
+      `reading=$(grep -cxF -- "$url" "${dir}/calls")`,
+      'case "$url" in',
+      ...Object.entries(latest).map(
+        ([name, readings]) =>
+          `  ${latestUrl(name)}) readings=(${readings.map((r) => `"${r ?? ''}"`).join(' ')});;`,
+      ),
+      '  *) exit 22;;',
+      'esac',
+      'if ((reading > ${#readings[@]})); then reading=${#readings[@]}; fi',
+      'current="${readings[reading - 1]}"',
+      '[ "$current" = fails ] && echo "curl: (22) HTTP 403" >&2 && exit 22',
+      'if [ -n "$current" ]; then printf \'{"latest":"%s"}\' "$current"; else echo \'{"next":"8.0.1"}\'; fi',
+    ],
+  });
+  return withStandIns(standIns, (dir) => {
+    const result = runShell(dir, waitStep.run, {
+      PLAN: promotionPlan,
+      RUNNER_TEMP: dir,
+      VERSION: plan.version,
+      SEMVER_LT: semverLt,
+      LATEST_OF,
+      ALLOW_DOWNGRADE: String(allowDowngrade),
+      WAIT_LIMIT_SECONDS: String(limitSeconds),
+      WAIT_INTERVAL_SECONDS: '0',
     });
     return {
       status: result.status,
       log: `${result.stdout}${result.stderr}`,
-      calls: read(calls).split('\n').filter(Boolean),
+      calls: read(join(dir, 'calls')).split('\n').filter(Boolean),
     };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 describe('the wait for the ORM versions the release pins', () => {
@@ -522,10 +546,10 @@ describe('semver_lt', () => {
       ),
       ...ordered.map((version) => `! semver_lt ${version} ${version} || echo "wrong: ${version}"`),
     ].join('\n');
-    const result = spawnSync('bash', ['--norc', '-c', script], {
-      encoding: 'utf8',
-      env: { LC_ALL: 'C' },
-    });
+    const result = withStandIns(
+      () => ({}),
+      (dir) => runShell(dir, script, { LC_ALL: 'C' }),
+    );
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, '');
   });
@@ -574,46 +598,34 @@ describe('the move step and a plan older than latest', () => {
 // current Latest release; leave it out for a repository with none, or set `lookupFails` for a
 // lookup that fails for another reason.
 function runMark(version, { latest, lookupFails = false, allowDowngrade = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'promote-mark-'));
-  try {
-    const calls = join(dir, 'calls');
-    writeFileSync(
-      join(dir, 'gh'),
-      [
-        '#!/usr/bin/env bash',
-        `echo "$*" >> "${calls}"`,
-        lookupFails
-          ? 'if [ "$1" = api ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi'
-          : latest === undefined
-            ? 'if [ "$1" = api ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi'
-            : `if [ "$1" = api ]; then echo ${latest}; exit 0; fi`,
-        'exit 0',
-        '',
-      ].join('\n'),
-    );
-    chmodSync(join(dir, 'gh'), 0o755);
-    const result = spawnSync('bash', ['--norc', '-e', '-c', markStep.run], {
-      encoding: 'utf8',
-      env: {
-        PATH: `${dir}:${process.env.PATH}`,
-        VERSION: version,
-        GITHUB_REPOSITORY: 'prisma/composer',
-        RUNNER_TEMP: dir,
-        SEMVER_LT: semverLt,
-        LATEST_OF,
-        ALLOW_DOWNGRADE: String(allowDowngrade),
-      },
+  const standIns = (dir) => ({
+    gh: [
+      `echo "$*" >> "${dir}/calls"`,
+      lookupFails
+        ? 'if [ "$1" = api ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi'
+        : latest === undefined
+          ? 'if [ "$1" = api ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi'
+          : `if [ "$1" = api ]; then echo ${latest}; exit 0; fi`,
+      'exit 0',
+    ],
+  });
+  return withStandIns(standIns, (dir) => {
+    const result = runShell(dir, markStep.run, {
+      VERSION: version,
+      GITHUB_REPOSITORY: 'prisma/composer',
+      RUNNER_TEMP: dir,
+      SEMVER_LT: semverLt,
+      LATEST_OF,
+      ALLOW_DOWNGRADE: String(allowDowngrade),
     });
     return {
       status: result.status,
       log: `${result.stdout}${result.stderr}`,
-      edits: read(calls)
+      edits: read(join(dir, 'calls'))
         .split('\n')
         .filter((line) => line.startsWith('release edit')),
     };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 describe('the mark-latest step', () => {
