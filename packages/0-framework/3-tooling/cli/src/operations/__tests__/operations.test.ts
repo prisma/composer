@@ -30,6 +30,8 @@ import {
   localTargetProviders,
 } from '@internal/core/local-target';
 import { CliStructuredError } from '@internal/foundation/errors';
+import node from '@internal/node';
+import { assemble as assembleNode } from '@internal/node/control';
 import * as Layer from 'effect/Layer';
 import { type AppConvergeEntry, HOST_COMPOSER_VERSION } from '../../app-converge.ts';
 import type { ComposerConfigSource } from '../../composer-config.ts';
@@ -4878,6 +4880,79 @@ describe('the operations read the app configuration and the app secrets from the
     expect(result.ok).toBe(true);
     expect(seen).toEqual([{ 'left-out.app': leftOut }]);
     expect(events).toContainEqual({ kind: 'preflight-findings', findings: { unset: [unset] } });
+  });
+
+  test('no value of an env file in a real node() build reaches an event, the result, the report or printed text', async () => {
+    const app = makeAppDir('left-out');
+    const pieces = ['plantedFirstLine', 'c2VjcmV0LXRhaWw', 'JBSWY3DPEHPK3PXP', 'sk-live_abc-DEF'];
+    const [first, base64, base32, token] = pieces;
+    const dist = path.join(app.dir, 'dist');
+    fs.mkdirSync(dist);
+    fs.writeFileSync(path.join(dist, 'server.js'), '');
+    fs.writeFileSync(
+      path.join(dist, '.env'),
+      `PRIVATE_KEY=${first}\n${base64}=="\n${base64}=,\n${base32}====\n${token}=foo\n`,
+    );
+    const reportPath = path.join(app.dir, 'run.json');
+    const events: DeployEvent[] = [];
+
+    const result = await silently(() =>
+      deployWithDeps(
+        {
+          config: composerConfig(
+            fakeConfig({
+              preflight: async (input) => {
+                const unset = Object.entries(input.leftOutVariables ?? {}).flatMap(
+                  ([service, variables]) =>
+                    variables.map(({ name, file }) => ({
+                      name,
+                      readers: [{ kind: 'left-out-file' as const, service, file }],
+                      commands: [`set ${name}`],
+                    })),
+                );
+                input.report?.({ checked: unset.length, unset });
+                return undefined;
+              },
+            }),
+          ),
+          entry: app.entryPath,
+          environment: 'staging',
+          cwd: app.dir,
+          reportPath,
+          onEvent: (event) => events.push(event),
+        },
+        {
+          runAssembler: (_node, address, cwd, report) =>
+            assembleNode({
+              address,
+              cwd,
+              configDirectory: app.dir,
+              report,
+              build: node({
+                module: pathToFileURL(app.entryPath).href,
+                dir: 'dist',
+                entry: 'server.js',
+              }),
+            }),
+          appConvergeEntry: appConvergeEntry(applied),
+        },
+      ),
+    );
+
+    if (!result.ok) throw result.failure;
+    const findings = events.find((event) => event.kind === 'preflight-findings');
+    if (findings?.kind !== 'preflight-findings') throw new Error('expected the findings event');
+    const printed = unsetPlatformVariablesText(findings.findings.unset);
+    expect(printed).toContain('PRIVATE_KEY');
+    const outputs = [
+      printed,
+      JSON.stringify(events),
+      JSON.stringify(result),
+      fs.readFileSync(reportPath, 'utf8'),
+    ];
+    for (const piece of pieces) {
+      for (const output of outputs) expect(output).not.toContain(piece);
+    }
   });
 
   test('destroy reads no secrets', async () => {
