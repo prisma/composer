@@ -597,7 +597,7 @@ describe('the deploy check reads which variables the branch receives and sets no
       expect(result).not.toHaveProperty('leftOut');
     });
 
-    test('ones the branch receives are not reported or refused, and their times are handed back for their service only', async () => {
+    test('ones the branch receives are not reported or refused, and the times of those Prisma Cloud does not manage are handed back for their service', async () => {
       state.variables = [
         { key: 'MAIL_KEY' },
         { key: 'MANAGED', isManagedBySystem: true },
@@ -619,7 +619,6 @@ describe('the deploy check reads which variables the branch receives and sets no
         leftOut: {
           'app.ingest': {
             MAIL_KEY: DEFAULT_UPDATED_AT,
-            MANAGED: DEFAULT_UPDATED_AT,
             API_URL: DEFAULT_UPDATED_AT,
           },
         },

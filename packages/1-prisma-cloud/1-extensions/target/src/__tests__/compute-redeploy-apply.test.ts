@@ -637,13 +637,14 @@ async function preflightPayload(options: {
   readonly setAt: string | undefined;
   readonly declared: boolean;
   readonly leftOut: boolean;
+  readonly managed?: boolean;
 }): Promise<string | undefined> {
-  const { setAt, declared, leftOut } = options;
+  const { setAt, declared, leftOut, managed = false } = options;
   const source = { type: 'group', group: 'staging' };
   const received =
     setAt === undefined
       ? []
-      : [{ key: 'STRIPE_SECRET_KEY', updatedAt: setAt, isManagedBySystem: false, source }];
+      : [{ key: 'STRIPE_SECRET_KEY', updatedAt: setAt, isManagedBySystem: managed, source }];
   const client = {
     GET: async (route: string) => ({
       data: route.endsWith('/variables')
@@ -720,6 +721,23 @@ test('setting a variable that a left-out file had set replaces only the service 
   expect(sentTo('shop.web')).toHaveLength(3);
   expect(sentTo('shop.auth')).toHaveLength(1);
   expect(triggersOf('shop.auth')).toEqual({});
+});
+
+test('a left-out variable that Prisma Cloud manages is no trigger, so a rewrite of its row replaces nothing', async () => {
+  const { deploy, sentTo, triggersOf } = fakePlatform();
+
+  for (const setAt of [FIRST_SET, SET_AGAIN]) {
+    await deploy(
+      program({
+        branchId: 'br_staging',
+        readsStripeKey: false,
+        preflight: await preflightPayload({ setAt, declared: false, leftOut: true, managed: true }),
+      }),
+    );
+    expect(triggersOf('shop.web')).toEqual({});
+  }
+
+  expect(sentTo('shop.web')).toHaveLength(1);
 });
 
 test('a declared variable that a left-out file also sets is one trigger', async () => {

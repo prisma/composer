@@ -195,15 +195,18 @@ interface LeftOut {
   readonly reader: { readonly service: string };
 }
 
-/** By service address, when each left-out variable that the branch receives last changed. Undefined when it receives none. */
-function receivedLeftOut(
+/** By service address, when each left-out variable that the operator set for the branch last changed. Undefined when there is none. */
+function leftOutSetByOperator(
   leftOut: readonly LeftOut[],
-  received: ReadonlyMap<string, { readonly updatedAt: string }>,
+  received: ReadonlyMap<
+    string,
+    { readonly updatedAt: string; readonly isManagedBySystem: boolean }
+  >,
 ): DeployPreflightPayload['leftOut'] {
   const versions: Record<string, Record<string, string>> = {};
   for (const { name, reader } of leftOut) {
     const variable = received.get(name);
-    if (variable === undefined) continue;
+    if (variable === undefined || variable.isManagedBySystem) continue;
     versions[reader.service] = { ...versions[reader.service], [name]: variable.updatedAt };
   }
   return Object.keys(versions).length === 0 ? undefined : versions;
@@ -267,7 +270,7 @@ export async function runPreflight(
   if (leftByTemplate.length > 0) {
     throw composerWroteVariableError(leftByTemplate, projectId, branchId, input.environment);
   }
-  const leftOutVersions = receivedLeftOut(leftOut, received);
+  const leftOutVersions = leftOutSetByOperator(leftOut, received);
   const payload = {
     updatedAt,
     ...(leftOutVersions === undefined ? {} : { leftOut: leftOutVersions }),
