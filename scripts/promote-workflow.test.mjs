@@ -16,7 +16,7 @@ const waitStep = workflow.jobs.promote.steps.find((step) => step.id === 'wait');
 const markStep = workflow.jobs['mark-latest'].steps.at(-1);
 const { SEMVER_LT: semverLt, LATEST_OF } = workflow.env;
 const latestUrl = (name) =>
-  `https://registry.npmjs.org/-/package/${name.replace('/', '%2f')}/dist-tags`;
+  `https://registry.npmjs.org/-/package/${name.replaceAll('/', '%2f')}/dist-tags`;
 
 function read(file) {
   try {

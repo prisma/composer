@@ -148,7 +148,11 @@ describe('checkOrmPins', () => {
 
   it('waits for a pin whose latest is older, unset or a dev build', () => {
     for (const latest of ['8.0.0-rc.30', '8.0.1-ea.0', undefined, '8.1.0-dev.1']) {
-      assert.deepEqual(check(true, latest), { missing: 0, superseded: 0, waiting: 1 }, latest);
+      assert.deepEqual(
+        check(true, latest),
+        { missing: 0, superseded: 0, waiting: 1 },
+        latest ?? 'not set',
+      );
     }
   });
 
@@ -160,7 +164,11 @@ describe('checkOrmPins', () => {
 
   it('reports a pin that is not on npm, whatever its latest', () => {
     for (const latest of ['8.0.0-rc.30', '8.0.2', undefined]) {
-      assert.deepEqual(check(false, latest), { missing: 1, superseded: 0, waiting: 0 }, latest);
+      assert.deepEqual(
+        check(false, latest),
+        { missing: 1, superseded: 0, waiting: 0 },
+        latest ?? 'not set',
+      );
     }
   });
 });

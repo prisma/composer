@@ -111,7 +111,7 @@ function npmView(spec: string, ...fields: string[]): string | undefined {
 
 /** The current `latest`, read from an address the registry does not cache, unlike `npm view`'s. */
 function latestOf(name: string): string | undefined {
-  const url = `https://registry.npmjs.org/-/package/${name.replace('/', '%2f')}/dist-tags`;
+  const url = `https://registry.npmjs.org/-/package/${name.replaceAll('/', '%2f')}/dist-tags`;
   const { status, stdout, stderr } = spawnSync(
     'curl',
     ['-fsS', '--max-time', '30', '--retry', '3', '-w', '\n%{http_code}', url],
