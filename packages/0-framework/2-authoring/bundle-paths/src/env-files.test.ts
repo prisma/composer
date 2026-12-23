@@ -87,6 +87,18 @@ describe('leaveOutEnvFiles()', () => {
     ]);
   });
 
+  test('names the first variable of a file that starts with a byte order mark', async () => {
+    const root = makeBundle({ '.env': '\uFEFFSTRIPE_KEY=1' });
+
+    expect(await leaveOutEnvFiles(root, root)).toEqual([{ name: 'STRIPE_KEY', file: '.env' }]);
+  });
+
+  test('does not name a variable in lower case', async () => {
+    const root = makeBundle({ '.env': 'stripe_key=1\n_STRIPE_KEY=1' });
+
+    expect(await leaveOutEnvFiles(root, root)).toEqual([{ name: '_STRIPE_KEY', file: '.env' }]);
+  });
+
   test('does not name an empty variable, also when a file read later has a value for it', async () => {
     const root = makeBundle({
       '.env.production': 'SHADOWED=\nQUOTED=""',
@@ -110,6 +122,10 @@ describe('leaveOutEnvFiles()', () => {
           'c2VjcmV0cw==',
           'c2Vj+mV0cw==',
           'postgres://user:planted@db.example/app?sslmode=require',
+          'c2VjcmV0LXRhaWw=="',
+          'c2VjcmV0LXRhaWw=,',
+          'JBSWY3DPEHPK3PXP====',
+          'sk-live_abc-DEF=foo',
           '-----END PRIVATE KEY-----',
         ].join('\n'),
       });

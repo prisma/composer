@@ -6,11 +6,10 @@ import { isWithin } from './bundle-paths.ts';
 /** The files a production server reads. A name set in several has the value of the first. */
 const SERVER_ENV_FILES = ['.env.production.local', '.env.local', '.env.production', '.env'];
 
-/** The names the `dotenv` parser accepts. `parseEnv` also returns text before a `=` that is no name, such as a URL. */
-const VARIABLE_NAME = /^[\w.-]+$/;
+/** The usual form of an environment variable name. `parseEnv` also returns pieces of an unquoted value that spans lines. */
+const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
-/** The end of base64 text. On a later line of an unquoted value, `parseEnv` returns the text before it as a name. */
-const BASE64_PADDING = '=';
+const BYTE_ORDER_MARK = /^\uFEFF/;
 
 export interface EnvFileVariable {
   readonly name: string;
@@ -39,9 +38,9 @@ async function serverVariables(
   for (const file of SERVER_ENV_FILES) {
     const text = await readFileInBundle(bundleDir, path.join(serverDir, file));
     if (text === undefined) continue;
-    for (const [name, value = ''] of Object.entries(parseEnv(text))) {
+    for (const [name, value = ''] of Object.entries(parseEnv(text.replace(BYTE_ORDER_MARK, '')))) {
       if (!VARIABLE_NAME.test(name) || found.has(name)) continue;
-      found.set(name, { file, hasValue: value !== '' && value !== BASE64_PADDING });
+      found.set(name, { file, hasValue: value !== '' && !value.startsWith('=') });
     }
   }
   return [...found].flatMap(([name, { file, hasValue }]) => (hasValue ? [{ name, file }] : []));
@@ -55,11 +54,7 @@ async function removeEnvFiles(directory: string): Promise<void> {
   }
 }
 
-/**
- * Removes every env file from the assembled bundle, at any depth. Returns the
- * variables that the ones in `serverDir` set and a production server would
- * have read: names only, never a value.
- */
+/** Removes every env file from the bundle and returns the variables a production server in `serverDir` would have read from them. */
 export async function leaveOutEnvFiles(
   bundleDir: string,
   serverDir: string,
