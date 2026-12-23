@@ -1,56 +1,96 @@
-/**
- * A job-id → interval map, turned into the structured `jobs` list the
- * scheduler's param stores. The typed `Ids` carries the job ids for
- * `serveSchedule`'s exhaustiveness (a later dispatch).
- */
+import { parseTimeZone } from './time-zone.ts';
+
+/** Once per calendar day, at a wall-clock time in a time zone. */
+export interface DailyTime {
+  /** 24-hour `HH:MM`, for example `'02:00'`. */
+  readonly daily: string;
+  /** An IANA time zone name such as `'America/Chicago'`, or `'UTC'`. */
+  readonly timeZone: string;
+}
+
+/** One entry of the `jobs` list the scheduler receives. Plain JSON. */
+export type ScheduledJob<Id extends string = string> =
+  | { readonly jobId: Id; readonly every: string }
+  | ({ readonly jobId: Id } & DailyTime);
+
 export interface Schedule<Ids extends string> {
-  readonly jobs: ReadonlyArray<{ readonly jobId: Ids; readonly every: string }>;
+  readonly jobs: ReadonlyArray<ScheduledJob<Ids>>;
 }
 
 /**
- * `defineSchedule({ tick: '60s', mrr: '24h' })` →
- * `{ jobs: [{ jobId: 'tick', every: '60s' }, { jobId: 'mrr', every: '24h' }] }`,
- * preserving key order.
+ * Declares an app's jobs and when each one runs.
+ *
+ * - An interval (`'30s'`, `'5m'`, `'24h'`, `'2d'`) runs at every whole multiple
+ *   of itself since 1970-01-01T00:00Z: `'5m'` at :00, :05, :10, `'24h'` at
+ *   midnight UTC.
+ * - `{ daily: '02:00', timeZone: 'America/Chicago' }` runs once per calendar
+ *   day at that local time.
+ *
+ * Throws when an interval, time or time zone is not valid.
  */
-export function defineSchedule<const S extends Record<string, string>>(
+export function defineSchedule<const S extends Record<string, string | DailyTime>>(
   spec: S,
 ): Schedule<keyof S & string> {
   return {
-    jobs: Object.entries(spec).map(([jobId, every]) => ({ jobId, every })),
+    jobs: Object.entries(spec).map(([jobId, when]) => {
+      const job =
+        typeof when === 'string'
+          ? { jobId, every: when }
+          : { jobId, daily: when.daily, timeZone: when.timeZone };
+      try {
+        parseTiming(job);
+      } catch (err) {
+        throw new Error(
+          `defineSchedule(): job "${jobId}": ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      return job;
+    }),
   };
 }
 
-/**
- * Parses the `every` grammar `<integer><unit>`, unit one of `s`/`m`/`h`/`d`
- * (e.g. `30s`, `24h`), returning milliseconds. Throws on a malformed value —
- * empty, missing/unknown unit, non-integer, or non-positive.
- */
-export function parseEvery(s: string): number {
-  const match = /^(\d+)([smhd])$/.exec(s);
-  if (match === null) {
+export type Timing =
+  | { readonly kind: 'interval'; readonly ms: number }
+  | { readonly kind: 'daily'; readonly msIntoDay: number; readonly timeZone: string };
+
+export function parseTiming(job: ScheduledJob): Timing {
+  return 'every' in job
+    ? { kind: 'interval', ms: parseEvery(job.every) }
+    : {
+        kind: 'daily',
+        msIntoDay: parseTimeOfDay(job.daily),
+        timeZone: parseTimeZone(job.timeZone),
+      };
+}
+
+const UNIT_MS: Readonly<Record<string, number>> = {
+  s: 1_000,
+  m: 60_000,
+  h: 3_600_000,
+  d: 86_400_000,
+};
+
+/** Keeps every slot inside the range a `Date` can hold. */
+const MAX_INTERVAL_DAYS = 36_500;
+
+export function parseEvery(every: string): number {
+  const [, digits, unit] = /^(\d+)([smhd])$/.exec(every) ?? [];
+  const ms = Number(digits) * (UNIT_MS[unit ?? ''] ?? Number.NaN);
+  if (!(ms > 0 && ms <= MAX_INTERVAL_DAYS * 86_400_000)) {
     throw new Error(
-      `parseEvery(): "${s}" is not a valid interval — expected "<integer><unit>" with unit one of s/m/h/d (e.g. "30s", "24h").`,
+      `${JSON.stringify(every)} is not a valid interval. Use a whole number above 0 followed by s, m, h or d, such as "30s", "5m" or "24h", up to "${MAX_INTERVAL_DAYS}d".`,
     );
   }
+  return ms;
+}
 
-  const [, digits = '', unit = ''] = match;
-  const value = Number(digits);
-  if (!Number.isInteger(value) || value <= 0) {
-    throw new Error(`parseEvery(): "${s}" must have a positive integer value.`);
+/** `'02:30'` as milliseconds after 00:00. */
+export function parseTimeOfDay(daily: string): number {
+  const [, hours, minutes] = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(daily) ?? [];
+  if (hours === undefined || minutes === undefined) {
+    throw new Error(
+      `${JSON.stringify(daily)} is not a valid time for "daily". Use a 24-hour time written as HH:MM, from "00:00" to "23:59", such as "02:00".`,
+    );
   }
-
-  switch (unit) {
-    case 's':
-      return value * 1_000;
-    case 'm':
-      return value * 60_000;
-    case 'h':
-      return value * 3_600_000;
-    case 'd':
-      return value * 86_400_000;
-    default:
-      throw new Error(
-        `parseEvery(): "${s}" has an unknown unit "${unit}" — expected one of s/m/h/d.`,
-      );
-  }
+  return Number(hours) * 3_600_000 + Number(minutes) * 60_000;
 }

@@ -18,4 +18,4 @@ const service = cronScheduler();
 const { trigger } = service.load();
 const { jobs } = service.input();
 
-runScheduler({ jobs, call: (jobId) => trigger.trigger({ jobId }) });
+runScheduler({ jobs, call: (run) => trigger.trigger(run) });
