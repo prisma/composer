@@ -12,7 +12,7 @@ export const schedule = defineSchedule({
   tick: '2s',
   mrr: '5s',
   heartbeat: '5m',
-  sendReminders: { daily: '02:00', timeZone: 'America/Chicago' },
+  deleteOldSessions: { daily: '02:00', timeZone: 'America/Chicago' },
 });
 
 export default compute({

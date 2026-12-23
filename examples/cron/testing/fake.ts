@@ -41,8 +41,8 @@ export function createFakeWorker(): FakeWorker {
         calls.push('refreshMrr');
         return { ok: true };
       },
-      sendReminders: async ({ scheduledAt }) => {
-        calls.push(`sendReminders ${scheduledAt}`);
+      deleteOldSessions: async ({ before }) => {
+        calls.push(`deleteOldSessions ${before}`);
         return { ok: true };
       },
     },

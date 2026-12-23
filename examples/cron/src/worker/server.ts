@@ -15,7 +15,7 @@ const handler = serve(service, {
   rpc: {
     tick: async () => ({ ok: true }),
     refreshMrr: async () => ({ ok: true }),
-    sendReminders: async () => ({ ok: true }),
+    deleteOldSessions: async () => ({ ok: true }),
   },
 });
 export default handler;

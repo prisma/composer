@@ -60,8 +60,8 @@ describe('cron pipeline: schedule -> runScheduler -> trigger over HTTP -> serveS
     // 08:00:00Z is 02:00 in Chicago, and a slot of every other job too.
     expect(await advanceTo('2026-12-23T08:00:00.000Z')).toBe(8);
     expect([...fakeWorker.calls].sort()).toEqual([
+      'deleteOldSessions 2026-12-23T08:00:00.000Z',
       'refreshMrr',
-      'sendReminders 2026-12-23T08:00:00.000Z',
       'tick', // the tick job
       'tick', // the heartbeat job
     ]);

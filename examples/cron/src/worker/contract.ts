@@ -10,5 +10,8 @@ import { type } from 'arktype';
 export const workerContract = contract({
   tick: rpc({ input: type({}), output: type({ ok: 'boolean' }) }),
   refreshMrr: rpc({ input: type({}), output: type({ ok: 'boolean' }) }),
-  sendReminders: rpc({ input: type({ scheduledAt: 'string' }), output: type({ ok: 'boolean' }) }),
+  deleteOldSessions: rpc({
+    input: type({ before: 'string' }),
+    output: type({ ok: 'boolean' }),
+  }),
 });
