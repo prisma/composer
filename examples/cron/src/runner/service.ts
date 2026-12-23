@@ -1,8 +1,4 @@
-/**
- * The one source of truth for this app's cron schedule (ADR-0020): the job
- * ids `serveSchedule` forces a handler for, and when each
- * job runs.
- */
+/** This app's cron schedule (ADR-0020). Short intervals keep the keep-awake canary quick. */
 
 import node from '@prisma/composer/node';
 import { rpc } from '@prisma/composer/service-rpc';
