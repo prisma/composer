@@ -559,7 +559,7 @@ Jobs follow the clock, so a deploy or a restart does not move them.
 
 - **A daily job** runs once per calendar day at a 24-hour `HH:MM` time in `timeZone`. The zone is required: an IANA name such as `'America/Chicago'`, or `'UTC'`.
 - **An interval** is a whole number and `s`, `m`, `h` or `d`. It runs at every whole multiple of itself, counted from 1970-01-01T00:00Z: `'5m'` at :00, :05, :10, and `'24h'` at midnight UTC. For any other time of day, use `daily`.
-- **For weekly work**, use a daily job whose handler checks the weekday. `'7d'` would run on Thursdays, because 1970-01-01 was one.
+- **For weekly work**, use a daily job whose handler checks the weekday in the job's time zone: `scheduledAt.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/Chicago' }) === 'Monday'`. `getDay()` reads the server's zone, which can be on another day. `'7d'` would run on Thursdays, because 1970-01-01 was one.
 - **When clocks go forward** and a daily time does not exist that day, the job runs later by the length of the gap: 02:30 becomes 03:30. **When clocks go back** and the time happens twice, it runs at the first.
 
 `defineSchedule` throws when an interval, time or time zone is not valid.
