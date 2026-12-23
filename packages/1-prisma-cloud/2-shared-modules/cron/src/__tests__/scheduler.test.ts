@@ -184,7 +184,9 @@ describe('runScheduler()', () => {
 
       expect(calls).toHaveLength(2);
       expect(errorSpy).toHaveBeenCalledTimes(1);
-      expect(errorSpy.mock.calls[0]?.[0]).toBe('cron: job "tick" failed');
+      expect(errorSpy.mock.calls[0]?.[0]).toBe(
+        'cron: the run of job "tick" due at 2026-12-23T10:00:01.000Z failed',
+      );
     } finally {
       errorSpy.mockRestore();
     }

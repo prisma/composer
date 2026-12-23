@@ -149,7 +149,7 @@ describe('serveSchedule()', () => {
     expect(Math.max(...seen)).toBeLessThanOrEqual(Date.now());
   });
 
-  test.each(['yesterday', '2026-12-23T25:00:00Z'])(
+  test.each(['yesterday', '2026-12-23T25:00:00Z', '2026-W52-3', '20261223T080000Z'])(
     'a trigger whose slot is %p is refused',
     async (scheduledAt) => {
       let runs = 0;

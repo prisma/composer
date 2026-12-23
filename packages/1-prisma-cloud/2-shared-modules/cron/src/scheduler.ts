@@ -61,10 +61,11 @@ export function runScheduler(opts: {
   const setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
 
   const run = async (jobId: string, slot: number) => {
+    const scheduledAt = new Date(slot).toISOString();
     try {
-      await opts.call({ jobId, scheduledAt: new Date(slot).toISOString() });
+      await opts.call({ jobId, scheduledAt });
     } catch (err) {
-      console.error(`cron: job "${jobId}" failed`, err);
+      console.error(`cron: the run of job "${jobId}" due at ${scheduledAt} failed`, err);
     }
   };
 
