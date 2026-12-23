@@ -11,7 +11,7 @@
  * `outputFileTracingRoot` is the monorepo root) is *read from Next's own build
  * manifest* (`.next/required-server-files.json`'s `relativeAppDir`), never walked
  * for or computed from a hardcoded depth. It does not launder: node_modules is
- * shipped exactly as `next build` produced it. The packager preserves a link
+ * shipped as `next build` produced it, without its env files (ADR-0074). The packager preserves a link
  * only after resolving its target inside the assembled bundle, and rejects
  * escaping links. When Next records an in-root package link but omits its target
  * from standalone (seen with pnpm's virtual store), assembly stages that exact

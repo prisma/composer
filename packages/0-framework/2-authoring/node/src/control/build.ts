@@ -7,7 +7,8 @@
  *
  * Two forms, chosen by the descriptor: without `dir`, `entry` is a single
  * file and only that file is copied. With `dir`, the whole directory is copied
- * verbatim and `entry` names the file inside it that boots. Either form with
+ * verbatim, without its env files (ADR-0074), and `entry` names the file inside
+ * it that boots. Either form with
  * `dependencies: 'external'` also follows the declared entry's static runtime
  * dependency graph and stages those files beside the output. The staging root
  * is derived from the declared paths and the traced files themselves — never

@@ -271,7 +271,7 @@ export interface Bundle {
    * field still compiles; a bundle without it is simply not watched.
    */
   readonly watch?: readonly string[];
-  /** The variables the running service would have read from files that assembly left out of the bundle. Absent when there are none. */
+  /** The variables set in files that assembly left out of the bundle and the service may have read. Absent when there are none. */
   readonly leftOutVariables?: readonly LeftOutVariable[];
 }
 

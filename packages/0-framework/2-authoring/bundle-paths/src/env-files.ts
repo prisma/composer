@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 import { isWithin } from './bundle-paths.ts';
+import { isEnvFileName } from './env-file-name.ts';
 
-/** The files a production server reads. A name set in several has the value of the first. */
-const SERVER_ENV_FILES = ['.env.production.local', '.env.local', '.env.production', '.env'];
+/** The files Next.js documents for a production server. A name set in several has the value of the first. */
+const PRODUCTION_ENV_FILES = ['.env.production.local', '.env.local', '.env.production', '.env'];
 
 /** The usual form of an environment variable name. `parseEnv` also returns pieces of an unquoted value that spans lines. */
 const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]*$/;
@@ -15,11 +16,6 @@ export interface EnvFileVariable {
   readonly name: string;
   /** The name of the file that sets it, such as `.env`. */
   readonly file: string;
-}
-
-/** Whether an entry with this name is left out of every bundle: `.env`, or a name that starts with `.env.`. */
-export function isEnvFileName(name: string): boolean {
-  return name === '.env' || name.startsWith('.env.');
 }
 
 async function readFileInBundle(bundleDir: string, file: string): Promise<string | undefined> {
@@ -35,7 +31,7 @@ async function serverVariables(
   serverDir: string,
 ): Promise<readonly EnvFileVariable[]> {
   const found = new Map<string, { readonly file: string; readonly hasValue: boolean }>();
-  for (const file of SERVER_ENV_FILES) {
+  for (const file of PRODUCTION_ENV_FILES) {
     const text = await readFileInBundle(bundleDir, path.join(serverDir, file));
     if (text === undefined) continue;
     for (const [name, value = ''] of Object.entries(parseEnv(text.replace(BYTE_ORDER_MARK, '')))) {
@@ -54,7 +50,6 @@ async function removeEnvFiles(directory: string): Promise<void> {
   }
 }
 
-/** Removes every env file from the bundle and returns the variables a production server in `serverDir` would have read from them. */
 export async function leaveOutEnvFiles(
   bundleDir: string,
   serverDir: string,

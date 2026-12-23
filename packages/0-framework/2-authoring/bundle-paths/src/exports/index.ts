@@ -1,4 +1,4 @@
-/** Public surface. Implementation lives in `../bundle-paths.ts` and `../env-files.ts`. */
+/** Public surface. Implementation lives in `../bundle-paths.ts`, `../env-file-name.ts` and `../env-files.ts`. */
 export {
   assertBundleSymlinksStayInside,
   bundleLinkStrategy,
@@ -7,4 +7,5 @@ export {
   isWithin,
   repairWindowsDirectorySymlinks,
 } from '../bundle-paths.ts';
-export { type EnvFileVariable, isEnvFileName, leaveOutEnvFiles } from '../env-files.ts';
+export { isEnvFileName } from '../env-file-name.ts';
+export { type EnvFileVariable, leaveOutEnvFiles } from '../env-files.ts';

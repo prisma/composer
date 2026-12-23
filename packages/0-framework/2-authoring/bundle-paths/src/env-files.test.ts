@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isEnvFileName, leaveOutEnvFiles } from './env-files.ts';
+import { assertBundleSymlinksStayInside } from './bundle-paths.ts';
+import { isEnvFileName } from './env-file-name.ts';
+import { leaveOutEnvFiles } from './env-files.ts';
 
 const roots: string[] = [];
 
@@ -160,6 +162,20 @@ describe('leaveOutEnvFiles()', () => {
     expect(await leaveOutEnvFiles(root, root)).toEqual([]);
     expect(filesIn(root)).toEqual(['server.js']);
     expect(filesIn(outside)).toEqual(['.env']);
+  });
+
+  test.each([
+    ['.env', 'link'],
+    ['.env.d/one', 'link'],
+  ])('a link to the left-out %s is refused with an error that says why', async (file, link) => {
+    const root = makeBundle({ [file]: 'A=1' });
+    fs.symlinkSync(file, path.join(root, link), 'file');
+
+    await leaveOutEnvFiles(root, root);
+
+    await expect(assertBundleSymlinksStayInside(root)).rejects.toThrow(
+      `the symlink ${path.join(root, link)} points at ${file}, an env file that Composer leaves out of the bundle.`,
+    );
   });
 
   test('removes a symlinked folder named .env and keeps what the folder holds', async () => {
