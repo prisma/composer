@@ -509,7 +509,7 @@ import { defineSchedule, triggerContract } from '@prisma/composer-prisma-cloud/c
 
 export const schedule = defineSchedule({
   rotateSpecial: '30s',
-  sendReminders: { daily: '02:00', timeZone: 'America/Chicago' },
+  deleteOldSessions: { daily: '02:00', timeZone: 'America/Chicago' },
 });
 
 export default compute({
@@ -521,28 +521,26 @@ export default compute({
 ```
 
 ```ts
-// server.ts — map each job id to work. serveSchedule checks the map
-// against the schedule, so an unhandled job doesn't compile.
+// server.ts — an unhandled job doesn't compile.
 import { serveSchedule } from '@prisma/composer-prisma-cloud/cron';
 import service, { schedule } from './service.ts';
 
 const handler = serveSchedule(service, schedule, {
   rotateSpecial: (deps) => deps.catalog.rotateSpecial({}),
-  sendReminders: (deps) => deps.catalog.sendReminders({}),
+  deleteOldSessions: (deps) => deps.catalog.deleteOldSessions({}),
 });
 
 Bun.serve({ port: service.port(), hostname: '0.0.0.0', fetch: handler });
 ```
 
 ```ts
-// module.ts — the cron module needs whatever your runner needs, so the
-// root wires it like any other edge.
+// module.ts — wire whatever your runner needs.
 provision(cron({ schedule, runner: promotionsService }), {
   deps: { catalog: catalog.rpc },
 });
 ```
 
-A runner that declares an `input` schema ([below](#service-input)) takes its binding on `cron()` itself, with a platform secret's value where the schema expects a secret. It is required exactly when the runner declares a schema, the same rule `provision()` applies:
+A runner that declares an `input` schema ([below](#service-input)) takes its binding on `cron()` itself, with a platform secret's value where the schema expects a secret:
 
 ```ts
 const token = provision(variable.secret({ name: 'INGEST_TOKEN' }));
@@ -563,29 +561,32 @@ Jobs follow the clock, so a deploy or a restart does not move them.
 
 #### Missed and repeated runs
 
-- **A run that keeps failing is lost.** The scheduler retries it for a few seconds, logs an error with the job and the time it was due, and moves on: a daily job waits for the next day.
-- **A run that is due while no scheduler is running is missed.** A deploy starts the new scheduler before it stops the old one, so it does not normally cause this.
-- **A handler can run twice.** The runner makes each run once, even when two schedulers trigger it during a deploy, but it remembers this in memory, which a restart or another instance does not have. A retry repeats whatever the failed attempt had already done.
-- **A job that takes more than about a minute should record its work and return**, for an interval job to do in short steps. The platform ends a request after about 60 seconds. The scheduler retries for a few minutes, and a failure in that time runs the handler again; after that, nothing does.
+- **A run that keeps failing is lost.** The scheduler tries it up to six times, logs an error with the job and the time it was due, and moves on: a daily job waits for the next day. Six quick failures take a few seconds. Attempts that reach the platform's 60-second limit on a request take a few minutes.
+- **A run that is due while no scheduler is running is missed.** A deploy that replaces the scheduler starts the new one before it stops the old one, so it does not normally cause this.
+- **A handler can run twice.** The runner makes each run once, even when an old and a new scheduler both trigger it, but it remembers this in memory, which a restart or another instance does not have. A retry repeats whatever the failed attempt had already done.
+- **A job that takes more than about a minute should record its work and return**, for an interval job to do in short steps. If it fails after the last attempt has ended, nothing runs it again.
 
 #### Work that must not be lost or repeated
 
-Run the job more often than needed, for example every `'15m'`, and claim the period in the same transaction as the work. The first run to succeed does the work, and the others find it claimed. This job works once a night, from 02:00 in Chicago, and right after its first deploy:
+Run the job more often than needed, and claim the day in the same transaction as the work. The first run to succeed does the work, and the others find it claimed. This job works once a day, from 02:00 in Chicago, and tries until midnight:
 
 ```ts
+defineSchedule({ sendReminders: '15m' });
+
 // create table job_claims (job_id text, period date, primary key (job_id, period));
 sendReminders: (_deps, { scheduledAt }) =>
   sql.begin(async (tx) => {
     const claimed = await tx`
-      insert into job_claims values ('sendReminders',
-        (${scheduledAt}::timestamptz at time zone 'America/Chicago' - interval '2 hours')::date)
+      insert into job_claims select 'sendReminders', due::date
+      from (select ${scheduledAt}::timestamptz at time zone 'America/Chicago' as due) as run
+      where due::time >= '02:00'
       on conflict do nothing returning job_id`;
     if (claimed.length === 0) return;
     await tx`insert into outgoing_email (user_id) select id from users where reminder_due`;
   }),
 ```
 
-For a week or a month, claim `date_trunc('week', …)::date` or `date_trunc('month', …)::date` of the same local time. Sending email can't be part of a transaction, so write the messages in it and let an interval job send them. `scheduledAt` is a `Date`, the time the run was due; a run triggered by hand gets the current time.
+A first deploy after 02:00 runs the job that day. For a week or a month, claim `date_trunc('week', due)::date` or `date_trunc('month', due)::date`; the first deploy then runs it at once, unless you also check the day. Sending email can't be part of a transaction, so write the messages in it and let an interval job send them. `scheduledAt` is a `Date`, the time the run was due.
 
 #### What it costs
 
@@ -604,8 +605,8 @@ how you and your agent find one; an extension is installed like any
 dependency and enters the deploy through the `extensions` array in the
 `composer` section of `prisma.config.ts`.
 
-The ecosystem is new. Today the three Modules above plus the ones you write
-are the whole set, so treat `prisma-composer-*` as the place to look rather
+The ecosystem is new. Today the Modules that ship with Composer plus the ones you
+write are the whole set, so treat `prisma-composer-*` as the place to look rather
 than a catalogue that already has what you need.
 
 ## Service input

@@ -746,7 +746,7 @@ shape-compatible with `/storage`'s `s3()` dependency, so a service wired to
 // service.ts: the runner
 export const schedule = defineSchedule({
   refresh: '5m',
-  sendReminders: { daily: '02:00', timeZone: 'America/Chicago' },
+  deleteOldSessions: { daily: '02:00', timeZone: 'America/Chicago' },
 });
 export default compute({
   name: 'runner',
@@ -755,10 +755,10 @@ export default compute({
   expose: { trigger: triggerContract },
 });
 
-// server.ts: one handler per job id, checked by the compiler
+// server.ts
 const handler = serveSchedule(service, schedule, {
   refresh: (deps) => deps.worker.refresh({}),
-  sendReminders: (deps, { scheduledAt }) => deps.worker.remind({ due: scheduledAt.toISOString() }),
+  deleteOldSessions: (deps) => deps.worker.deleteOldSessions({}),
 });
 Bun.serve({ port: service.port(), hostname: '0.0.0.0', fetch: handler });
 
@@ -768,10 +768,10 @@ provision(cron({ schedule, runner }), { deps: { worker: worker.rpc } });
 
 `cron`, `defineSchedule`, `serveSchedule` and `triggerContract` come from `@prisma/composer-prisma-cloud/cron`. A runner with an `input` schema takes its binding as `input` on `cron()`.
 
-- **Times.** `daily` is 24-hour `HH:MM`, and `timeZone` is required: an IANA name or `'UTC'`. A time the clocks skip runs later by the gap, and one that happens twice runs once. Intervals line up with UTC; use `daily` for a time of day. Deploys do not move either.
-- **A run can be lost.** One that keeps failing is retried for a few seconds and then dropped until the job's next time. One due while no scheduler runs is missed.
-- **A handler can run twice** for the same `scheduledAt` (a `Date`, when the run was due): a deploy overlaps two schedulers, and the runner recognizes the second trigger only from memory.
-- **For work that must not be lost or repeated, and for weekly or monthly work**, run the job more often than needed (`'15m'`) and claim the period (the date, week or month in the job's time zone) under a unique key, in the same transaction as the work; do nothing if it is already claimed. Email can't be part of a transaction: write the messages in it and let an interval job send them.
+- **Times.** `daily` is 24-hour `HH:MM`, and `timeZone` is required: an IANA name or `'UTC'`. A time the clocks skip runs later by the gap, and one that happens twice runs once. Intervals line up with UTC; use `daily` for a time of day. Deploys don't move them.
+- **A run can be lost.** One that keeps failing is tried six times and then dropped until the job's next time. One due while no scheduler runs is missed.
+- **A handler can run twice** for the same `scheduledAt` (a `Date`, when the run was due).
+- **For work that must not be lost or repeated, or is weekly or monthly**, run the job more often (`'15m'`). Return until the time in the job's zone has reached the hour you want, then claim the local date, week or month under a unique key, in the same transaction as the work; stop if it is already claimed. A first deploy may run a weekly or monthly job at once. For email, write the messages in the transaction and let an interval job send them, with an idempotency key for the provider, as a sender can stop between sending and marking as sent.
 - **A job longer than about a minute** should record its work and return, for an interval job to do in steps.
 
 An extension (a package bringing its own Modules, resources, or deploy

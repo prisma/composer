@@ -855,7 +855,7 @@ What deployed apps actually run into, and what to do about it:
   keep-awake guard for its whole lifetime, so it never scales to zero: one warm
   instance per app is the cost of the clock. Every other service, the runner
   included, sleeps as usual.
-- **A `cron` run can be lost or happen twice.** A run that keeps failing for a few seconds is lost until the job's next time, and a job that takes more than about a minute needs care. [Missed and repeated runs](building-an-app.md#missed-and-repeated-runs) says when, and what to do.
+- **A `cron` run can be lost or happen twice.** A run that keeps failing is lost until the job's next time, and a job that takes more than about a minute needs care. [Missed and repeated runs](building-an-app.md#missed-and-repeated-runs) says when, and what to do.
 - **Streaming responses don't stream.** The platform's HTTP front door (the
   ingress) buffers a response until it completes, so an open SSE tail
   delivers nothing and times out at 60s. Don't build on streamed HTTP
@@ -876,7 +876,7 @@ footguns with diagnoses, kept current as we hit them.
 
 ## Upgrading to jobs that follow the clock
 
-`cron` jobs used to count their interval from the moment the scheduler started, so every deploy that replaced the scheduler started the count again, and an app deployed daily might never run its `'24h'` job. Jobs now run at fixed times ([When jobs run](building-an-app.md#when-jobs-run)), and a job can name a time of day.
+`cron` jobs used to count their interval from the moment the scheduler last started. A `'24h'` job ran at whatever time of day that was, and each change of the schedule, Composer upgrade or restart moved it and could skip a day. Jobs now run at fixed times ([When jobs run](building-an-app.md#when-jobs-run)), and a job can name a time of day.
 
 - **Your existing jobs run at different times.** `'24h'` now runs at midnight UTC, `'1h'` on the hour, `'5m'` at :00, :05, :10. If a job must run at another time of day, change it, for example to `{ daily: '02:00', timeZone: 'America/Chicago' }`.
 - **`defineSchedule` rejects an interval that is not valid**, such as `'24 hours'`. It used to fail only when the deployed scheduler started.
