@@ -19,7 +19,7 @@ export type {
   PreflightFindings,
   UnsetPlatformVariable,
 } from '@internal/core/config';
-export type { CliStructuredError } from '@internal/foundation/errors';
+export type { CliStructuredError, StructuredError } from '@internal/foundation/errors';
 export type { NotOk, Ok, Result } from '@internal/foundation/result';
 export type { ComposerConfigSource } from '../composer-config.ts';
 export type { ConvergeFailureReason, ConvergeNextAction } from '../converge-in-process.ts';
@@ -47,5 +47,6 @@ export { devStop, devUrl } from '../operations/dev-current.ts';
 export type { LogAttached, LogEvent, LogInput, LogLine } from '../operations/log.ts';
 export { log } from '../operations/log.ts';
 export type { ServiceEndpoint } from '../operations/shared.ts';
+export type { BeforeAssemble } from '../pipeline.ts';
 export type { RunReport } from '../run-report.ts';
 export { RUN_REPORT_FILE_ENV, RUN_REPORT_VERSION } from '../run-report.ts';

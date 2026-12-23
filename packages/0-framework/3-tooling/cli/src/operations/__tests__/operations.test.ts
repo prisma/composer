@@ -30,6 +30,7 @@ import {
   localTargetProviders,
 } from '@internal/core/local-target';
 import { CliStructuredError } from '@internal/foundation/errors';
+import { notOk, okVoid } from '@internal/foundation/result';
 import node from '@internal/node';
 import { assemble as assembleNode } from '@internal/node/control';
 import * as Layer from 'effect/Layer';
@@ -39,7 +40,7 @@ import { dotenv, environmentVariables } from '../../config-adapters.ts';
 import { CONVERGE_CONTRACT } from '../../converge-contract.ts';
 import type { Converge, ConvergeOutcome, ConvergeRequest } from '../../converge-in-process.ts';
 import { loadEntry } from '../../load-entry.ts';
-import type { AppIdentity } from '../../pipeline.ts';
+import type { AppIdentity, BeforeAssemble } from '../../pipeline.ts';
 import { SecretRedaction } from '../../redaction.ts';
 import { RUN_REPORT_VERSION } from '../../run-report.ts';
 import { reportingConvergeEntry } from '../../testing/reporting-converge-entry.ts';
@@ -338,6 +339,143 @@ describe('deploy()', () => {
     expect(requests[0]?.stack.stackName).toBe('hello-ops');
     expect(fs.existsSync(path.join(app.dir, '.prisma-composer', 'alchemy.run.ts'))).toBe(false);
     expect(result.value.summary).toEqual({ app: 'hello-ops', nodes: [], findings: { unset: [] } });
+  });
+
+  describe('beforeAssemble', () => {
+    const refusal = Object.assign(new Error('This folder is linked to another project.'), {
+      code: 'PROJECT.LINK_MISMATCH' as const,
+      why: 'The name leads elsewhere.',
+      fix: 'Pass --name.',
+    });
+
+    interface CheckedDeploy {
+      readonly name?: string;
+      readonly fromSection?: boolean;
+      readonly check: (name: string, log: string[]) => ReturnType<BeforeAssemble>;
+    }
+
+    /** Deploys an app named `stated`, logging the check, each assembler run, container call and converge in order. */
+    async function deployChecked({ name, fromSection = false, check }: CheckedDeploy) {
+      const app = makeAppDir('stated');
+      const file = path.join(app.dir, 'prisma.config.ts');
+      const reportPath = path.join(app.dir, 'run.json');
+      const log: string[] = [];
+      const containers = fakeContainerDescriptor();
+      const base = fakeConfig();
+      const [extension, ...others] = base.extensions;
+      if (extension === undefined) throw new Error('fakeConfig declares an extension');
+      let value: PrismaAppConfig = {
+        ...base,
+        extensions: [
+          {
+            ...extension,
+            container: {
+              ...containers,
+              ensure: async (input, credentials) => {
+                log.push('container');
+                return containers.ensure(input, credentials);
+              },
+            },
+          },
+          ...others,
+        ],
+      };
+      if (fromSection) {
+        fs.writeFileSync(
+          file,
+          "import app from './service.ts';\nexport default { deploy: { app } };\n",
+        );
+        value = { ...value, app: (await import(pathToFileURL(app.entryPath).href)).default };
+      }
+      const run = silently(() =>
+        deployWithDeps(
+          {
+            config: { value, file },
+            ...(fromSection ? {} : { entry: app.entryPath }),
+            ...(name === undefined ? {} : { name }),
+            cwd: app.dir,
+            reportPath,
+            beforeAssemble: (checked) => {
+              log.push(`check ${checked.name}`);
+              return check(checked.name, log);
+            },
+          },
+          {
+            runAssembler: async (node) => {
+              log.push('assemble');
+              return fakeAssembler(node);
+            },
+            appConvergeEntry: appConvergeEntry(async () => {
+              log.push('converge');
+              return APPLIED;
+            }),
+          },
+        ),
+      );
+      const settled = await run.then(
+        (result) => ({ result, thrown: undefined }),
+        (thrown: unknown) => ({ result: undefined, thrown }),
+      );
+      return { ...settled, log, report: JSON.parse(fs.readFileSync(reportPath, 'utf8')) };
+    }
+
+    const pass = async (_name: string, log: string[]) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      log.push('check passed');
+      return okVoid();
+    };
+
+    test.each([
+      ['the name an entry app states', {}, 'stated'],
+      ['the name an app in the section states', { fromSection: true }, 'stated'],
+      ['the name given for the run', { name: 'given' }, 'given'],
+    ])('is awaited once with %s, before the deploy assembles', async (_what, options, expected) => {
+      const { result, log } = await deployChecked({ ...options, check: pass });
+
+      expect(result?.ok).toBe(true);
+      expect(log).toEqual([
+        `check ${expected}`,
+        'check passed',
+        'assemble',
+        'container',
+        'converge',
+      ]);
+    });
+
+    test('a refusal fails the deploy with its error, in the run report too, and nothing is assembled or created', async () => {
+      const { result, log, report } = await deployChecked({ check: () => notOk(refusal) });
+
+      if (result === undefined || result.ok) throw new Error('expected the deploy to be refused');
+      expect(CliStructuredError.is(result.failure)).toBe(true);
+      expect(result.failure).toMatchObject({
+        code: 'PROJECT.LINK_MISMATCH',
+        message: 'This folder is linked to another project.',
+        why: 'The name leads elsewhere.',
+        fix: 'Pass --name.',
+      });
+      expect(log).toEqual(['check stated']);
+      expect(report).toMatchObject({
+        outcome: 'failed',
+        failure: {
+          code: 'PROJECT.LINK_MISMATCH',
+          summary: 'This folder is linked to another project.',
+          why: 'The name leads elsewhere.',
+          nextActions: [{ kind: 'user-choice', label: 'Pass --name.' }],
+        },
+      });
+    });
+
+    test('a throw is a defect: the deploy throws it and the run report says DEPLOY.UNEXPECTED', async () => {
+      const { thrown, log, report } = await deployChecked({
+        check: () => {
+          throw new Error('the check broke');
+        },
+      });
+
+      expect(thrown).toMatchObject({ message: 'the check broke' });
+      expect(log).toEqual(['check stated']);
+      expect(report.failure.code).toBe('DEPLOY.UNEXPECTED');
+    });
   });
 
   test('a config holding the app deploys the root a native import of the config holds', async () => {

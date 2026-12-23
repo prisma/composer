@@ -29,7 +29,12 @@ import {
   toDeploymentSummary,
 } from '../deployment-summary.ts';
 import { failureMessageWithin, failureReasonsIn, failureReasonsText } from '../failure-reasons.ts';
-import { type PipelineDeps, type PipelineResult, runPipeline } from '../pipeline.ts';
+import {
+  type BeforeAssemble,
+  type PipelineDeps,
+  type PipelineResult,
+  runPipeline,
+} from '../pipeline.ts';
 import {
   credentialLookingValues,
   redactError,
@@ -115,6 +120,8 @@ interface StackPipelineOptions {
   readonly reportId: string | undefined;
   /** Deploy only: where to write the run report, already resolved. */
   readonly reportPath: string | undefined;
+  /** Deploy only: the caller's check before any service is assembled. */
+  readonly beforeAssemble: BeforeAssemble | undefined;
   /** Interrupts the plan or apply. */
   readonly signal: AbortSignal | undefined;
   readonly redaction: SecretRedaction;
@@ -136,6 +143,7 @@ export async function executeDeploy(
       deps,
       reportId: input.reportId,
       reportPath: resolveRunReportPath(input.reportPath, process.env[RUN_REPORT_FILE_ENV], cwd),
+      beforeAssemble: input.beforeAssemble,
       signal: input.signal,
       redaction: deps.redaction ?? new SecretRedaction(process.env),
     },
@@ -170,6 +178,7 @@ export async function executeDestroy(
       deps,
       reportId: undefined,
       reportPath: undefined,
+      beforeAssemble: undefined,
       signal: input.signal,
       redaction: deps.redaction ?? new SecretRedaction(process.env),
     },
@@ -442,6 +451,7 @@ async function runStackPipelineInner(
     const pipelineDeps: PipelineDeps = {
       runAssembler: deps.runAssembler,
       readSecrets: action === 'deploy',
+      beforeAssemble: opts.beforeAssemble,
       redaction: opts.redaction,
       onEvent: (event) => {
         switch (event.kind) {

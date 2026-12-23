@@ -25,7 +25,8 @@ import type {
   PrismaAppConfig,
 } from '@internal/core/config';
 import { secretsKeys } from '@internal/core/deploy';
-import { CliStructuredError } from '@internal/foundation/errors';
+import { CliStructuredError, type StructuredError } from '@internal/foundation/errors';
+import type { Result } from '@internal/foundation/result';
 import { readAppConfiguration, readAppSecrets } from './app-configuration.ts';
 import {
   type ComposerConfigSource,
@@ -41,11 +42,17 @@ import { validateRegistryCoverage } from './validate-coverage.ts';
 /** The app is loaded and checked, and assemble is about to start; then one assemble event per service. */
 export type PipelineEvent = { readonly kind: 'loaded' } | AssembleEvent;
 
+/** A caller's check of the app before any service is assembled. A failure stops the run with that error. */
+export type BeforeAssemble = (app: {
+  readonly name: string;
+}) => Result<void, StructuredError> | Promise<Result<void, StructuredError>>;
+
 /** Injectable seams so tests can drive the pipeline without a real wrapper build. */
 export interface PipelineDeps {
   readonly runAssembler?: RunAssembler | undefined;
   /** Progress, for a caller that reports each step. */
   readonly onEvent?: ((event: PipelineEvent) => void) | undefined;
+  readonly beforeAssemble?: BeforeAssemble | undefined;
   /** `prisma dev`: a service whose build adapter declares a dev server is recorded instead of assembled (ADR-0056). */
   readonly devServers?: boolean | undefined;
   /** Read the app secrets too: `deploy` and `dev` do; `destroy` does not, and its `secrets` is empty. */
@@ -187,7 +194,7 @@ export async function resolveAppIdentity(
 }
 
 /**
- * Runs entry load, name resolution, Load, registry coverage, and assemble — steps 1–5 of `run()`. `onAssembleError`, when
+ * Runs entry load, name resolution, Load, registry coverage, and assemble — steps 1–7 below. `onAssembleError`, when
  * given, lets a caller decorate an assemble failure with command-specific
  * guidance (destroy's "build first" hint) without this shared step knowing
  * about any one command.
@@ -236,7 +243,14 @@ export async function runPipeline(
   // 5. Registry coverage: every node/build in the graph has a matching descriptor in the config.
   validateRegistryCoverage(graph, config);
 
-  // 6. Assemble each service through the config's registries.
+  // 6. The caller's own check.
+  const allowed = await deps.beforeAssemble?.({ name });
+  if (allowed?.ok === false) {
+    const { code, message, ...details } = allowed.failure;
+    throw new CliStructuredError(code, message, details);
+  }
+
+  // 7. Assemble each service through the config's registries.
   deps.onEvent?.({ kind: 'loaded' });
   let assembled: AssembledServices;
   try {

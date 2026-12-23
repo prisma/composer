@@ -11,6 +11,7 @@ import { CliStructuredError } from '@internal/foundation/errors';
 import { notOk, ok, type Result } from '@internal/foundation/result';
 import type { ComposerConfigSource } from '../composer-config.ts';
 import type { DeploymentSummary } from '../deployment-summary.ts';
+import type { BeforeAssemble } from '../pipeline.ts';
 import { redactError, SecretRedaction } from '../redaction.ts';
 import { RUN_REPORT_FILE_ENV, recordRunReport, resolveRunReportPath } from '../run-report.ts';
 import { executorLoadFailure, type OperationDeps } from './shared.ts';
@@ -76,6 +77,12 @@ export interface DeployInput {
    * one. Absent falls back to whatever the target reads from environment variables.
    */
   readonly reportId?: string | undefined;
+  /**
+   * Called once with the app's resolved name, after the app is loaded and checked, and before any
+   * service is assembled or anything is created on a platform. A failure fails the deploy with that
+   * error, which the run report records.
+   */
+  readonly beforeAssemble?: BeforeAssemble | undefined;
   /** Each step as it starts and finishes, in real time. Rendering is the host's. */
   readonly onEvent?: ((event: DeployEvent) => void) | undefined;
   /** Interrupts the plan or apply when it aborts. The deploy then fails with `DEPLOY.INTERRUPTED`, after releasing the environment's state lease. */
