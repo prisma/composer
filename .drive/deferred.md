@@ -397,3 +397,4 @@ Each needs a change to the Prisma Cloud Management API.
 # Redaction outside the deploy — deferred at review (2026-12-23)
 
 - **`deploy list` and `dev stop` skip redaction.** `prisma deploy list` neither redirects nor redacts what the app logs while its root loads (`packages/9-public/composer-cli/src/family/list-deployed.ts`), and `prisma dev stop` returns its failures unredacted (`packages/0-framework/3-tooling/cli/src/operations/execute-dev-current.ts`). `deploy` does both. Found by the reviews of `beforeAssemble`.
+- **A secret percent-encoded inside a URL is not redacted.** The matcher (`SecretMatcher` in `packages/0-framework/3-tooling/cli/src/redaction.ts`) knows a secret only as written and as `JSON.stringify` or `util.inspect` escape it, so one holding a space, `/` or `+` gets past it in a query string. Found by the reviews of `beforeAssemble`.
