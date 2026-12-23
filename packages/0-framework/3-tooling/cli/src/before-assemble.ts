@@ -55,23 +55,26 @@ function toComposerError(refusal: DeployRefusal): CliStructuredError {
   );
 }
 
-function isThrownRefusal(error: unknown): error is DeployRefusal {
+function isRefusal(error: unknown): error is DeployRefusal {
   return CliStructuredError.is(error) || (error instanceof Error && isStructuredError(error));
 }
 
 /** The refusal in the check's answer, `undefined` for `ok: true`. Reads the answer as untrusted, since a plain JavaScript check may return anything. */
 function refusalIn(answer: BeforeAssembleResult | undefined): DeployRefusal | undefined {
   if (answer?.ok === true) return undefined;
-  if (
-    answer?.ok === false &&
-    answer.failure instanceof Error &&
-    typeof answer.failure.code === 'string'
-  ) {
-    return answer.failure;
-  }
+  if (answer?.ok === false && isRefusal(answer.failure)) return answer.failure;
   throw new TypeError(
-    'The beforeAssemble check must return { ok: true }, or { ok: false, failure } where failure is an Error with a `code`. It returned something else, so the deploy stopped.',
+    'The beforeAssemble check must return { ok: true }, or { ok: false, failure } where failure is an Error with a `code` such as ACME.WRONG_APP. It returned something else, so the deploy stopped.',
   );
+}
+
+async function answerOf(check: BeforeAssemble, name: string): Promise<BeforeAssembleResult> {
+  try {
+    return await check({ name });
+  } catch (error) {
+    if (isRefusal(error)) return { ok: false, failure: error };
+    throw error;
+  }
 }
 
 /** Runs the check and returns its refusal, whether it returned or threw it. Any other throw or answer is a defect, and is thrown. */
@@ -80,11 +83,6 @@ export async function refusalOf(
   name: string,
 ): Promise<CliStructuredError | undefined> {
   if (check === undefined) return undefined;
-  try {
-    const refusal = refusalIn(await check({ name }));
-    return refusal === undefined ? undefined : toComposerError(refusal);
-  } catch (error) {
-    if (isThrownRefusal(error)) return toComposerError(error);
-    throw error;
-  }
+  const refusal = refusalIn(await answerOf(check, name));
+  return refusal === undefined ? undefined : toComposerError(refusal);
 }

@@ -552,6 +552,10 @@ describe('deploy()', () => {
       ['ok: false without a failure', { ok: false }],
       ['ok: false with a text', { ok: false, failure: 'no' }],
       ['an error without a code', { ok: false, failure: new Error('no') }],
+      [
+        'an error whose code is not dotted upper case',
+        { ok: false, failure: Object.assign(new Error('no'), { code: 'wrong-project' }) },
+      ],
     ])(
       'an answer that is %s is a defect that names the check, and the deploy stops',
       async (_what, answer) => {
