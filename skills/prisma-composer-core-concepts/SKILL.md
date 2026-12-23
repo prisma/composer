@@ -475,7 +475,7 @@ a `prisma` CLI release that includes it; 8.0.0-rc.26 does not.
 command takes `@<environment>:<address>` in place of the platform ID
 (`prisma service logs @pr-42:shop.api`); no environment means production. It
 acts on that one row. Deleting a service, database or bucket this way leaves
-the deploy state alone, so the next deploy recreates it; deleting the Project
+the deploy state alone, and the next deploy may not notice that it is gone; deleting the Project
 removes its deploy state too. It needs a `prisma` CLI release newer than
 8.0.0-rc.28.
 
@@ -570,15 +570,15 @@ expected failure.
 
 ## Letting someone try a change before release
 
-When someone wants to try a change and can't run the app themselves, deploy it to a new environment (`prisma deploy --environment <new name>`) instead of production. They may have nothing but your message, so the environment is ready when they can try the change with only what the message says:
+When someone wants to try a change and can't run the app themselves, deploy it to a new environment (`prisma deploy --environment <new name>`) instead of production. If the ORM's `targetRef` uses the environment's name, the new name needs its own ref first (see "Databases and migrations").
+
+The person may have nothing but your message, so the environment is ready when they can try the change with only what the message says:
 
 1. **The URL** of the service they open. First sign in there yourself and use the change, so that they are not the first to find a problem.
 2. **A sign-in that works there**, if the app has one, with the password written in the message. The databases are new, so an account stored in production's does not exist there. Make up a new password, and never reuse production's. If the app creates its first user from a platform variable, set the variable before the first deploy. A new environment normally receives the `preview` group, which other environments share: when that group already holds the variable, don't overwrite it, but give the new environment its own group (see "Values that differ per environment"). Keep the password until you have sent it, because no command shows a stored value.
 3. **Made-up data** that shows the change working as soon as they open it; an empty page gives them nothing to try. Enter it through the app. What the app can't enter, such as a record with a past date, write to that environment's database through a connection: `prisma postgres connection create @<environment>:<address> --name <name> --json`. The connection string is a secret and does not belong in the message. Never copy data about real people from production: this URL gets passed around.
 
-If the ORM's `targetRef` uses the environment's name, the new name needs its own ref first (see "Databases and migrations").
-
-Say in the message that the environment stays online until it is removed. When the change is released or dropped, remove it (see "Destroying one environment") and say that the URL has stopped working. Only in a project connected to GitHub can the platform remove an idle environment by itself, so don't count on that.
+Say in the message that the environment stays online until it is removed. When the change is released or dropped, remove it (see "Destroying one environment") and say that the URL has stopped working. If you made a variable group for it, delete that too: `prisma project variable group delete <name> --confirm <name>`. In a project connected to GitHub or Vercel, the platform may remove the environment by itself after a few days without a build, even while someone is trying it; deploying again brings it back with empty databases.
 
 ## Local development
 

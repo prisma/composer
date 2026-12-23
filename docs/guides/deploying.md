@@ -633,7 +633,7 @@ prisma postgres delete @storefront-auth.auth.database --confirm @storefront-auth
 
 The command finds the row whose `logicalId` is the address, then acts exactly
 as it does when given the ID. Deleting a service, database or bucket this way
-leaves the deploy state alone, so the next deploy recreates it. Deleting the
+leaves the deploy state alone, and the next deploy may not notice that it is gone. Deleting the
 Project removes the deploy state with it, as described below. This needs a `prisma` CLI release
 newer than 8.0.0-rc.28.
 
@@ -645,7 +645,7 @@ Deploy the change to a new environment instead of production:
 prisma deploy --environment try-invoices
 ```
 
-If your `targetRef` uses the environment's name, [commit a ref for the new name](#ci) first.
+If your `targetRef` uses the environment's name, [commit a ref for the new name](#ci) first, naming the change's newest migration.
 
 A new environment starts with empty databases. Send the person who will try the change everything they need:
 
@@ -653,7 +653,7 @@ A new environment starts with empty databases. Send the person who will try the 
 - **A sign-in that works there**, if your app has one. An account stored in production's database does not exist there. Use a new password, not production's. If your app creates its first user from a platform variable, set that variable before the first deploy. A new environment normally receives the `preview` group, which other environments share, so if the group already holds the variable, [give the new environment its own values](#give-an-environment-its-own-values) instead of overwriting it.
 - **Made-up data that shows the change working.** Enter it through the app. What the app can't enter, such as a record with a past date, write to the environment's database: `prisma postgres connection create @try-invoices:<address> --name <name> --json` prints a connection string, which is a secret. Don't copy data about real people from production into an environment whose URL you pass around.
 
-The environment stays online until it is removed. Remove it once the change is released or dropped, and tell the person that the URL has stopped working. Only in a project connected to GitHub can Prisma Cloud remove an idle environment by itself.
+The environment stays online until it is removed. Remove it once the change is released or dropped, and tell the person that the URL has stopped working. If you made a variable group for it, delete that too: `prisma project variable group delete <name> --confirm <name>`. In a project connected to GitHub or Vercel, Prisma Cloud may remove the environment by itself after a few days without a build, even while someone is trying it.
 
 ## Removing an app or an environment
 
