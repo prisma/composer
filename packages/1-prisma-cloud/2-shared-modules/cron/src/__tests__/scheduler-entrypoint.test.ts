@@ -1,27 +1,26 @@
 import { expect, test } from 'bun:test';
-import { type } from 'arktype';
 
-const triggerBody = type({ jobId: 'string', scheduledAt: 'string' });
-
-test('the entrypoint triggers a run that fell due while its process was booting', async () => {
-  const firstTrigger = Promise.withResolvers<typeof triggerBody.infer>();
+test('the entrypoint counts from the start of its process, and triggers the job', async () => {
+  const triggered = Promise.withResolvers<unknown>();
   const entrypointReached = Promise.withResolvers<number>();
   const runner = Bun.serve({
     port: 0,
     fetch: async (req) => {
-      firstTrigger.resolve(triggerBody.assert(await req.json()));
+      triggered.resolve(await req.json());
       return Response.json({ ok: true });
     },
   });
   const scheduler = Bun.spawn(
     [process.execPath, `${import.meta.dir}/slow-boot-scheduler.ts`, runner.url.href],
-    { ipc: (reachedAt) => entrypointReached.resolve(reachedAt), stdout: 'ignore' },
+    { ipc: (reachedAt) => entrypointReached.resolve(reachedAt), stdout: 'pipe' },
   );
   try {
-    const { jobId, scheduledAt } = await firstTrigger.promise;
+    expect(await triggered.promise).toMatchObject({ jobId: 'tick' });
+    scheduler.kill();
 
-    expect(jobId).toBe('tick');
-    expect(Date.parse(scheduledAt)).toBeLessThanOrEqual(await entrypointReached.promise);
+    const output = await scheduler.stdout.text();
+    const countsFrom = /cron: scheduling tick from (\S+)/.exec(output)?.[1] ?? '';
+    expect(Date.parse(countsFrom)).toBeLessThan((await entrypointReached.promise) - 1_000);
   } finally {
     scheduler.kill();
     await runner.stop(true);

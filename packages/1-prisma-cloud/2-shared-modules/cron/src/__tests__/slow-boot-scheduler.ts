@@ -10,7 +10,7 @@ await bootstrapService(
     input: { jobs: [{ jobId: 'tick', every: '1s' }] },
   },
   async () => {
-    // Longer than the interval, so a run falls due before the entrypoint is reached.
+    // The test expects the entrypoint to count from more than a second before this ends.
     await Bun.sleep(1_100);
     process.send?.(Date.now());
     await import('../execution/scheduler-entrypoint.ts');
