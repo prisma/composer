@@ -73,7 +73,7 @@ The edge must not ride `artifactPath`. Upstream's diff reads `{portMapping, skip
 The platform gives a deployment its variables when it creates it, and upstream reuses a deployment whose artifact is unchanged, so a changed value on its own, such as a rotated password, would never reach the running app. Two props of the Deployment close this:
 
 - **`variables`** holds what Composer sets for the service. The provider records a salted fingerprint of the values when it creates the deployment, and replaces the deployment when the fingerprint differs or is missing, because the platform accepts service variables only at create.
-- **`triggers`** holds a `<name>:updatedAt` member for each platform variable the service's input names. Composer never reads such a value, so it uses the time the variable was last changed, read at preflight.
+- **`triggers`** holds a `<name>:updatedAt` member for each platform variable the service's input names, and each left-out variable the branch receives ([ADR-0074](ADR-0074-assembly-leaves-env-files-out-of-the-bundle.md)). Composer never reads such a value, so it uses the time the variable was last changed, read at preflight.
 
 A value that cannot be resolved at plan time, because its producing resource is itself changing in the same deploy, replaces the deployment conservatively. The provider compares the actual values, so one re-issued under a stable resource identity (a connection rotated in place, a re-minted service key) replaces it too. A service's input document is not a variable: it travels in the artifact ([ADR-0065](ADR-0065-a-compute-services-input-document-travels-in-its-artifact.md)), so a changed document changes the artifact and replaces the deployment that way.
 
