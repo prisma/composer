@@ -119,7 +119,7 @@ describe('leaveOutEnvFiles()', () => {
     (_, runtime) => {
       const root = makeBundle({
         '.env': [
-          'PRIVATE_KEY=-----BEGIN PRIVATE KEY-----',
+          'PRIVATE_KEY=first-line',
           'c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0',
           'c2VjcmV0cw==',
           'c2Vj+mV0cw==',
@@ -128,7 +128,6 @@ describe('leaveOutEnvFiles()', () => {
           'c2VjcmV0LXRhaWw=,',
           'JBSWY3DPEHPK3PXP====',
           'sk-live_abc-DEF=foo',
-          '-----END PRIVATE KEY-----',
         ].join('\n'),
       });
       const module = pathToFileURL(path.join(import.meta.dir, 'env-files.ts')).href;
