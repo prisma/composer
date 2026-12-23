@@ -97,25 +97,31 @@ Run the [`Publish to npm`](../../.github/workflows/publish.yml) workflow by hand
   - every package has the version on npm;
   - every Prisma ORM version the release pins is on npm, and the ORM's `latest` is not newer than it. If it is newer, users would get this release with an ORM it was not released with: release Composer on that ORM, or move the ORM's `latest` back first. If the ORM's `latest` has not reached the pinned version yet, the check passes, and a notice on the run's page names the versions the promotion will wait for;
   - no package's `latest` would move back to an older release, unless the run sets `allow-downgrade`.
-- **promote** runs only on a real run from `main`, in the `npm-promote` environment. It is the only promotion job that can sign in to npm, through trusted publishing, and it has no repository permissions and checks out nothing: it checks each name and version in the plan the check job wrote. A rerun of this job alone reuses that plan, which may be older than what is now at `latest`, so it checks again, without the repository's code, that no package's `latest` would move back to an older release, unless the run sets `allow-downgrade`. Before that, it waits for the ORM (see [below](#start-the-orms-promotion-and-composers-together)). It then checks that npm lets it move tags on every package, by adding and removing a throwaway tag named for the run, `promote-check-<run id>-<attempt>`, on the release's version. A tag new to the run means its add is a real write, and no tag anyone else uses is touched. If npm refuses any of them, it names them all and stops, and nothing moves, so `latest` is never split across releases. So promoting the release that `latest` already names checks every package's permission and changes nothing else. Otherwise it moves `latest` for every package not already there. A run that failed partway finishes when re-run. Moving a tag through trusted publishing needs npm 11.21.0 or later, newer than the runner's own, so the job first installs a pinned npm, outside any checkout and without running install scripts.
+- **promote** runs only on a real run from `main`, in the `npm-promote` environment. It is the only promotion job that can sign in to npm, through trusted publishing, and it has no repository permissions and checks out nothing: it uses the plan the check job wrote, and checks each name and version in it. Moving a tag through trusted publishing needs npm 11.21.0 or later, newer than the runner's own, so the job first installs a pinned npm, outside any checkout and without running install scripts. It then takes three steps:
+  1. It checks that npm lets it move tags on every package, by adding and removing a throwaway tag named for the run, `promote-check-<run id>-<attempt>`, on the release's version. A tag new to the run means its add is a real write, and no tag anyone else uses is touched. If npm refuses any of them, it names them all and stops, and nothing moves, so `latest` is never split across releases. So promoting the release that `latest` already names checks every package's permission and changes nothing else.
+  2. It waits until every ORM version the release pins is the ORM's `latest`. See [Start the ORM's promotion and Composer's together](#start-the-orms-promotion-and-composers-together).
+  3. It moves `latest` for every package not already there. A rerun of this job alone reuses the plan, which may be older than what is now at `latest`, so it first checks again that no package's `latest` would move back to an older release, unless the run sets `allow-downgrade`. A run that failed partway finishes when re-run.
 - **mark-latest** gives the release's GitHub Release GitHub's "Latest" mark, unless the current Latest release is newer and the run does not set `allow-downgrade`. It cannot sign in to npm.
 
 The `npm-promote` environment accepts runs from `main` only and has a required reviewer, so a real promotion waits until a maintainer approves the run. The person who starts the run may approve it, so the approval is a deliberate pause before tags move, not a second person's check. A repository admin sets both under the repository's **Settings → Environments**. A dry run does not use the environment.
-
-### Start the ORM's promotion and Composer's together
-
-You do not have to finish the ORM's promotion before you start Composer's. Start both and approve them in either order. After the approval, Composer's promote job reads the ORM's `latest` from the registry every 15 seconds, and moves nothing until every ORM version the release pins is there. So `latest` still moves in the order ORM, then Composer.
-
-- The job waits up to 60 minutes from the approval, then fails with nothing moved, and names the ORM versions that are not at `latest`. Promote the ORM, then re-run the failed job. It reads every pinned version again.
-- It fails at once, with nothing moved, if the ORM's `latest` is newer than a pinned version.
-- If the ORM's promotion fails or is rejected, Composer's keeps waiting until its limit. Repair the ORM's promotion within that time, or cancel Composer's run.
-
-`pnpm promote-together <prisma version> --no-dry-run` in [prisma/prisma-cli](https://github.com/prisma/prisma-cli/blob/main/docs/oss/versioning.md) starts the promotions of the ORM, Composer and `prisma` this way.
 
 ### Run a promotion
 
 1. Run the checks with a dry run: `gh workflow run publish.yml -R prisma/composer --ref main -f promote-version=<version>`. Its log lists the packages and the ORM pins it compared, and says which ORM versions a real promotion would wait for.
 2. Run the promotion: `gh workflow run publish.yml -R prisma/composer --ref main -f promote-version=<version> -f dry-run=false`, and approve the run when GitHub asks.
+
+### Start the ORM's promotion and Composer's together
+
+You do not have to finish the ORM's promotion before you start Composer's. Start both and approve them in either order. Composer's promote job reads the ORM's `latest` from the registry every 15 seconds, and moves nothing until every ORM version the release pins is there. So `latest` still moves for the ORM first, then for Composer.
+
+- The job waits up to 60 minutes after it starts, then fails with nothing moved, and names the ORM versions that are not at `latest`. Promote the ORM, then re-run the failed job, and approve it if GitHub asks again. It reads every pinned version again.
+- It fails at once, with nothing moved, if the ORM's `latest` is a newer release than a pinned version.
+- If the ORM's promotion fails or is rejected, Composer's keeps waiting until its limit. Repair the ORM's promotion within that time, or cancel Composer's run.
+- Only one real promotion of Composer runs at a time. A run that waits holds up the next one, such as an urgent rollback, so cancel the waiting run first. That is safe: it has moved nothing.
+
+`pnpm promote-together <prisma version> --no-dry-run` in [prisma/prisma-cli](https://github.com/prisma/prisma-cli/blob/main/docs/oss/versioning.md) starts the promotions of the ORM, Composer and `prisma` for you.
+
+### When npm refuses a tag change
 
 **If the promotion says npm refused a tag change and npm's message says the trusted publisher cannot manage dist-tags,** those packages' trusted publishers do not have "Allow npm dist-tag" ticked. Any other refusal, such as a network error, needs only a new run. A package maintainer opens each package's settings on npmjs.com (`https://www.npmjs.com/package/<name>/access`), ticks "Allow npm dist-tag" on its `publish.yml` trusted publisher, and runs the promotion again. A new package needs this once, as soon as it has a trusted publisher (see [One-time setup: trusted publishing](#one-time-setup-trusted-publishing-maintainers)); until then, every promotion stops before moving anything. The `npm trust` command cannot set this permission, so it is set on the website. The box applies to every job in `publish.yml`, not only to the promotion jobs; the next paragraph says what that exposes.
 
@@ -123,7 +129,7 @@ You do not have to finish the ORM's promotion before you start Composer's. Start
 
 ### Roll `latest` back
 
-Rolling `latest` back to an older Composer release works the same way, with `-f allow-downgrade=true`, but one repository at a time: first the ORM, then Composer, then `prisma`. Start each run after the one before it has finished. A rollback never waits for the ORM: the check refuses it until the ORM's `latest` is exactly the version that release pins.
+Rolling `latest` back to an older Composer release works the same way, with `-f allow-downgrade=true`, but one repository at a time: first the ORM, then Composer, then `prisma`. Start each run after the one before it has finished. The check refuses a rollback unless the ORM's `latest` is exactly the version that release pins.
 
 Moving Composer's `latest` back by hand (`npm dist-tag add <package>@<version> latest`, for each package) is a last resort: `@prisma/composer-prisma-cloud` takes the ORM as an exact peer dependency, so installing it and the ORM both at `latest` then fails, and GitHub's "Latest" mark stays on the newer release until you move it (`gh release edit v<version> --latest`).
 

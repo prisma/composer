@@ -109,9 +109,23 @@ function npmView(spec: string, ...fields: string[]): string | undefined {
   }
 }
 
+/** The current `latest`, read from an address the registry does not cache, unlike `npm view`'s. */
+function latestOf(name: string): string | undefined {
+  const url = `https://registry.npmjs.org/-/package/${name.replace('/', '%2f')}/dist-tags`;
+  const answer = execFileSync(
+    'curl',
+    ['-sS', '--max-time', '30', '--retry', '3', '-w', '\n%{http_code}', url],
+    { encoding: 'utf-8' },
+  ).trim();
+  const [body, status] = [answer.slice(0, answer.lastIndexOf('\n')), answer.slice(-3)];
+  if (status === '404') return undefined;
+  if (status !== '200') throw new Error(`Reading the latest of ${name} failed: HTTP ${status}.`);
+  return JSON.parse(body).latest;
+}
+
 const onNpm = (name: string, version: string) => ({
   hasVersion: npmView(`${name}@${version}`, 'version') === version,
-  latest: npmView(name, 'dist-tags.latest'),
+  latest: latestOf(name),
 });
 
 const packages: PackageOnNpm[] = names.map((name) => ({ name, ...onNpm(name, release) }));

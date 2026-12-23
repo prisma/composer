@@ -307,8 +307,8 @@ jobs:
   #     release's tag, checked out as data only, and outputs what to move. A
   #     dry run ends here, from any branch.
   #   - promote: main only, not a dry run. Waits until the ORM versions the
-  #     release pins are at latest, so that the ORM's promotion and this one can
-  #     be started and approved together, then moves the tags through npm trusted
+  #     release pins are at latest, so that both promotions can be started and
+  #     approved together, then moves the tags. It does so through npm trusted
   #     publishing (OIDC), which allows it for each package whose trusted
   #     publisher has "Allow npm dist-tag" ticked. Checks out nothing and has
   #     no repository permissions. npm grants that permission to this whole
@@ -428,10 +428,71 @@ jobs:
           fi
           echo "npm $version"
 
-      # Reads every pin again, because a rerun of this job reuses a plan that may
-      # be old. It asks the registry directly: npm can answer minutes late, and
-      # some of its commands first try to sign in for the package they name.
-      - name: Wait for the pinned ORM versions to be at latest
+      # Runs no code from the repository: the plan comes from the check job, and
+      # each name and version in it is checked before use. npm signs in through
+      # trusted publishing (OIDC): it exchanges this job's GitHub identity token
+      # for a short-lived npm token per package. No npm token is stored anywhere,
+      # and NODE_AUTH_TOKEN must stay unset, since any value blocks OIDC.
+      - name: Check the plan and npm's permission to move tags
+        id: prepare
+        env:
+          PLAN: ${{ needs.check.outputs.plan }}
+          VERSION: ${{ inputs.promote-version }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          name_re='^@prisma/composer(-[a-z0-9-]+)?$'
+          release="$(jq -r '.version' <<<"$PLAN")"
+          entries="$(jq -r '.packages[] | "\(.name) \(.version)"' <<<"$PLAN")"
+          [[ $release =~ $version_re ]] || { echo "::error::The plan's version \"$release\" is not a release version."; exit 1; }
+          [ "$release" = "$VERSION" ] || { echo "::error::The plan is for $release, not the requested $VERSION."; exit 1; }
+          [ -n "$entries" ] || { echo "::error::The plan lists no package."; exit 1; }
+          while read -r name version <&3; do
+            [[ $name =~ $name_re ]] || { echo "::error::The plan names \"$name\", which is not one of ours."; exit 1; }
+            [ "$version" = "$release" ] || { echo "::error::The plan gives $name \"$version\", not the release's $release."; exit 1; }
+          done 3<<<"$entries"
+
+          while read -r name version <&3; do
+            if ! found="$(npm view "$name@$version" version 2>/dev/null)"; then
+              echo "::error::Reading $name@$version from the registry failed. Nothing moved. Run the workflow again."
+              exit 1
+            fi
+            if [ "$found" != "$version" ]; then
+              echo "::error::$name@$version is not on the registry. Nothing moved."
+              exit 1
+            fi
+          done 3<<<"$entries"
+
+          # A package whose trusted publisher cannot move tags would stop the
+          # run part-way, leaving latest split across releases. So every package
+          # proves the permission first, before the wait for the ORM, by adding and
+          # removing a throwaway tag on the release's version. Promoting the
+          # release latest already names therefore checks every package and moves
+          # nothing.
+          # The tag is new to this run, so its add is a real write that proves
+          # the permission, and no tag anyone else uses is touched.
+          probe="promote-check-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          refused=()
+          unremoved=()
+          while read -r name version <&3; do
+            if ! { npm dist-tag add "$name@$version" "$probe" || npm dist-tag add "$name@$version" "$probe"; }; then
+              refused+=("$name")
+            elif ! { npm dist-tag rm "$name" "$probe" || npm dist-tag rm "$name" "$probe"; }; then
+              unremoved+=("$name")
+            fi
+          done 3<<<"$entries"
+          if [ ${#unremoved[@]} -gt 0 ]; then
+            echo "::warning::Could not remove the $probe tag from: ${unremoved[*]}. Remove it by hand with: npm dist-tag rm <package> $probe"
+          fi
+          if [ ${#refused[@]} -gt 0 ]; then
+            echo "::error::npm refused a tag change on: ${refused[*]}. Nothing moved. Where npm said the trusted publisher cannot manage dist-tags, tick \"Allow npm dist-tag\" on that package's publish.yml trusted publisher on npmjs.com (docs/oss/versioning.md). Then run the workflow again."
+            exit 1
+          fi
+
+      # A rerun reuses an old plan, so this reads every pin. It asks the registry
+      # directly, because npm's answers can be minutes old.
+      - name: Wait for the pinned versions
         id: wait
         env:
           PLAN: ${{ needs.check.outputs.plan }}
@@ -444,7 +505,7 @@ jobs:
           eval "$SEMVER_LT"
           version_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
           name_re='^@prisma/orm-[a-z0-9-]+$'
-          pins="$(jq -r '.waitsFor | if type == "array" then .[] else error("no waitsFor list") end | "\(.name) \(.version)"' <<<"$PLAN")" || { echo "::error::The plan does not say which ORM versions to wait for. Nothing moved."; exit 1; }
+          pins="$(jq -rn 'input | .waitsFor | if type == "array" then .[] else error("no waitsFor list") end | "\(.name) \(.version)"' <<<"$PLAN")" || { echo "::error::The plan does not say which ORM versions to wait for. Nothing moved."; exit 1; }
           if [ -z "$pins" ]; then
             echo "$VERSION pins no ORM version, so there is nothing to wait for."
             exit 0
@@ -457,8 +518,8 @@ jobs:
           while true; do
             waiting=""
             while read -r name version <&3; do
-              if ! latest="$(curl -fsS --max-time 30 "https://registry.npmjs.org/-/package/${name/\//%2f}/dist-tags" 2>/dev/null | jq -r '.latest // empty' 2>/dev/null)"; then
-                waiting+=", $name@$version (no answer from npm)"
+              if ! latest="$({ curl -fsS --max-time 30 "https://registry.npmjs.org/-/package/${name/\//%2f}/dist-tags" | jq -r '.latest // empty'; } 2>"$RUNNER_TEMP/latest.err")"; then
+                waiting+=", $name@$version (reading its latest failed: $(head -n 1 "$RUNNER_TEMP/latest.err"))"
               elif [ "$latest" = "$version" ]; then
                 continue
               elif [[ $latest =~ $version_re && ! $latest =~ -dev\.[0-9]+$ ]] && semver_lt "$version" "$latest"; then
@@ -484,11 +545,6 @@ jobs:
             sleep "$WAIT_INTERVAL_SECONDS"
           done
 
-      # Runs no code from the repository: the plan comes from the check job, and
-      # each name and version in it is checked before use. npm signs in through
-      # trusted publishing (OIDC): it exchanges this job's GitHub identity token
-      # for a short-lived npm token per package. No npm token is stored anywhere,
-      # and NODE_AUTH_TOKEN must stay unset, since any value blocks OIDC.
       - name: Move latest
         id: move
         env:
@@ -499,29 +555,11 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           eval "$SEMVER_LT"
-          version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-          name_re='^@prisma/composer(-[a-z0-9-]+)?$'
-          release="$(jq -r '.version' <<<"$PLAN")"
           entries="$(jq -r '.packages[] | "\(.name) \(.version)"' <<<"$PLAN")"
-          [[ $release =~ $version_re ]] || { echo "::error::The plan's version \"$release\" is not a release version."; exit 1; }
-          [ "$release" = "$VERSION" ] || { echo "::error::The plan is for $release, not the requested $VERSION."; exit 1; }
-          [ -n "$entries" ] || { echo "::error::The plan lists no package."; exit 1; }
-          while read -r name version <&3; do
-            [[ $name =~ $name_re ]] || { echo "::error::The plan names \"$name\", which is not one of ours."; exit 1; }
-            [ "$version" = "$release" ] || { echo "::error::The plan gives $name \"$version\", not the release's $release."; exit 1; }
-          done 3<<<"$entries"
 
           # A latest on a development build, which a package's first publish
           # leaves, is not a release, so moving off it is never a move back.
           while read -r name version <&3; do
-            if ! found="$(npm view "$name@$version" version 2>/dev/null)"; then
-              echo "::error::Reading $name@$version from the registry failed. Nothing moved. Run the workflow again."
-              exit 1
-            fi
-            if [ "$found" != "$version" ]; then
-              echo "::error::$name@$version is not on the registry. Nothing moved."
-              exit 1
-            fi
             if ! current="$(npm view "$name" dist-tags.latest 2>/dev/null)"; then
               echo "::error::Reading the current latest of $name failed, so a move back cannot be ruled out. Nothing moved. Run the workflow again."
               exit 1
@@ -531,31 +569,6 @@ jobs:
               exit 1
             fi
           done 3<<<"$entries"
-
-          # A package whose trusted publisher cannot move tags would stop the
-          # run part-way, leaving latest split across releases. So every package
-          # proves the permission first, by adding and removing a throwaway tag
-          # on the release's version. Promoting the release latest already names
-          # therefore checks every package and moves nothing.
-          # The tag is new to this run, so its add is a real write that proves
-          # the permission, and no tag anyone else uses is touched.
-          probe="promote-check-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          refused=()
-          unremoved=()
-          while read -r name version <&3; do
-            if ! { npm dist-tag add "$name@$version" "$probe" || npm dist-tag add "$name@$version" "$probe"; }; then
-              refused+=("$name")
-            elif ! { npm dist-tag rm "$name" "$probe" || npm dist-tag rm "$name" "$probe"; }; then
-              unremoved+=("$name")
-            fi
-          done 3<<<"$entries"
-          if [ ${#unremoved[@]} -gt 0 ]; then
-            echo "::warning::Could not remove the $probe tag from: ${unremoved[*]}. Remove it by hand with: npm dist-tag rm <package> $probe"
-          fi
-          if [ ${#refused[@]} -gt 0 ]; then
-            echo "::error::npm refused a tag change on: ${refused[*]}. Nothing moved. Where npm said the trusted publisher cannot manage dist-tags, tick \"Allow npm dist-tag\" on that package's publish.yml trusted publisher on npmjs.com (docs/oss/versioning.md). Then run the workflow again."
-            exit 1
-          fi
 
           moved=()
           while read -r name version <&3; do
@@ -571,7 +584,7 @@ jobs:
               exit 1
             fi
           done 3<<<"$entries"
-          echo "version=$release" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   mark-latest:
     name: Mark the GitHub Release as Latest

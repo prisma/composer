@@ -5,7 +5,6 @@ import {
   assertReleaseVersion,
   checkOrmPins,
   collectOrmPins,
-  isOlderVersion,
   isRollback,
   planPromotion,
   promotionPlan,
@@ -62,6 +61,15 @@ describe('planPromotion', () => {
   });
 });
 
+describe('a latest on a development build', () => {
+  it('is not a release, so moving off it is not back', () => {
+    const [move] = planPromotion('0.46.0', [
+      { name: 'a', hasVersion: true, latest: '0.47.0-dev.3' },
+    ]).moves;
+    assert.equal(move?.back, false);
+  });
+});
+
 describe('isRollback', () => {
   const moving = (...froms: string[]) =>
     planPromotion(
@@ -94,31 +102,6 @@ describe('promotionPlan', () => {
         waitsFor: [{ name: '@prisma/orm-toolchain', version: '8.0.0-rc.26' }],
       },
     );
-  });
-});
-
-describe('isOlderVersion', () => {
-  it('orders versions by Semantic Versioning precedence, prerelease identifiers included', () => {
-    const ordered = [
-      '0.9.0',
-      '0.10.0',
-      '1.0.0',
-      '8.0.0-rc.9',
-      '8.0.0-rc.30',
-      '8.0.0',
-      '8.0.1-dev.1',
-      '8.0.1-ea',
-      '8.0.1-ea.0',
-      '8.0.1',
-      '8.0.2',
-      '8.1.0-dev.1',
-      '10.0.0',
-    ];
-    for (const [i, a] of ordered.entries()) {
-      for (const [j, b] of ordered.entries()) {
-        assert.equal(isOlderVersion(a, b), i < j, `${a} against ${b}`);
-      }
-    }
   });
 });
 

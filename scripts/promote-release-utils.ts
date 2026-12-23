@@ -24,6 +24,11 @@ export function isOlderVersion(a: string, b: string): boolean {
   return compareIdentifiers(preA, preB) < 0;
 }
 
+/** Whether `latest` is a release newer than `version`. A development build is not a release. */
+function isPast(latest: string | undefined, version: string): boolean {
+  return latest !== undefined && !DEV_BUILD_PATTERN.test(latest) && isOlderVersion(version, latest);
+}
+
 function splitVersion(version: string): [core: string[], prerelease: string[]] {
   const [core = '', ...prerelease] = version.split('-');
   return [core.split('.'), prerelease.length === 0 ? [] : prerelease.join('-').split('.')];
@@ -64,22 +69,18 @@ export function planPromotion(version: string, packages: readonly PackageOnNpm[]
     if (!pkg.hasVersion) promotion.missing.push(pkg.name);
     else if (pkg.latest === version) promotion.unchanged.push(pkg.name);
     else {
-      const back = pkg.latest !== undefined && isOlderVersion(version, pkg.latest);
+      const back = isPast(pkg.latest, version);
       promotion.moves.push({ name: pkg.name, from: pkg.latest, back });
     }
   }
   return promotion;
 }
 
-/** Whether the run only moves `latest` back, so that no promotion of the ORM is coming to wait for. */
 export function isRollback(promotion: Promotion, allowDowngrade: boolean): boolean {
   return allowDowngrade && promotion.moves.length > 0 && promotion.moves.every((move) => move.back);
 }
 
-/**
- * What the promote job moves: every package of the release, at its version. It first waits for
- * every ORM pin to be at `latest`, those already there included, because a rerun reuses the plan.
- */
+/** What the promote job moves, and every ORM pin it first waits for: a rerun reuses the plan. */
 export interface PromotionPlan {
   version: string;
   packages: { name: string; version: string }[];
@@ -142,13 +143,8 @@ export function checkOrmPins(pins: readonly OrmPinOnNpm[]): OrmPinCheck {
   for (const pin of pins) {
     if (!pin.hasVersion) check.missing.push(pin);
     else if (pin.latest === pin.version) continue;
-    else if (
-      pin.latest !== undefined &&
-      !DEV_BUILD_PATTERN.test(pin.latest) &&
-      isOlderVersion(pin.version, pin.latest)
-    ) {
-      check.superseded.push(pin);
-    } else check.waiting.push(pin);
+    else if (isPast(pin.latest, pin.version)) check.superseded.push(pin);
+    else check.waiting.push(pin);
   }
   return check;
 }
