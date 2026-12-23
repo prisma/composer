@@ -196,8 +196,9 @@ jobs:
     # `.tool-versions` pins node 24.16.0 — so nothing else here ever executes
     # the floor version. This job does. It covers what a Node user hits first:
     # the two runtime features the floor rests on, `node --test` over the
-    # repo's TypeScript scripts, and every published entrypoint of
-    # @prisma/composer and @prisma/composer-cli. It deliberately does NOT re-run the bun suites under
+    # repo's TypeScript scripts, every published entrypoint of
+    # @prisma/composer and @prisma/composer-cli, and the local streams server of
+    # @prisma/composer-prisma-cloud. It deliberately does NOT re-run the bun suites under
     # node — bun is the runner there, so doing so would prove nothing about
     # node.
     runs-on: ubuntu-latest
@@ -247,6 +248,9 @@ jobs:
       # evaluates on the floor version.
       - name: Import every published entrypoint on the floor
         run: pnpm check:floor-imports
+      # Run by `node` itself: under bun, a mise shim puts node 24 first again.
+      - name: Start the local streams server on the floor
+        run: node packages/9-public/composer-prisma-cloud/test/local-streams-server-under-node.mjs
 
   cast-ratchet:
     name: Cast ratchet

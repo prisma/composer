@@ -1,6 +1,12 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { inputDocumentRuntimeDependencies } from '@internal/input-document/bundling';
 import { baseConfig } from '@internal/tsdown-config';
 import { defineConfig } from 'tsdown';
+
+const streamsLocal = dirname(
+  createRequire(import.meta.url).resolve('@prisma/streams-local/package.json'),
+);
 
 // Mirrors storage's three passes. index + streams-service share the dist root
 // so any shared chunk sits beside them — streamsService resolves
@@ -50,6 +56,8 @@ export default defineConfig([
     entry: { testing: 'src/exports/testing.ts' },
     exports: false,
     clean: false,
+    // Under Node, `@prisma/streams-local` loads these from the folder of the file it is bundled into.
+    copy: join(streamsLocal, 'dist/local/hash_vendor'),
     skipNodeModulesBundle: false,
     external: [/^bun$/, /^bun:/],
     noExternal: [

@@ -1061,6 +1061,12 @@
       "domain": "public",
       "layer": "public",
       "plane": "execution"
+    },
+    {
+      "glob": "packages/9-public/composer-prisma-cloud/test/local-streams-server-under-node.mjs",
+      "domain": "public",
+      "layer": "public",
+      "plane": "execution"
     }
   ],
   "rules": {
