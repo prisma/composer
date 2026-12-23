@@ -121,7 +121,7 @@ You do not have to finish the ORM's promotion before you start Composer's. Start
 
 `pnpm promote-together <prisma version> --no-dry-run` in [prisma/prisma-cli](https://github.com/prisma/prisma-cli/blob/main/docs/oss/versioning.md) starts the promotions of the ORM, Composer and `prisma` for you.
 
-### When npm refuses a tag change
+### The permission to move tags
 
 **If the promotion says npm refused a tag change and npm's message says the trusted publisher cannot manage dist-tags,** those packages' trusted publishers do not have "Allow npm dist-tag" ticked. Any other refusal, such as a network error, needs only a new run. A package maintainer opens each package's settings on npmjs.com (`https://www.npmjs.com/package/<name>/access`), ticks "Allow npm dist-tag" on its `publish.yml` trusted publisher, and runs the promotion again. A new package needs this once, as soon as it has a trusted publisher (see [One-time setup: trusted publishing](#one-time-setup-trusted-publishing-maintainers)); until then, every promotion stops before moving anything. The `npm trust` command cannot set this permission, so it is set on the website. The box applies to every job in `publish.yml`, not only to the promotion jobs; the next paragraph says what that exposes.
 
