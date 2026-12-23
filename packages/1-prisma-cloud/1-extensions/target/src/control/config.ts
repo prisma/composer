@@ -9,7 +9,7 @@ import { PRISMA_CLOUD_EXTENSION_ID } from '../extension-id.ts';
 import { isPlatformVariableNode, type PlatformVariableEntry } from '../platform-variable.ts';
 import { rawPostgresMigrationProblem, rawPostgresNode } from '../raw-postgres.ts';
 import { type ResourceOutput, resourceVariables } from '../template-variables.ts';
-import { urlVariable } from '../url-variable.ts';
+import { isEntryName, urlNodeId, urlVariable, urlVariableName } from '../url-variable.ts';
 import { assertVariableName } from '../variable-name.ts';
 import { prismaCloud, prismaState } from './extension.ts';
 
@@ -209,9 +209,6 @@ function isResourceTemplate(value: unknown): value is ResourceTemplate {
   return kind === 'database' || kind === 'bucket';
 }
 
-/** The template variable that holds an entry's URL: `api` → `API_URL`. */
-export const urlVariableName = (entry: string): string => `${entry.toUpperCase()}_URL`;
-
 /** The variables a database or bucket entry writes, by name, with the output each holds. */
 function resourceVariableNames(
   entry: string,
@@ -228,12 +225,7 @@ function resourceVariableNames(
       };
 }
 
-const ENTRY_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
-
-/** The provision id of the node that writes a Service's URL variable. Lower case, like the variable ignores case, so a key that changes only its case keeps the node and its rows. */
-const urlNodeId = (entry: string): string => `${entry.toLowerCase()}Url`;
-
-/** The provision id of the node that writes a database's or bucket's variables. Lower case for the same reason. */
+/** The provision id of the node that writes a database's or bucket's variables. Lower case for the same reason as `urlNodeId`. */
 const resourceVariablesNodeId = (entry: string): string => `${entry.toLowerCase()}Variables`;
 
 /** Every declared variable, required, so ADR-0064 treats a template Service as a reader of each. */
@@ -323,16 +315,15 @@ function planEntries(name: string, entries: TemplateEntries) {
   const planned: PlannedEntry[] = [];
   for (const entry of keys) {
     const template = entries[entry];
-    if (!ENTRY_NAME.test(entry)) {
+    if (!isEntryName(entry)) {
       throw new Error(
         `config("${name}"): the entry name "${entry}" can't be used. An entry name takes only letters and digits, because it is a provision id unless the entry sets \`id\`, and it starts with a letter because its variables (API_URL for api) must.`,
       );
     }
     if (isServiceTemplate(template)) {
-      const variable = urlVariableName(entry);
-      claim(variable, entry);
+      claim(urlVariableName(entry), entry);
       const id = template.options.id ?? entry;
-      services.push({ entry, id, options: template.options, variable });
+      services.push({ entry, id, options: template.options });
       planned.push({
         entry,
         id,
@@ -457,16 +448,14 @@ export function config(
           { id: resourceVariablesNodeId(entry) },
         );
       }
-      for (const { entry, id, options, variable } of plan.services) {
+      for (const { entry, id, options } of plan.services) {
         const { port } = options;
         provision(templateNode(id, options, declared), {
           id,
           ...(declared.length > 0 ? { input: values } : {}),
           ...(port !== undefined ? { params: { port } } : {}),
         });
-        provision(urlVariable({ id: urlNodeId(entry), name: variable, service: id }), {
-          id: urlNodeId(entry),
-        });
+        provision(urlVariable({ entry, service: id }));
       }
     }),
     extensions: [prismaCloud()],

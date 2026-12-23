@@ -4057,9 +4057,7 @@ describe("prismaCloud().nodes['url-variable'] â€” a template Service's URL", () 
   };
   const graph = {
     root: { id: 'shop' },
-    nodes: [
-      { id: 'shop.apiUrl', node: urlVariable({ id: 'apiUrl', name: 'API_URL', service: 'api' }) },
-    ],
+    nodes: [{ id: 'shop.apiUrl', node: urlVariable({ entry: 'api' }) }],
     edges: [],
   };
   const web = {
@@ -4144,7 +4142,6 @@ describe('a template app written out as code, as `prisma deploy` generates it â€
     }),
   });
 
-  /** The Service and deployment `app` declares, each with its address, and the variables the deployment holds. */
   const lower = (app: Parameters<typeof lowering>[0]) => {
     const services = recorded.svc.length;
     const deployments = recorded.deploy.length;
@@ -4160,7 +4157,13 @@ describe('a template app written out as code, as `prisma deploy` generates it â€
         .nodes.map(({ id }) => id)
         .sort(),
       services: recorded.svc.slice(services),
-      deployments: recorded.deploy.slice(deployments).map(([id]) => id),
+      deployments: recorded.deploy.slice(deployments).map(([id, props]) => {
+        const { portMapping, removableVariables } = props as {
+          portMapping: unknown;
+          removableVariables: unknown;
+        };
+        return { id, portMapping, removableVariables };
+      }),
       variables: deployedVariables(deployments),
     };
   };
@@ -4168,17 +4171,24 @@ describe('a template app written out as code, as `prisma deploy` generates it â€
   test('with a urlVariable() node it lowers to the addresses and variables config() gives', () => {
     const generated = lower(
       appRoot('shop', ({ provision }) => {
-        provision(web, { id: 'web' });
-        provision(urlVariable({ id: 'webUrl', name: 'WEB_URL', service: 'web' }), { id: 'webUrl' });
+        provision(web, { params: { port: 4000 } });
+        provision(urlVariable({ entry: 'web' }));
       }),
     );
     const section = config('shop', {
-      web: service({ install: 'npm ci', build: 'npm run build', start: 'next start' }),
+      web: service({ install: 'npm ci', build: 'npm run build', start: 'next start', port: 4000 }),
     });
     if (section.app === undefined) throw new Error('config() returned no app');
 
     expect(generated.nodes).toEqual(['shop', 'shop.web', 'shop.webUrl']);
     expect(generated.variables).toHaveProperty('WEB_URL', 'https://shop.web.example');
+    expect(generated.deployments).toMatchObject([
+      {
+        id: 'shop.web.deployment',
+        portMapping: { http: 4000 },
+        removableVariables: { names: expect.arrayContaining(['WEB_URL']) },
+      },
+    ]);
     expect(generated).toEqual(lower(section.app));
   });
 

@@ -5,7 +5,7 @@ import { bucket, config, prismaPostgres, service, variable } from '../control/co
 import { prismaCloud, prismaState } from '../control/extension.ts';
 import { bucket as codeBucket, compute, rawPostgres } from '../exports/index.ts';
 import { templateVariables, writesTemplateVariables } from '../template-variables.ts';
-import { isUrlVariableNode, urlVariables } from '../url-variable.ts';
+import { isUrlVariableNode, urlVariable, urlVariables } from '../url-variable.ts';
 
 const commands = { install: 'npm ci', build: 'npm run build', start: 'node server.js' };
 
@@ -112,6 +112,23 @@ describe('service()', () => {
     expect(() => service({ ...withoutStart, static: ' ' })).toThrow(
       /service\(\) `static` must name the folder of static files to serve/,
     );
+  });
+});
+
+describe('urlVariable()', () => {
+  test('refuses an entry that config() refuses for a Service', () => {
+    expect(() => urlVariable({ entry: 'database' })).toThrow(/"DATABASE_URL" is reserved/);
+    expect(() => urlVariable({ entry: 'composer' })).toThrow(/names starting with COMPOSER_/);
+    for (const entry of ['web-app', '2web', '']) {
+      expect(() => urlVariable({ entry })).toThrow(/urlVariable\(\) `entry` ".*" can't be used/);
+    }
+  });
+
+  test('takes the provision id of a Service whose entry has another name', () => {
+    expect(urlVariable({ entry: 'Backend', service: 'api' })).toMatchObject({
+      name: 'backendUrl',
+      props: { name: 'BACKEND_URL', service: 'api' },
+    });
   });
 });
 

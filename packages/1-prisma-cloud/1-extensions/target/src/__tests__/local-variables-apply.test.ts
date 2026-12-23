@@ -96,11 +96,7 @@ describe.skipIf(process.platform === 'win32')('variables under prisma dev', () =
         nodes: template
           ? Object.keys(services).map((service) => ({
               id: `${APP}.${service}Url`,
-              node: urlVariable({
-                id: `${service}Url`,
-                name: `${service.toUpperCase()}_URL`,
-                service,
-              }),
+              node: urlVariable({ entry: service }),
             }))
           : [],
       };

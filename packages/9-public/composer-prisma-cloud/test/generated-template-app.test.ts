@@ -12,7 +12,7 @@ test('a generated module.ts declares the nodes config() declares, from the publi
   });
   const generated = appRoot('shop', ({ provision }) => {
     provision(web, { id: 'web' });
-    provision(urlVariable({ id: 'webUrl', name: 'WEB_URL', service: 'web' }), { id: 'webUrl' });
+    provision(urlVariable({ entry: 'web' }));
   });
   const { app } = config('shop', {
     web: service({ install: 'npm ci', build: 'npm run build', start: 'next start' }),
