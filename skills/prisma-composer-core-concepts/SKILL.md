@@ -729,7 +729,7 @@ provision exactly like your own:
 
 | Import | What it provisions | Exposes |
 | --- | --- | --- |
-| `cron` from `/cron` | An always-on scheduler (it holds Compute's keep-awake guard) running your `defineSchedule({ ... })` jobs on your runner service. A daily job is `{ daily: '02:00', timeZone: 'America/Chicago' }` (24-hour `HH:MM`; `timeZone` is required, an IANA name or `'UTC'`). An interval is `'30s'`, `'5m'`, `'2h'` and runs at whole multiples of itself counted from 1970-01-01T00:00Z, so `'24h'` is midnight UTC: use `daily` for any other time of day, and for weekly work a daily job whose handler checks the weekday of `scheduledAt` in the job's time zone (not `getDay()`, which reads the server's). Deploys do not move either. A run that keeps failing is retried for a few seconds and then lost until the job's next time, and one due while the scheduler is down is missed. A job that takes more than about a minute should record its work and return. Around a deploy or after a failure a handler can run twice, so for work that must not repeat, record its second argument's `scheduledAt` under a unique key in the same transaction as the work. `input` on `cron()` binds the runner's input schema | nothing |
+| `cron` from `/cron` | An always-on scheduler that runs your jobs on your runner service, daily or on an interval ([below](#scheduled-jobs)) | nothing |
 | `storage` from `/storage` | An S3-backed blob store (own Postgres + minted credentials) | `store` |
 | `streams` from `/streams` | Durable append-only event streams over a `store` | `streams` |
 | `auth` from `/auth` | Signup, login, sessions, and JWT verification (Better Auth in one service, own database). `auth({ signUp: 'closed' })` makes Better Auth refuse self-service sign-up; operator-created accounts go through `admin.createUser({ email, name, password?, emailVerified? })` from a service wired to `admin` (it throws on a duplicate email and sends no mail); a signed-in user deletes their own account with Better Auth's `POST /api/auth/delete-user` through the proxy (password, or a session < 24 h old); operators delete with `admin.removeUser({ userId })`; either way your own rows follow your `auth:User` FK's `onDelete` (`Cascade` deletes them, `Restrict` refuses the deletion). Bind `input: { baseUrl }`, the public app origin: `serviceOrigin('<app>.<service>')`, a root input field or a literal. | `api`, `session`, `admin` |
@@ -739,6 +739,40 @@ provision exactly like your own:
 the dependency end receives `{ url, bucket, accessKeyId, secretAccessKey }`,
 shape-compatible with `/storage`'s `s3()` dependency, so a service wired to
 `s3()` can be rewired to a `bucket` resource unchanged.
+
+### Scheduled jobs
+
+```ts
+// service.ts: the runner
+export const schedule = defineSchedule({
+  refresh: '5m',
+  sendReminders: { daily: '02:00', timeZone: 'America/Chicago' },
+});
+export default compute({
+  name: 'runner',
+  deps: { worker: rpc(workerContract) },
+  build: node({ module: import.meta.url, entry: '../dist/server.mjs' }),
+  expose: { trigger: triggerContract },
+});
+
+// server.ts: one handler per job id, checked by the compiler
+const handler = serveSchedule(service, schedule, {
+  refresh: (deps) => deps.worker.refresh({}),
+  sendReminders: (deps, { scheduledAt }) => deps.worker.remind({ due: scheduledAt.toISOString() }),
+});
+Bun.serve({ port: service.port(), hostname: '0.0.0.0', fetch: handler });
+
+// module.ts: `deps` are the runner's own
+provision(cron({ schedule, runner }), { deps: { worker: worker.rpc } });
+```
+
+`cron`, `defineSchedule`, `serveSchedule` and `triggerContract` come from `@prisma/composer-prisma-cloud/cron`. A runner with an `input` schema takes its binding as `input` on `cron()`.
+
+- **Times.** `daily` is 24-hour `HH:MM`, and `timeZone` is required: an IANA name or `'UTC'`. A time the clocks skip runs later by the gap, and one that happens twice runs once. Intervals line up with UTC; use `daily` for a time of day. Deploys do not move either.
+- **A run can be lost.** One that keeps failing is retried for a few seconds and then dropped until the job's next time. One due while no scheduler runs is missed.
+- **A handler can run twice** for the same `scheduledAt` (a `Date`, when the run was due): a deploy overlaps two schedulers, and the runner recognizes the second trigger only from memory.
+- **For work that must not be lost or repeated, and for weekly or monthly work**, run the job more often than needed (`'15m'`) and claim the period (the date, week or month in the job's time zone) under a unique key, in the same transaction as the work; do nothing if it is already claimed. Email can't be part of a transaction: write the messages in it and let an interval job send them.
+- **A job longer than about a minute** should record its work and return, for an interval job to do in steps.
 
 An extension (a package bringing its own Modules, resources, or deploy
 target) is published on npm as `prisma-composer-*`. The ecosystem is new:

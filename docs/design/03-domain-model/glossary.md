@@ -97,6 +97,10 @@ A node that depends on what it sends work to and that nothing calls. Cron and a
 public URL are drivers ([ADR-0020](../90-decisions/ADR-0020-scheduled-work-is-a-driver-not-a-resource.md)).
 Elsewhere in these docs, "driver" also means a database client library.
 
+### Slot
+
+An instant at which a scheduled job is due, computed from the schedule and the clock alone. There is one run per job and slot, and the trigger carries the slot as `scheduledAt` ([ADR-0020](../90-decisions/ADR-0020-scheduled-work-is-a-driver-not-a-resource.md)). The guides call it the time a run is due.
+
 ### Input
 
 What a Service or a Module needs, per environment, from whoever provisions

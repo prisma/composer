@@ -501,13 +501,10 @@ is a couple of lines:
 | `storage` from `@prisma/composer-prisma-cloud/storage` | An S3-backed blob store, credentials included | `store` |
 | `streams` from `@prisma/composer-prisma-cloud/streams` | Durable append-only event streams, backed by a `store` | `streams` |
 
-Cron is the one most apps want first. You supply two things — a schedule and
-a runner service that exposes the `trigger` contract — and the module does
-the rest:
+Cron is the one most apps want first. You supply a schedule and a runner service that exposes the `trigger` contract:
 
 ```ts
-// service.ts — the runner. The schedule is the single source of truth
-// for job ids and when they run.
+// service.ts — the runner, and the one list of job ids and when they run.
 import { defineSchedule, triggerContract } from '@prisma/composer-prisma-cloud/cron';
 
 export const schedule = defineSchedule({
@@ -527,12 +524,14 @@ export default compute({
 // server.ts — map each job id to work. serveSchedule checks the map
 // against the schedule, so an unhandled job doesn't compile.
 import { serveSchedule } from '@prisma/composer-prisma-cloud/cron';
+import service, { schedule } from './service.ts';
 
 const handler = serveSchedule(service, schedule, {
   rotateSpecial: (deps) => deps.catalog.rotateSpecial({}),
-  sendReminders: (deps, { scheduledAt }) =>
-    deps.catalog.sendReminders({ scheduledAt: scheduledAt.toISOString() }),
+  sendReminders: (deps) => deps.catalog.sendReminders({}),
 });
+
+Bun.serve({ port: service.port(), hostname: '0.0.0.0', fetch: handler });
 ```
 
 ```ts
@@ -547,10 +546,9 @@ A runner that declares an `input` schema ([below](#service-input)) takes its bin
 
 ```ts
 const token = provision(variable.secret({ name: 'INGEST_TOKEN' }));
-provision(
-  cron({ schedule, runner: ingestService, input: { token } }),
-  { deps: { catalog: catalog.rpc } },
-);
+provision(cron({ schedule, runner: ingestService, input: { token } }), {
+  deps: { catalog: catalog.rpc },
+});
 ```
 
 #### When jobs run
@@ -558,40 +556,40 @@ provision(
 Jobs follow the clock, so a deploy or a restart does not move them.
 
 - **A daily job** runs once per calendar day at a 24-hour `HH:MM` time in `timeZone`. The zone is required: an IANA name such as `'America/Chicago'`, or `'UTC'`.
-- **An interval** is a whole number and `s`, `m`, `h` or `d`. It runs at every whole multiple of itself, counted from 1970-01-01T00:00Z: `'5m'` at :00, :05, :10, and `'24h'` at midnight UTC. For any other time of day, use `daily`.
-- **For weekly work**, use a daily job whose handler checks the weekday in the job's time zone: `scheduledAt.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/Chicago' }) === 'Monday'`. `getDay()` reads the server's zone, which can be on another day. `'7d'` would run on Thursdays, because 1970-01-01 was one.
+- **An interval** is a whole number and `s`, `m`, `h` or `d`. It runs at every whole multiple of itself since 1970-01-01T00:00Z: `'5m'` at :00, :05, :10, and `'24h'` at midnight UTC. `'7d'` falls on Thursdays, so for weekly work see [below](#work-that-must-not-be-lost-or-repeated).
 - **When clocks go forward** and a daily time does not exist that day, the job runs later by the length of the gap: 02:30 becomes 03:30. **When clocks go back** and the time happens twice, it runs at the first.
 
 `defineSchedule` throws when an interval, time or time zone is not valid.
 
 #### Missed and repeated runs
 
-- **A run that keeps failing is lost.** When a handler throws or the runner can't be reached, the run is retried up to five times within a few seconds. Then the scheduler logs an error that names the job and the time, and the job next runs at its next time: for a daily job, the next day.
+- **A run that keeps failing is lost.** The scheduler retries it for a few seconds, logs an error with the job and the time it was due, and moves on: a daily job waits for the next day.
 - **A run that is due while no scheduler is running is missed.** A deploy starts the new scheduler before it stops the old one, so it does not normally cause this.
-- **A job that takes more than about a minute should record its work and return.** An interval job can then do the work in short steps. The platform ends a request after about 60 seconds, so the scheduler can log a long run as failed while it is still going, and nothing retries it if it fails later.
-- **A handler can run twice for the same time.** The runner makes each run once, even when two schedulers trigger it during a deploy, but it remembers this in memory. If it restarts, or a trigger or a retry reaches another instance, the handler runs again. A retry also repeats whatever the failed attempt had already done.
+- **A handler can run twice.** The runner makes each run once, even when two schedulers trigger it during a deploy, but it remembers this in memory, which a restart or another instance does not have. A retry repeats whatever the failed attempt had already done.
+- **A job that takes more than about a minute should record its work and return**, for an interval job to do in short steps. The platform ends a request after about 60 seconds. The scheduler retries for a few minutes, and a failure in that time runs the handler again; after that, nothing does.
 
-To prevent a repeat, record the run in the same transaction as the work. `scheduledAt` is the time the run was due, and is the same in every attempt:
+#### Work that must not be lost or repeated
+
+Run the job more often than needed, for example every `'15m'`, and claim the period in the same transaction as the work. The first run to succeed does the work, and the others find it claimed. This job works once a night, from 02:00 in Chicago, and right after its first deploy:
 
 ```ts
-// create table job_runs (job_id text, scheduled_at timestamptz, primary key (job_id, scheduled_at));
+// create table job_claims (job_id text, period date, primary key (job_id, period));
 sendReminders: (_deps, { scheduledAt }) =>
   sql.begin(async (tx) => {
     const claimed = await tx`
-      insert into job_runs values ('sendReminders', ${scheduledAt})
+      insert into job_claims values ('sendReminders',
+        (${scheduledAt}::timestamptz at time zone 'America/Chicago' - interval '2 hours')::date)
       on conflict do nothing returning job_id`;
     if (claimed.length === 0) return;
-    await tx`insert into reminders (user_id) select id from users where reminder_due`;
+    await tx`insert into outgoing_email (user_id) select id from users where reminder_due`;
   }),
 ```
 
+For a week or a month, claim `date_trunc('week', …)::date` or `date_trunc('month', …)::date` of the same local time. Sending email can't be part of a transaction, so write the messages in it and let an interval job send them. `scheduledAt` is a `Date`, the time the run was due; a run triggered by hand gets the current time.
+
 #### What it costs
 
-**The scheduler is the one service in your app that never sleeps.** Compute
-scales an idle service to zero, and the scheduler receives no requests of its
-own, so it holds the platform's keep-awake guard for its whole lifetime. One
-warm instance per app is the cost of the clock; the runner sleeps like any
-other service and wakes when the scheduler calls it.
+**The scheduler is the one service in your app that never sleeps.** Compute scales an idle service to zero, and the scheduler receives no requests, so it holds the platform's keep-awake guard. One warm instance per app is the cost of the clock; the runner sleeps like any other service and wakes when the scheduler calls it.
 
 [`examples/storage`](../../examples/storage/) and
 [`examples/streams`](../../examples/streams/) show the other two, including
