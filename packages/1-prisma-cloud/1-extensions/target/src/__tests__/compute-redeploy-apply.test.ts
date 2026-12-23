@@ -53,7 +53,7 @@ interface FakePlatform {
   // A deleted deployment stays listed.
   readonly created: { readonly serviceId: unknown; readonly variables: ServiceVariables }[];
   /** What is stored on each service, by service ID. */
-  readonly stored: Map<string, Map<string, string>>;
+  readonly stored: Map<string, Map<string, { readonly value: string; readonly updatedAt: string }>>;
   /** What is stored on the branch or in a group. */
   readonly variables: Map<string, Record<string, unknown>>;
   readonly requests: string[];
@@ -68,7 +68,14 @@ interface FakePlatform {
   /** The branch variable whose deletion the platform refuses. */
   refuseDeleteOf: string | undefined;
   refuseServiceDelete: boolean;
+  /** The service whose variables the platform refuses to list. */
+  refuseListOf: string | undefined;
+  /** How often something was set, which gives each change its own time. */
+  changes: number;
 }
+
+const changedNow = (platform: FakePlatform): string =>
+  new Date(Date.parse(CREATED_AT) + 1000 * ++platform.changes).toISOString();
 
 function record(body: unknown): Record<string, unknown> {
   return typeof body === 'object' && body !== null ? { ...body } : {};
@@ -138,21 +145,22 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
       platform.services.delete(String(service['id']));
       return new Response(null, { status: 204 });
     }
-    const stored = platform.stored.get(String(service['id'])) ?? new Map<string, string>();
+    const stored = platform.stored.get(String(service['id'])) ?? new Map();
     if (method === 'GET' && action === '/variables') {
-      const received = (key: string, source: object) => ({
+      if (service['logicalId'] === platform.refuseListOf) return refused('list refused');
+      const received = (key: string, updatedAt: unknown, source: object) => ({
         key,
         isManagedBySystem: false,
-        updatedAt: CREATED_AT,
+        updatedAt,
         source,
       });
       return page([
-        ...[...stored.keys()].map((key) =>
-          received(key, { type: 'service', serviceId: service['id'] }),
+        ...[...stored].map(([key, { updatedAt }]) =>
+          received(key, updatedAt, { type: 'service', serviceId: service['id'] }),
         ),
         ...[...platform.variables.values()]
           .filter(({ key }) => !stored.has(String(key)))
-          .map(({ key }) => received(String(key), { type: 'override' })),
+          .map(({ key, updatedAt }) => received(String(key), updatedAt, { type: 'override' })),
       ]);
     }
     if (method === 'GET' && action === '/deployments') {
@@ -165,7 +173,7 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
       platform.created.push({ serviceId: service['id'], variables });
       for (const [key, value] of Object.entries(variables)) {
         if (value === null) stored.delete(key);
-        else stored.set(key, value);
+        else stored.set(key, { value, updatedAt: changedNow(platform) });
       }
       platform.stored.set(String(service['id']), stored);
       platform.events.push(`create:${service['logicalId']}`);
@@ -287,6 +295,8 @@ function fakePlatform() {
     failMigration: false,
     refuseDeleteOf: undefined,
     refuseServiceDelete: false,
+    refuseListOf: undefined,
+    changes: 0,
   };
   const api = fakeManagementApi(({ method, path, body }) =>
     Effect.gen(function* () {
@@ -390,7 +400,25 @@ function fakePlatform() {
     platform,
     sentTo,
     storedOn: (address: string) =>
-      Object.fromEntries(platform.stored.get(String(serviceIdOf(address))) ?? []),
+      Object.fromEntries(
+        [...(platform.stored.get(String(serviceIdOf(address))) ?? [])].map(([key, { value }]) => [
+          key,
+          value,
+        ]),
+      ),
+    /** The user sets a variable for the whole branch. */
+    setOnBranch: (key: string) =>
+      platform.variables.set(`user_${key}`, {
+        id: `user_${key}`,
+        key,
+        updatedAt: changedNow(platform),
+      }),
+    removeFromBranch: (key: string) => platform.variables.delete(`user_${key}`),
+    /** The user sets a variable on one service in Console, which redeploys it outside Composer. */
+    setOnService: (address: string, key: string, value: string) =>
+      platform.stored
+        .get(String(serviceIdOf(address)))
+        ?.set(key, { value, updatedAt: changedNow(platform) }),
     variableKeys: () => [...platform.variables.values()].map(({ key }) => String(key)).sort(),
     variableWrites: () =>
       platform.requests.filter((request) => /^(POST|PATCH) .*environment-variables/.test(request)),
@@ -479,13 +507,15 @@ interface Shape {
   readonly preflight?: string | undefined;
   /** Whether web declares STRIPE_SECRET_KEY. By default it does when `preflight` is set. */
   readonly readsStripeKey?: boolean;
+  /** Lowered as under `prisma dev`. */
+  readonly branchless?: boolean;
 }
 
-const applicationOf = ({ branchId }: Shape) => ({
+const applicationOf = ({ branchId, branchless = false }: Shape) => ({
   projectId: PROJECT_ID,
   branchId,
   defaultBranchId: branchId === undefined ? BRANCH_ID : undefined,
-  branchless: false,
+  branchless,
 });
 
 const readsStripeKey = (shape: Shape) => shape.readsStripeKey ?? shape.preflight !== undefined;
@@ -615,6 +645,78 @@ test('a changed value replaces only the service that receives it', async () => {
 
   expect(sentTo('shop.auth')).toEqual([authVariables, { COMPOSER_SHOP_AUTH_PORT: '4000' }]);
   expect(sentTo('shop.web')).toHaveLength(1);
+});
+
+describe('a variable the user sets, which no service declares', () => {
+  test('replaces every service once when it is added, changed and removed on the branch, with the same artifact', async () => {
+    const { deploy, sentTo, setOnBranch, removeFromBranch } = fakePlatform();
+    const deployTwice = async () => {
+      await deploy(program());
+      await deploy(program());
+      return [sentTo('shop.auth').length, sentTo('shop.web').length];
+    };
+    expect(await deployTwice()).toEqual([1, 1]);
+
+    setOnBranch('GREETING');
+    expect(await deployTwice()).toEqual([2, 2]);
+
+    setOnBranch('GREETING');
+    expect(await deployTwice()).toEqual([3, 3]);
+
+    removeFromBranch('GREETING');
+    expect(await deployTwice()).toEqual([4, 4]);
+  });
+
+  test('replaces the one service it is set on, once, and stays there', async () => {
+    const { deploy, sentTo, setOnService, storedOn } = fakePlatform();
+    await deploy(program());
+
+    setOnService('shop.web', 'GREETING', 'hello');
+    await deploy(program());
+    await deploy(program());
+
+    expect(sentTo('shop.web')).toHaveLength(2);
+    expect(sentTo('shop.auth')).toHaveLength(1);
+    expect(storedOn('shop.web')).toEqual({ ...webVariables, GREETING: 'hello' });
+  });
+
+  test('replaces the service and stays there under a name that Composer removed in the deploy before', async () => {
+    const { deploy, sentTo, setOnService, storedOn } = fakePlatform();
+    await deploy(program({ template: [authUrl, ...database] }));
+    await deploy(program({ template: [authUrl] }));
+    expect(storedOn('shop.web')).not.toHaveProperty('DATABASE_URL');
+
+    setOnService('shop.web', 'DATABASE_URL', 'postgres://user');
+    await deploy(program({ template: [authUrl] }));
+    await deploy(program({ template: [authUrl] }));
+
+    expect(sentTo('shop.web')).toHaveLength(3);
+    expect(sentTo('shop.auth')).toHaveLength(2);
+    expect(storedOn('shop.web')).toHaveProperty('DATABASE_URL', 'postgres://user');
+  });
+
+  test('stops the deploy before it changes anything when the platform refuses to list the variables', async () => {
+    const { platform, deploy, failToDeploy } = fakePlatform();
+    await deploy(program());
+    platform.refuseListOf = 'shop.web';
+    const requests = platform.requests.length;
+
+    expect(await failToDeploy(program({ authArtifact: changedArtifact }))).toContain(
+      "Composer could not check which variables the service 'svc_2' receives: GET /v1/services/svc_2/variables answered HTTP 400",
+    );
+
+    expect(
+      platform.requests.slice(requests).filter((request) => !request.startsWith('GET ')),
+    ).toEqual([]);
+  });
+
+  test('is not looked for under `prisma dev`, which stores no variables on a service', async () => {
+    const { platform, deploy } = fakePlatform();
+
+    await deploy(program({ branchless: true }));
+
+    expect(platform.requests.filter((request) => request.endsWith('/variables'))).toEqual([]);
+  });
 });
 
 const webGraph = (declaresStripeKey: boolean) =>

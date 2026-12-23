@@ -1719,6 +1719,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
             prefix: 'COMPOSER_',
             names: ['names-of:shop.auth', 'COMPOSER_AUTH_DB_URL'],
           },
+          replaceWhenReceivedVariablesChange: true,
           start: true,
           promote: true,
         },

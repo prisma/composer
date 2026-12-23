@@ -95,6 +95,7 @@ const PERSISTED: Record<string, { type: string; attributes: string[] }> = {
       'deploymentId',
       'foundryVersionId',
       'previewDomain',
+      'receivedVariablesHash',
       'status',
       'triggersHash',
       'variableNames',
@@ -178,6 +179,9 @@ const TRIGGERS_HASH = '0f7fbd08df00ee76b81b32d8f771ec1c2a00fc6d816b87460a7549c3f
 
 /** SHA-256 of `{"salt":"alchemy/Prisma.Deployment/variables/v1","variables":{"FLAG":"on"}}`, computed outside this package. */
 const VARIABLES_HASH = '9fc09353fb5ec8fbe5c7f4e569d46680afcea61531eb6b2de1cb6d2369a8a8d7';
+
+/** SHA-256 of `{"receivedVariables":{"GREETING":"2026-12-01T00:00:00.000Z"}}`, computed outside this package. */
+const RECEIVED_VARIABLES_HASH = 'e670013a8d8d4fd40d58a12b506389c8070d6f03f8b4c8d994738aba306074f4';
 
 const API = 'https://api.prisma.test';
 const CREATED_AT = '2026-12-01T00:00:00.000Z';
@@ -271,6 +275,15 @@ const responses: Record<string, () => Response> = {
   'POST /v1/services': () => data(app),
   'GET /v1/services/app_1': () => data(app),
   'GET /v1/services/app_1/deployments': () => page([]),
+  'GET /v1/services/app_1/variables': () =>
+    page([
+      {
+        key: 'GREETING',
+        isManagedBySystem: false,
+        updatedAt: CREATED_AT,
+        source: { type: 'group', group: 'production' },
+      },
+    ]),
   'POST /v1/services/app_1/deployments': () =>
     data({ ...deployment, uploadUrl: `${API}/upload/dep_1` }),
   'POST /v1/services/app_1/promote': () =>
@@ -416,6 +429,7 @@ test('the type ids, attribute names and fingerprints in deploy state stay the sa
           artifactPath: import.meta.path,
           triggers: { FLAG: 'on' },
           variables: { FLAG: Redacted.make('on') },
+          replaceWhenReceivedVariablesChange: true,
         });
         yield* Prisma.EnvironmentVariable('variable', {
           project,
@@ -446,4 +460,5 @@ test('the type ids, attribute names and fingerprints in deploy state stay the sa
   expect(Redacted.value<string>(rows['deployment']?.attr?.['triggersHash'])).toBe(TRIGGERS_HASH);
   expect(Redacted.value<string>(rows['deployment']?.attr?.['variablesHash'])).toBe(VARIABLES_HASH);
   expect(rows['deployment']?.attr?.['variableNames']).toEqual(['FLAG']);
+  expect(rows['deployment']?.attr?.['receivedVariablesHash']).toBe(RECEIVED_VARIABLES_HASH);
 });
