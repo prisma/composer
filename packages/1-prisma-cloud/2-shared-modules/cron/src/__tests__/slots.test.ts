@@ -36,7 +36,7 @@ describe('intervals', () => {
     expect(nextSlot(every('30d'), at('2026-12-23T10:00:00Z')) % (30 * 86_400_000)).toBe(0);
   });
 
-  test('a slot is after an instant that equals it only once', () => {
+  test('at the exact time of a slot, the latest slot is that one and the next is the one after', () => {
     const slot = at('2026-12-23T10:05:00Z');
     expect(nextSlot(every('5m'), slot)).toBe(slot + 300_000);
     expect(latestSlot(every('5m'), slot)).toBe(slot);

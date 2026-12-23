@@ -39,26 +39,31 @@ export function cronScheduler() {
 }
 
 /**
- * The longest single wait. A wait is measured in elapsed time and a slot is a
- * clock time, so the loop checks the clock again at least this often. It also
- * keeps waits below the 2^31-1 ms limit of `setTimeout`.
+ * A slot is a clock time and a wait is elapsed time, so check the clock at least
+ * this often. Also keeps waits under `setTimeout`'s limit.
  */
 const MAX_WAIT_MS = 60_000;
 
 /**
- * Calls `call` once for each slot of each job, starting with the first slot
- * after now. After a pause it makes the latest due run and skips the older ones.
- * A rejected `call` is logged, never thrown. `now` and `setTimer` (a one-shot
+ * Calls `call` each time a job is due after `startedAt`, an instant that defaults
+ * to now. After a pause it makes the latest due run and skips the older ones. A
+ * rejected `call` is logged, never thrown. `now` and `setTimer` (a one-shot
  * timer) default to the real clock; tests inject fakes.
  */
 export function runScheduler(opts: {
   jobs: ReadonlyArray<ScheduledJob>;
   call: (run: { jobId: string; scheduledAt: string }) => Promise<unknown>;
+  startedAt?: number;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => void;
 }): void {
   const now = opts.now ?? Date.now;
   const setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+
+  const startedAt = opts.startedAt ?? now();
+  console.log(
+    `cron: scheduling ${opts.jobs.map((job) => job.jobId).join(', ')} from ${new Date(startedAt).toISOString()}`,
+  );
 
   const run = async (jobId: string, slot: number) => {
     const scheduledAt = new Date(slot).toISOString();
@@ -70,18 +75,15 @@ export function runScheduler(opts: {
   };
 
   for (const job of opts.jobs) {
-    let handledUntil = now();
+    let handledUntil = startedAt;
     let lastRun: number | undefined;
-
-    const wait = (instant: number) =>
-      setTimer(check, Math.min(nextSlot(job, instant) - instant, MAX_WAIT_MS));
 
     const check = () => {
       const instant = now();
       // When the clock is set back, slots after the corrected time are due again.
       handledUntil = Math.min(handledUntil, instant);
       const due = latestSlot(job, instant);
-      wait(instant);
+      setTimer(check, Math.min(nextSlot(job, instant) - instant, MAX_WAIT_MS));
       if (due > handledUntil) {
         handledUntil = due;
         if (due !== lastRun) {
@@ -91,6 +93,6 @@ export function runScheduler(opts: {
       }
     };
 
-    wait(handledUntil);
+    check();
   }
 }

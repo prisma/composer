@@ -49,14 +49,9 @@ export function toWallClock(instant: number, timeZone: string): number {
   return Date.UTC(year, month - 1, day, hour, minute, second);
 }
 
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 
-/**
- * The instant at which a clock in `timeZone` shows `wallClock` (encoded as in
- * `toWallClock`). A time that happens twice resolves to the first; a time that
- * is skipped resolves to one later by the length of the gap. Same as Temporal's
- * `compatible` disambiguation.
- */
+/** Temporal's `compatible` rule: a repeated time gives the first, a skipped one moves later by the gap. */
 export function fromWallClock(wallClock: number, timeZone: string): number {
   const offsetAt = (instant: number) => toWallClock(instant, timeZone) - instant;
   // A day either way is on the far side of any clock change that affects wallClock.

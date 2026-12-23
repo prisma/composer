@@ -1,4 +1,4 @@
-import { parseTimeZone } from './time-zone.ts';
+import { DAY_MS, parseTimeZone } from './time-zone.ts';
 
 /** Once per calendar day, at a wall-clock time in a time zone. */
 export interface DailyTime {
@@ -67,7 +67,7 @@ const UNIT_MS: Readonly<Record<string, number>> = {
   s: 1_000,
   m: 60_000,
   h: 3_600_000,
-  d: 86_400_000,
+  d: DAY_MS,
 };
 
 /** Keeps every slot inside the range a `Date` can hold. */
@@ -76,7 +76,7 @@ const MAX_INTERVAL_DAYS = 36_500;
 export function parseEvery(every: string): number {
   const [, digits, unit] = /^(\d+)([smhd])$/.exec(every) ?? [];
   const ms = Number(digits) * (UNIT_MS[unit ?? ''] ?? Number.NaN);
-  if (!(ms > 0 && ms <= MAX_INTERVAL_DAYS * 86_400_000)) {
+  if (!(ms > 0 && ms <= MAX_INTERVAL_DAYS * DAY_MS)) {
     throw new Error(
       `${JSON.stringify(every)} is not a valid interval. Use a whole number above 0 followed by s, m, h or d, such as "30s", "5m" or "24h", up to "${MAX_INTERVAL_DAYS}d".`,
     );

@@ -18,10 +18,10 @@ type ScheduleHandler<D> = (deps: D, run: ScheduledRun) => Promise<unknown>;
 
 /**
  * Serves the runner: one handler per job id of `schedule`, checked by the
- * compiler. Each slot runs its handler once, however many schedulers trigger it,
- * and again only after a failure. That memory is lost when the runner restarts
- * and is not shared between its instances: a job that must never run twice
- * records `scheduledAt` in its own database.
+ * compiler. Each due time runs its handler once, however many schedulers
+ * trigger it, and again only after a failure. That memory is lost when the
+ * runner restarts and is not shared between its instances: a job that must
+ * never run twice records its runs in its own database.
  */
 export function serveSchedule<D extends Deps, P extends Params, Ids extends string>(
   service: RunnableServiceNode<D, P, { trigger: TriggerContract }>,

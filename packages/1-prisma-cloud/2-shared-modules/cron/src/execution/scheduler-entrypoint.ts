@@ -18,4 +18,9 @@ const service = cronScheduler();
 const { trigger } = service.load();
 const { jobs } = service.input();
 
-runScheduler({ jobs, call: (run) => trigger.trigger(run) });
+runScheduler({
+  jobs,
+  call: (run) => trigger.trigger(run),
+  // Runs that fell due while this process was booting are made too.
+  startedAt: performance.timeOrigin,
+});

@@ -87,13 +87,43 @@ describe('runScheduler()', () => {
     }
   });
 
+  test('a run that fell due while the process was booting is made at once', () => {
+    const clock = new FakeClock(at('2026-12-24T00:00:07Z'));
+    const runs: Run[] = [];
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      runScheduler({
+        ...clock.startProcess(),
+        startedAt: at('2026-12-23T23:59:58Z'),
+        jobs: defineSchedule({
+          cleanup: '24h',
+          archive: '2h',
+          later: { daily: '00:01', timeZone: 'UTC' },
+        }).jobs,
+        call: async (run) => {
+          runs.push(run);
+        },
+      });
+      expect(log.mock.calls).toEqual([
+        ['cron: scheduling cleanup, archive, later from 2026-12-23T23:59:58.000Z'],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+
+    expect(runs).toEqual([
+      { jobId: 'cleanup', scheduledAt: '2026-12-24T00:00:00.000Z' },
+      { jobId: 'archive', scheduledAt: '2026-12-24T00:00:00.000Z' },
+    ]);
+  });
+
   test('a timer that fires early does not run the job early, or twice', () => {
     const clock = new FakeClock(at('2026-12-23T10:04:30Z'));
     const runs: Run[] = [];
     start(clock, { refresh: '5m' }, runs);
 
-    clock.now = at('2026-12-23T10:04:59.990Z');
-    clock.fireAll();
+    clock.advanceTo(at('2026-12-23T10:04:59.990Z'));
+    clock.fireTimersEarly();
     expect(runs).toEqual([]);
 
     clock.advanceTo(at('2026-12-23T10:06:00Z'));
@@ -105,8 +135,7 @@ describe('runScheduler()', () => {
     const runs: Run[] = [];
     start(clock, { refresh: '5m' }, runs);
 
-    clock.now = at('2026-12-23T13:21:00Z');
-    clock.fireAll();
+    clock.pauseUntil(at('2026-12-23T13:21:00Z'));
     expect(runs).toEqual([{ jobId: 'refresh', scheduledAt: '2026-12-23T13:20:00.000Z' }]);
 
     clock.advanceTo(at('2026-12-23T13:25:00Z'));
@@ -133,9 +162,8 @@ describe('runScheduler()', () => {
     const runs: Run[] = [];
     start(clock, { cleanup: '24h' }, runs);
 
-    clock.now = at('2026-12-23T23:59:30Z');
-    clock.fireAll();
-    clock.advanceTo(at('2026-12-24T00:00:00Z'));
+    clock.setWallClock(at('2026-12-23T23:59:30Z'));
+    clock.elapse(60_000);
 
     expect(runs).toEqual([{ jobId: 'cleanup', scheduledAt: '2026-12-24T00:00:00.000Z' }]);
   });
@@ -145,8 +173,7 @@ describe('runScheduler()', () => {
     const runs: Run[] = [];
     start(clock, { cleanup: '24h' }, runs);
 
-    clock.now = at('2026-12-23T23:50:00Z');
-    clock.fireAll();
+    clock.setWallClock(at('2026-12-23T23:50:00Z'));
     clock.advanceTo(at('2026-12-24T00:20:00Z'));
 
     expect(runs).toEqual([{ jobId: 'cleanup', scheduledAt: '2026-12-24T00:00:00.000Z' }]);
@@ -158,8 +185,7 @@ describe('runScheduler()', () => {
     start(clock, { cleanup: '24h' }, runs);
     clock.advanceTo(at('2026-12-24T00:00:00Z'));
 
-    clock.now = at('2026-12-23T23:59:59Z');
-    clock.fireAll();
+    clock.setWallClock(at('2026-12-23T23:58:00Z'));
     clock.advanceTo(at('2026-12-24T00:05:00Z'));
 
     expect(runs).toHaveLength(1);

@@ -1,5 +1,5 @@
 interface Timer {
-  readonly at: number;
+  readonly dueElapsed: number;
   readonly fn: () => void;
 }
 
@@ -10,18 +10,28 @@ export interface FakeProcess {
   readonly stop: () => void;
 }
 
+/** Timers wait for elapsed time; `now` is the wall clock, which can be set to another time. */
 export class FakeClock {
   readonly waits: number[] = [];
   private timers: Timer[] = [];
+  private elapsed = 0;
 
-  constructor(public now: number) {}
+  constructor(private wallClockAtZero: number) {}
+
+  get now(): number {
+    return this.wallClockAtZero + this.elapsed;
+  }
+
+  setWallClock(instant: number): void {
+    this.wallClockAtZero = instant - this.elapsed;
+  }
 
   startProcess(): FakeProcess {
     const own = new Set<Timer>();
     return {
       now: () => this.now,
       setTimer: (fn, ms) => {
-        const timer = { at: this.now + ms, fn };
+        const timer = { dueElapsed: this.elapsed + ms, fn };
         own.add(timer);
         this.waits.push(ms);
         this.timers.push(timer);
@@ -32,19 +42,31 @@ export class FakeClock {
     };
   }
 
-  /** Runs every timer up to `instant`, each exactly on time. */
-  advanceTo(instant: number): void {
+  /** Lets time pass, firing each timer when it is due. */
+  elapse(ms: number): void {
+    const end = this.elapsed + ms;
     for (;;) {
-      const [first] = this.timers.filter((t) => t.at <= instant).sort((a, b) => a.at - b.at);
+      const [first] = this.timers
+        .filter((timer) => timer.dueElapsed <= end)
+        .sort((a, b) => a.dueElapsed - b.dueElapsed);
       if (first === undefined) break;
-      this.now = first.at;
+      this.elapsed = Math.max(this.elapsed, first.dueElapsed);
       this.fire(first);
     }
-    this.now = instant;
+    this.elapsed = end;
   }
 
-  /** Fires every pending timer once, whatever the clock says. */
-  fireAll(): void {
+  advanceTo(instant: number): void {
+    this.elapse(instant - this.now);
+  }
+
+  /** Time passes while nothing runs; overdue timers fire at the end. */
+  pauseUntil(instant: number): void {
+    this.elapsed += instant - this.now;
+    this.elapse(0);
+  }
+
+  fireTimersEarly(): void {
     for (const timer of [...this.timers]) this.fire(timer);
   }
 
