@@ -855,7 +855,7 @@ What deployed apps actually run into, and what to do about it:
   keep-awake guard for its whole lifetime, so it never scales to zero: one warm
   instance per app is the cost of the clock. Every other service, the runner
   included, sleeps as usual.
-- **A `cron` run can be missed or happen twice.** A run that is due while the scheduler is down is not made up later. Around a deploy or a failure, a handler can run twice for the same `scheduledAt`. [When a run happens twice](building-an-app.md#when-a-run-happens-twice) shows how to prevent it.
+- **A `cron` run can be lost or happen twice.** A run that keeps failing for a few seconds is lost until the job's next time, and a job that takes more than about a minute needs care. [Missed and repeated runs](building-an-app.md#missed-and-repeated-runs) says when, and what to do.
 - **Streaming responses don't stream.** The platform's HTTP front door (the
   ingress) buffers a response until it completes, so an open SSE tail
   delivers nothing and times out at 60s. Don't build on streamed HTTP

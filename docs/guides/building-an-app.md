@@ -558,17 +558,20 @@ provision(
 Jobs follow the clock, so a deploy or a restart does not move them.
 
 - **A daily job** runs once per calendar day at a 24-hour `HH:MM` time in `timeZone`. The zone is required: an IANA name such as `'America/Chicago'`, or `'UTC'`.
-- **An interval** is a whole number and `s`, `m`, `h` or `d`. It runs at every whole multiple of itself, counted in UTC: `'5m'` at :00, :05, :10, and `'24h'` at midnight UTC. For any other time of day, use `daily`.
+- **An interval** is a whole number and `s`, `m`, `h` or `d`. It runs at every whole multiple of itself, counted from 1970-01-01T00:00Z: `'5m'` at :00, :05, :10, and `'24h'` at midnight UTC. For any other time of day, use `daily`.
+- **For weekly work**, use a daily job whose handler checks the weekday. `'7d'` would run on Thursdays, because 1970-01-01 was one.
 - **When clocks go forward** and a daily time does not exist that day, the job runs later by the length of the gap: 02:30 becomes 03:30. **When clocks go back** and the time happens twice, it runs at the first.
-- **A run that is due while no scheduler is running is missed.** It is not made up later. A deploy starts the new scheduler before it stops the old one, so a deploy does not cause this.
 
 `defineSchedule` throws when an interval, time or time zone is not valid.
 
-#### When a run happens twice
+#### Missed and repeated runs
 
-During a deploy, the old and the new scheduler both trigger the runs that fall due. The runner makes each run once and answers the second trigger without running your handler again. A run whose handler throws is tried again.
+- **A run that keeps failing is lost.** When a handler throws or the runner can't be reached, the run is retried up to five times within a few seconds. Then the scheduler logs an error that names the job and the time, and the job next runs at its next time: for a daily job, the next day.
+- **A run that is due while no scheduler is running is missed.** A deploy starts the new scheduler before it stops the old one, so it does not normally cause this.
+- **A job that takes more than about a minute should record its work and return.** An interval job can then do the work in short steps. The platform ends a request after about 60 seconds, so the scheduler can log a long run as failed while it is still going, and nothing retries it if it fails later.
+- **A handler can run twice for the same time.** The runner makes each run once, even when two schedulers trigger it during a deploy, but it remembers this in memory. If it restarts, or a trigger or a retry reaches another instance, the handler runs again. A retry also repeats whatever the failed attempt had already done.
 
-The runner remembers this in memory. If it restarts between the two triggers, or they reach different instances of it, your handler runs twice. A retry after a failure also repeats whatever the handler had already done. For work that must not repeat, record the run in the same transaction as the work. `scheduledAt` is the time the run was due, and is the same in every attempt:
+To prevent a repeat, record the run in the same transaction as the work. `scheduledAt` is the time the run was due, and is the same in every attempt:
 
 ```ts
 // create table job_runs (job_id text, scheduled_at timestamptz, primary key (job_id, scheduled_at));
