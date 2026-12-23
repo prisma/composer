@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { appRoot, Load } from '@prisma/composer';
 import node from '@prisma/composer/node';
 import { compute, urlVariable } from '@prisma/composer-prisma-cloud';
-import { config, service } from '@prisma/composer-prisma-cloud/control';
+import { config, service, urlVariableName } from '@prisma/composer-prisma-cloud/control';
 
 test('a generated module.ts declares the nodes config() declares, from the published entry points', () => {
   const web = compute({
@@ -12,7 +12,7 @@ test('a generated module.ts declares the nodes config() declares, from the publi
   });
   const generated = appRoot('shop', ({ provision }) => {
     provision(web, { id: 'web' });
-    provision(urlVariable({ entry: 'web' }));
+    provision(urlVariable({ service: 'web' }));
   });
   const { app } = config('shop', {
     web: service({ install: 'npm ci', build: 'npm run build', start: 'next start' }),
@@ -27,4 +27,8 @@ test('a generated module.ts declares the nodes config() declares, from the publi
     );
 
   expect(nodesOf(generated)).toEqual(nodesOf(app));
+});
+
+test('/control still exports urlVariableName', () => {
+  expect(urlVariableName('web')).toBe('WEB_URL');
 });

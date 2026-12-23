@@ -116,16 +116,20 @@ describe('service()', () => {
 });
 
 describe('urlVariable()', () => {
-  test('refuses an entry that config() refuses for a Service', () => {
-    expect(() => urlVariable({ entry: 'database' })).toThrow(/"DATABASE_URL" is reserved/);
-    expect(() => urlVariable({ entry: 'composer' })).toThrow(/names starting with COMPOSER_/);
-    for (const entry of ['web-app', '2web', '']) {
-      expect(() => urlVariable({ entry })).toThrow(/urlVariable\(\) `entry` ".*" can't be used/);
+  test('refuses a key that config() refuses for a Service', () => {
+    expect(() => urlVariable({ service: 'database' })).toThrow(/"DATABASE_URL" is reserved/);
+    expect(() => urlVariable({ service: 'api', key: 'composer' })).toThrow(
+      /names starting with COMPOSER_/,
+    );
+    for (const key of ['web-app', '2web', '']) {
+      expect(() => urlVariable({ service: 'web', key })).toThrow(
+        /urlVariable\(\) `key` ".*" can't be used/,
+      );
     }
   });
 
-  test('takes the provision id of a Service whose entry has another name', () => {
-    expect(urlVariable({ entry: 'Backend', service: 'api' })).toMatchObject({
+  test('names the variable and the node after the key when it differs from the provision id', () => {
+    expect(urlVariable({ service: 'api', key: 'Backend' })).toMatchObject({
       name: 'backendUrl',
       props: { name: 'BACKEND_URL', service: 'api' },
     });

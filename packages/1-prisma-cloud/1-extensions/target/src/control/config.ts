@@ -14,6 +14,7 @@ import { assertVariableName } from '../variable-name.ts';
 import { prismaCloud, prismaState } from './extension.ts';
 
 export { variable } from '../platform-variable.ts';
+export { urlVariableName } from '../url-variable.ts';
 
 /** How one Service is built and started. Commands run in the Service folder, as written. */
 export type ServiceOptions = ServiceCommonOptions &
@@ -455,7 +456,7 @@ export function config(
           ...(declared.length > 0 ? { input: values } : {}),
           ...(port !== undefined ? { params: { port } } : {}),
         });
-        provision(urlVariable({ entry, service: id }));
+        provision(urlVariable({ service: id, key: entry }));
       }
     }),
     extensions: [prismaCloud()],

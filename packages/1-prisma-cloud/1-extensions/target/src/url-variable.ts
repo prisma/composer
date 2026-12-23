@@ -23,21 +23,21 @@ export const urlVariableName = (entry: string): string => `${entry.toUpperCase()
 export const urlNodeId = (entry: string): string => `${entry.toLowerCase()}Url`;
 
 /**
- * Gives every Service of a template app the URL of the Service `entry`, as `config()` does: `web` gives `WEB_URL`.
- * `service` is that Service's provision id, by default `entry`.
+ * Gives every Service of a template app the URL of the Service with the provision id `service`, as `config()` does.
+ * `key` names the variable, by default `service`: `web` gives `WEB_URL`.
  * For tools that write a template app out as code. In your own code, use the service's `origin()` for its own URL and a connection for another's.
  */
-export function urlVariable(opts: { entry: string; service?: string }): UrlVariableNode {
-  const { entry, service = entry } = opts;
-  if (!isEntryName(entry)) {
+export function urlVariable(opts: { service: string; key?: string }): UrlVariableNode {
+  const { service, key = service } = opts;
+  if (!isEntryName(key)) {
     throw new Error(
-      `urlVariable() \`entry\` "${entry}" can't be used. It takes only letters and digits and starts with a letter, because it names the variable (WEB_URL for web).`,
+      `urlVariable() \`key\` "${key}" can't be used. It is \`service\` unless you set it, and takes only letters and digits and starts with a letter, because it names the variable (WEB_URL for web).`,
     );
   }
-  const name = urlVariableName(entry);
-  assertVariableName(name, `urlVariable({ entry: "${entry}" })`, 'WEB_URL');
+  const name = urlVariableName(key);
+  assertVariableName(name, `urlVariable() \`key\` "${key}":`, 'WEB_URL');
   return resource({
-    name: urlNodeId(entry),
+    name: urlNodeId(key),
     extension: PRISMA_CLOUD_EXTENSION_ID,
     type: URL_VARIABLE_NODE_TYPE,
     props: { name, service },

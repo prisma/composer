@@ -4057,7 +4057,7 @@ describe("prismaCloud().nodes['url-variable'] â€” a template Service's URL", () 
   };
   const graph = {
     root: { id: 'shop' },
-    nodes: [{ id: 'shop.apiUrl', node: urlVariable({ entry: 'api' }) }],
+    nodes: [{ id: 'shop.apiUrl', node: urlVariable({ service: 'api' }) }],
     edges: [],
   };
   const web = {
@@ -4172,7 +4172,7 @@ describe('a template app written out as code, as `prisma deploy` generates it â€
     const generated = lower(
       appRoot('shop', ({ provision }) => {
         provision(web, { params: { port: 4000 } });
-        provision(urlVariable({ entry: 'web' }));
+        provision(urlVariable({ service: 'web' }));
       }),
     );
     const section = config('shop', {
