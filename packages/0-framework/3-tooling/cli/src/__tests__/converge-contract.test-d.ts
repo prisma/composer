@@ -46,6 +46,7 @@ interface PreflightFindingsAt2 {
     readonly name: string;
     readonly readers: readonly PlatformVariableReaderAt2[];
     readonly commands: readonly string[];
+    readonly advice?: string;
   }[];
 }
 

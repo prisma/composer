@@ -594,9 +594,10 @@ describe('the deploy check reads which variables the branch receives and sets no
         'set in ".env" of service "app.ingest", which the deploy does not upload',
       ]);
       expect(result.updatedAt.size).toBe(0);
+      expect(result).not.toHaveProperty('leftOut');
     });
 
-    test('ones the branch receives are not reported, refused or handed back with a time', async () => {
+    test('ones the branch receives are not reported or refused, and their times are handed back for their service only', async () => {
       state.variables = [
         { key: 'MAIL_KEY' },
         { key: 'MANAGED', isManagedBySystem: true },
@@ -613,7 +614,17 @@ describe('the deploy check reads which variables the branch receives and sets no
         { client: fakeClient(state) },
       );
 
-      expect(result).toEqual({ updatedAt: new Map(), findings: { unset: [] } });
+      expect(result).toEqual({
+        updatedAt: new Map(),
+        leftOut: {
+          'app.ingest': {
+            MAIL_KEY: DEFAULT_UPDATED_AT,
+            MANAGED: DEFAULT_UPDATED_AT,
+            API_URL: DEFAULT_UPDATED_AT,
+          },
+        },
+        findings: { unset: [] },
+      });
       expect(state.reads).toEqual([VARIABLES_OF_DEFAULT_BRANCH]);
     });
 
@@ -631,7 +642,7 @@ describe('the deploy check reads which variables the branch receives and sets no
       expect(state.reads).toEqual([]);
     });
 
-    test('a database URL the branch lacks is reported with no command', async () => {
+    test('a database URL the branch lacks is reported with advice and no command', async () => {
       const result = await preflightWith(
         {
           graph: noSecretGraph(),
@@ -641,10 +652,12 @@ describe('the deploy check reads which variables the branch receives and sets no
         { client: fakeClient(state) },
       );
 
+      const advice =
+        'If your app declares its database, the service gets the URL from that, and you can ignore this. Otherwise set it to the URL of the database this environment should use, not a development one.';
       const readers = [{ kind: 'left-out-file' as const, service: 'app.ingest', file: '.env' }];
       expect(result.findings.unset).toEqual([
-        { name: 'DATABASE_URL', readers, commands: [] },
-        { name: 'DATABASE_URL_POOLED', readers, commands: [] },
+        { name: 'DATABASE_URL', readers, commands: [], advice },
+        { name: 'DATABASE_URL_POOLED', readers, commands: [], advice },
       ]);
     });
 
@@ -1417,19 +1430,6 @@ describe("runPreflight — a template database's and bucket's variables", () => 
 
   beforeEach(() => {
     state = emptyState();
-  });
-
-  test('a left-out file that sets a name they use is not reported', async () => {
-    const result = await preflightWith(
-      {
-        graph: shopGraph(),
-        ...production,
-        leftOutVariables: { 'shop.api': [{ name: 'DATABASE_URL', file: '.env' }] },
-      },
-      { client: fakeClient(state) },
-    );
-
-    expect(result.findings).toEqual({ unset: [] });
   });
 
   test('passes when the user, or Prisma Cloud, already set a name they use', async () => {

@@ -907,13 +907,14 @@ describe('step events', () => {
     ).toBeLessThan(lines.findIndex((line) => line.includes('DEPLOY.PLATFORM_VARIABLE_UNSET')));
   });
 
-  test('a variable with no command is listed by name and reason, with no next action', async () => {
+  test('advice is printed under the variable, and is a next action at the end and with --json', async () => {
     const unset: PreflightFindings = {
       unset: [
         {
           name: 'DATABASE_URL',
           readers: [{ kind: 'left-out-file', service: 'shop.web', file: '.env' }],
           commands: [],
+          advice: 'Set the URL of this environment.',
         },
       ],
     };
@@ -930,18 +931,19 @@ describe('step events', () => {
     const text = plain(person.stderr);
     expect(text).toContain(
       'Platform variables with no value:\n' +
-        '  - DATABASE_URL  (set in ".env" of service "shop.web", which the deploy does not upload)\n',
+        '  - DATABASE_URL  (set in ".env" of service "shop.web", which the deploy does not upload)\n' +
+        '    Set the URL of this environment.\n',
     );
     expect(text).toContain(
       '⚠ [DEPLOY.PLATFORM_VARIABLE_UNSET] The platform variable DATABASE_URL has no value.\n' +
-        '  why: It is set in ".env" of service "shop.web", which the deploy does not upload.\n',
+        '  why: It is set in ".env" of service "shop.web", which the deploy does not upload.\n' +
+        '→ Set the URL of this environment.\n',
     );
-    expect(text).not.toContain('→');
     expect(json.envelope?.diagnostics).toEqual([
       expect.objectContaining({
         code: 'DEPLOY.PLATFORM_VARIABLE_UNSET',
         why: 'It is set in ".env" of service "shop.web", which the deploy does not upload.',
-        nextActions: [],
+        nextActions: [{ kind: 'user-choice', label: 'Set the URL of this environment.' }],
       }),
     ]);
   });

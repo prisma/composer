@@ -20,8 +20,10 @@ export type PlatformVariableReader =
 export interface UnsetPlatformVariable {
   readonly name: string;
   readonly readers: readonly PlatformVariableReader[];
-  /** Shell commands that each set it, in the order to offer them. Empty when no command can set it. */
+  /** Shell commands that each set it, in the order to offer them. Empty when the target offers none. */
   readonly commands: readonly string[];
+  /** What to do about it, in a sentence or two, when a command alone would not say. */
+  readonly advice?: string;
 }
 
 /** What a deploy preflight found that does not stop the deploy. Names and readers only, never a value. */

@@ -27,8 +27,8 @@ import { isPostgresResourceNode, requiredPackHeadOf } from './orm-postgres.ts';
 import { inputVariableNames, unreadVariables } from './preflight-names.ts';
 import { checkPublicUrls } from './public-url.ts';
 import { checkRequirements, type MissingVariables } from './required-variables.ts';
-import { templateVariableMarkerKey, templateVariables } from './template-variables.ts';
-import { isDatabaseName, isSetByComposer } from './variable-name.ts';
+import { templateVariableMarkerKey } from './template-variables.ts';
+import { isDatabaseName, isSetAtBoot } from './variable-name.ts';
 
 interface BranchResponse<T> {
   readonly data?: T;
@@ -103,6 +103,10 @@ const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")
 
 const setCommand = (name: string, projectId: string, group: VariableGroup): string =>
   `prisma project variable add ${shellQuote(`${name}=<value>`)} --project ${shellQuote(projectId)} --group ${shellQuote(group.name)}`;
+
+/** Given instead of a command: the value at hand is often a development database's URL, and a command invites pasting it. */
+const DATABASE_URL_ADVICE =
+  'If your app declares its database, the service gets the URL from that, and you can ignore this. Otherwise set it to the URL of the database this environment should use, not a development one.';
 
 function howToSet(names: readonly string[], projectId: string, group: VariableGroup): string {
   return [
@@ -186,6 +190,25 @@ function serviceNodeAt(graph: Graph, address: string): ServiceNode {
   return found;
 }
 
+interface LeftOut {
+  readonly name: string;
+  readonly reader: { readonly service: string };
+}
+
+/** By service address, when each left-out variable that the branch receives last changed. Undefined when it receives none. */
+function receivedLeftOut(
+  leftOut: readonly LeftOut[],
+  received: ReadonlyMap<string, { readonly updatedAt: string }>,
+): DeployPreflightPayload['leftOut'] {
+  const versions: Record<string, Record<string, string>> = {};
+  for (const { name, reader } of leftOut) {
+    const variable = received.get(name);
+    if (variable === undefined) continue;
+    versions[reader.service] = { ...versions[reader.service], [name]: variable.updatedAt };
+  }
+  return Object.keys(versions).length === 0 ? undefined : versions;
+}
+
 export async function runPreflight(
   input: PrismaCloudPreflightInput,
   deps?: { readonly client?: ManagementApiClient },
@@ -205,10 +228,9 @@ export async function runPreflight(
   const names = [
     ...new Set([...services.flatMap((service) => service.names), ...unread.map((use) => use.name)]),
   ];
-  const templateNames = new Set(templateVariables(input.graph).map((variable) => variable.name));
   const leftOut = Object.entries(input.leftOutVariables ?? {}).flatMap(([service, variables]) =>
     variables
-      .filter(({ name }) => !isSetByComposer(name) && !templateNames.has(name))
+      .filter(({ name }) => !isSetAtBoot(name))
       .map(({ name, file }) => ({
         name,
         reader: { kind: 'left-out-file', service, file } as const,
@@ -245,10 +267,15 @@ export async function runPreflight(
   if (leftByTemplate.length > 0) {
     throw composerWroteVariableError(leftByTemplate, projectId, branchId, input.environment);
   }
+  const leftOutVersions = receivedLeftOut(leftOut, received);
+  const payload = {
+    updatedAt,
+    ...(leftOutVersions === undefined ? {} : { leftOut: leftOutVersions }),
+  };
   const missingLeftOut = leftOut.filter((variable) => !received.has(variable.name));
   if (unset.size === 0 && missingLeftOut.length === 0) {
     input.report?.({ checked, unset: [] });
-    return { updatedAt };
+    return payload;
   }
 
   const readers = new Map<string, PlatformVariableReader[]>();
@@ -282,11 +309,12 @@ export async function runPreflight(
   const findings: UnsetPlatformVariable[] = [...missing].sort().map((name) => ({
     name,
     readers: readers.get(name) ?? [],
-    // The value at hand is often a development database's URL, so no command invites pasting it.
-    commands: isDatabaseName(name) ? [] : [setCommand(name, projectId, group)],
+    ...(isDatabaseName(name)
+      ? { commands: [], advice: DATABASE_URL_ADVICE }
+      : { commands: [setCommand(name, projectId, group)] }),
   }));
   input.report?.({ checked, unset: findings });
-  return { updatedAt };
+  return payload;
 }
 
 /**
