@@ -497,7 +497,7 @@ is a couple of lines:
 
 | Import | What you get | Exposes |
 | --- | --- | --- |
-| `cron` from `@prisma/composer-prisma-cloud/cron` | A scheduler that fires your jobs at your service on an interval | nothing |
+| `cron` from `@prisma/composer-prisma-cloud/cron` | A scheduler that runs your jobs on your service, daily at a local time or on an interval | nothing |
 | `storage` from `@prisma/composer-prisma-cloud/storage` | An S3-backed blob store, credentials included | `store` |
 | `streams` from `@prisma/composer-prisma-cloud/streams` | Durable append-only event streams, backed by a `store` | `streams` |
 
@@ -507,10 +507,13 @@ the rest:
 
 ```ts
 // service.ts — the runner. The schedule is the single source of truth
-// for job ids and intervals.
+// for job ids and when they run.
 import { defineSchedule, triggerContract } from '@prisma/composer-prisma-cloud/cron';
 
-export const schedule = defineSchedule({ rotateSpecial: '30s' });
+export const schedule = defineSchedule({
+  rotateSpecial: '30s',
+  sendReminders: { daily: '02:00', timeZone: 'America/Chicago' },
+});
 
 export default compute({
   name: 'promotions',
@@ -527,6 +530,8 @@ import { serveSchedule } from '@prisma/composer-prisma-cloud/cron';
 
 const handler = serveSchedule(service, schedule, {
   rotateSpecial: (deps) => deps.catalog.rotateSpecial({}),
+  sendReminders: (deps, { scheduledAt }) =>
+    deps.catalog.sendReminders({ scheduledAt: scheduledAt.toISOString() }),
 });
 ```
 
@@ -547,6 +552,37 @@ provision(
   { deps: { catalog: catalog.rpc } },
 );
 ```
+
+#### When jobs run
+
+Jobs follow the clock, so a deploy or a restart does not move them.
+
+- **A daily job** runs once per calendar day at a 24-hour `HH:MM` time in `timeZone`. The zone is required: an IANA name such as `'America/Chicago'`, or `'UTC'`.
+- **An interval** is a whole number and `s`, `m`, `h` or `d`. It runs at every whole multiple of itself, counted in UTC: `'5m'` at :00, :05, :10, and `'24h'` at midnight UTC. For any other time of day, use `daily`.
+- **When clocks go forward** and a daily time does not exist that day, the job runs later by the length of the gap: 02:30 becomes 03:30. **When clocks go back** and the time happens twice, it runs at the first.
+- **A run that is due while no scheduler is running is missed.** It is not made up later. A deploy starts the new scheduler before it stops the old one, so a deploy does not cause this.
+
+`defineSchedule` throws when an interval, time or time zone is not valid.
+
+#### When a run happens twice
+
+During a deploy, the old and the new scheduler both trigger the runs that fall due. The runner makes each run once and answers the second trigger without running your handler again. A run whose handler throws is tried again.
+
+The runner remembers this in memory. If it restarts between the two triggers, or they reach different instances of it, your handler runs twice. A retry after a failure also repeats whatever the handler had already done. For work that must not repeat, record the run in the same transaction as the work. `scheduledAt` is the time the run was due, and is the same in every attempt:
+
+```ts
+// create table job_runs (job_id text, scheduled_at timestamptz, primary key (job_id, scheduled_at));
+sendReminders: (_deps, { scheduledAt }) =>
+  sql.begin(async (tx) => {
+    const claimed = await tx`
+      insert into job_runs values ('sendReminders', ${scheduledAt})
+      on conflict do nothing returning job_id`;
+    if (claimed.length === 0) return;
+    await tx`insert into reminders (user_id) select id from users where reminder_due`;
+  }),
+```
+
+#### What it costs
 
 **The scheduler is the one service in your app that never sleeps.** Compute
 scales an idle service to zero, and the scheduler receives no requests of its

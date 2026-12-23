@@ -855,6 +855,7 @@ What deployed apps actually run into, and what to do about it:
   keep-awake guard for its whole lifetime, so it never scales to zero: one warm
   instance per app is the cost of the clock. Every other service, the runner
   included, sleeps as usual.
+- **A `cron` run can be missed or happen twice.** A run that is due while the scheduler is down is not made up later. Around a deploy or a failure, a handler can run twice for the same `scheduledAt`. [When a run happens twice](building-an-app.md#when-a-run-happens-twice) shows how to prevent it.
 - **Streaming responses don't stream.** The platform's HTTP front door (the
   ingress) buffers a response until it completes, so an open SSE tail
   delivers nothing and times out at 60s. Don't build on streamed HTTP
@@ -872,6 +873,17 @@ What deployed apps actually run into, and what to do about it:
 When something misbehaves in ways these don't explain, check
 [`gotchas.md`](../../gotchas.md) at the repo root — the catalogue of platform
 footguns with diagnoses, kept current as we hit them.
+
+## Upgrading to jobs that follow the clock
+
+`cron` jobs used to count their interval from the moment the scheduler started, so every deploy that replaced the scheduler started the count again, and an app deployed daily might never run its `'24h'` job. Jobs now run at fixed times ([When jobs run](building-an-app.md#when-jobs-run)), and a job can name a time of day.
+
+- **Your existing jobs run at different times.** `'24h'` now runs at midnight UTC, `'1h'` on the hour, `'5m'` at :00, :05, :10. If a job must run at another time of day, change it, for example to `{ daily: '02:00', timeZone: 'America/Chicago' }`.
+- **`defineSchedule` rejects an interval that is not valid**, such as `'24 hours'`. It used to fail only when the deployed scheduler started.
+- **During the first deploy with this version a job can run twice**, because the old scheduler does not say which run it is triggering.
+- **Handlers get a second argument**, `{ scheduledAt }`. Handlers that take only `deps` need no change.
+- **If you call `runScheduler` in a test**, `call` now receives `{ jobId, scheduledAt }` instead of the job id, and `setTimer` is a one-shot timer such as `setTimeout`, with `now` beside it for the clock.
+- **If you read `schedule.jobs`**, an entry has either `every`, or `daily` and `timeZone`.
 
 ## Upgrading to deploys without `.env` files
 

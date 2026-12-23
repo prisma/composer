@@ -1,142 +1,93 @@
 # ADR-0020: Scheduled work is a driver, not a resource
 
-Related: [ADR-0060](ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md) models a public URL as a driver with the same shape; amended 2026-10-29, a public URL is a resource by kind and a driver by role, and a resource may declare dependency slots.
-
 ## Decision
 
-Cron is modelled as a **driver**: a scheduler service that *depends on* the
-endpoint it calls and invokes it on a timer. It is not a resource — nothing ever
-`load()`s a cron binding. The schedule itself is **build-time configuration**, a
-structured param on the scheduler, never runtime state.
+Cron is modelled as a **driver**: a scheduler service that *depends on* the endpoint it calls and invokes it when a job is due. It is not a resource, because nothing ever `load()`s a cron binding. The schedule is **build-time configuration**, never runtime state. When a job is due is computed from the schedule and the clock alone.
 
 ```ts
-// The reusable scheduler: depends on what it calls; the schedule is a param.
-compute({
-  name: 'scheduler',
-  params: { jobs: /* [{ jobId: 'tick', every: '60s' }, …] — a structured param */ },
-  deps:   { trigger: rpc(triggerContract) },   // trigger(jobId) — the ONE call edge
-  build:  node({ module: import.meta.url, entry: '../dist/scheduler.js' }),
+// The app declares its jobs:
+export const schedule = defineSchedule({
+  refresh: '5m',
+  sendReminders: { daily: '02:00', timeZone: 'America/Chicago' },
 });
 
-// cron() composes a runner the app writes with the scheduler, under stable ids
-// so the addresses stay cron.runner / cron.scheduler whatever runner is passed:
-const runner = provision('runner', myRunner, { ingest: inputs.ingest });
-provision('scheduler', cronScheduler(schedule), { trigger: runner.trigger });
+// The reusable scheduler depends on what it calls and receives the jobs as input:
+compute({
+  name: 'scheduler',
+  deps: { trigger: rpc(triggerContract) }, // trigger({ jobId, scheduledAt }): the ONE call edge
+  input: /* { jobs: [{ jobId, every } | { jobId, daily, timeZone }, …] } */,
+  listens: false,
+  build: /* the scheduler's own entrypoint */,
+});
 
-// The app provisions the whole Cron module; provision() infers the id from the
-// node's name ('cron'), so the id never has to be spelled out:
-provision(cron({ schedule, runner: myRunner }), { ingest: ingest.rpc });
+// cron() composes a runner the app writes with the scheduler, under stable ids,
+// so the addresses end in cron.runner and cron.scheduler whatever runner is passed:
+provision(cron({ schedule, runner: myRunner }), { deps: { ingest: ingest.rpc } });
 ```
 
-The user's `runner` implements `trigger(jobId)` and dispatches each job id to
-real work; the scheduler stays generic. Its deployment keeps one instance
-always running — it is the clock.
+The user's runner implements `trigger` and dispatches each job id to real work; the scheduler stays generic. Its deployment keeps one instance always running, because it is the clock.
+
+A **slot** is an instant at which a job is due. An interval has a slot at every whole multiple of itself since the Unix epoch, and a daily job has one per calendar day in its time zone. Every trigger carries its slot as `scheduledAt`, and the runner runs its handler once per job and slot.
 
 ## Reasoning
 
-An ingest service exposes an endpoint that runs one budgeted step of work, and
-it should be called every sixty seconds. The instinct is to model "cron" the way
-the framework models a database — a resource the service depends on. But the
-arrow points the wrong way. A resource is something the consumer *calls*: you
-`load()` a client and invoke it. Cron *calls you*. It exposes nothing a consumer
-could load; it is a caller.
+An ingest service exposes an endpoint that runs one budgeted step of work, and it should be called every five minutes. The instinct is to model "cron" the way the framework models a database, as a resource the service depends on. But the arrow points the wrong way. A resource is something the consumer *calls*: you `load()` a client and invoke it. Cron *calls you*. It exposes nothing a consumer could load; it is a caller.
 
-Seen that way, no new machinery is needed. A caller is an ordinary consumer of
-the callee's exposed endpoint — the same shape as a storefront depending on an
-auth service's RPC port. The scheduler is a plain service whose declared
-dependency is a `trigger(jobId)` endpoint; at runtime it `load()`s a typed
-client for it and calls it when a job is due. The scheduler depends on the
-runner; the runner does not depend on the scheduler. No cycle, no
-"reverse-edge" primitive, and every call path — scheduler to runner to target —
-is a declared dependency, visible in the static graph the framework derives
-from source.
+Seen that way, no new machinery is needed. A caller is an ordinary consumer of the callee's exposed endpoint, the same shape as a storefront depending on an auth service's RPC port. The scheduler is a plain service whose declared dependency is a `trigger` endpoint; at runtime it `load()`s a typed client for it and calls it when a job is due. The scheduler depends on the runner; the runner does not depend on the scheduler. There is no cycle and no "reverse-edge" primitive, and every call path, scheduler to runner to target, is a declared dependency, visible in the static graph the framework derives from source.
 
-**The schedule must be build-time data.** Suppose instead the scheduler exposed
-a `schedule(interval, jobId)` endpoint and jobs registered themselves at
-runtime. Two things break. Compute instances are stateless and get recycled at
-the platform's discretion, so a schedule held in a booted instance's memory
-evaporates on every restart. And the schedule becomes invisible at deploy time:
-machinery that translates the graph into platform state can only translate what
-the graph contains, so a runtime-registered schedule can never be lowered into a
-platform's own scheduling primitives. Baking the jobs in as a param fixes both
-— the scheduler re-reads them from config on every boot, and the same static
-table is there for a native realization to read. This is what the structured,
-schema-typed param exists for
-([ADR-0018](ADR-0018-config-params-carry-a-caller-owned-schema.md)).
+**The schedule is build-time data.** Suppose instead the scheduler exposed a `schedule(interval, jobId)` endpoint and jobs registered themselves at runtime. Two things break. Compute instances are stateless and get recycled at the platform's discretion, so a schedule held in a booted instance's memory evaporates on every restart. And the schedule becomes invisible at deploy time: machinery that translates the graph into platform state can only translate what the graph contains, so a runtime-registered schedule can never be lowered into a platform's own scheduling primitives. Passing the jobs as the scheduler's input fixes both. The scheduler reads them again on every boot, and the same static table, plain JSON, is there for a native realization to read ([ADR-0042](ADR-0042-service-input-is-one-standard-schema.md)).
 
-**One clock serves every job.** The job id travels as *data* through the single
-fixed `trigger(jobId)` dependency, so adding a job never adds a service or a
-port — the runner's dispatch grows by one case and the `jobs` param by one
-entry. That matters because the scheduler must run always-on: the platform has
-no timer primitive and idle services scale to zero, so the emulated realization
-pays for exactly one warm instance per app — never per job. A native platform
-timer would remove even that.
+**Due times come from the clock, not from the scheduler's start.** Every deploy that changes the scheduler replaces it. If it counted 24 hours from its own start, an app deployed once a day would restart the count each time and might never run its daily job, and nothing would report that. A slot computed from the clock is the same whichever scheduler computes it, however often it is replaced, so nothing has to be stored to make a job run on time.
 
-**The authoring surface keeps jobs and handlers in sync.** Declaring a job in
-the schedule and forgetting its handler (or vice versa) should not be
-expressible. The framework already has this pattern: `serve()` forces a handler
-for every method a service exposes. Scheduling gets the same pair — a schedule
-definition, and a `serve()`-analog that is exhaustive over it:
+A person who wants something to happen every night means a time of day where they are, so a daily job names one, and a time zone. The zone is required: a default of UTC would give people a time they had not asked for. The clock changes twice a year in many zones. A time that is skipped runs later by the length of the gap (02:30 becomes 03:30), and a time that happens twice runs at the first, as RFC 5545 and Temporal's `compatible` rule both have it. So each calendar day gets one run.
+
+**A scheduler starts with the first slot after its own start, and never looks back.** A new scheduler can't know whether the previous one made the last run, so making it again at boot could repeat it on every deploy. The cost is that a run due while no scheduler is running is missed. A deploy does not cause that, because it starts the new scheduler before it stops the old one. When a running scheduler was paused or woke late, it knows what it has done, so it makes the latest due run and skips the older ones.
+
+**The trigger carries the slot, because two schedulers run during a deploy.** Both trigger the same run at almost the same moment. Service RPC's idempotency key does not help: it identifies one logical call ([ADR-0037](ADR-0037-service-rpc-calls-carry-an-idempotency-key.md)), and these are two calls. Only cron knows that they mean the same run, so the contract says it: both schedulers compute the same `scheduledAt`, and the runner lets a second trigger wait for the first and share its answer. A failed run is forgotten, so the next attempt runs again. This stays in the cron module; service RPC and core learn nothing about jobs.
+
+The runner's memory can't cover two triggers that reach different instances of the runner, or a restart between them. The handler therefore receives `scheduledAt`, and work that must happen at most once records it in its own database. This is the same division as in ADR-0037: the framework absorbs the usual duplicate, and the handler has what it needs for the rest. `scheduledAt` is optional in the contract, so a person can trigger a job by hand; a trigger without it always runs.
+
+**One clock serves every job.** The job id travels as *data* through the single fixed `trigger` dependency, so adding a job never adds a service or a port: the runner's dispatch grows by one case and the job list by one entry. That matters because the scheduler must run always-on. The platform has no timer primitive and idle services scale to zero, so the emulated realization pays for exactly one warm instance per app, never per job.
+
+**The authoring surface keeps jobs and handlers in sync.** Declaring a job in the schedule and forgetting its handler, or the reverse, should not be expressible. The framework already has this pattern: `serve()` forces a handler for every method a service exposes. Scheduling gets the same pair, a schedule definition and a `serve()`-analog that is exhaustive over it:
 
 ```ts
-export const schedule = defineSchedule({ tick: '60s', mrr: '24h' });
-
-// The runner's entry — omitting a job id is a type error, like a missing serve() method:
+// The runner's entry. Omitting a job id is a type error, like a missing serve() method:
 export default serveSchedule(service, schedule, {
-  tick: () => ingest.tick(),
-  mrr:  () => ingest.refreshMrr(),
+  refresh: ({ ingest }) => ingest.refresh({}),
+  sendReminders: ({ ingest }, { scheduledAt }) =>
+    ingest.sendReminders({ scheduledAt: scheduledAt.toISOString() }),
 });
 ```
 
-`defineSchedule` produces the scheduler's `jobs` param; `serveSchedule` produces
-the runner's `trigger` handler. The job ids have one source of truth, checked by
-the compiler.
+`defineSchedule` produces the scheduler's job list; `serveSchedule` produces the runner's `trigger` handler. The job ids have one source of truth, checked by the compiler. `defineSchedule` also checks every interval, time and time zone when it is called, so a mistake fails on the author's machine and not when the deployed scheduler boots.
 
-**Native later is a realization swap, not an app change.** The runner only ever
-speaks the `trigger(jobId)` interface, and the schedule is static data. A native
-scheduler realization lowers the same `jobs` table into platform triggers that
-call `runner.trigger(jobId)` directly, and the always-on service disappears.
-Nothing the app authored moves.
+**Native later is a realization swap, not an app change.** The runner only speaks the `trigger` interface, and the schedule is static data that says when each job runs without reference to our scheduler. A native realization lowers the same job list into platform triggers that call the runner directly, and the always-on service disappears. Nothing the app authored moves.
 
 ## Consequences
 
-- **Cron composes from existing primitives.** A service depending on a
-  sibling's exposed endpoint, wrapped with a runner in a module — nothing new in
-  the composition model. If an implementation reaches for a new primitive, that
-  is a signal the design is being misread.
-- **The scheduler holds no state.** The schedule is config; missed ticks are
-  healed by idempotent targets, not by scheduler bookkeeping. Durable,
-  exactly-once, and runtime-registered scheduling are deliberately excluded
-  until a real consumer needs them — they are a different, stateful feature.
-- **The emulated realization keeps one instance always on**, because the
-  platform offers no timer and scales idle services to zero. One standing
-  instance per app is the accepted cost; a platform timer primitive is the thing
-  that would eliminate it.
-- **Cron and resources do not share a mould.** Object storage is a resource (you
-  load a client and call it); cron is a driver (it calls you). Modelling them
-  identically would force one of them through the wrong shape.
+- **Cron composes from existing primitives.** A service depending on a sibling's exposed endpoint, wrapped with a runner in a module, is nothing new in the composition model. If an implementation reaches for a new primitive, that is a signal the design is being misread.
+- **The scheduler holds no state.** The schedule is input and the slots are arithmetic. A run history, catch-up after downtime, exactly-once execution and schedules registered at runtime are excluded; they are a different, stateful feature.
+- **An interval does not run at a chosen time of day.** `'24h'` is midnight UTC. A job that needs another time uses `daily`.
+- **The emulated realization keeps one instance always on**, because the platform offers no timer and scales idle services to zero. One standing instance per app is the accepted cost; a platform timer primitive would eliminate it.
+- **Cron and resources do not share a mould.** Object storage is a resource (you load a client and call it); cron is a driver (it calls you). Modelling them identically would force one of them through the wrong shape.
 
 ## Alternatives considered
 
-- **A stateful cron server with runtime registration** (`schedule(interval,
-  jobId)` RPC). Rejected: the schedule dies with each stateless instance, the
-  call edges vanish from the static graph, and the scheduler↔runner dependency
-  becomes cyclic (each calls the other).
-- **One scheduler service per job.** Rejected on cost: every scheduler is an
-  always-on instance. Job-id-as-data fans one clock out to any number of jobs.
-- **A "resource that calls you" — a reverse-edge composition primitive.**
-  Rejected as unnecessary: reframing the scheduler as an ordinary consumer of
-  the target's endpoint makes the inversion disappear.
-- **Cron as a loadable resource with a client** (`load()` returns a cron
-  handle). Rejected: there is nothing meaningful for the consumer to call; the
-  interaction is entirely inbound. The binding model has nothing to bind.
+- **Counting each interval from the scheduler's start.** Rejected: every deploy restarts the count, so a job whose interval is longer than the time between deploys never runs.
+- **Looking back at boot for a run that was missed.** Rejected: without a record of what ran, the scheduler can't tell a missed run from one its predecessor made, so it would repeat runs on ordinary deploys to cover rare downtime.
+- **Storing the last run of each job.** Rejected: it puts a database behind every app's scheduler. The clock already gives the right times, and a handler that needs a durable record can keep one beside its own data.
+- **Cron expressions** (`'0 2 * * *'`). They can express weekly and monthly jobs, which this can't. Set aside because they are easy to misread, and they need a time zone beside them anyway. An expression form can be added beside `daily` when weekly or monthly jobs are needed.
+- **Deduplicating the two schedulers in service RPC.** Rejected: that layer would have to know what a job run is.
+- **A stateful cron server with runtime registration** (a `schedule(interval, jobId)` RPC). Rejected: the schedule dies with each stateless instance, the call edges vanish from the static graph, and the scheduler and the runner depend on each other in a cycle.
+- **One scheduler service per job.** Rejected on cost: every scheduler is an always-on instance. Job-id-as-data fans one clock out to any number of jobs.
+- **A "resource that calls you", a reverse-edge composition primitive.** Rejected as unnecessary: reframing the scheduler as an ordinary consumer of the target's endpoint makes the inversion disappear.
+- **Cron as a loadable resource with a client** (`load()` returns a cron handle). Rejected: there is nothing meaningful for the consumer to call; the interaction is entirely inbound.
 
 ## Related
 
-- [`ADR-0018`](ADR-0018-config-params-carry-a-caller-owned-schema.md) /
-  [`ADR-0019`](ADR-0019-the-target-owns-config-serialization.md) — the
-  structured, target-serialized param the schedule rides on.
-- [`ADR-0013`](ADR-0013-resources-are-provisioned-by-modules-deps-are-declarations.md)
-  — the resource model cron deliberately is *not*.
-- [`ADR-0016`](ADR-0016-a-module-has-the-same-boundary-as-a-service.md) — the
-  module composition the Cron wrapper uses.
+- [ADR-0042](ADR-0042-service-input-is-one-standard-schema.md): the service input the job list travels in.
+- [ADR-0037](ADR-0037-service-rpc-calls-carry-an-idempotency-key.md): retries of one call, which the slot does not replace.
+- [ADR-0013](ADR-0013-resources-are-provisioned-by-modules-deps-are-declarations.md): the resource model cron deliberately is *not*.
+- [ADR-0016](ADR-0016-a-module-has-the-same-boundary-as-a-service.md): the module composition the cron wrapper uses.
+- [ADR-0060](ADR-0060-public-traffic-reaches-a-service-through-a-public-url.md): a public URL is a resource by kind and a driver by role.
