@@ -5,7 +5,7 @@ import { defineConfig } from 'tsdown';
 // Mirrors email's multi-pass shape (email/tsdown.config.ts): index +
 // auth-service in one pass at the dist root (authService resolves
 // `./auth-service.mjs` from the code that calls it, via import.meta.url)
-// plus the pack; auth-entrypoint fully inlined and standing alone; testing
+// plus the pack and its runtime extension; auth-entrypoint fully inlined and standing alone; testing
 // (the local stand-in) in its own pass. `bun` stays external everywhere it's
 // reached (a runtime builtin, ADR-0008); `@internal/`/`@prisma/`/`arktype`/
 // `@standard-schema/`/`better-auth`/`jose`/`pg` are inlined so the
@@ -20,6 +20,7 @@ export default defineConfig([
       index: 'src/exports/index.ts',
       'auth-service': 'src/exports/auth-service.ts',
       pack: 'src/exports/pack.ts',
+      runtime: 'src/exports/runtime.ts',
     },
     exports: false,
     clean: true,

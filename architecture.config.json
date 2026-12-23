@@ -673,6 +673,12 @@
       "plane": "shared"
     },
     {
+      "glob": "packages/1-prisma-cloud/2-shared-modules/auth/src/exports/runtime.ts",
+      "domain": "prisma-cloud",
+      "layer": "modules",
+      "plane": "shared"
+    },
+    {
       "glob": "packages/1-prisma-cloud/2-shared-modules/email/src/exports/index.ts",
       "domain": "prisma-cloud",
       "layer": "modules",
@@ -1022,6 +1028,12 @@
     },
     {
       "glob": "packages/9-public/composer-prisma-cloud/src/exports/auth-pack.ts",
+      "domain": "public",
+      "layer": "public",
+      "plane": "shared"
+    },
+    {
+      "glob": "packages/9-public/composer-prisma-cloud/src/exports/auth-runtime.ts",
       "domain": "public",
       "layer": "public",
       "plane": "shared"

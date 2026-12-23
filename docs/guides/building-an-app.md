@@ -321,6 +321,15 @@ needs no extensions.
 
 The pack works with the ORM release it was published in and later 8.x ones. With a pack newer than the app's ORM, npm refuses the install, and pnpm, Yarn and Bun warn and install it anyway; the client may then reject or mishandle the runtime extension without a clear error. A pack that is still early access has its own number in the same ORM release, such as 8.0.1-ea.0.
 
+The `auth` module's tables work the same way. If they share a database with your own tables, `prisma.config.ts` lists `authPack` and your contract names the `auth` extension, so `db.client` throws, naming `'auth'`. Build the client with the module's runtime extension, which comes with `@prisma/composer-prisma-cloud`:
+
+```ts
+import authRuntime from '@prisma/composer-prisma-cloud/auth/runtime';
+
+const { db } = service.load();
+export const orm = db.clientWith({ extensions: [authRuntime] });
+```
+
 ## Reusable Modules
 
 When a service and its database belong together, package them as a

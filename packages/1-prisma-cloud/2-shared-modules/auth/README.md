@@ -16,7 +16,7 @@ Three ports, one service behind them — least privilege is a WIRING choice:
   JWKS, token minting. Publicly reachable, with no service key (unlike the
   rpc ports) — it IS the authentication: Better Auth authenticates each
   request itself (logout and account deletion need a signed-in session)
-  and rate limits it. Two consumer dependencies bind to it:
+  and rate limits it (see Rate limits below). Two consumer dependencies bind to it:
   - `rawHttp()` from `@prisma/composer/http` → `{ url, fetch }` — what
     `authProxy()` consumes. Any raw HTTP slot accepts this port, so a test
     double or another auth server can fill the same slot.
@@ -109,6 +109,20 @@ The database is a BOUNDARY dependency: the root decides dedicated vs shared. `ba
 
 A complete, deployable copy of this wiring lives in `examples/auth`.
 
+## Rate limits
+
+Better Auth counts requests per path and client address, in the memory of each running instance. Behind `authProxy()` the auth service sees your app's address, not the visitor's, so **all visitors who come through the app share each limit**:
+
+| Path under `/api/auth` | Limit |
+| --- | --- |
+| `/get-session`, `/token`, `/jwks`, `/sign-out` | none |
+| `/sign-in/*`, `/sign-up/*`, `/change-password`, `/change-email` | 3 in 10 seconds |
+| `/sign-in/magic-link`, `/magic-link/verify` | 5 in 60 seconds |
+| `/request-password-reset`, `/send-verification-email` | 3 in 60 seconds |
+| everything else | 100 in 10 seconds |
+
+A count restarts only after a full window with no allowed request. A refused request is answered `429` with `X-Retry-After` in seconds.
+
 ## Provisioning accounts
 
 An account an operator creates goes through the `admin` port, server to
@@ -190,7 +204,7 @@ Both paths delete the `user` row, its sessions, and its accounts. Pending
 verification tokens are left to expire: an unused magic link (the email,
 5 minutes) or reset (the user id, 1 hour); Better Auth deletes expired
 tokens the next time it checks any token. Your own rows follow your foreign
-key onto `auth:User`: `onDelete: Cascade` deletes them with the user,
+key onto `auth:auth.User`: `onDelete: Cascade` deletes them with the user,
 `Restrict` refuses the deletion, and without an FK nothing links them.
 Data outside the database (uploaded files, other stores) needs your own
 cleanup first — route that deletion through your service and
@@ -213,7 +227,7 @@ export default defineConfig({ ..., extensions: [authPack] });
 Run `prisma migration plan` once — it materialises the pack's shipped
 migrations into `migrations/auth/` — and deploy: the ONE migration step
 creates and evolves the auth tables beside your own, marker-signed per
-space. On a shared database your own contract can FK `auth:User`
+space. On a shared database your own contract can FK `auth:auth.User`
 (cross-space relations are non-navigable in the generated client; the value
 is the real constraint):
 
@@ -221,9 +235,20 @@ is the real constraint):
 model Profile {
   id     String @id
   userId String @unique
-  user   auth:User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   auth:auth.User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 ```
+
+When your own tables share the database, build your client with the auth runtime extension:
+
+```ts
+import authRuntime from '@prisma/composer-prisma-cloud/auth/runtime';
+
+const { db } = service.load();
+export const orm = db.clientWith({ extensions: [authRuntime] });
+```
+
+`db.client` throws in that setup (`RUNTIME.MISSING_EXTENSION_PACK`), because your contract names the `auth` extension and `db.client` is built without it. `/auth/runtime` is separate from `/auth/pack` so that your server bundle doesn't carry the pack's migrations.
 
 Upgrade procedure: bump this package → `prisma migration plan` (the new
 shipped migrations materialise) → deploy. The deploy preflight fails loudly

@@ -7,8 +7,7 @@
  */
 import contractJson from './contract.json' with { type: 'json' };
 
-/** The extension pack id — also the contract-space id and the on-disk `migrations/<id>/` directory name. */
-export const AUTH_PACK_ID = 'auth';
+export { AUTH_PACK_ID } from './id.ts';
 
 /** The Postgres schema the Better Auth tables live in (PSL namespace → PG schema). */
 export const AUTH_SCHEMA = 'auth';

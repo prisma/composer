@@ -50,6 +50,25 @@ function importsOf(text: string, specifier: string): boolean {
   );
 }
 
+describe('./auth/runtime', () => {
+  test('exports the runtime extension with types, under the id and version of the pack', async () => {
+    const { default: authRuntime } = await import('@prisma/composer-prisma-cloud/auth/runtime');
+    const { default: authPack } = await import('@prisma/composer-prisma-cloud/auth/pack');
+    expect<string>(authRuntime.id).toBe(authPack.id);
+    expect(authRuntime.version).toBe(authPack.version);
+  });
+
+  test("carries neither the pack's contract and migrations nor better-auth", () => {
+    const bundle = withRelativeChunks(path.join(distDir, 'auth', 'runtime.mjs'));
+    const pack = withRelativeChunks(path.join(distDir, 'auth', 'pack.mjs'));
+    for (const marker of ['storageHash', 'migrationHash']) {
+      expect(pack).toContain(marker);
+      expect(bundle).not.toContain(marker);
+    }
+    expect(bundle).not.toContain('better-auth');
+  });
+});
+
 const sharedModuleEntrypoints = sharedModules.flatMap((module) =>
   builtFiles(path.join(sharedModulesDir, module, 'dist')).filter((file) =>
     isEntrypoint(path.basename(file)),
