@@ -586,7 +586,7 @@ sendReminders: (_deps, { scheduledAt }) =>
   }),
 ```
 
-A first deploy after 02:00 runs the job that day. For a week or a month, claim `date_trunc('week', due)::date` or `date_trunc('month', due)::date`; the first deploy then runs it at once, unless you also check the day. Sending email can't be part of a transaction, so write the messages in it and let an interval job send them. `scheduledAt` is a `Date`, the time the run was due.
+Choose a time well before midnight: with `'15m'`, nothing is due after 23:45. A first deploy after 02:00 runs the job that day. For a week or a month, claim `date_trunc('week', due)::date` or `date_trunc('month', due)::date`; the first deploy then runs it at once, unless you also check the day. Sending email can't be part of a transaction, so write the messages in it and let an interval job send them, with an idempotency key for the provider, because the job can stop between sending a message and marking it as sent. `scheduledAt` is a `Date`, the time the run was due.
 
 #### What it costs
 
