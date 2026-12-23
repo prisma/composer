@@ -12,11 +12,14 @@
  * it. Nothing about that failure is visible without a test that looks for the
  * fix on the other side, which is why there is one.
  *
+ * An error that carries next actions of its own, as a refusal from a caller's
+ * `beforeAssemble` check can, keeps those instead of its `fix`.
+ *
  * Everything else on the envelope survives as-is; only remediation changes
  * representation.
  */
 import { CliStructuredError } from '@prisma/cli-engine/protocol';
-import { type Diagnostic, fixAsNextActions } from '../diagnostic.ts';
+import { type Diagnostic, remedyOf } from '../diagnostic.ts';
 
 /**
  * Composer's own class of the same name — referenced through an inline import
@@ -33,7 +36,7 @@ export function toEngineError(
   return new CliStructuredError(error.code, error.message, {
     diagnostics,
     severity: error.severity,
-    nextActions: fixAsNextActions(error.fix),
+    nextActions: remedyOf(error),
     ...(error.why === undefined ? {} : { why: error.why }),
     ...(error.where === undefined ? {} : { where: error.where }),
     ...(error.meta === undefined ? {} : { meta: error.meta }),

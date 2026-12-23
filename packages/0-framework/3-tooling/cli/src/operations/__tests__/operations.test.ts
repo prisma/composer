@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { Graph, ServiceNode } from '@internal/core';
+import { type Graph, GraphCheckError, type ServiceNode } from '@internal/core';
 import type {
   ContainerDescriptor,
   ContainerInstance,
@@ -35,12 +35,13 @@ import node from '@internal/node';
 import { assemble as assembleNode } from '@internal/node/control';
 import * as Layer from 'effect/Layer';
 import { type AppConvergeEntry, HOST_COMPOSER_VERSION } from '../../app-converge.ts';
+import type { BeforeAssemble } from '../../before-assemble.ts';
 import type { ComposerConfigSource } from '../../composer-config.ts';
 import { dotenv, environmentVariables } from '../../config-adapters.ts';
 import { CONVERGE_CONTRACT } from '../../converge-contract.ts';
 import type { Converge, ConvergeOutcome, ConvergeRequest } from '../../converge-in-process.ts';
 import { loadEntry } from '../../load-entry.ts';
-import type { AppIdentity, BeforeAssemble } from '../../pipeline.ts';
+import type { AppIdentity } from '../../pipeline.ts';
 import { SecretRedaction } from '../../redaction.ts';
 import { RUN_REPORT_VERSION } from '../../run-report.ts';
 import { reportingConvergeEntry } from '../../testing/reporting-converge-entry.ts';
@@ -351,12 +352,21 @@ describe('deploy()', () => {
     interface CheckedDeploy {
       readonly name?: string;
       readonly fromSection?: boolean;
+      readonly secrets?: Readonly<Record<string, string>>;
+      readonly checkGraph?: ExtensionDescriptor['checkGraph'];
       readonly check: (name: string, log: string[]) => ReturnType<BeforeAssemble>;
     }
 
     /** Deploys an app named `stated`, logging the check, each assembler run, container call and converge in order. */
-    async function deployChecked({ name, fromSection = false, check }: CheckedDeploy) {
-      const app = makeAppDir('stated');
+    async function deployChecked({
+      name,
+      fromSection = false,
+      secrets = {},
+      checkGraph,
+      check,
+    }: CheckedDeploy) {
+      const app = makeAppDir('stated', Object.keys(secrets)[0]);
+      const steps: string[] = [];
       const file = path.join(app.dir, 'prisma.config.ts');
       const reportPath = path.join(app.dir, 'run.json');
       const log: string[] = [];
@@ -366,9 +376,12 @@ describe('deploy()', () => {
       if (extension === undefined) throw new Error('fakeConfig declares an extension');
       let value: PrismaAppConfig = {
         ...base,
+        config: [() => ({})],
+        secrets: [() => secrets],
         extensions: [
           {
             ...extension,
+            ...(checkGraph === undefined ? {} : { checkGraph }),
             container: {
               ...containers,
               ensure: async (input, credentials) => {
@@ -395,6 +408,9 @@ describe('deploy()', () => {
             ...(name === undefined ? {} : { name }),
             cwd: app.dir,
             reportPath,
+            onEvent: (event) => {
+              if (event.kind === 'step-finished') steps.push(`${event.step.name} ${event.outcome}`);
+            },
             beforeAssemble: (checked) => {
               log.push(`check ${checked.name}`);
               return check(checked.name, log);
@@ -416,7 +432,7 @@ describe('deploy()', () => {
         (result) => ({ result, thrown: undefined }),
         (thrown: unknown) => ({ result: undefined, thrown }),
       );
-      return { ...settled, log, report: JSON.parse(fs.readFileSync(reportPath, 'utf8')) };
+      return { ...settled, log, steps, report: JSON.parse(fs.readFileSync(reportPath, 'utf8')) };
     }
 
     const pass = async (_name: string, log: string[]) => {
@@ -443,7 +459,9 @@ describe('deploy()', () => {
     });
 
     test('a refusal fails the deploy with its error, in the run report too, and nothing is assembled or created', async () => {
-      const { result, log, report } = await deployChecked({ check: () => notOk(refusal) });
+      const { result, log, steps, report } = await deployChecked({
+        check: () => notOk(refusal),
+      });
 
       if (result === undefined || result.ok) throw new Error('expected the deploy to be refused');
       expect(CliStructuredError.is(result.failure)).toBe(true);
@@ -454,6 +472,7 @@ describe('deploy()', () => {
         fix: 'Pass --name.',
       });
       expect(log).toEqual(['check stated']);
+      expect(steps).toEqual(['prepare ok', 'record ok']);
       expect(report).toMatchObject({
         outcome: 'failed',
         failure: {
@@ -463,6 +482,50 @@ describe('deploy()', () => {
           nextActions: [{ kind: 'user-choice', label: 'Pass --name.' }],
         },
       });
+    });
+
+    test('an app secret the refusal quotes is redacted everywhere, its next actions included', async () => {
+      const secret = 'quoted app value 41';
+      const { result, report } = await deployChecked({
+        secrets: { WEBHOOK_SIG: secret },
+        check: () => ({
+          ok: false,
+          failure: Object.assign(new Error(`Refused ${secret}.`), {
+            code: 'PROJECT.LINK_MISMATCH' as const,
+            why: `It is ${secret}.`,
+            nextActions: [
+              { kind: 'run-command' as const, label: `Use ${secret}`, command: `run ${secret}` },
+            ],
+          }),
+        }),
+      });
+
+      const nextActions = [
+        { kind: 'run-command', label: 'Use [redacted]', command: 'run [redacted]' },
+      ];
+      if (result === undefined || result.ok) throw new Error('expected the deploy to be refused');
+      expect(result.failure).toMatchObject({
+        message: 'Refused [redacted].',
+        why: 'It is [redacted].',
+        nextActions,
+      });
+      expect(report.failure).toMatchObject({
+        summary: 'Refused [redacted].',
+        why: 'It is [redacted].',
+        nextActions,
+      });
+    });
+
+    test('an app that fails the graph check is refused for that, and the check is not called', async () => {
+      const { result, log } = await deployChecked({
+        checkGraph: () => {
+          throw new GraphCheckError('two nodes share a name');
+        },
+        check: pass,
+      });
+
+      expect(result?.ok === false && result.failure.code).toBe('COMPOSE.GRAPH_INVALID');
+      expect(log).toEqual([]);
     });
 
     test('a throw is a defect: the deploy throws it and the run report says DEPLOY.UNEXPECTED', async () => {

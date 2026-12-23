@@ -9,9 +9,10 @@
 import type { PreflightFindings } from '@internal/core/config';
 import { CliStructuredError } from '@internal/foundation/errors';
 import { notOk, ok, type Result } from '@internal/foundation/result';
+import type { BeforeAssemble } from '../before-assemble.ts';
 import type { ComposerConfigSource } from '../composer-config.ts';
 import type { DeploymentSummary } from '../deployment-summary.ts';
-import type { BeforeAssemble } from '../pipeline.ts';
+import { type ConvergeNextAction, nextActionsOf, withNextActions } from '../next-action.ts';
 import { redactError, SecretRedaction } from '../redaction.ts';
 import { RUN_REPORT_FILE_ENV, recordRunReport, resolveRunReportPath } from '../run-report.ts';
 import { executorLoadFailure, type OperationDeps } from './shared.ts';
@@ -28,6 +29,8 @@ export type DeployEvent =
 /** A failed deploy. `reportFailure` is `DEPLOY.REPORT_UNWRITABLE` when its run report could not be written either; like any field beyond the envelope's, `toEnvelope()` leaves it out. */
 export class DeployFailure extends CliStructuredError {
   declare readonly reportFailure?: CliStructuredError;
+  /** The next actions of the error a `beforeAssemble` check refused the deploy with, in place of `fix`. */
+  declare readonly nextActions?: readonly ConvergeNextAction[];
 
   /** The deploy's own failure, with the run report's when that could not be written either. */
   constructor(error: CliStructuredError, reportFailure?: CliStructuredError) {
@@ -40,6 +43,7 @@ export class DeployFailure extends CliStructuredError {
       ...(error.docsUrl === undefined ? {} : { docsUrl: error.docsUrl }),
       ...(error.cause === undefined ? {} : { cause: error.cause }),
     });
+    withNextActions(this, nextActionsOf(error));
     if (error.stack !== undefined) this.stack = error.stack;
     if (reportFailure !== undefined) this.reportFailure = reportFailure;
   }
@@ -79,8 +83,9 @@ export interface DeployInput {
   readonly reportId?: string | undefined;
   /**
    * Called once with the app's resolved name, after the app is loaded and checked, and before any
-   * service is assembled or anything is created on a platform. A failure fails the deploy with that
-   * error, which the run report records.
+   * service is assembled or anything is created on a platform. The deploy fails with the error
+   * it returns, which the run report records. A structured error it throws counts as returned;
+   * anything else it throws rejects the deploy.
    */
   readonly beforeAssemble?: BeforeAssemble | undefined;
   /** Each step as it starts and finishes, in real time. Rendering is the host's. */

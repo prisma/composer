@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { CliStructuredError } from '@internal/foundation/errors';
-import { notOk } from '@internal/foundation/result';
+import { notOk, ok, okVoid } from '@internal/foundation/result';
 import type { ComposerConfigSource } from '../../composer-config.ts';
 import { createOperationsDouble } from '../operations-double.ts';
 
@@ -39,6 +39,54 @@ describe('createOperationsDouble()', () => {
     const double = createOperationsDouble({ deploy: notOk(failure) });
     const result = await double.operations.deploy({ entry: ENTRY, config: CONFIG }, {});
     expect(!result.ok && result.failure).toBe(failure);
+  });
+
+  test("deploy awaits the input's check with the app's name, then goes on", async () => {
+    const names: string[] = [];
+    const beforeAssemble = async ({ name }: { readonly name: string }) => {
+      names.push(name);
+      return okVoid();
+    };
+    const summary = { app: 'shop', nodes: [], findings: { unset: [] } };
+    const input = { entry: ENTRY, config: CONFIG, beforeAssemble };
+
+    const named = await createOperationsDouble().operations.deploy({ ...input, name: 'given' }, {});
+    await createOperationsDouble().operations.deploy(input, {});
+    await createOperationsDouble({
+      deploy: ok({ summary, durationMs: 0 }),
+    }).operations.deploy(input, {});
+
+    expect(named.ok).toBe(true);
+    expect(names).toEqual(['given', 'app', 'shop']);
+  });
+
+  test("a refusal from the input's check fails the deploy, before any fixture event", async () => {
+    const double = createOperationsDouble({
+      deployEvents: [{ kind: 'step-started', step: { name: 'connect' } }],
+    });
+    const seen: string[] = [];
+    const nextActions = [{ kind: 'run-command' as const, label: 'Relink', command: 'relink' }];
+
+    const result = await double.operations.deploy(
+      {
+        entry: ENTRY,
+        config: CONFIG,
+        onEvent: (event) => seen.push(event.kind),
+        beforeAssemble: () =>
+          notOk(
+            Object.assign(new Error('Linked elsewhere.'), {
+              code: 'PROJECT.LINK_MISMATCH' as const,
+              nextActions,
+            }),
+          ),
+      },
+      {},
+    );
+
+    if (result.ok) throw new Error('expected the deploy to be refused');
+    expect(CliStructuredError.is(result.failure)).toBe(true);
+    expect(result.failure).toMatchObject({ code: 'PROJECT.LINK_MISMATCH', nextActions });
+    expect(seen).toEqual([]);
   });
 
   test('deploy replays every fixture event, and an onEvent that throws does not fail it', async () => {

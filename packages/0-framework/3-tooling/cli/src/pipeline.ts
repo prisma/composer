@@ -25,9 +25,9 @@ import type {
   PrismaAppConfig,
 } from '@internal/core/config';
 import { secretsKeys } from '@internal/core/deploy';
-import { CliStructuredError, type StructuredError } from '@internal/foundation/errors';
-import type { Result } from '@internal/foundation/result';
+import { CliStructuredError } from '@internal/foundation/errors';
 import { readAppConfiguration, readAppSecrets } from './app-configuration.ts';
+import { type BeforeAssemble, refusalOf } from './before-assemble.ts';
 import {
   type ComposerConfigSource,
   type ConfigFinding,
@@ -39,13 +39,11 @@ import { type LoadedApp, loadEntry, loadSectionApp } from './load-entry.ts';
 import { credentialLookingValues, SecretRedaction, valuesUnderSecretsKeys } from './redaction.ts';
 import { validateRegistryCoverage } from './validate-coverage.ts';
 
-/** The app is loaded and checked, and assemble is about to start; then one assemble event per service. */
-export type PipelineEvent = { readonly kind: 'loaded' } | AssembleEvent;
-
-/** A caller's check of the app before any service is assembled. A failure stops the run with that error. */
-export type BeforeAssemble = (app: {
-  readonly name: string;
-}) => Result<void, StructuredError> | Promise<Result<void, StructuredError>>;
+/** The app is loaded and checked; assemble is about to start, when the caller's check allowed it; then one assemble event per service. */
+export type PipelineEvent =
+  | { readonly kind: 'loaded' }
+  | { readonly kind: 'assembling' }
+  | AssembleEvent;
 
 /** Injectable seams so tests can drive the pipeline without a real wrapper build. */
 export interface PipelineDeps {
@@ -244,14 +242,12 @@ export async function runPipeline(
   validateRegistryCoverage(graph, config);
 
   // 6. The caller's own check.
-  const allowed = await deps.beforeAssemble?.({ name });
-  if (allowed?.ok === false) {
-    const { code, message, ...details } = allowed.failure;
-    throw new CliStructuredError(code, message, details);
-  }
+  deps.onEvent?.({ kind: 'loaded' });
+  const refusal = await refusalOf(deps.beforeAssemble, name);
+  if (refusal !== undefined) throw refusal;
 
   // 7. Assemble each service through the config's registries.
-  deps.onEvent?.({ kind: 'loaded' });
+  deps.onEvent?.({ kind: 'assembling' });
   let assembled: AssembledServices;
   try {
     assembled = await assembleServices(graph, config, cwd, deps.runAssembler, deps.onEvent, {

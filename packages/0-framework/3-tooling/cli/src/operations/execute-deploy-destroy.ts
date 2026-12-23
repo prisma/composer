@@ -21,6 +21,7 @@ import { type DeploymentResult, nodeAddresses } from '@internal/core/deploy';
 import { CliStructuredError, InternalError } from '@internal/foundation/errors';
 import { notOk, ok, okVoid, type Result } from '@internal/foundation/result';
 import { type AppConvergeEntry, loadAppConvergeEntry } from '../app-converge.ts';
+import type { BeforeAssemble } from '../before-assemble.ts';
 import type { ComposerConfigSource } from '../composer-config.ts';
 import type { ConvergeOutcome, LoweredStack } from '../converge-in-process.ts';
 import {
@@ -29,12 +30,7 @@ import {
   toDeploymentSummary,
 } from '../deployment-summary.ts';
 import { failureMessageWithin, failureReasonsIn, failureReasonsText } from '../failure-reasons.ts';
-import {
-  type BeforeAssemble,
-  type PipelineDeps,
-  type PipelineResult,
-  runPipeline,
-} from '../pipeline.ts';
+import { type PipelineDeps, type PipelineResult, runPipeline } from '../pipeline.ts';
 import {
   credentialLookingValues,
   redactError,
@@ -457,6 +453,8 @@ async function runStackPipelineInner(
         switch (event.kind) {
           case 'loaded':
             steps.finish({ name: 'prepare' });
+            return;
+          case 'assembling':
             steps.start({ name: 'assemble' });
             return;
           case 'service-started':

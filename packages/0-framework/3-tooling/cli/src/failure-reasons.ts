@@ -43,7 +43,8 @@ export function failureReasonsText(reasons: readonly ConvergeFailureReason[]): s
   return reasons.flatMap(reasonLines).join('\n');
 }
 
-function mapNextActionText(
+/** `action` with `edit` applied to every string it carries. */
+export function mapNextActionText(
   action: ConvergeNextAction,
   edit: (text: string) => string,
 ): ConvergeNextAction {

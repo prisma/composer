@@ -563,8 +563,11 @@ property, `CONFIG.FILE_RETIRED`, `CONFIG.FILE_MISSING`); the deploy re-imports
 `{ ok: false, failure }` with a dotted `failure.code` from a closed registry
 (e.g. `ASSEMBLE.BUILD_FAILED`, `DEPLOY.ENGINE_FAILED`,
 `DEPS.EXECUTOR_UNLOADABLE`); branch on the code, not the message. A
-non-structured rejection out of an operation is a bug in composer, not an
-expected failure.
+non-structured rejection out of an operation is a bug in composer, or in your
+`beforeAssemble` check, not an expected failure. `deploy` takes that check,
+`beforeAssemble({ name })`, to refuse an app by its resolved name before anything is
+built or created: it returns `{ ok: true }` or `{ ok: false, failure }`, and
+that error, your own `code` included, becomes the deploy's `failure`.
 
 ## Local development
 

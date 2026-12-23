@@ -12,7 +12,7 @@ Amended by [ADR-0053](ADR-0053-dev-url-dev-stop-and-emulator-list.md): two more 
 
 Amended by [ADR-0059](ADR-0059-a-deployment-environment-is-called-an-environment.md): `deploy` and `destroy` take `environment` instead of `stage` and `target`, `destroy` requires it, and `DEPLOY.STAGE_INVALID` is `DEPLOY.ENVIRONMENT_INVALID`.
 
-Amended 2026-12-23: `deploy` takes an optional `beforeAssemble` check, called with the app's resolved name before any service is assembled or anything is created. It is an input of the deploy, not a separate name lookup a host calls first: the app is then imported once, under the deploy's own redaction, and a refusal or a broken entry is in the run report. It returns a `StructuredError`, a plain error with a `code` that a host can build itself, because this subpath exports `CliStructuredError` only as a type.
+Amended 2026-12-23: `deploy` takes an optional `beforeAssemble` check, called with the app's resolved name before any service is assembled or anything is created. It is an input of the deploy, not a separate name lookup a host calls first: the app is then imported once, under the deploy's own redaction, and a refusal or a broken entry is in the run report. Its refusal is a `DeployRefusal`, which the CLI engine's `CliStructuredError` satisfies and a script can build from an `Error`, because this subpath exports Composer's own class only as a type.
 
 ## Decision
 

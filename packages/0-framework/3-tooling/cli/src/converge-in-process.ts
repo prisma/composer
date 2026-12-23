@@ -19,7 +19,7 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Logger from 'effect/Logger';
 import { convergeRunning, holdingConvergeProcess } from './converge-process.ts';
-import { type ConvergeNextAction, nextActionOf } from './next-action.ts';
+import { type ConvergeNextAction, nextActionsOf } from './next-action.ts';
 
 export type { ConvergeNextAction } from './next-action.ts';
 
@@ -169,15 +169,6 @@ function isRecord(value: unknown): value is Record<PropertyKey, unknown> {
 function stringField(error: Record<PropertyKey, unknown>, key: string): string | undefined {
   const value = error[key];
   return typeof value === 'string' ? value : undefined;
-}
-
-function nextActionsOf(error: Record<PropertyKey, unknown>): readonly ConvergeNextAction[] {
-  const actions = error['nextActions'];
-  if (!Array.isArray(actions)) return [];
-  return actions.flatMap((action) => {
-    const copied = nextActionOf(action);
-    return copied === undefined ? [] : [copied];
-  });
 }
 
 /** The fields a structured error carries beyond its tag and message. In the error protocol, `fix` is the prose fallback for next actions, so it is kept only when the error has none. */

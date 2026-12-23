@@ -12,13 +12,14 @@
  * The conformance guarantee is carried by the types: `ComposerOperations` is
  * defined as `typeof deployWithDeps` (etc.) of the REAL operations, and the
  * double is declared against it, so a drift in any real signature fails
- * `tsc --noEmit` right here. Every import of implementation modules is
+ * `tsc --noEmit` right here. Every import of an operation module is
  * type-only and erases at build — the built `testing` chunk must contain no path to the real
  * control implementation, which scripts/check-family-static-graph.mjs proves
  * against the packed tarball.
  */
 import type { CliStructuredError } from '@internal/foundation/errors';
-import { ok, type Result } from '@internal/foundation/result';
+import { notOk, ok, type Result } from '@internal/foundation/result';
+import { refusalOf } from '../before-assemble.ts';
 import type { ComposerOperations } from '../family/family.ts';
 import type { DeployEvent, DeployInput, DeploySuccess } from '../operations/deploy.ts';
 import type { DevEvent, DevInput, DevSession } from '../operations/dev.ts';
@@ -26,7 +27,7 @@ import type { DevStopInput, DevStopped, DevUrl, DevUrlInput } from '../operation
 import type { OperationDeps, ServiceEndpoint } from '../operations/shared.ts';
 
 export interface OperationsDoubleFixtures {
-  /** Returned as-is; pass notOk(error) for a failing deploy. Default: ok, an app named by `name` (else `app`) with no nodes, and a zero duration. */
+  /** Returned as-is, unless the input's `beforeAssemble` check refuses the deploy: the double awaits it first. Pass notOk(error) for a failing deploy. Default: ok, an app named by `name` (else `app`) with no nodes, and a zero duration. */
   readonly deploy?: Result<DeploySuccess, CliStructuredError> | undefined;
   /** Sent to the deploy's `onEvent`, in order, before it returns. */
   readonly deployEvents?: readonly DeployEvent[] | undefined;
@@ -116,6 +117,9 @@ export function createOperationsDouble(fixtures: OperationsDoubleFixtures = {}):
     deploy: async (input, operationDeps) => {
       calls.deploy.push(input);
       deps.deploy.push(operationDeps);
+      const app = fixtures.deploy?.ok === true ? fixtures.deploy.value.summary.app : input.name;
+      const refusal = await refusalOf(input.beforeAssemble, app ?? 'app');
+      if (refusal !== undefined) return notOk(refusal);
       for (const event of fixtures.deployEvents ?? []) {
         try {
           input.onEvent?.(event);

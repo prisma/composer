@@ -7,7 +7,8 @@ import type {
 } from '@internal/core/config';
 import { CliStructuredError } from '@internal/foundation/errors';
 import type { DeploymentSummary } from './deployment-summary.ts';
-import { mapFailureReasonText } from './failure-reasons.ts';
+import { mapFailureReasonText, mapNextActionText } from './failure-reasons.ts';
+import { nextActionsOf, withNextActions } from './next-action.ts';
 import type { DevEvent } from './operations/dev.ts';
 
 export const REDACTED = '[redacted]';
@@ -267,15 +268,15 @@ function redactData(value: unknown, redaction: SecretRedaction): unknown {
 }
 
 /**
- * `error` with every value `redaction` hides removed from its summary, `why`, `fix` and every string in
- * its `meta`. The code, severity, `where` and docs link are kept. The cause is dropped, because
+ * `error` with every value `redaction` hides removed from its summary, `why`, `fix`, next actions and
+ * every string in its `meta`. The code, severity, `where` and docs link are kept. The cause is dropped, because
  * it holds the same text unredacted and a renderer may print it.
  */
 export function redactError(
   error: CliStructuredError,
   redaction: SecretRedaction,
 ): CliStructuredError {
-  return new CliStructuredError(error.code, redaction.redact(error.message), {
+  const redacted = new CliStructuredError(error.code, redaction.redact(error.message), {
     severity: error.severity,
     ...(error.why === undefined ? {} : { why: redaction.redact(error.why) }),
     ...(error.fix === undefined ? {} : { fix: redaction.redact(error.fix) }),
@@ -289,6 +290,12 @@ export function redactError(
         }),
     ...(error.docsUrl === undefined ? {} : { docsUrl: error.docsUrl }),
   });
+  return withNextActions(
+    redacted,
+    nextActionsOf(error).map((action) =>
+      mapNextActionText(action, (text) => redaction.redact(text)),
+    ),
+  );
 }
 
 function setOwn(error: Error, name: string, value: unknown): void {

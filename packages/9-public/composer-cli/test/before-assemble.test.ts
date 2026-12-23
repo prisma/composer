@@ -3,7 +3,7 @@ import { afterAll, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { CommandFamily } from '@prisma/cli-engine';
+import type { BeforeAssemble } from '@internal/cli/control';
 import { CliStructuredError, notOk } from '@prisma/cli-engine/protocol';
 import { createTestCli, mintTestJwt } from '@prisma/cli-engine/testing';
 import { createComposerFamily, realOperations } from '../src/exports/family.ts';
@@ -22,93 +22,87 @@ fs.symlinkSync(
   path.join(CWD, 'node_modules/@prisma/composer'),
 );
 
-test('the check gets the app name, and the host can answer with its own error in place of the translated one', async () => {
-  const names: string[] = [];
-  let refusal: CliStructuredError | undefined;
-  const { deploy } = createComposerFamily({
-    operations: {
-      ...realOperations,
-      deploy: (input, deps) =>
-        realOperations.deploy(
-          {
-            ...input,
-            beforeAssemble: async ({ name }) => {
-              names.push(name);
-              refusal = new CliStructuredError('PROJECT.LINK_MISMATCH', 'Linked elsewhere.', {
-                nextActions: [
-                  { kind: 'run-command', label: 'Relink', command: 'prisma project link proj_1' },
-                ],
-              });
-              return notOk(
-                Object.assign(new Error(refusal.message), {
-                  code: refusal.code,
-                  fix: 'Run prisma project link proj_1.',
-                }),
-              );
+const refusal = () =>
+  new CliStructuredError('PROJECT.LINK_MISMATCH', 'Linked elsewhere.', {
+    why: 'The name leads to another project.',
+    nextActions: [{ kind: 'run-command', label: 'Relink', command: 'prisma project link proj_1' }],
+  });
+
+const checks: [string, BeforeAssemble][] = [
+  ['returns', () => notOk(refusal())],
+  [
+    'throws',
+    () => {
+      throw refusal();
+    },
+  ],
+];
+
+test.each(checks)(
+  "an engine error the host's check %s fails the command whole, and is in the run report",
+  async (how, check) => {
+    const names: string[] = [];
+    const report = `${how}.json`;
+    const family = createComposerFamily({
+      operations: {
+        ...realOperations,
+        deploy: (input, deps) =>
+          realOperations.deploy(
+            {
+              ...input,
+              beforeAssemble: (app) => {
+                names.push(app.name);
+                return check(app);
+              },
             },
-          },
-          deps,
-        ),
-    },
-  }).commands;
-  if (deploy?.kind !== 'result-command') throw new Error('the family ships deploy');
-  const run = deploy.handler as (args: unknown, ctx: unknown) => Promise<unknown>;
-  const commands: CommandFamily['commands'] = {
-    deploy: {
-      ...deploy,
-      handler: async (args: unknown, ctx: unknown) => {
-        const result = await run(args, ctx);
-        return refusal === undefined ? result : notOk(refusal);
+            deps,
+          ),
       },
-    },
-  };
-  const family = createComposerFamily();
-  const cli = createTestCli({
-    commandFamilies: [family],
-    commands: { ...family.commands, ...commands },
-    groups: {
-      deploy: { brief: 'Deploy the app.' },
-      dev: { brief: 'Run the app on this machine.' },
-      emulator: { brief: 'The local emulators on this machine.' },
-    },
-    config: {
-      deploy: {
-        entry: path.join(CWD, 'module.ts'),
-        extensions: [],
-        state: {
-          extension: 'none',
-          create: () => {
-            throw new Error('a refused deploy reads no state');
+    });
+    const cli = createTestCli({
+      commandFamilies: [family],
+      commands: family.commands,
+      groups: {
+        deploy: { brief: 'Deploy the app.' },
+        dev: { brief: 'Run the app on this machine.' },
+        emulator: { brief: 'The local emulators on this machine.' },
+      },
+      config: {
+        deploy: {
+          entry: path.join(CWD, 'module.ts'),
+          extensions: [],
+          state: {
+            extension: 'none',
+            create: () => {
+              throw new Error('a refused deploy reads no state');
+            },
           },
         },
       },
-    },
-    credential: {
-      token: mintTestJwt({
-        sub: 'user_1',
-        workspace_id: 'ws_1',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-      }),
-      refreshToken: undefined,
-      expiresAt: new Date(Date.now() + 3_600_000),
-    },
-  });
+      credential: {
+        token: mintTestJwt({
+          sub: 'user_1',
+          workspace_id: 'ws_1',
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        }),
+        refreshToken: undefined,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      },
+    });
 
-  const result = await cli.run(['deploy', '--report', 'run.json', '--json'], { cwd: CWD });
+    const result = await cli.run(['deploy', '--report', report, '--json'], { cwd: CWD });
 
-  expect(names).toEqual(['shop']);
-  expect(result.envelope).toMatchObject({
-    ok: false,
-    error: {
+    const expected = {
       code: 'PROJECT.LINK_MISMATCH',
-      nextActions: [{ kind: 'run-command', command: 'prisma project link proj_1' }],
-    },
-  });
-  expect(JSON.parse(fs.readFileSync(path.join(CWD, 'run.json'), 'utf8'))).toMatchObject({
-    outcome: 'failed',
-    failure: {
-      code: 'PROJECT.LINK_MISMATCH',
-      nextActions: [{ kind: 'user-choice', label: 'Run prisma project link proj_1.' }],
-    },
-  });
-});
+      summary: 'Linked elsewhere.',
+      why: 'The name leads to another project.',
+      nextActions: refusal().nextActions,
+    };
+    expect(names).toEqual(['shop']);
+    expect(result.envelope).toMatchObject({ ok: false, error: expected });
+    expect(JSON.parse(fs.readFileSync(path.join(CWD, report), 'utf8'))).toMatchObject({
+      outcome: 'failed',
+      failure: expected,
+    });
+  },
+);

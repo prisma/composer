@@ -64,3 +64,21 @@ export function nextActionOf(action: unknown): ConvergeNextAction | undefined {
     ...(reason === undefined ? {} : { reason }),
   };
 }
+
+/** The next actions `error` carries, copied as plain data; empty when it carries none. */
+export function nextActionsOf(error: unknown): readonly ConvergeNextAction[] {
+  const actions = isRecord(error) ? error['nextActions'] : undefined;
+  if (!Array.isArray(actions)) return [];
+  return actions.flatMap((action) => {
+    const copied = nextActionOf(action);
+    return copied === undefined ? [] : [copied];
+  });
+}
+
+/** `error`, carrying `nextActions` when there are any. */
+export function withNextActions<E extends Error>(
+  error: E,
+  nextActions: readonly ConvergeNextAction[],
+): E {
+  return nextActions.length === 0 ? error : Object.assign(error, { nextActions });
+}

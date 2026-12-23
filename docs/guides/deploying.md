@@ -1219,13 +1219,30 @@ What to know before embedding it:
   `DEPLOY.ENVIRONMENT_REQUIRED` instead of tearing down production.
 - **Failures are results, not throws.** Every operation resolves to
   `{ ok: true, value }` or `{ ok: false, failure }`. `failure` is a structured
-  error with a dotted `code` from a closed registry — for example
+  error with a dotted `code` from a closed registry, or the code your own
+  `beforeAssemble` check refused with — for example
   `CONFIG.FIELD_INVALID`, `ASSEMBLE.BUILD_FAILED`, `DEPLOY.ENGINE_FAILED`, or
   `DEPS.EXECUTOR_UNLOADABLE` when the deploy engine cannot be imported — and
   the same fix-naming `message` the CLI prints; branch on `code`. When the
   deploy engine ran and failed (`DEPLOY.ENGINE_FAILED`), the message ends with
   the engine's own errors, whole, with every secret Composer knows redacted. An error that was structured, such as the ORM's, is shown in the layout the CLI prints errors in: its code and summary, its `why`, one `→` line per next action and its docs link, with the structured error it was caused by indented under it. `failure.meta.reasons` holds each of those errors as data, with the same fields, its next actions as `{ kind, label, command?, commands?, url?, reason? }` objects, and its `cause`; the `--report` file carries them as `failure.meta.reasons` too, and `prisma dev`'s `converge-failed` events as `reasons`. A deploy reporting to Prisma Cloud also records the message on the build, which holds at most 5000 characters: when it is longer, the middle of the longest `why` is cut out, so the next actions at the end survive. A `deploy` stopped by its `signal` fails with `DEPLOY.INTERRUPTED`, after it has released the environment's lease. A `destroy` stopped by its `signal` fails the same way. Importing the module executes nothing until you call an operation.
 - Composer replaces every secret it knows with `[redacted]` in the deploy engine's output: the value under the name of each platform secret your app declares, in your `config` and `secrets` lists, however short. Other values in those lists, such as the shell's, are printed as they are, apart from values that look like credentials, such as a long value under a name containing `TOKEN` or `KEY`. `deploy` and `destroy` redact each engine event and log line before `onEvent` receives it.
+- **`beforeAssemble` lets you refuse a deploy once its app is known.** Pass it to `deploy` to check the app's name, the root's or your `name` input, after the app is loaded and before anything is built or created. A refusal fails the deploy with your error, and the run report records it:
+
+  ```ts
+  beforeAssemble: ({ name }) =>
+    name === 'shop'
+      ? { ok: true }
+      : {
+          ok: false,
+          failure: Object.assign(new Error(`This job deploys shop, not ${name}.`), {
+            code: 'ACME.WRONG_APP' as const,
+            fix: 'Check which app the job runs in.',
+          }),
+        },
+  ```
+
+  It may return a promise. The error takes the fields of the exported `DeployRefusal` type, such as `why`, and `nextActions` in place of `fix`; secrets in it are redacted. Set its `docsUrl` to your own docs, or the run report links to the `prisma` CLI's error reference. An ordinary error it throws rejects the deploy, as a bug in your check. `destroy` and `dev` have no such input.
 - **`onEvent` reports each step.** Pass `onEvent` to `deploy` to receive a `step-started` and a `step-finished` event per step (`prepare`, `assemble`, one `assemble-service` per service, `connect`, `preflight`, `apply`, one `apply-resource` per resource the engine touches, with its `resourceId` and the engine's `status` word, which is for people to read, `record`), as they happen, and a `message` event for each line the engine logs. A finished step has `outcome`, `durationMs` and the `data` described in [What a deploy prints](#what-a-deploy-prints). Right after `preflight`, a `preflight-findings` event lists the platform variables with no value that no service needs, when there are any. When a step fails, it and the steps around it finish as `failed`; `record` still runs. An `onEvent` that throws does not fail the deploy. A successful result's `durationMs` is the whole deploy's total. `destroy` takes `onEvent` too and reports the same steps without `preflight`, and one `no-local-deploy-state` event as `prepare` starts when the working directory has no `.alchemy` directory.
 - **`deploy` and `destroy` run the engine in your process.** `deploy` returns `summary` as a value and reports the engine's progress through `onEvent`; it prints nothing. When a run report was asked for and cannot be written, a deploy that succeeded returns `DEPLOY.REPORT_UNWRITABLE` as its success's `reportFailure`, and a deploy that failed keeps its own failure, with `DEPLOY.REPORT_UNWRITABLE` as its `reportFailure`. While it plans and applies it sets each deploy reporter's variables in `process.env` and changes to `cwd` when your process is elsewhere, then restores both, so a process runs one deploy or destroy at a time (`DEPLOY.CONVERGE_RUNNING`), and from a worker thread `cwd` must be the process's working directory (`DEPLOY.WORKER_THREAD`). Both use the lowering and the converge from the app's own install of `@prisma/composer`, found beside its `prisma.config.ts`, which must speak the same converge contract as the Composer running the operation (`DEPS.CONVERGE_CONTRACT_MISMATCH` otherwise); the package versions may differ. Pass `signal` to interrupt either.
 - **`dev` resolves to `{ ok: true, value: session }` or a failure** —

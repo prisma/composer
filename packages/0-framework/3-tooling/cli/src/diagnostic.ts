@@ -1,6 +1,6 @@
 /** A failure in the CLI engine's diagnostic shape, built without the engine, so the operations can write it into the run report. */
 import type { StructuredError } from '@internal/foundation/errors';
-import type { ConvergeNextAction } from './next-action.ts';
+import { type ConvergeNextAction, nextActionsOf } from './next-action.ts';
 
 /** The `prisma` CLI's error reference, where every Composer code is documented. */
 export const CLI_ERROR_REFERENCE = 'https://www.prisma.io/docs/cli/error-reference/';
@@ -26,6 +26,12 @@ export function fixAsNextActions(fix: string | undefined): readonly ConvergeNext
   return fix === undefined ? [] : [{ kind: 'user-choice', label: fix }];
 }
 
+/** What to do about `error`: the next actions it carries, else its `fix` as one. */
+export function remedyOf(error: StructuredError): readonly ConvergeNextAction[] {
+  const nextActions = nextActionsOf(error);
+  return nextActions.length > 0 ? nextActions : fixAsNextActions(error.fix);
+}
+
 /** The failure as the engine prints it, with the docs link the engine gives its code. */
 export function toDiagnostic(error: StructuredError): Diagnostic & { readonly docsUrl: string } {
   return {
@@ -33,7 +39,7 @@ export function toDiagnostic(error: StructuredError): Diagnostic & { readonly do
     severity: error.severity ?? 'error',
     summary: error.message,
     ...(error.why === undefined ? {} : { why: error.why }),
-    nextActions: fixAsNextActions(error.fix),
+    nextActions: remedyOf(error),
     ...(error.where === undefined ? {} : { where: error.where }),
     ...(error.meta === undefined ? {} : { meta: error.meta }),
     docsUrl: error.docsUrl ?? `${CLI_ERROR_REFERENCE}${error.code}`,
