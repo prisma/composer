@@ -10,12 +10,20 @@ export interface AuthProxyTarget {
   readonly url: string;
 }
 
-/** Text only: Bun's fetch error carries the full URL, query string included, as a property. */
-function reasonOf(error: unknown): string {
-  if (!(error instanceof Error)) return String(error);
-  const code = 'code' in error ? ` (${String(error.code)})` : '';
-  const cause = error.cause === undefined ? '' : `: ${reasonOf(error.cause)}`;
-  return `${error.message}${code}${cause}`;
+// The error's code or name. Its message can hold the full URL, and with it a token.
+function codeOf(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown error';
+  for (const candidate of [error, error.cause]) {
+    if (candidate instanceof Error && 'code' in candidate && typeof candidate.code === 'string') {
+      return candidate.code;
+    }
+  }
+  return error.name;
+}
+
+// The first segment after `/api/auth/`. A later one can be a token, as in `/reset-password/<token>`.
+function actionOf(pathname: string): string {
+  return /^\/api\/auth\/([^/]+)/.exec(pathname)?.[1] ?? '';
 }
 
 /**
@@ -27,7 +35,7 @@ function reasonOf(error: unknown): string {
  * through as-is (status, headers including set-cookie, body streamed);
  * `redirect: 'manual'` so 302s reach the browser. No retry, no timeout
  * beyond the platform's; a fetch failure surfaces as a 502 and is logged
- * without the query string, which can hold tokens.
+ * without the URL, which can hold tokens.
  */
 export function authProxy(api: AuthProxyTarget): (request: Request) => Promise<Response> {
   return async (request) => {
@@ -58,7 +66,7 @@ export function authProxy(api: AuthProxyTarget): (request: Request) => Promise<R
       });
     } catch (error) {
       console.error(
-        `auth proxy: ${request.method} ${incoming.pathname} did not reach the auth service: ${reasonOf(error)}`,
+        `auth proxy: ${request.method} /api/auth/${actionOf(incoming.pathname)}: no response from the auth service (${codeOf(error)})`,
       );
       return new Response('auth proxy: upstream unreachable', { status: 502 });
     }

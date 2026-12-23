@@ -5,7 +5,7 @@
  * passthrough (`redirect: 'manual'`), set-cookie passthrough, and the 502
  * text on an unreachable upstream.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { authProxy } from '../proxy.ts';
 
 interface Seen {
@@ -109,21 +109,48 @@ describe('authProxy', () => {
     expect(await res.text()).toBe('auth proxy: upstream unreachable');
   });
 
-  test('a 502 logs the path and the reason, without the query string', async () => {
+  async function logOf502(url: string): Promise<string> {
     const logged: unknown[][] = [];
     const realError = console.error;
     console.error = (...args: unknown[]) => void logged.push(args);
     try {
-      await authProxy({ url: 'http://127.0.0.1:1' })(
-        new Request('https://app.example/api/auth/magic-link/verify?token=s3cret'),
-      );
+      const res = await authProxy({ url: 'http://127.0.0.1:1' })(new Request(url));
+      expect(res.status).toBe(502);
     } finally {
       console.error = realError;
     }
     expect(logged).toHaveLength(1);
-    const line = Bun.inspect(logged[0], { depth: 10 });
-    expect(line).toContain('GET /api/auth/magic-link/verify');
-    expect(line).toContain('ConnectionRefused');
-    expect(line).not.toContain('s3cret');
+    expect(logged[0]).toHaveLength(1);
+    return String(logged[0]?.[0]);
+  }
+
+  test('a 502 logs the action and the error code, and no token from the path or the query', async () => {
+    expect(
+      await logOf502('https://app.example/api/auth/reset-password/PATHTOKEN?token=QUERYTOKEN'),
+    ).toBe(
+      'auth proxy: GET /api/auth/reset-password: no response from the auth service (ConnectionRefused)',
+    );
+  });
+
+  test.each([
+    ['its own name', (message: string) => new TypeError(message), 'TypeError'],
+    [
+      "its cause's code",
+      (message: string) =>
+        new TypeError(message, {
+          cause: Object.assign(new Error(message), { code: 'ECONNREFUSED' }),
+        }),
+      'ECONNREFUSED',
+    ],
+  ])('an error whose message holds the URL is logged by %s only', async (_, errorOf, code) => {
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(((target: URL) =>
+      Promise.reject(errorOf(`cannot fetch ${target.href}`))) as unknown as typeof fetch);
+    try {
+      expect(
+        await logOf502('https://app.example/api/auth/magic-link/verify?token=QUERYTOKEN'),
+      ).toBe(`auth proxy: GET /api/auth/magic-link: no response from the auth service (${code})`);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
