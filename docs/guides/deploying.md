@@ -637,20 +637,23 @@ leaves the deploy state alone, so the next deploy recreates it. Deleting the
 Project removes the deploy state with it, as described below. This needs a `prisma` CLI release
 newer than 8.0.0-rc.28.
 
-## Letting someone try a change first
+## Letting someone try a change before release
 
-Deploy the change to a new environment, and production stays as it is:
+Deploy the change to a new environment instead of production:
 
 ```sh
 prisma deploy --environment try-invoices
 ```
 
-A new environment has empty databases and none of production's users. Before you send its URL to someone, give them what they need to use it:
+If your `targetRef` uses the environment's name, [commit a ref for the new name](#ci) first.
 
-- **A sign-in that works there.** Use a new password, not production's. If your app creates its first user from a platform variable, set the variable's value in the group the environment receives before the first deploy.
-- **Made-up data to try the change on.** Enter it through the app, or connect to the environment's database: `prisma postgres connection create @try-invoices:<address> --name <name> --json` prints a connection string. Don't copy data about real people from production into an environment whose URL you pass around.
+A new environment starts with empty databases. Send the person who will try the change everything they need:
 
-The environment stays online until you remove it, so remove it once the change is released or dropped.
+- **The URL** of the service they open. Sign in there and use the change yourself first.
+- **A sign-in that works there**, if your app has one. An account stored in production's database does not exist there. Use a new password, not production's. If your app creates its first user from a platform variable, set that variable before the first deploy. A new environment normally receives the `preview` group, which other environments share, so if the group already holds the variable, [give the new environment its own values](#give-an-environment-its-own-values) instead of overwriting it.
+- **Made-up data that shows the change working.** Enter it through the app. What the app can't enter, such as a record with a past date, write to the environment's database: `prisma postgres connection create @try-invoices:<address> --name <name> --json` prints a connection string, which is a secret. Don't copy data about real people from production into an environment whose URL you pass around.
+
+The environment stays online until it is removed. Remove it once the change is released or dropped, and tell the person that the URL has stopped working. Only in a project connected to GitHub can Prisma Cloud remove an idle environment by itself.
 
 ## Removing an app or an environment
 
@@ -693,6 +696,16 @@ if (!result.ok) {
 
 Run it with the two variables under [Credentials](#credentials) set, for
 example `bun destroy-staging.ts`, or `node destroy-staging.ts` on a supported Node.js release (22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer). A `prisma auth login` session is not used.
+
+Without a service token, you can still take an environment other than production offline with your `prisma auth login` session. List what it holds, then delete each service, database and bucket by its address:
+
+```bash
+prisma deploy list --environment pr-42
+prisma service delete @pr-42:shop.api --confirm @pr-42:shop.api
+prisma postgres delete @pr-42:shop.database --confirm @pr-42:shop.database
+```
+
+`prisma bucket delete` works the same way. Always write the environment: `@shop.api` alone is production's. This deletes the data too. The empty Branch and its deploy state stay, so use another name for the next environment, or run `destroy` for this one first.
 
 The three teardown shapes differ in what happens to state. Destroying any environment other than production removes its resources, then deletes its Branch — and the Branch takes the environment's deploy state with it. Destroying **production** removes the resources and empties production's deploy state as it goes, but the production Branch survives, so an emptied state scope remains until the Project itself is removed. Deleting the **Project** (below, or from the Console) removes every Branch and all state in one stroke. Destroy never creates: tearing down an environment that was never deployed fails with "nothing deployed" rather than provisioning one first.
 

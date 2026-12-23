@@ -463,14 +463,6 @@ Console, and never reads, changes or deletes it. A database named
 `prisma-composer-state` is the exception: the deploy takes it for a legacy
 state database and refuses.
 
-**Letting someone try a change first.** Deploy the change to a new environment and leave production as it is. The person may have nothing but a phone and your message, so the environment is ready when they can try the change with only what the message says:
-
-1. **The URL** of the service they open. First sign in there yourself and use the change, so that they are not the first to find a problem.
-2. **A sign-in that works there**, with the password written in the message. The environment has none of production's users, so the person's usual password fails. Make up a new password and never reuse production's. When the app creates its first user from a variable, set the new value before the first deploy, because many apps read it only once. Keep the value until you have sent it: a platform variable cannot be read back.
-3. **Made-up data** that brings the app to the point where the change shows. Enter it through the app, or through a connection to that environment's database: `prisma postgres connection create @<environment>:<address> --name <name> --json`. Never copy data about real people from production: this URL gets passed around, behind a password that was sent in a message.
-
-Say that the environment stays online until it is removed. When the change is released or dropped, remove the environment (see "Destroying one environment" below) and tell the person that the URL has stopped working. If you have no `PRISMA_SERVICE_TOKEN`, `prisma service delete`, `prisma postgres delete` and `prisma bucket delete` work with the `prisma auth login` session: run them with `@<environment>:<address>` for each service, database and bucket that `prisma deploy list --environment <name>` shows. That takes the copy offline and deletes its data; an empty Branch stays.
-
 **Seeing what is deployed.** `prisma deploy list [--environment <name>]` lists every
 node of the topology the last deploy recorded, with its kind and the platform
 resources it deployed to; the root's is the Project, and a module has none.
@@ -511,6 +503,8 @@ created outside the deploy, such as a database made in the Console. Destroy
 never creates anything:
 destroying a
 never-deployed environment fails rather than standing one up.
+
+Without a `PRISMA_SERVICE_TOKEN`, an environment other than production can still be taken offline with the `prisma auth login` session. `prisma deploy list --environment <name>` shows its services, databases and buckets; delete each one with `prisma service delete`, `prisma postgres delete` or `prisma bucket delete`, for example `prisma service delete @pr-42:shop.api --confirm @pr-42:shop.api`. Always write the environment, because `@shop.api` alone is production's. This deletes the data too. The empty Branch and its deploy state stay, so use another name for the next environment, or `destroy` this one first.
 
 **Upgrading to deploys without `.env` files.** After 0.47.0 the deploy no longer uploads `.env` and `.env.*` files from the build output. Before upgrading, set each value the service read from one on the platform, but not a development `DATABASE_URL`. Upgrade `prisma` with the Composer packages: an older `prisma` leaves the files out without listing the variables. Deploy first to an environment other than production, and read the list.
 
@@ -573,6 +567,18 @@ property, `CONFIG.FILE_RETIRED`, `CONFIG.FILE_MISSING`); the deploy re-imports
 `DEPS.EXECUTOR_UNLOADABLE`); branch on the code, not the message. A
 non-structured rejection out of an operation is a bug in composer, not an
 expected failure.
+
+## Letting someone try a change before release
+
+When someone wants to try a change and can't run the app themselves, deploy it to a new environment (`prisma deploy --environment <new name>`) instead of production. They may have nothing but your message, so the environment is ready when they can try the change with only what the message says:
+
+1. **The URL** of the service they open. First sign in there yourself and use the change, so that they are not the first to find a problem.
+2. **A sign-in that works there**, if the app has one, with the password written in the message. The databases are new, so an account stored in production's does not exist there. Make up a new password, and never reuse production's. If the app creates its first user from a platform variable, set the variable before the first deploy. A new environment normally receives the `preview` group, which other environments share: when that group already holds the variable, don't overwrite it, but give the new environment its own group (see "Values that differ per environment"). Keep the password until you have sent it, because no command shows a stored value.
+3. **Made-up data** that shows the change working as soon as they open it; an empty page gives them nothing to try. Enter it through the app. What the app can't enter, such as a record with a past date, write to that environment's database through a connection: `prisma postgres connection create @<environment>:<address> --name <name> --json`. The connection string is a secret and does not belong in the message. Never copy data about real people from production: this URL gets passed around.
+
+If the ORM's `targetRef` uses the environment's name, the new name needs its own ref first (see "Databases and migrations").
+
+Say in the message that the environment stays online until it is removed. When the change is released or dropped, remove it (see "Destroying one environment") and say that the URL has stopped working. Only in a project connected to GitHub can the platform remove an idle environment by itself, so don't count on that.
 
 ## Local development
 
@@ -823,7 +829,8 @@ Name the gap instead of inventing an API:
    logs, use the `destroy` and `log` operations of `@prisma/composer/control`
    from a script. A destroy script
    cannot use the `prisma auth login` session; it needs `PRISMA_SERVICE_TOKEN`
-   and `PRISMA_WORKSPACE_ID` as environment variables.
+   and `PRISMA_WORKSPACE_ID` as environment variables. "Destroying one
+   environment" says what works without them.
 2. **No in-memory contract bindings.** A dependency can't yet be wired to a
    co-located handler without HTTP; use `bootstrapService` with a loopback
    fake.
