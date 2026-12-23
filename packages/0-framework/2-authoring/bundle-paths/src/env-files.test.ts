@@ -174,7 +174,7 @@ describe('leaveOutEnvFiles()', () => {
     await leaveOutEnvFiles(root, root);
 
     await expect(assertBundleSymlinksStayInside(root)).rejects.toThrow(
-      `the symlink ${path.join(root, link)} points at ${file}, an env file that Composer leaves out of the bundle.`,
+      `the symlink ${path.join(root, link)} points at ${path.normalize(file)}, an env file that Composer leaves out of the bundle.`,
     );
   });
 
