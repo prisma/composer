@@ -10,6 +10,14 @@ export interface AuthProxyTarget {
   readonly url: string;
 }
 
+/** Text only: Bun's fetch error carries the full URL, query string included, as a property. */
+function reasonOf(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const code = 'code' in error ? ` (${String(error.code)})` : '';
+  const cause = error.cause === undefined ? '' : `: ${reasonOf(error.cause)}`;
+  return `${error.message}${code}${cause}`;
+}
+
 /**
  * Forwards method, body (streamed, not buffered), and all request headers
  * except `host`; sets `x-forwarded-host`/`x-forwarded-proto` from the
@@ -18,7 +26,8 @@ export interface AuthProxyTarget {
  * `/api/auth` (Better Auth's basePath). The upstream response passes
  * through as-is (status, headers including set-cookie, body streamed);
  * `redirect: 'manual'` so 302s reach the browser. No retry, no timeout
- * beyond the platform's; a fetch failure surfaces as a 502.
+ * beyond the platform's; a fetch failure surfaces as a 502 and is logged
+ * without the query string, which can hold tokens.
  */
 export function authProxy(api: AuthProxyTarget): (request: Request) => Promise<Response> {
   return async (request) => {
@@ -47,7 +56,10 @@ export function authProxy(api: AuthProxyTarget): (request: Request) => Promise<R
         statusText: upstream.statusText,
         headers: upstream.headers,
       });
-    } catch {
+    } catch (error) {
+      console.error(
+        `auth proxy: ${request.method} ${incoming.pathname} did not reach the auth service: ${reasonOf(error)}`,
+      );
       return new Response('auth proxy: upstream unreachable', { status: 502 });
     }
   };

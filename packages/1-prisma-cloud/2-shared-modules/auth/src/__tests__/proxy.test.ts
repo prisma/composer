@@ -108,4 +108,22 @@ describe('authProxy', () => {
     expect(res.status).toBe(502);
     expect(await res.text()).toBe('auth proxy: upstream unreachable');
   });
+
+  test('a 502 logs the path and the reason, without the query string', async () => {
+    const logged: unknown[][] = [];
+    const realError = console.error;
+    console.error = (...args: unknown[]) => void logged.push(args);
+    try {
+      await authProxy({ url: 'http://127.0.0.1:1' })(
+        new Request('https://app.example/api/auth/magic-link/verify?token=s3cret'),
+      );
+    } finally {
+      console.error = realError;
+    }
+    expect(logged).toHaveLength(1);
+    const line = Bun.inspect(logged[0], { depth: 10 });
+    expect(line).toContain('GET /api/auth/magic-link/verify');
+    expect(line).toContain('ConnectionRefused');
+    expect(line).not.toContain('s3cret');
+  });
 });
