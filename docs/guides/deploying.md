@@ -637,6 +637,21 @@ leaves the deploy state alone, so the next deploy recreates it. Deleting the
 Project removes the deploy state with it, as described below. This needs a `prisma` CLI release
 newer than 8.0.0-rc.28.
 
+## Letting someone try a change first
+
+Deploy the change to a new environment, and production stays as it is:
+
+```sh
+prisma deploy --environment try-invoices
+```
+
+A new environment has empty databases and none of production's users. Before you send its URL to someone, give them what they need to use it:
+
+- **A sign-in that works there.** Use a new password, not production's. If your app creates its first user from a platform variable, set the variable's value in the group the environment receives before the first deploy.
+- **Made-up data to try the change on.** Enter it through the app, or connect to the environment's database: `prisma postgres connection create @try-invoices:<address> --name <name> --json` prints a connection string. Don't copy data about real people from production into an environment whose URL you pass around.
+
+The environment stays online until you remove it, so remove it once the change is released or dropped.
+
 ## Removing an app or an environment
 
 To remove an app with every environment, delete its Project. Its id is in the

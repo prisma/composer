@@ -463,6 +463,14 @@ Console, and never reads, changes or deletes it. A database named
 `prisma-composer-state` is the exception: the deploy takes it for a legacy
 state database and refuses.
 
+**Letting someone try a change first.** Deploy the change to a new environment and leave production as it is. The person may have nothing but a phone and your message, so the environment is ready when they can try the change with only what the message says:
+
+1. **The URL** of the service they open. First sign in there yourself and use the change, so that they are not the first to find a problem.
+2. **A sign-in that works there**, with the password written in the message. The environment has none of production's users, so the person's usual password fails. Make up a new password and never reuse production's. When the app creates its first user from a variable, set the new value before the first deploy, because many apps read it only once. Keep the value until you have sent it: a platform variable cannot be read back.
+3. **Made-up data** that brings the app to the point where the change shows. Enter it through the app, or through a connection to that environment's database: `prisma postgres connection create @<environment>:<address> --name <name> --json`. Never copy data about real people from production: this URL gets passed around, behind a password that was sent in a message.
+
+Say that the environment stays online until it is removed. When the change is released or dropped, remove the environment (see "Destroying one environment" below) and tell the person that the URL has stopped working. If you have no `PRISMA_SERVICE_TOKEN`, `prisma service delete`, `prisma postgres delete` and `prisma bucket delete` work with the `prisma auth login` session: run them with `@<environment>:<address>` for each service, database and bucket that `prisma deploy list --environment <name>` shows. That takes the copy offline and deletes its data; an empty Branch stays.
+
 **Seeing what is deployed.** `prisma deploy list [--environment <name>]` lists every
 node of the topology the last deploy recorded, with its kind and the platform
 resources it deployed to; the root's is the Project, and a module has none.
