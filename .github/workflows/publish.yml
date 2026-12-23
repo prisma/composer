@@ -306,7 +306,9 @@ jobs:
   #   - check: read-only, no id-token. Runs this workflow's own scripts on the
   #     release's tag, checked out as data only, and outputs what to move. A
   #     dry run ends here, from any branch.
-  #   - promote: main only, not a dry run. Moves the tags through npm trusted
+  #   - promote: main only, not a dry run. Waits until the ORM versions the
+  #     release pins are at latest, so that the ORM's promotion and this one can
+  #     be started and approved together, then moves the tags through npm trusted
   #     publishing (OIDC), which allows it for each package whose trusted
   #     publisher has "Allow npm dist-tag" ticked. Checks out nothing and has
   #     no repository permissions. npm grants that permission to this whole
@@ -399,6 +401,7 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' && !inputs.dry-run && inputs.promote-version != '' }}
     runs-on: ubuntu-latest
     environment: npm-promote
+    timeout-minutes: 90
     permissions:
       id-token: write # npm trusted publishing (OIDC)
     outputs:
@@ -424,6 +427,62 @@ jobs:
             exit 1
           fi
           echo "npm $version"
+
+      # Reads every pin again, because a rerun of this job reuses a plan that may
+      # be old. It asks the registry directly: npm can answer minutes late, and
+      # some of its commands first try to sign in for the package they name.
+      - name: Wait for the pinned ORM versions to be at latest
+        id: wait
+        env:
+          PLAN: ${{ needs.check.outputs.plan }}
+          VERSION: ${{ inputs.promote-version }}
+          WAIT_LIMIT_SECONDS: 3600
+          WAIT_INTERVAL_SECONDS: 15
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          eval "$SEMVER_LT"
+          version_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          name_re='^@prisma/orm-[a-z0-9-]+$'
+          pins="$(jq -r '.waitsFor | if type == "array" then .[] else error("no waitsFor list") end | "\(.name) \(.version)"' <<<"$PLAN")" || { echo "::error::The plan does not say which ORM versions to wait for. Nothing moved."; exit 1; }
+          if [ -z "$pins" ]; then
+            echo "$VERSION pins no ORM version, so there is nothing to wait for."
+            exit 0
+          fi
+          while read -r name version <&3; do
+            [[ $name =~ $name_re && $version =~ $version_re ]] || { echo "::error::The plan waits for \"$name\" at \"$version\", which is not a version of an ORM package. Nothing moved."; exit 1; }
+          done 3<<<"$pins"
+
+          reported=""
+          while true; do
+            waiting=""
+            while read -r name version <&3; do
+              if ! latest="$(curl -fsS --max-time 30 "https://registry.npmjs.org/-/package/${name/\//%2f}/dist-tags" 2>/dev/null | jq -r '.latest // empty' 2>/dev/null)"; then
+                waiting+=", $name@$version (no answer from npm)"
+              elif [ "$latest" = "$version" ]; then
+                continue
+              elif [[ $latest =~ $version_re && ! $latest =~ -dev\.[0-9]+$ ]] && semver_lt "$version" "$latest"; then
+                echo "::error::The latest of $name is $latest, newer than the $version that $VERSION pins. Nothing moved. Release Composer on that ORM, or move the ORM's latest back first."
+                exit 1
+              else
+                waiting+=", $name@$version (latest is ${latest:-not set})"
+              fi
+            done 3<<<"$pins"
+            waiting="${waiting#, }"
+            if [ -z "$waiting" ]; then
+              echo "Every ORM version that $VERSION pins is at latest."
+              exit 0
+            fi
+            if ((SECONDS >= WAIT_LIMIT_SECONDS)); then
+              echo "::error::Stopped waiting after $((WAIT_LIMIT_SECONDS / 60)) minutes. Not at latest: $waiting. Nothing moved. Promote the ORM, then re-run this job."
+              exit 1
+            fi
+            if [ "$waiting" != "$reported" ]; then
+              echo "Waiting for the ORM's promotion: $waiting"
+              reported="$waiting"
+            fi
+            sleep "$WAIT_INTERVAL_SECONDS"
+          done
 
       # Runs no code from the repository: the plan comes from the check job, and
       # each name and version in it is checked before use. npm signs in through
