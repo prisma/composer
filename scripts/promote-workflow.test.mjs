@@ -14,7 +14,9 @@ const moveStep = workflow.jobs.promote.steps.find((step) => step.id === 'move');
 const prepareStep = workflow.jobs.promote.steps.find((step) => step.id === 'prepare');
 const waitStep = workflow.jobs.promote.steps.find((step) => step.id === 'wait');
 const markStep = workflow.jobs['mark-latest'].steps.at(-1);
-const semverLt = workflow.env.SEMVER_LT;
+const { SEMVER_LT: semverLt, LATEST_OF } = workflow.env;
+const latestUrl = (name) =>
+  `https://registry.npmjs.org/-/package/${name.replace('/', '%2f')}/dist-tags`;
 
 function read(file) {
   try {
@@ -54,13 +56,6 @@ function runMove(
         `  for m in ${list(missing)}; do [ "$m" = "$2" ] && exit 0; done`,
         '  echo "${2##*@}"; exit 0',
         'fi',
-        'if [ "$1" = view ]; then',
-        `  for f in ${list(lookupFailsOnce)}; do [ "$f" = "$2" ] && [ ! -e "${dir}/lookup-failed" ] && touch "${dir}/lookup-failed" && exit 1; done`,
-        ...Object.entries(latest).map(
-          ([name, current]) => `  [ "$2" = "${name}" ] && echo "${current}" && exit 0`,
-        ),
-        '  echo 0.0.0; exit 0',
-        'fi',
         `for r in ${list(removalFails)}; do [ "$2" = rm ] && [ "$3" = "$r" ] && exit 1; done`,
         `for u in ${list(unticked)}; do [ "$1" = dist-tag ] && [ "\${3%@*}" = "$u" ] && exit 1; done`,
         `for f in ${list(failing)}; do [ "$f" = "$3" ] && [ "$4" = latest ] && exit 1; done`,
@@ -68,6 +63,24 @@ function runMove(
         '',
       ].join('\n'),
     );
+    writeFileSync(
+      join(dir, 'curl'),
+      [
+        '#!/usr/bin/env bash',
+        'case "${@: -1}" in',
+        ...lookupFailsOnce.map(
+          (name) =>
+            `  ${latestUrl(name)}) [ -e "${dir}/failed" ] || { touch "${dir}/failed"; exit 22; };;&`,
+        ),
+        ...Object.entries(latest).map(
+          ([name, current]) => `  ${latestUrl(name)}) echo '{"latest":"${current}"}';;`,
+        ),
+        `  *) echo '{"latest":"0.0.0"}';;`,
+        'esac',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(dir, 'curl'), 0o755);
     chmodSync(join(dir, 'npm'), 0o755);
     const output = join(dir, 'output');
     writeFileSync(output, '');
@@ -83,6 +96,7 @@ function runMove(
           GITHUB_RUN_ATTEMPT: '1',
           GITHUB_OUTPUT: output,
           SEMVER_LT: semverLt,
+          LATEST_OF,
           ALLOW_DOWNGRADE: String(allowDowngrade),
         },
       });
@@ -344,7 +358,7 @@ function runWait(
         'case "$url" in',
         ...Object.entries(latest).map(
           ([name, readings]) =>
-            `  "https://registry.npmjs.org/-/package/${name.replace('/', '%2f')}/dist-tags") readings=(${readings.map((r) => `"${r ?? ''}"`).join(' ')});;`,
+            `  ${latestUrl(name)}) readings=(${readings.map((r) => `"${r ?? ''}"`).join(' ')});;`,
         ),
         '  *) exit 22;;',
         'esac',
@@ -364,6 +378,7 @@ function runWait(
         RUNNER_TEMP: dir,
         VERSION: plan.version,
         SEMVER_LT: semverLt,
+        LATEST_OF,
         ALLOW_DOWNGRADE: String(allowDowngrade),
         WAIT_LIMIT_SECONDS: String(limitSeconds),
         WAIT_INTERVAL_SECONDS: '0',
@@ -585,6 +600,7 @@ function runMark(version, { latest, lookupFails = false, allowDowngrade = false 
         GITHUB_REPOSITORY: 'prisma/composer',
         RUNNER_TEMP: dir,
         SEMVER_LT: semverLt,
+        LATEST_OF,
         ALLOW_DOWNGRADE: String(allowDowngrade),
       },
     });
