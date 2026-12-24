@@ -7,6 +7,7 @@ import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
+import * as Logger from 'effect/Logger';
 import { migrateRowsOnRead } from '../layer.ts';
 import { liveDatabaseRow } from '../live-database-row.ts';
 
@@ -46,12 +47,24 @@ const setUp = (projectRegion = 'us-east-1') => {
   const stack = scratchStack({ providers, adopt: true, wrapState: migrateRowsOnRead }, 'recovery');
   const rows = () =>
     (stack.stored[stack.name]?.[stack.stage] ?? {}) as unknown as Record<string, Row>;
+  const logged: string[] = [];
+  const logger = Logger.layer([
+    Logger.make<unknown, void>(({ message }) => {
+      const texts = Array.isArray(message) ? message : [message];
+      logged.push(...texts.filter((text) => typeof text === 'string'));
+    }),
+  ]);
+  const deploy = (effect: ReturnType<typeof program>) => {
+    logged.length = 0;
+    return runScratch(stack.deploy(effect).pipe(Effect.provide(logger)));
+  };
   const failure = async (effect: Parameters<typeof stack.deploy>[0]) => {
-    const exit = await runScratch(Effect.exit(stack.deploy(effect)));
+    logged.length = 0;
+    const exit = await runScratch(Effect.exit(stack.deploy(effect)).pipe(Effect.provide(logger)));
     if (Exit.isSuccess(exit)) throw new Error('expected the deploy to fail');
     return Cause.pretty(exit.cause);
   };
-  return { platform, stack, rows, failure };
+  return { platform, stack, rows, deploy, failure, logged };
 };
 
 const replacing = (old: Row, instanceId = NEW_INSTANCE, attr?: unknown): Row => ({
@@ -70,6 +83,9 @@ const replaced = (old: Row, attr: unknown, instanceId = NEW_INSTANCE): Row => ({
 });
 
 const attrOf = (row: Row, changes: Row = {}) => ({ ...Object(row['attr']), ...changes });
+
+const DROPPED =
+  "An earlier deploy began to replace the database 'shop.db' and did not finish. That replacement is dropped, and no database is deleted because of it.";
 
 describe.each([
   ['production', 'br_main'],
@@ -91,13 +107,14 @@ describe.each([
       (live: Row) => replacing(replacing(replaced(live, attrOf(live), OLDER_INSTANCE))),
     ],
   ])('%s: the deploy goes on with the live database and its connection', async (_name, stateOf) => {
-    const { platform, stack, rows } = setUp();
+    const { platform, stack, rows, deploy, logged } = setUp();
     const first = await runScratch(stack.deploy(program(branch, 'us-east-1')));
     rows()['shop.db'] = stateOf({ ...rows()['shop.db'] });
     platform.writes.length = 0;
 
-    const second = await runScratch(stack.deploy(program(branch, 'us-east-1')));
+    const second = await deploy(program(branch, 'us-east-1'));
 
+    expect(logged).toEqual([DROPPED]);
     expect(second).toEqual(first);
     expect(platform.writes.filter((write) => !write.startsWith('PATCH'))).toEqual([]);
     expect([...platform.databases.keys()]).toEqual([first.databaseId]);
@@ -109,8 +126,9 @@ describe.each([
     expect(rows()['shop.db']).not.toHaveProperty('old');
 
     platform.writes.length = 0;
-    expect(await runScratch(stack.deploy(program(branch, 'us-east-1')))).toEqual(first);
+    expect(await deploy(program(branch, 'us-east-1'))).toEqual(first);
     expect(platform.writes).toEqual([]);
+    expect(logged).toEqual([]);
   });
 
   test.each([
@@ -119,7 +137,7 @@ describe.each([
   ] as const)(
     '%s with the attributes of a new database: the deploy goes on with it and deletes neither',
     async (_name, stateOf) => {
-      const { platform, stack, rows } = setUp();
+      const { platform, stack, rows, deploy, logged } = setUp();
       const first = await runScratch(stack.deploy(program(branch, 'us-east-1')));
       const old = platform.databases.get(first.databaseId);
       if (old === undefined) throw new Error('the first deploy created no database');
@@ -132,7 +150,11 @@ describe.each([
         attrOf(live, { databaseId: 'db_new', region: 'eu-west-3' }),
       );
 
-      const second = await runScratch(stack.deploy(program(branch, 'inherit')));
+      const second = await deploy(program(branch, 'inherit'));
+
+      expect(logged).toEqual([
+        `An earlier deploy began to replace the database 'shop.db' and did not finish. The app now uses 'db_new'. '${first.databaseId}' was not deleted: if it still exists, it can hold the app's earlier data. Look at both in the Prisma Console before you delete either.`,
+      ]);
 
       expect(second.databaseId).toBe('db_new');
       expect([...platform.databases.keys()].sort()).toEqual([first.databaseId, 'db_new'].sort());
@@ -140,19 +162,52 @@ describe.each([
     },
   );
 
-  test('replacing after the live database was deleted: the deploy creates a new one', async () => {
-    const { platform, stack, rows } = setUp();
+  test('replacing after the live database was deleted: the deploy creates a new one and says that it is empty', async () => {
+    const { platform, stack, rows, deploy, logged } = setUp();
     const first = await runScratch(stack.deploy(program(branch, 'us-east-1')));
     platform.databases.clear();
     platform.connections.clear();
     rows()['shop.db'] = replacing({ ...rows()['shop.db'] });
 
-    const second = await runScratch(stack.deploy(program(branch, 'us-east-1')));
+    const second = await deploy(program(branch, 'us-east-1'));
 
+    expect(logged).toEqual([
+      DROPPED,
+      `The database '${first.databaseId}' of 'shop.db' no longer exists on Prisma Cloud. This deploy created '${second.databaseId}' in its place: a new, empty database, without the data of '${first.databaseId}'.`,
+    ]);
     expect(second.databaseId).not.toBe(first.databaseId);
     expect([...platform.databases.keys()]).toEqual([second.databaseId]);
     expect(platform.connections.get(second.connectionId)?.database.id).toBe(second.databaseId);
   });
+});
+
+test('replacing, with another region still set: the deploy says what it dropped and how to go on', async () => {
+  const { platform, stack, rows, failure, logged } = setUp();
+  await runScratch(stack.deploy(program('br_main', 'us-east-1')));
+  rows()['shop.db'] = replacing({ ...rows()['shop.db'] });
+  platform.writes.length = 0;
+
+  const text = await failure(program('br_main', 'eu-west-3'));
+
+  expect(logged).toEqual([DROPPED]);
+  expect(text).toContain("The database 'shop.db' is in region 'us-east-1'");
+  expect(text).toContain('so the deploy stopped before it changed anything');
+  expect(platform.writes).toEqual([]);
+});
+
+test('a deleted database whose successor exists: the deploy uses it and says to check its data', async () => {
+  const { platform, stack, deploy, logged } = setUp();
+  const first = await runScratch(stack.deploy(program('br_main', 'us-east-1')));
+  const old = platform.databases.get(first.databaseId);
+  if (old === undefined) throw new Error('the first deploy created no database');
+  platform.databases.clear();
+  platform.connections.clear();
+  platform.databases.set('db_new', { ...old, id: 'db_new' });
+
+  expect((await deploy(program('br_main', 'us-east-1'))).databaseId).toBe('db_new');
+  expect(logged).toEqual([
+    `The database '${old.id}' of 'shop.db' no longer exists on Prisma Cloud. The app now uses 'db_new', which has the same logical ID. An interrupted deploy may have created it empty: check its data before you rely on it.`,
+  ]);
 });
 
 test('a database from before logical IDs is kept when its replacement was never created', async () => {
@@ -213,6 +268,7 @@ test('a move to another project that the platform stopped before its last step s
 test('the store reports no database of the same project as waiting for its old one to be deleted', async () => {
   const live = {
     resourceType: 'Prisma.Database',
+    fqn: 'shop.db',
     status: 'created',
     instanceId: OLDER_INSTANCE,
     props: { project: 'proj_1' },
@@ -237,6 +293,7 @@ test('the store reports no database of the same project as waiting for its old o
 test('a delete-first replacement whose delete the platform refused goes back to the old database', () => {
   const live = {
     resourceType: 'Prisma.Database',
+    fqn: 'shop.db',
     status: 'created',
     instanceId: OLDER_INSTANCE,
     props: { project: 'proj_1' },

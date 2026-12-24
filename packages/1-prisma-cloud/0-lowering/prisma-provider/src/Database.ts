@@ -841,8 +841,14 @@ const ProviderLive = () =>
               )
             : undefined;
           const logicalId = news.logicalId ?? fqn;
+          const lostDatabaseId = databaseId !== undefined && !database ? databaseId : undefined;
           if (!database) {
             database = yield* findDatabaseByLogicalId(projectId, logicalId, news);
+          }
+          if (lostDatabaseId !== undefined && database) {
+            yield* Effect.logWarning(
+              `The database '${lostDatabaseId}' of '${logicalId}' no longer exists on Prisma Cloud. The app now uses '${database.id}', which has the same logical ID. An interrupted deploy may have created it empty: check its data before you rely on it.`,
+            );
           }
           if (!database && news.logicalId === undefined && news.name === undefined) {
             database = yield* findDatabaseByName(projectId, name);
@@ -933,6 +939,11 @@ const ProviderLive = () =>
             database = result.database;
             secrets = result.secrets;
             recoverCreateSecrets = result.recoverSecrets;
+            if (lostDatabaseId !== undefined) {
+              yield* Effect.logWarning(
+                `The database '${lostDatabaseId}' of '${logicalId}' no longer exists on Prisma Cloud. This deploy created '${database.id}' in its place: a new, empty database, without the data of '${lostDatabaseId}'.`,
+              );
+            }
           }
 
           if (database.project.id !== projectId) {

@@ -76,8 +76,11 @@ export const prismaStateLayer = (
   ).pipe(Layer.orDie);
 };
 
-const olderDatabaseKept = (id: string, live: string | undefined) =>
-  `An earlier deploy began to replace the database '${id}' and did not finish. The app now uses '${live}'. '${id}' was not deleted: if it still exists, it can hold the app's earlier data. Look at both in the Prisma Console before you delete either.`;
+const replacementDropped = (address: string) =>
+  `An earlier deploy began to replace the database '${address}' and did not finish. That replacement is dropped, and no database is deleted because of it.`;
+
+const olderDatabaseKept = (address: string, id: string, live: string) =>
+  `An earlier deploy began to replace the database '${address}' and did not finish. The app now uses '${live}'. '${id}' was not deleted: if it still exists, it can hold the app's earlier data. Look at both in the Prisma Console before you delete either.`;
 
 /**
  * The stock service with legacy Composer resource rows rewritten to the
@@ -100,21 +103,24 @@ export const migrateRowsOnRead = (service: StateService) =>
           isDeploymentRow(migrateLegacyResourceState(row)),
         ),
     });
-    const reportedDatabases = new Set<string>();
+    const reported = new Set<string>();
 
     const migrateRow = (
       scope: { readonly stack: string; readonly stage: string },
+      address: string,
       value: unknown,
     ) =>
       Effect.gen(function* () {
         const { row, database, olderDatabases } = liveDatabaseRow(
           migrateLegacyResourceState(value),
         );
-        const unreported = olderDatabases.filter((id) => !reportedDatabases.has(id));
-        for (const id of unreported) reportedDatabases.add(id);
-        yield* Effect.forEach(unreported, (id) =>
-          Effect.logWarning(olderDatabaseKept(id, database)),
-        );
+        if (database !== undefined && !reported.has(address)) {
+          reported.add(address);
+          if (olderDatabases.length === 0) yield* Effect.logInfo(replacementDropped(address));
+          for (const id of olderDatabases) {
+            yield* Effect.logWarning(olderDatabaseKept(address, id, database));
+          }
+        }
         const dependents = yield* Effect.filter(
           variableDependents(row),
           (fqn) =>
@@ -130,7 +136,7 @@ export const migrateRowsOnRead = (service: StateService) =>
         Effect.flatMap(service.get(request), (value) =>
           value === undefined
             ? Effect.undefined
-            : Effect.map(migrateRow(request, value), (row) =>
+            : Effect.map(migrateRow(request, request.fqn, value), (row) =>
                 blindCast<
                   PersistedState,
                   'the migration only rewrites legacy Composer resource rows to the current field names and shortens a downstream list; every other value passes through unchanged, so the PersistedState shape is preserved'
@@ -141,7 +147,7 @@ export const migrateRowsOnRead = (service: StateService) =>
         Effect.flatMap(service.getReplacedResources(request), (rows) =>
           Effect.all(
             rows.map((value) =>
-              Effect.map(migrateRow(request, value), (row) =>
+              Effect.map(migrateRow(request, value.fqn, value), (row) =>
                 blindCast<
                   ReplacedResourceState,
                   'the migration only rewrites legacy Composer resource rows to the current field names and shortens a downstream list; the replaced status and envelope shape are preserved'

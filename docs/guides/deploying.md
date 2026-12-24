@@ -873,12 +873,12 @@ footguns with diagnoses, kept current as we hit them.
 
 Until 0.47.0, a deploy with another region than a database's replaced the database with a new, empty one. That could also happen with no region set, when the Project's region was another one. Now the database stays ([Credentials](#credentials)). Upgrade every place you deploy from, CI included: an older version can still replace a database.
 
-There is nothing to change in your app. If an earlier deploy stopped in the middle of such a replacement, the next deploy goes on with the live database. Two messages can appear then:
+There is nothing to change in your app. If an earlier deploy stopped in the middle of such a replacement, the next deploy goes on with the live database and says that it dropped the replacement. Two other messages can appear:
 
 - **A warning that an earlier deploy began to replace a database.** It names two databases. The app uses the newer one, and the older one was not deleted, so it can still hold the app's earlier data. Look at both in the [Prisma Console](https://console.prisma.io) before you delete either.
 - **`There are two Prisma databases for '<address>'`.** The deploy stopped, because an interrupted deploy had created a second database. The message says which one the app has used until now, and what to do.
 
-A database that was deleted on Prisma Cloud, for example in the Console, is now created again by the next deploy, empty.
+A database that was deleted on Prisma Cloud, by such a deploy or in the Console, is now created again by the next deploy, empty. The deploy warns that the earlier database no longer exists, with the ids of both.
 
 ## Upgrading to deploys without `.env` files
 
