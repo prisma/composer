@@ -575,6 +575,8 @@ describe('the database the app uses is never deleted, even when the deletion is 
     readonly name: string;
     readonly damage: (env: Environment) => void;
     readonly platformId?: string;
+    /** The Database provider itself refuses this one, so the apply alone doesn't show the danger. */
+    readonly providerRefuses?: true;
   }[] = [
     {
       name: 'an old generation of its own row names it',
@@ -589,6 +591,7 @@ describe('the database the app uses is never deleted, even when the deletion is 
     },
     {
       name: 'its row is a replacement without attributes, and the old generation names it',
+      providerRefuses: true,
       damage: ({ row }) => {
         const current = row('shop.catalog');
         const old = { ...structuredCloneRow(current), status: 'created', instanceId: 'earlier' };
@@ -629,7 +632,7 @@ describe('the database the app uses is never deleted, even when the deletion is 
     },
   ];
 
-  for (const { name, damage, platformId = 'db_101' } of LEFTOVERS) {
+  for (const { name, damage, platformId = 'db_101', providerRefuses } of LEFTOVERS) {
     test(name, async () => {
       const env = await deployed();
       damage(env);
@@ -644,6 +647,8 @@ describe('the database the app uses is never deleted, even when the deletion is 
       expect(env.platform.databases.has(platformId)).toBe(true);
       expect(env.platform.writes).toEqual([]);
     });
+
+    if (providerRefuses) continue;
 
     test(`${name}: Alchemy alone would delete it`, async () => {
       const env = await deployed();

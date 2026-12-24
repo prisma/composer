@@ -2168,6 +2168,7 @@ describe('destroy()', () => {
       stage: 'br_destroy',
       cwd: app.dir,
       env: {},
+      dataLoss: 'permitted',
     });
     expect(requests[0]?.signal).toBe(signal);
     expect(requests[0]?.stack.stackName).toBe('hello-destroy');
@@ -2552,6 +2553,7 @@ describe.skipIf(process.platform === 'win32')('dev()', () => {
     );
     expect(lowered[0]?.containers?.get('fixture-extension')?.serialize()).toBe('dev');
     expect(requests.map((request) => request.env)).toEqual([{}]);
+    expect(requests.map((request) => request.dataLoss)).toEqual(['permitted']);
   }, 15_000);
 
   test.each([
