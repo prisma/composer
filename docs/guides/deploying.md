@@ -645,7 +645,7 @@ Deploy the change to a new environment instead of production:
 prisma deploy --environment try-invoices
 ```
 
-In a project connected to GitHub, you can push the change on a branch of its own instead: that deploys the same kind of environment, named after the branch, and deleting the branch removes it. See [deploy on push](https://www.prisma.io/docs/compute/deploy-on-push).
+In a project whose pushes Prisma builds, you can push the change on a branch of its own instead: that deploys the same kind of environment, named after the branch, and deleting the branch removes it. See [deploy on push](https://www.prisma.io/docs/compute/deploy-on-push).
 
 If your `targetRef` uses the environment's name, [commit a ref for the new name](#ci) first, naming the change's newest migration.
 
