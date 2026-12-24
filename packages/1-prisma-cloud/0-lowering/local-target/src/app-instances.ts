@@ -6,12 +6,12 @@
 import { bucketDataDir } from './bucket.ts';
 import {
   type AppScope,
+  type DatabaseStartedEmpty,
   ensureBucketInstance,
   ensureDatabaseInstance,
   ensureServiceInstance,
   type NodeKind,
   type PortChange,
-  type SetAsideDatabase,
   unannouncedSetAsideData,
 } from './emulator-instances.ts';
 import { resolvePrismaDevModulePath } from './prisma-dev-module.ts';
@@ -22,11 +22,11 @@ export interface AppNode {
 }
 
 /** What a start changed that the user should be told. */
-export interface EnsuredInstances {
+export interface InstanceChanges {
   /** The nodes whose re-created instance could not get its remembered port back. */
   readonly portChanges: readonly PortChange[];
   /** The databases that started empty, their data being set aside. */
-  readonly setAsideDatabases: readonly SetAsideDatabase[];
+  readonly databasesStartedEmpty: readonly DatabaseStartedEmpty[];
 }
 
 /**
@@ -39,14 +39,14 @@ export interface EnsuredInstances {
 export async function ensureAppInstances(
   scope: AppScope,
   nodes: readonly AppNode[],
-): Promise<EnsuredInstances> {
+): Promise<InstanceChanges> {
   const portChanges: PortChange[] = [];
-  const setAsideDatabases: SetAsideDatabase[] = [];
+  const databasesStartedEmpty: DatabaseStartedEmpty[] = [];
   for (const { address, kind } of nodes) {
     try {
       const { portChange, setAsideData = [] } = await ensureNodeInstance(scope, address, kind);
       if (portChange) portChanges.push(portChange);
-      if (setAsideData.length > 0) setAsideDatabases.push({ address, data: setAsideData });
+      if (setAsideData.length > 0) databasesStartedEmpty.push({ address, data: setAsideData });
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : String(cause);
       throw new Error(`ensuring the local instance for ${kind} "${address}" failed: ${reason}`, {
@@ -54,7 +54,7 @@ export async function ensureAppInstances(
       });
     }
   }
-  return { portChanges, setAsideDatabases };
+  return { portChanges, databasesStartedEmpty };
 }
 
 async function ensureNodeInstance(
@@ -63,7 +63,7 @@ async function ensureNodeInstance(
   kind: NodeKind,
 ): Promise<{
   readonly portChange?: PortChange;
-  readonly setAsideData?: SetAsideDatabase['data'];
+  readonly setAsideData?: DatabaseStartedEmpty['data'];
 }> {
   if (kind === 'service') return ensureServiceInstance(scope, address);
   if (kind === 'database') {

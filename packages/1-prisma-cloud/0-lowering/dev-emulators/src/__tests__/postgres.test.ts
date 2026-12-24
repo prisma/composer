@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as internalState from '@prisma/dev/internal/state';
 import { deleteServer, getServerStatus } from '@prisma/dev/internal/state';
 import getPort, { portNumbers } from 'get-port';
-import { Client as PgClient } from 'pg';
+import { type Connection, Client as PgClient } from 'pg';
 import { type PostgresClient, postgresClient } from '../client.ts';
 import { daemonStateDir, ensureDaemon, stopDaemon } from '../daemon.ts';
 import {
@@ -232,6 +232,7 @@ describe('stop and start', () => {
       { path: expect.stringContaining(`${dataDir}.`), postgresVersion: '17' },
     ]);
     const oldData = started?.setAsideData?.[0]?.path ?? '';
+    fs.cpSync(dataDir, `${dataDir}.my-copy`, { recursive: true });
     expect(fs.existsSync(path.join(oldData, 'base'))).toBe(true);
 
     await client.stopInstances([db.id]);
@@ -308,7 +309,65 @@ describe('several connections to one database', () => {
     }
   }
 
-  test('simultaneous parameterised queries each get their own result, also when connections give different statements one name', async () => {
+  /** A query with an unnamed statement that sends Parse on its own and Bind, Execute and Sync once `parsed` resolves, as drivers that describe a statement first do. */
+  class QueryInTwoWrites {
+    readonly rows: string[][] = [];
+    readonly result: Promise<string[][]>;
+    #settle!: { resolve(rows: string[][]): void; reject(error: Error): void };
+
+    constructor(
+      readonly text: string,
+      readonly values: string[],
+      readonly parsed: () => Promise<unknown>,
+    ) {
+      this.result = new Promise((resolve, reject) => {
+        this.#settle = { resolve, reject };
+      });
+    }
+
+    submit(connection: Connection): void {
+      connection.once('parseComplete', () => {
+        void this.parsed().then(() => {
+          connection.bind({ values: this.values }, true);
+          connection.execute({}, true);
+          connection.sync();
+        });
+      });
+      connection.parse({ name: '', text: this.text, types: [] }, true);
+      connection.flush();
+    }
+
+    handleDataRow(message: { fields: Buffer[] }): void {
+      this.rows.push(message.fields.map(String));
+    }
+    handleError(error: Error): void {
+      this.#settle.reject(error);
+    }
+    handleReadyForQuery(): void {
+      this.#settle.resolve(this.rows);
+    }
+    handleRowDescription(): void {}
+    handleCommandComplete(): void {}
+  }
+
+  test("a statement without a name is not replaced by another connection's before it runs", async () => {
+    const client = await startedClient();
+    const { url } = await createDatabase(client);
+
+    await withConnections(url, 2, async ([a, b]) => {
+      const two = new QueryInTwoWrites('select $1::text, $2::text', ['b1', 'b2'], async () => {});
+      const one = new QueryInTwoWrites('select $1::text', ['a1'], async () => {
+        b?.query(two);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      });
+      a?.query(one);
+
+      expect(await one.result).toEqual([['a1']]);
+      expect(await two.result).toEqual([['b1', 'b2']]);
+    });
+  }, 60_000);
+
+  test('connections can give different statements the same name', async () => {
     const client = await startedClient();
     const { url } = await createDatabase(client);
 
@@ -319,7 +378,7 @@ describe('several connections to one database', () => {
             const values = Array.from({ length: n + 1 }, (_, i) => `${round}-${n}-${i}`);
             const columns = values.map((_, i) => `$${i + 1}::text as v${i}`).join(', ');
             const { rows } = await pg.query({
-              ...(round % 2 === 0 ? { name: 'statement' } : {}),
+              name: 'statement',
               text: `select ${columns}`,
               values,
             });

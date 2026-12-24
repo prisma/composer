@@ -390,7 +390,7 @@ async function readCatalogDbUrl(): Promise<string> {
 
 /** Runs `bun`'s built-in SQL client against the real local Postgres URL — the storage layer, never the app's own RPC. */
 async function withSql<T>(url: string, fn: (sql: Bun.SQL) => Promise<T>): Promise<T> {
-  const sql = new Bun.SQL({ url, prepare: false });
+  const sql = new Bun.SQL({ url });
   try {
     return await fn(sql);
   } finally {

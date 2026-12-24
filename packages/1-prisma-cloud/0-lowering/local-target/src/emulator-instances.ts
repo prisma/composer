@@ -83,7 +83,7 @@ export interface PortChange {
 }
 
 /** A database that started empty, because its data is from a PostgreSQL version the emulator no longer runs. */
-export interface SetAsideDatabase {
+export interface DatabaseStartedEmpty {
   readonly address: string;
   /** What the user has not been told about yet. */
   readonly data: readonly SetAsideData[];
@@ -413,7 +413,7 @@ export async function unannouncedSetAsideData(
 /** Records that the user has been told about `databases`' data. Called after telling them, so a start that fails first announces it again. */
 export async function recordSetAsideDataAnnounced(
   scope: AppScope,
-  databases: readonly SetAsideDatabase[],
+  databases: readonly DatabaseStartedEmpty[],
 ): Promise<void> {
   await updateNodes(scope, (nodes) => {
     for (const { address, data } of databases) {

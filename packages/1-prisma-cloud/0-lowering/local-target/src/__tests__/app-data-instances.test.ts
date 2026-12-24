@@ -250,7 +250,7 @@ describe.skipIf(process.platform === 'win32')('databases and buckets through the
   test('a database that starts empty after a PostgreSQL upgrade is reported until the user has been told, and buckets keep their objects', async () => {
     const scope = scopeIn('upgraded');
     const first = await ensureAppInstances(scope, NODES);
-    expect(first.setAsideDatabases).toEqual([]);
+    expect(first.databasesStartedEmpty).toEqual([]);
     const { s3, bucket } = await s3For(scope, 'AKIAUPGRADE');
     await s3.send(new PutObjectCommand({ Bucket: bucket, Key: 'kept', Body: 'k' }));
     const { id } = await databaseOf(scope);
@@ -259,9 +259,9 @@ describe.skipIf(process.platform === 'win32')('databases and buckets through the
     if (!server) throw new Error('the database has no server record');
     fs.writeFileSync(path.join(server.pgliteDataDirPath, 'PG_VERSION'), '17\n');
 
-    const { setAsideDatabases } = await ensureAppInstances(scope, NODES);
+    const { databasesStartedEmpty } = await ensureAppInstances(scope, NODES);
 
-    expect(setAsideDatabases).toEqual([
+    expect(databasesStartedEmpty).toEqual([
       {
         address: `${APP}.catalog`,
         data: [
@@ -276,11 +276,13 @@ describe.skipIf(process.platform === 'win32')('databases and buckets through the
     const listed = await s3.send(new ListObjectsV2Command({ Bucket: bucket }));
     expect(listed.Contents?.map((o) => o.Key)).toEqual(['kept']);
 
-    expect((await ensureAppInstances(scope, NODES)).setAsideDatabases).toEqual(setAsideDatabases);
-    await recordSetAsideDataAnnounced(scope, setAsideDatabases);
-    expect((await ensureAppInstances(scope, NODES)).setAsideDatabases).toEqual([]);
+    expect((await ensureAppInstances(scope, NODES)).databasesStartedEmpty).toEqual(
+      databasesStartedEmpty,
+    );
+    await recordSetAsideDataAnnounced(scope, databasesStartedEmpty);
+    expect((await ensureAppInstances(scope, NODES)).databasesStartedEmpty).toEqual([]);
     await stopAppInstances(scope);
-    expect((await ensureAppInstances(scope, NODES)).setAsideDatabases).toEqual([]);
+    expect((await ensureAppInstances(scope, NODES)).databasesStartedEmpty).toEqual([]);
   }, 120_000);
 
   test("--fresh deletes the app's database, bucket and service, and its entry", async () => {

@@ -15,7 +15,8 @@ let portChanges: {
   given: number;
 }[] = [];
 let ensureFails = false;
-let setAsideDatabases: RealLocalTarget.SetAsideDatabase[] = [];
+let recordFails = false;
+let databasesStartedEmpty: RealLocalTarget.DatabaseStartedEmpty[] = [];
 
 const fake = scopedFakes();
 
@@ -40,12 +41,13 @@ mock.module('@internal/local-target', () => ({
         `ensure ${app} in ${environment} at ${devDir}: ${nodes.map((n) => `${n.kind} ${n.address}`).join(', ')}`,
       );
       if (ensureFails) throw new Error('the second database could not start');
-      return { portChanges, setAsideDatabases };
+      return { portChanges, databasesStartedEmpty };
     },
   ),
   recordSetAsideDataAnnounced: fake(
     RealLocalTarget.recordSetAsideDataAnnounced,
-    async (_scope: unknown, databases: readonly RealLocalTarget.SetAsideDatabase[]) => {
+    async (_scope: unknown, databases: readonly RealLocalTarget.DatabaseStartedEmpty[]) => {
+      if (recordFails) throw new Error('no space left on device');
       const told = databases.every(({ data }) =>
         data.every(({ path }) => logged.some((line) => line.includes(path))),
       );
@@ -96,7 +98,8 @@ beforeEach(() => {
   logged.length = 0;
   portChanges = [];
   ensureFails = false;
-  setAsideDatabases = [];
+  recordFails = false;
+  databasesStartedEmpty = [];
 });
 
 afterEach(() => {
@@ -161,7 +164,7 @@ test('prints one line for each service that could not get its remembered port ba
 });
 
 test('says which database starts empty after a PostgreSQL upgrade and where its old data is, then records that it did', async () => {
-  setAsideDatabases = [
+  databasesStartedEmpty = [
     { address: 'my-app.db', data: [{ path: '/data/db.pg17.bak', postgresVersion: '17' }] },
   ];
   const graph = Load(
@@ -173,9 +176,30 @@ test('says which database starts empty after a PostgreSQL upgrade and where its 
   await runDevEmulators({ graph, container, devDir: '/dev/null/unused' });
 
   expect(logged.at(-1)).toBe(
-    '[dev] database "my-app.db" starts empty: the local Postgres has a new version, which can\'t read data from PostgreSQL 17. The old data is in /data/db.pg17.bak',
+    '[dev] the local database "my-app.db" starts empty: the local Postgres has a new version, which can\'t read data from PostgreSQL 17. The old data is in /data/db.pg17.bak',
   );
   expect(events.at(-1)).toBe('announced my-app.db');
+});
+
+test('a start whose record of the message cannot be saved still succeeds and leaves the app running', async () => {
+  recordFails = true;
+  databasesStartedEmpty = [
+    { address: 'my-app.db', data: [{ path: '/data/db.pg17.bak', postgresVersion: '17' }] },
+  ];
+  const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+  const graph = Load(
+    module('my-app', ({ provision }) => {
+      provision(rawPostgres({ name: 'db' }), { id: 'db' });
+    }),
+  );
+  try {
+    await runDevEmulators({ graph, container, devDir: '/dev/null/unused' });
+
+    expect(String(warn.mock.calls[0]?.[0])).toContain('no space left on device');
+    expect(events).not.toContain('stop my-app');
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 test("ensures the instances in the container's environment and stops nothing else", async () => {
