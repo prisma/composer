@@ -12,5 +12,5 @@ test('assemble reports counts and labels, preflight what it checked and found', 
 });
 
 test('an assembled Bundle carries no measurements', () => {
-  expectTypeOf<keyof Bundle>().toEqualTypeOf<'dir' | 'entry' | 'watch' | 'leftOutVariables'>();
+  expectTypeOf<keyof Bundle>().toEqualTypeOf<'dir' | 'entry' | 'watch'>();
 });

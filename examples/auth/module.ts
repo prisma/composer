@@ -52,7 +52,7 @@ export default appRoot(
     });
     provision(apiService, {
       id: 'api',
-      deps: { authApi: identity.api, verifier: identity.api, session: identity.session },
+      deps: { authProxy: identity.api, verifier: identity.api, session: identity.session },
     });
     provision(opsService, { id: 'ops', deps: { admin: identity.admin, outbox: mail.outbox } });
   },

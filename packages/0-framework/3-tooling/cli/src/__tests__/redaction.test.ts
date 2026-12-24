@@ -390,12 +390,8 @@ describe('redacting what a command returns', () => {
         unset: [
           {
             name: 'MAIL_KEY',
-            readers: [
-              { kind: 'unread', node: 'shop.mail' },
-              { kind: 'left-out-file', service: 'shop.hunter2', file: '.env.hunter2' },
-            ],
+            readers: [{ kind: 'unread', node: 'shop.mail' }],
             commands: ["prisma project variable add 'MAIL_KEY=hunter2'"],
-            advice: 'Set it, not to hunter2.',
           },
         ],
       },
@@ -421,12 +417,8 @@ describe('redacting what a command returns', () => {
         unset: [
           {
             name: 'MAIL_KEY',
-            readers: [
-              { kind: 'unread', node: 'shop.mail' },
-              { kind: 'left-out-file', service: 'shop.[redacted]', file: '.env.[redacted]' },
-            ],
+            readers: [{ kind: 'unread', node: 'shop.mail' }],
             commands: ["prisma project variable add 'MAIL_KEY=[redacted]'"],
-            advice: 'Set it, not to [redacted].',
           },
         ],
       },

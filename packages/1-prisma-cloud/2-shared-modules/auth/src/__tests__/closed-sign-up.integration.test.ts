@@ -43,7 +43,7 @@ describe.skipIf(pgServer === undefined)("startLocalAuthServer — signUp: 'close
   const api = (path: string, init: RequestInit = {}) =>
     fetch(`${server.url}${path}`, {
       ...init,
-      headers: { 'x-forwarded-for': CLIENT_IP, ...(init.headers as Record<string, string>) },
+      headers: { 'prisma-connecting-ip': CLIENT_IP, ...(init.headers as Record<string, string>) },
     });
   const json = (body: unknown) => ({
     method: 'POST',

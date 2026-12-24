@@ -403,10 +403,6 @@ function fakePlatform() {
       return Cause.pretty(exit.cause);
     },
     destroy: () => runScratch(stack.destroy()),
-    triggersOf: (address: string) =>
-      stack.stored[stack.name]?.[stack.stage]?.[resourceId(address, 'deployment')]?.props?.[
-        'triggers'
-      ],
     savedNames: (address: string) =>
       stack.stored[stack.name]?.[stack.stage]?.[resourceId(address, 'service-variable-names')]
         ?.attr?.['names'],
@@ -475,10 +471,8 @@ interface Shape {
   readonly branchId?: string | undefined;
   /** The state was written before 0.35.0, when resource IDs and variable names left out the app name. */
   readonly legacyIds?: boolean;
-  /** What the deploy check handed the lowering. */
+  /** What the deploy check handed the lowering. When set, web reads STRIPE_SECRET_KEY. */
   readonly preflight?: string | undefined;
-  /** Whether web declares STRIPE_SECRET_KEY. By default it does when `preflight` is set. */
-  readonly readsStripeKey?: boolean;
 }
 
 const applicationOf = ({ branchId }: Shape) => ({
@@ -488,18 +482,17 @@ const applicationOf = ({ branchId }: Shape) => ({
   branchless: false,
 });
 
-const readsStripeKey = (shape: Shape) => shape.readsStripeKey ?? shape.preflight !== undefined;
-
-const graphOf = ({ template = [], ...shape }: Shape) => ({
+const graphOf = ({ template = [], preflight }: Shape) => ({
   root: { id: 'shop' },
-  inputBindings: readsStripeKey(shape)
-    ? [
-        {
-          serviceAddress: 'shop.web',
-          binding: { stripeKey: secretVariable('STRIPE_SECRET_KEY') },
-        },
-      ]
-    : [],
+  inputBindings:
+    preflight === undefined
+      ? []
+      : [
+          {
+            serviceAddress: 'shop.web',
+            binding: { stripeKey: secretVariable('STRIPE_SECRET_KEY') },
+          },
+        ],
   nodes: template,
   // A template Service declares no dependencies.
   edges:
@@ -529,9 +522,10 @@ function program(shape: Shape = {}) {
         preflight: shape.preflight,
         opts: { configDirectory: import.meta.dir },
       }) as unknown as LowerContext;
-    const web = readsStripeKey(shape)
-      ? webReadingStripeKey
-      : webReading(isTemplate ? reads : ['auth', ...reads]);
+    const web =
+      shape.preflight === undefined
+        ? webReading(isTemplate ? reads : ['auth', ...reads])
+        : webReadingStripeKey;
     const authCtx = ctxOf('shop.auth', auth);
     const webCtx = ctxOf('shop.web', web);
     const authProvisioned = yield* descriptor.provision(authCtx);
@@ -617,13 +611,10 @@ test('a changed value replaces only the service that receives it', async () => {
   expect(sentTo('shop.web')).toHaveLength(1);
 });
 
-const webGraph = (declaresStripeKey: boolean) =>
-  Load(
+test('a changed value in the custom group the branch receives replaces only the service that reads it', async () => {
+  const { deploy, sentTo } = fakePlatform();
+  const graph = Load(
     appRoot('shop', ({ provision }) => {
-      if (!declaresStripeKey) {
-        provision(compute({ name: 'web', deps: {}, build }));
-        return;
-      }
       const stripeKey = provision(variable.secret({ name: 'STRIPE_SECRET_KEY' }));
       provision(
         compute({ name: 'web', deps: {}, input: type({ stripeKey: secretString() }), build }),
@@ -631,129 +622,49 @@ const webGraph = (declaresStripeKey: boolean) =>
       );
     }),
   );
-
-/** What the real preflight hands the lowering. The branch receives STRIPE_SECRET_KEY when `setAt` says when it was set. */
-async function preflightPayload(options: {
-  readonly setAt: string | undefined;
-  readonly declared: boolean;
-  readonly leftOut: boolean;
-  readonly managed?: boolean;
-}): Promise<string | undefined> {
-  const { setAt, declared, leftOut, managed = false } = options;
-  const source = { type: 'group', group: 'staging' };
-  const received =
-    setAt === undefined
-      ? []
-      : [{ key: 'STRIPE_SECRET_KEY', updatedAt: setAt, isManagedBySystem: managed, source }];
-  const client = {
-    GET: async (route: string) => ({
-      data: route.endsWith('/variables')
-        ? { data: received, pagination: { nextCursor: null, hasMore: false } }
-        : { data: { variableGroup: { id: 'vgrp_1', name: 'staging', class: 'custom' } } },
-      response: new Response(null, { status: 200 }),
-    }),
-  } as unknown as ManagementApiClient;
-  const checked = await runPreflight(
-    {
-      graph: webGraph(declared),
-      configuration: {},
-      secrets: {},
-      container: new PrismaCloudContainer(
-        { appName: 'shop', environment: 'staging' },
-        PROJECT_ID,
-        'br_staging',
-      ),
-      environment: 'staging',
-      ...(leftOut
-        ? { leftOutVariables: { 'shop.web': [{ name: 'STRIPE_SECRET_KEY', file: '.env' }] } }
-        : {}),
-    },
-    { client },
-  );
-  return serializeDeployPreflightPayload(checked);
-}
-
-const FIRST_SET = '2026-12-01T00:00:00.000Z';
-const SET_AGAIN = '2026-12-02T00:00:00.000Z';
-
-test('a changed value in the custom group the branch receives replaces only the service that reads it', async () => {
-  const { deploy, sentTo } = fakePlatform();
-  const deployWithValueFrom = async (setAt: string) =>
-    deploy(
-      program({
-        branchId: 'br_staging',
-        preflight: await preflightPayload({ setAt, declared: true, leftOut: false }),
+  const deployWithValueFrom = async (updatedAt: string) => {
+    const client = {
+      GET: async () => ({
+        data: {
+          data: [
+            {
+              key: 'STRIPE_SECRET_KEY',
+              updatedAt,
+              isManagedBySystem: false,
+              source: { type: 'group', group: 'staging' },
+            },
+          ],
+          pagination: { nextCursor: null, hasMore: false },
+        },
+        response: new Response(null, { status: 200 }),
       }),
+    } as unknown as ManagementApiClient;
+    const checked = await runPreflight(
+      {
+        graph,
+        configuration: {},
+        secrets: {},
+        container: new PrismaCloudContainer(
+          { appName: 'shop', environment: 'staging' },
+          PROJECT_ID,
+          'br_staging',
+        ),
+        environment: 'staging',
+      },
+      { client },
     );
+    await deploy(
+      program({ branchId: 'br_staging', preflight: serializeDeployPreflightPayload(checked) }),
+    );
+  };
 
-  await deployWithValueFrom(FIRST_SET);
-  await deployWithValueFrom(FIRST_SET);
+  await deployWithValueFrom('2026-12-01T00:00:00.000Z');
+  await deployWithValueFrom('2026-12-01T00:00:00.000Z');
   expect(sentTo('shop.web')).toHaveLength(1);
 
-  await deployWithValueFrom(SET_AGAIN);
+  await deployWithValueFrom('2026-12-02T00:00:00.000Z');
   expect(sentTo('shop.web')).toHaveLength(2);
   expect(sentTo('shop.auth')).toHaveLength(1);
-});
-
-test('setting a variable that a left-out file had set replaces only the service that lost it, once for each change, with the same artifact', async () => {
-  const { deploy, sentTo, triggersOf } = fakePlatform();
-  const deployWithValueFrom = async (setAt: string | undefined) =>
-    deploy(
-      program({
-        branchId: 'br_staging',
-        readsStripeKey: false,
-        preflight: await preflightPayload({ setAt, declared: false, leftOut: true }),
-      }),
-    );
-
-  await deployWithValueFrom(undefined);
-  expect(sentTo('shop.web')).toHaveLength(1);
-  expect(triggersOf('shop.web')).toEqual({});
-
-  await deployWithValueFrom(FIRST_SET);
-  expect(sentTo('shop.web')).toHaveLength(2);
-  expect(triggersOf('shop.web')).toEqual({ 'STRIPE_SECRET_KEY:updatedAt': FIRST_SET });
-
-  await deployWithValueFrom(FIRST_SET);
-  expect(sentTo('shop.web')).toHaveLength(2);
-
-  await deployWithValueFrom(SET_AGAIN);
-  expect(sentTo('shop.web')).toHaveLength(3);
-  expect(sentTo('shop.auth')).toHaveLength(1);
-  expect(triggersOf('shop.auth')).toEqual({});
-});
-
-test('a left-out variable that Prisma Cloud manages is no trigger, so a rewrite of its row replaces nothing', async () => {
-  const { deploy, sentTo, triggersOf } = fakePlatform();
-
-  for (const setAt of [FIRST_SET, SET_AGAIN]) {
-    await deploy(
-      program({
-        branchId: 'br_staging',
-        readsStripeKey: false,
-        preflight: await preflightPayload({ setAt, declared: false, leftOut: true, managed: true }),
-      }),
-    );
-    expect(triggersOf('shop.web')).toEqual({});
-  }
-
-  expect(sentTo('shop.web')).toHaveLength(1);
-});
-
-test('a declared variable that a left-out file also sets is one trigger', async () => {
-  const { deploy, sentTo, triggersOf } = fakePlatform();
-
-  for (const leftOut of [false, true]) {
-    await deploy(
-      program({
-        branchId: 'br_staging',
-        preflight: await preflightPayload({ setAt: FIRST_SET, declared: true, leftOut }),
-      }),
-    );
-    expect(triggersOf('shop.web')).toEqual({ 'STRIPE_SECRET_KEY:updatedAt': FIRST_SET });
-  }
-
-  expect(sentTo('shop.web')).toHaveLength(1);
 });
 
 test('a dropped dependency replaces the service once and removes its variables, and the next unchanged deploy replaces nothing', async () => {

@@ -157,7 +157,7 @@ deployed environment.
 The framework checks only that the provider declared an HTTP port: TypeScript
 and Load both reject a bare service reference or a port of another kind.
 Which paths, methods and headers the provider accepts is your code's
-business. A raw HTTP connection has no service key, retry or idempotency
+business. A `rawHttp()` connection has no service key, retry or idempotency
 key, and exposing the port adds nothing to the provider's server.
 
 Each dependency appears as a call from the gateway to the upstream in the
@@ -311,7 +311,7 @@ needs no extensions.
 
 The pack works with the ORM release it was published in and later 8.x ones. With a pack newer than the app's ORM, npm refuses the install, and pnpm, Yarn and Bun warn and install it anyway; the client may then reject or mishandle the runtime extension without a clear error. A pack that is still early access has its own number in the same ORM release, such as 8.0.1-ea.0.
 
-If the `auth` module's tables share a database with your own, `db.client` throws for the same reason: build the client with the module's runtime extension, as [its README](../../packages/1-prisma-cloud/2-shared-modules/auth/README.md#the-pack) shows. All visitors who come through `authProxy()` share each of its [rate limits](../../packages/1-prisma-cloud/2-shared-modules/auth/README.md#rate-limits), such as 3 password sign-ins in 10 seconds or 5 magic-link requests in 60, and get `429` beyond them; session checks have no limit.
+If the `auth` module's tables share a database with your own, `db.client` throws for the same reason: build the client with the module's runtime extension, as [its README](../../packages/1-prisma-cloud/2-shared-modules/auth/README.md#the-pack) shows. To forward `/api/auth/*`, declare `authProxy: authProxy()` and wire it to the module's `api` port; `service.load().authProxy` is the request handler. Each visitor who comes through it has their own [rate limits](../../packages/1-prisma-cloud/2-shared-modules/auth/README.md#rate-limits), such as 3 password sign-ins in 10 seconds or 5 magic-link requests in 60, and gets `429` beyond them; session checks have no limit. Visitors behind one address share a counter, and so does everybody when a CDN or a gateway stands in front of your app. `session.ipAddress` holds the visitor's address, or their `/64` network for IPv6, which is personal data.
 
 ## Reusable Modules
 
@@ -1180,19 +1180,19 @@ directory with `dir` and the file that boots inside it with `entry`:
 build: node({ module: import.meta.url, dir: '../dist/server', entry: 'server.js' })
 ```
 
-`dir` resolves relative to your service module, like `entry` does; `entry` then resolves inside `dir`, and may be nested (`server/start.js`). Deploy copies the whole tree verbatim, except its `.env` files, and boots the file you named, so the server finds its siblings exactly where the build left them — resolve them against `import.meta.url`, not the working directory.
+`dir` resolves relative to your service module, like `entry` does; `entry` then resolves inside `dir`, and may be nested (`server/start.js`). Deploy copies the whole tree verbatim, except `.env` files, and boots the file you named, so the server finds its siblings exactly where the build left them — resolve them against `import.meta.url`, not the working directory.
 
 Nothing is guessed: you name the directory and the entry, and that is what ships. Three things to know:
 
 - Symlinks are kept as symlinks, never followed and copied. A link whose target resolves inside the built output ships as-is, unless the target is a `.env` file: those are left out, so the deploy fails and names the link. A link that points outside it, or at something that isn't there, fails the deploy with an error naming the link, rather than shipping a broken artifact or packaging files from your machine.
 - `entry` must be a file inside `dir`. Pointing it outside with `../` is an error, not an escape hatch. Only `dir` is copied.
-- `.env` files are left out: every entry in `dir` named `.env` or starting with `.env.`, at any depth. Set the variables your server reads on the platform. The deploy lists the ones the environment lacks.
+- `.env` files are left out: every entry in `dir` named `.env` or starting with `.env.`, at any depth. Declare the [platform variables](#platform-variables) your server reads and set them on the platform.
 
 **Packages your build leaves external.** Both forms take `dependencies`, which
 says what your build did with installed packages, in the words bundlers use
 (esbuild's and Rollup's `external`, Vite's `ssr.external`):
 
-- `'bundled'`, the default: the build inlined its packages. Deploy copies what you built, without its `.env` files.
+- `'bundled'`, the default: the build inlined its packages. Deploy copies what you built.
 - `'external'`: the build left packages as imports. Deploy traces `entry` and
   stages the installed packages it imports beside the output, keeping their
   `node_modules` layout. This works for the single-file form too: deploy then
@@ -1230,7 +1230,7 @@ whole build; the adapter just needs to know where the app lives:
 build: nextjs({ module: import.meta.url, appDir: '..' })
 ```
 
-`next build` copies `.env` and `.env.production` into its standalone output, and the deploy leaves them out. Values the build has already used, such as `NEXT_PUBLIC_*`, are in the output and ship. A variable your server reads while it runs has to be set on the platform; the deploy lists the ones that are missing ([Deploying § `.env` files are not uploaded](deploying.md#env-files-are-not-uploaded)).
+`next build` copies `.env` and `.env.production` into its standalone output, and the deploy leaves them out. Values the build has already used, such as `NEXT_PUBLIC_*`, are in the output and ship. Declare each variable your server reads while it runs, pass it to the service, and set it on the platform ([Deploying § `.env` files are not uploaded](deploying.md#env-files-are-not-uploaded)).
 
 Add `nextjsBuild()` from `@prisma/composer/nextjs/control` to the deploy
 config's `extensions`. And remember: any page or action that calls
