@@ -555,40 +555,39 @@ provision(cron({ schedule, runner: ingestService, input: { token } }), {
 
 Jobs follow the clock, so a deploy or a restart does not move them.
 
-- **A cron expression** runs at the times it names in `timeZone`: `'0 2 * * *'` is 02:00 every day, `'0 9 * * MON-FRI'` is 09:00 on weekdays, `'0 8 1 * *'` is 08:00 on the first of each month. Its five fields are minute, hour, day of month, month and day of week (0 or 7 is Sunday). They take `*`, lists, ranges, steps, and month and weekday names. If both day fields are restricted, a day that matches either one counts. `timeZone` is required: an IANA name such as `'America/Chicago'`, or `'UTC'`.
-- **An interval** is a whole number and `s`, `m`, `h` or `d`. It runs at every whole multiple of itself since 1970-01-01T00:00Z: `'5m'` at :00, :05, :10, and `'24h'` at midnight UTC.
+- **A cron expression** runs at the times it names in `timeZone`: `'0 2 * * *'` is 02:00 every day, `'0 9 * * MON-FRI'` is 09:00 on weekdays, `'0 8 1 * *'` is 08:00 on the first of each month. Its five fields are minute, hour, day of month, month and day of week (0 or 7 is Sunday). They take `*`, lists, ranges, month and weekday names, and steps on `*` or a range (`5-59/15`, not `5/15`). Seconds, `@daily`, `L`, `W` and `#` are refused. If both day fields are restricted, a day that matches either one counts. For the last day of a month, use `28-31` and return unless tomorrow is the 1st. `timeZone` is required: an IANA name such as `'America/Chicago'`, or `'UTC'`.
+- **An interval** is a whole number and `s`, `m`, `h` or `d`. It lines up with UTC: `'5m'` runs at :00, :05, :10, and `'24h'` at midnight UTC.
 - **When the clocks change**, an expression still runs once at each time it names. A time that is skipped runs later by the length of the gap (02:30 becomes 03:30), and one that happens twice runs at the first. An expression that allows every hour, such as `'*/15 * * * *'`, keeps its rhythm instead, like an interval.
 
 `defineSchedule` throws when an interval, expression or time zone is not valid.
 
 #### Missed and repeated runs
 
-- **A run that keeps failing is lost.** The scheduler tries it up to six times, logs an error with the job and the time it was due, and moves on: a nightly job waits for the next night. Six quick failures take a few seconds. Attempts that reach the platform's 60-second limit on a request take a few minutes.
+- **A run that keeps failing is lost.** The scheduler tries it up to six times, within seconds if each attempt fails quickly, logs an error with the job and the time it was due, and moves on: a nightly job waits for the next night.
 - **A run that is due while no scheduler is running is missed.** A deploy that replaces the scheduler starts the new one before it stops the old one, so it does not normally cause this.
 - **A handler can run twice.** The runner makes each run once, even when an old and a new scheduler both trigger it, but it remembers this in memory, which a restart or another instance does not have. A retry repeats whatever the failed attempt had already done.
-- **A job that takes more than about a minute should record its work and return**, for an interval job to do in short steps. If it fails after the last attempt has ended, nothing runs it again.
+- **A job that takes more than about a minute should record its work and return**, for an interval job to do in short steps. The platform ends a request after about 60 seconds, and each new attempt waits that long again. If it fails after the last attempt has ended, nothing runs it again.
 
 #### Work that must not be lost or repeated
 
-Run the job more often than needed, and claim the day in the same transaction as the work. The first run to succeed does the work, and the others find it claimed. This job works once a day, from 02:00 in Chicago, and tries until midnight:
+Make the job due more often than needed, and claim the day in the same transaction as the work. The first run to succeed does the work, and the others find it claimed. This job works once a night, at 02:00 in Chicago, and tries again every 15 minutes until 05:45:
 
 ```ts
-defineSchedule({ sendReminders: '15m' });
+defineSchedule({ sendReminders: { cron: '*/15 2-5 * * *', timeZone: 'America/Chicago' } });
 
 // create table job_claims (job_id text, period date, primary key (job_id, period));
 sendReminders: (_deps, { scheduledAt }) =>
   sql.begin(async (tx) => {
     const claimed = await tx`
-      insert into job_claims select 'sendReminders', due::date
-      from (select ${scheduledAt}::timestamptz at time zone 'America/Chicago' as due) as run
-      where due::time >= '02:00'
+      insert into job_claims values ('sendReminders',
+        (${scheduledAt}::timestamptz at time zone 'America/Chicago')::date)
       on conflict do nothing returning job_id`;
     if (claimed.length === 0) return;
     await tx`insert into outgoing_email (user_id) select id from users where reminder_due`;
   }),
 ```
 
-Choose a time well before midnight: with `'15m'`, nothing is due after 23:45. A first deploy after 02:00 runs the job that day. For weekly or monthly work, claim `date_trunc('week', due)::date` or `date_trunc('month', due)::date`; a first deploy then runs it at once. Sending email can't be part of a transaction, so write the messages in it and let an interval job send them, with an idempotency key for the provider, because the job can stop between sending a message and marking it as sent. `scheduledAt` is a `Date`, the time the run was due.
+For monthly work, use `'*/15 9-21 1-3 * *'` and claim `date_trunc('month', … at time zone …)::date`: it works at 09:00 on the 1st, tries again until the 3rd, and does nothing when you first deploy in the middle of a month. Sending email can't be part of a transaction, so write the messages in it and let an interval job send them, with an idempotency key for the provider, because the job can stop between sending a message and marking it as sent. `scheduledAt` is a `Date`, the time the run was due.
 
 #### What it costs
 
