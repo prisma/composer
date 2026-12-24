@@ -24,7 +24,7 @@ flowchart TB
   subgraph Cron["Module: cron (shared)"]
     SCH["scheduler · Compute Service"]
     PR["promotions runner · Compute Service"]
-    SCH -->|"trigger(jobId)"| PR
+    SCH -->|"trigger(jobId, scheduledAt)"| PR
   end
 
   User -->|HTTP| SF
