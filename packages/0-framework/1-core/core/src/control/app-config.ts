@@ -121,14 +121,22 @@ export interface ExtensionDescriptor {
 export interface DataResourceDescriptor {
   /** The target's word for it, shown to the user, such as `database`. */
   readonly kind: string;
-  /** The node the resource belongs to and its ID on the platform. The address is what `--delete` takes. */
-  identify(resource: StoredResource): { readonly address: string; readonly platformId: string };
+  identify(resource: StoredResource): StoredResourceIdentity;
   /** The shell command that deletes it outside a deploy, runnable from any directory. Absent when there is none. */
   deleteCommand?(resource: StoredResource): string | undefined;
-  /** Sentences that show how the code gives a renamed node its old `id`, so it keeps its address and its data. */
-  keepAddress?(resource: StoredResource): string | undefined;
+  /** One sentence that shows how an entry directly under the app gets the provision ID `id`, where this target has another way than `provision()`. */
+  idExample?(id: string): string;
   /** A deploy never deletes this type, even when a person names it. */
   readonly neverDeleted?: true;
+}
+
+export interface StoredResourceIdentity {
+  /** The name `--delete` takes: the node's address, or what an earlier release recorded in its place. */
+  readonly address: string;
+  /** The resource's ID on the platform. */
+  readonly platformId: string;
+  /** The provision IDs that make the node's address below the app, outermost first. Absent when the row doesn't tell. */
+  readonly ids?: readonly string[];
 }
 
 /** A resource in the deploy state, as the provider last read it from the platform. */

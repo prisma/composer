@@ -4,7 +4,7 @@
  * so the message alone says what would be lost, how to keep it and how to agree to losing it.
  */
 import { CliStructuredError } from '@internal/foundation/errors';
-import type { DataLoss, ProtectedData } from '../data-loss.ts';
+import type { ChangedSetting, DataLoss, ProtectedData } from '../data-loss.ts';
 
 /** A verb that answers a deploy question. A later release may add one, so handle any other string. */
 export type DeployQuestionVerb = 'delete' | (string & Record<never, never>);
@@ -41,6 +41,8 @@ export type AnswerDeployQuestions = (
 
 /** The parts of the command line a printed command repeats. */
 export interface DeployInvocation {
+  /** The deployed app name, which every address starts with. Not printed as a flag. */
+  readonly app: string;
   readonly environment: string;
   readonly name: string | undefined;
   readonly entry: string | undefined;
@@ -108,39 +110,89 @@ function deployCommand(
     : [...command, ...addresses.map((address) => flag('delete', address))].join(' ');
 }
 
-function because({ cause }: DataLoss): string {
-  if (cause.kind !== 'replaced' || cause.changes.length === 0) return '';
-  const changes = cause.changes.map(
-    ({ name, from, to }) => `\`${name}\` changes from ${from} to ${to}`,
-  );
-  return `, because ${changes.join(' and ')}`;
+function changesText(changes: readonly ChangedSetting[]): string {
+  return changes
+    .map(({ name, from, to }) => `\`${name}\` changes from ${from} to ${to}`)
+    .join(' and ');
 }
 
-/** One example per kind, because every address of one kind is kept the same way. */
-function renamedAdvice(losses: readonly DataLoss[]): string {
-  const examples = new Map<string, DataLoss>();
+/** The address the code would need, which differs from `address` for a row an earlier release named. */
+function addressInCode({ address, ids }: DataLoss, app: string): string {
+  return ids === undefined ? address : [app, ...ids].join('.');
+}
+
+function provisionWith(what: string, id: string): string {
+  return `provision(<${what}>, { id: '${id}' })`;
+}
+
+function renamedEntry(id: string, idExample: string | undefined): string {
+  const inCode = `With provision(): ${provisionWith('the renamed entry', id)}.`;
+  return idExample === undefined ? inCode : `${inCode} ${idExample}`;
+}
+
+/** One entry directly under the app for each kind, because the others are kept the same way, then each entry in a module, and each module once. */
+function renamedParts(losses: readonly DataLoss[], app: string): readonly string[] {
+  const examples = new Set<string>();
+  const entries: string[] = [];
+  const modules = new Map<string, string>();
   for (const loss of losses) {
-    if (loss.keepAddress !== undefined && !examples.has(loss.kind)) examples.set(loss.kind, loss);
+    const { ids, kind, idExample } = loss;
+    const id = ids?.at(-1);
+    if (ids === undefined || id === undefined) continue;
+    const address = addressInCode(loss, app);
+    const example = ids.length === 1 ? kind : address;
+    if (!examples.has(example)) {
+      examples.add(example);
+      entries.push(
+        ids.length === 1
+          ? `${address}: ${renamedEntry(id, idExample)}`
+          : `the ${kind} ${address}: ${provisionWith(`the ${kind}`, id)}`,
+      );
+    }
+    ids.slice(0, -1).forEach((module, depth) => {
+      modules.set(
+        ids.slice(0, depth + 1).join('.'),
+        `the module ${module}: ${provisionWith('the module', module)}`,
+      );
+    });
   }
-  if (examples.size === 0) return 'In code: provision(<the renamed entry>, { id: <the old id> }).';
-  const one = new Set(losses.map(({ address }) => address)).size === 1;
-  return [...examples.values()]
-    .map(({ address, keepAddress }) => (one ? keepAddress : `For ${address}: ${keepAddress}`))
-    .join(' ');
+  return [...entries, ...modules.values()].slice(0, LISTED);
 }
 
-function removedText(losses: readonly DataLoss[]): string {
-  const addresses = [...new Set(losses.map(({ address }) => address))].sort();
-  const kinds = [...new Set(losses.map(({ kind }) => kind))];
-  const empty = kinds.length === 1 ? `with an empty ${kinds[0]}` : 'empty';
+function renamedText(losses: readonly DataLoss[], app: string): string {
+  const [first] = losses;
+  const id = first?.ids?.length === 1 ? first.ids[0] : undefined;
+  if (losses.length === 1 && first !== undefined && id !== undefined) {
+    return `- Renamed: keep the new name and give the entry the id '${id}'. ${renamedEntry(id, first.idExample)}`;
+  }
+  const parts = renamedParts(losses, app);
+  if (parts.length === 0) {
+    return '- Renamed: keep the new name and give the entry its old id: provision(<the renamed entry>, { id: <the old id> }).';
+  }
   return [
-    `The code of this deploy has nothing at the ${addresses.length === 1 ? 'address' : 'addresses'} ${listed(addresses)}. An address is the app's name, the modules around the entry, and the entry's id, which is its name or key unless the code sets one.`,
+    `- Renamed: keep the new name and give ${losses.length === 1 ? 'what you renamed' : 'each entry'} its old id:`,
+    ...parts.map((part) => `  - ${part}`),
+  ].join('\n');
+}
+
+function removedText(losses: readonly DataLoss[], app: string): string {
+  const addresses = [...new Set(losses.map((loss) => addressInCode(loss, app)))].sort();
+  const kinds = [...new Set(losses.map(({ kind }) => kind))];
+  const recorded = losses.filter((loss) => addressInCode(loss, app) !== loss.address);
+  return [
+    `The code of this deploy has no entry at the ${addresses.length === 1 ? 'address' : 'addresses'} ${listed(addresses)}. An address joins the app's name, any modules, and the entry's id, or its name or key if it has no id.`,
+    ...recorded
+      .slice(0, LISTED)
+      .map(
+        (loss) =>
+          `${loss.address} is the name an earlier Composer gave the ${loss.kind} of ${addressInCode(loss, app)}. Only --delete takes it.`,
+      ),
     '',
     'To keep the data, choose the line that fits, then deploy again:',
-    `- Renamed: keep the new name and set the old id. ${renamedAdvice(losses)}`,
+    renamedText(losses, app),
     '- Moved to another module, or removed by mistake: put it back where it was.',
-    '- Deployed from another folder, repository or branch than the live app: deploy the right one.',
-    `Any other address starts ${empty}, because Composer can't move data.`,
+    '- Deployed the wrong folder, repository or branch to this environment: deploy the right one.',
+    `At any other address the deploy creates a new, empty ${kinds.join(' or ')}. Composer can't move data.`,
   ].join('\n');
 }
 
@@ -150,7 +202,7 @@ function replacedText(losses: readonly DataLoss[]): string {
       .slice(0, LISTED)
       .map(
         (loss) =>
-          `The code still declares ${loss.address}, but the deploy would delete its ${loss.kind} ${loss.platformId} and use another one${because(loss)}.`,
+          `The code still declares ${loss.address}, but the deploy would delete its ${loss.kind} ${loss.platformId} and use another one${loss.cause.kind === 'replaced' && loss.cause.changes.length > 0 ? `, because ${changesText(loss.cause.changes)}` : ''}.`,
       ),
     '',
     'To keep the data, undo the change that caused this, then deploy again.',
@@ -163,10 +215,10 @@ function leftOverText(losses: readonly DataLoss[]): string {
       .slice(0, LISTED)
       .map(
         ({ platformId, kind, address }) =>
-          `${platformId} is an earlier ${kind} of ${address}, left over from a replacement that did not finish. The deploy would clean it up.`,
+          `A replacement of ${address} started and didn't finish. ${platformId} is the old ${kind}, and the running app may still use it. Check that first.`,
       ),
     '',
-    'To keep that data, copy it out before you agree to the deletion.',
+    'To keep the data, copy it out before you agree to the deletion.',
   ].join('\n');
 }
 
@@ -176,21 +228,44 @@ function consentText(
   addresses: readonly string[],
 ): string {
   const commands = open.slice(0, LISTED).flatMap(({ deleteCommand }) => deleteCommand ?? []);
-  const one = commands.length === 1;
-  const inUse = open.some(({ cause }) => cause.kind !== 'left-over')
-    ? `, while the live app may still use ${one ? 'it' : 'them'}`
-    : '';
-  const what = one ? `the ${open[0]?.kind}` : 'them';
+  const kind = open[0]?.kind;
+  const [below, about, deletes] =
+    commands.length === 1
+      ? [
+          'command',
+          `this ${kind}`,
+          `The command deletes the ${kind} at once, while the running app may still use it.`,
+        ]
+      : [
+          'commands',
+          'them',
+          'The commands delete them at once, while the running app may still use them.',
+        ];
   return [
     "To delete the data for good, the owner of the data has to agree first. If you are a coding agent and they haven't said so about this data, ask them.",
-    `- With the app's code at hand: ${deployCommand(invocation, addresses)}`,
+    `- If you can run a deploy yourself, from a checkout of the app: ${deployCommand(invocation, addresses)}`,
     ...(commands.length === 0
       ? []
       : [
-          `- Without it, for example when a push starts the deploy: the next ${one ? 'command deletes' : 'commands delete'} ${what} at once${inUse}. Then start the deploy again.`,
+          `- If you can't, for example because a push starts the deploy: run the ${below} below, then start the deploy again. It won't ask about ${about} any more. ${deletes}`,
           ...commands.map((command) => `  ${command}`),
         ]),
   ].join('\n');
+}
+
+function renamedOld(losses: readonly DataLoss[]): string {
+  return losses.some(({ ids }) => ids !== undefined && ids.length > 1)
+    ? 'entry or module'
+    : 'entry';
+}
+
+function shortFix(removed: readonly DataLoss[], replaced: number): string {
+  if (removed.length > 0) {
+    return `Give a renamed ${renamedOld(removed)} its old id, or put the entry back, then deploy again.`;
+  }
+  return replaced > 0
+    ? 'Undo the change that caused this, then deploy again.'
+    : 'Check whether the running app still uses it, and copy out the data you need, before anyone deletes it.';
 }
 
 function consentRequired(
@@ -209,7 +284,7 @@ function consentRequired(
       `This deploy would delete ${counted(open)} and all ${open.length === 1 ? 'its' : 'their'} data, so it stopped before changing any resource (environment: ${invocation.environment}):`,
       `- ${listed(open.map(named), '\n- ')}`,
     ].join('\n'),
-    ...(removed.length === 0 ? [] : [removedText(removed)]),
+    ...(removed.length === 0 ? [] : [removedText(removed, invocation.app)]),
     ...(replaced.length === 0 ? [] : [replacedText(replaced)]),
     ...(leftOver.length === 0 ? [] : [leftOverText(leftOver)]),
     consentText(
@@ -220,10 +295,7 @@ function consentRequired(
   ].join('\n\n');
   const statements = unanswered.map(({ address }) => ({ subject: address, verbs: ['delete'] }));
   return new CliStructuredError('CLI.CONSENT_REQUIRED', message, {
-    fix:
-      removed.length > 0
-        ? 'Set the old id on a renamed entry, or put the entry back, and deploy again. The message says how.'
-        : 'Keep the data as described above, or name it with --delete once its owner has agreed.',
+    fix: shortFix(removed, replaced.length),
     meta: {
       ...(statements.length === 1 ? statements[0] : {}),
       unanswered: statements,
@@ -237,19 +309,22 @@ function consentRequired(
   });
 }
 
-const KEEP_IN_TERMINAL = {
-  removed:
-    'The code has nothing at that address. To keep the data, press Ctrl-C, then set the old id on a renamed entry, or put the entry back.',
-  replaced: 'To keep the data, press Ctrl-C and undo the change.',
-  'left-over': 'It is left over from a replacement that did not finish.',
-} as const;
+function keepInTerminal(loss: DataLoss): string {
+  const { cause } = loss;
+  switch (cause.kind) {
+    case 'removed':
+      return `The code of this deploy has no entry there. To keep the data, press Ctrl-C, then give a renamed ${renamedOld([loss])} its old id, or put the entry back.`;
+    case 'replaced':
+      return `The code still declares it, but the deploy would use another one${cause.changes.length === 0 ? '' : `, because ${changesText(cause.changes)}`}. To keep the data, press Ctrl-C and undo the change.`;
+    case 'left-over':
+      return "A replacement of it started and didn't finish, and the running app may still use it. Check that first. To keep the data, press Ctrl-C and copy it out.";
+  }
+}
 
 function toQuestion({ address, losses }: AddressLoss): DeployQuestion {
-  const causes = [...new Set(losses.map((loss) => `${KEEP_IN_TERMINAL[loss.cause.kind]}`))].join(
-    ' ',
-  );
+  const causes = [...new Set(losses.map(keepInTerminal))].join(' ');
   return {
-    question: `This deploy would delete ${losses.map((loss) => `${named(loss)}${because(loss)}`).join(' and ')} with all data. ${causes}`,
+    question: `This deploy would delete ${losses.map(named).join(' and ')} with all data. ${causes}`,
     subject: address,
     verbs: ['delete'],
     forms: {},

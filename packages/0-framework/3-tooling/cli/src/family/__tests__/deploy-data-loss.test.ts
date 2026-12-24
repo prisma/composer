@@ -10,6 +10,7 @@ import * as path from 'node:path';
 import type { ContainerDescriptor, PrismaAppConfig, RunOutcome } from '@internal/core/config';
 import { lower } from '@internal/core/deploy';
 import { devState, localTargetProviders } from '@internal/core/local-target';
+import { CliStructuredError } from '@prisma/cli-engine/protocol';
 import { createTestCli, mintTestJwt } from '@prisma/cli-engine/testing';
 import * as Layer from 'effect/Layer';
 import type { Converge, DataLoss, ProtectedData } from '../../converge-in-process.ts';
@@ -17,6 +18,7 @@ import { type DeployInput, deployWithDeps } from '../../operations/deploy.ts';
 import type { OperationDeps } from '../../operations/shared.ts';
 import { createOperationsDouble } from '../../testing/operations-double.ts';
 import { reportingConvergeEntry } from '../../testing/reporting-converge-entry.ts';
+import { promptDeployQuestions } from '../commands/deploy.ts';
 import { createComposerFamily } from '../family.ts';
 import { mountAsHost } from './host-mount.ts';
 
@@ -47,14 +49,16 @@ const catalog: DataLoss = {
   platformId: 'db_123',
   cause: { kind: 'removed' },
   deleteCommand: 'prisma postgres delete db_123 --project proj_1 --confirm db_123',
-  keepAddress:
-    "In code: provision(<the renamed entry>, { id: 'catalog' }). In config(): <new key>: prismaPostgres({ id: 'catalog' }).",
+  ids: ['catalog'],
+  idExample: "In a config() object: <new key>: prismaPostgres({ id: 'catalog' }).",
 };
 const files: DataLoss = {
   address: 'shop.files',
   kind: 'bucket',
   platformId: 'bkt_9',
   cause: { kind: 'removed' },
+  ids: ['files'],
+  idExample: "In a config() object: <new key>: bucket({ id: 'files' }).",
   deleteCommand: 'prisma bucket delete bkt_9 --confirm bkt_9',
 };
 
@@ -168,17 +172,17 @@ const TERMINAL = { isTty: { stdin: true, stdout: true, stderr: true } } as const
 const REFUSAL = `This deploy would delete a database and all its data, so it stopped before changing any resource (environment: production):
 - database shop.catalog (db_123)
 
-The code of this deploy has nothing at the address shop.catalog. An address is the app's name, the modules around the entry, and the entry's id, which is its name or key unless the code sets one.
+The code of this deploy has no entry at the address shop.catalog. An address joins the app's name, any modules, and the entry's id, or its name or key if it has no id.
 
 To keep the data, choose the line that fits, then deploy again:
-- Renamed: keep the new name and set the old id. In code: provision(<the renamed entry>, { id: 'catalog' }). In config(): <new key>: prismaPostgres({ id: 'catalog' }).
+- Renamed: keep the new name and give the entry the id 'catalog'. With provision(): provision(<the renamed entry>, { id: 'catalog' }). In a config() object: <new key>: prismaPostgres({ id: 'catalog' }).
 - Moved to another module, or removed by mistake: put it back where it was.
-- Deployed from another folder, repository or branch than the live app: deploy the right one.
-Any other address starts with an empty database, because Composer can't move data.
+- Deployed the wrong folder, repository or branch to this environment: deploy the right one.
+At any other address the deploy creates a new, empty database. Composer can't move data.
 
 To delete the data for good, the owner of the data has to agree first. If you are a coding agent and they haven't said so about this data, ask them.
-- With the app's code at hand: prisma deploy --environment production --entry ${entry} --delete shop.catalog
-- Without it, for example when a push starts the deploy: the next command deletes the database at once, while the live app may still use it. Then start the deploy again.
+- If you can run a deploy yourself, from a checkout of the app: prisma deploy --environment production --entry ${entry} --delete shop.catalog
+- If you can't, for example because a push starts the deploy: run the command below, then start the deploy again. It won't ask about this database any more. The command deletes the database at once, while the running app may still use it.
   prisma postgres delete db_123 --project proj_1 --confirm db_123`;
 
 describe('a deploy that would delete a database, with nobody to ask', () => {
@@ -208,8 +212,7 @@ describe('a deploy that would delete a database, with nobody to ask', () => {
       nextActions: [
         {
           kind: 'user-choice',
-          label:
-            'Set the old id on a renamed entry, or put the entry back, and deploy again. The message says how.',
+          label: 'Give a renamed entry its old id, or put the entry back, then deploy again.',
         },
       ],
     });
@@ -313,6 +316,35 @@ describe('--delete', () => {
       expect(outcomes[0]?.failingStep).toBe('CLI.CONSENT_UNUSED');
     }
   });
+});
+
+describe('a refusal of the engine is never a yes', () => {
+  for (const [name, options] of [
+    ['has no meta', undefined],
+    ['has another shape', { meta: { unanswered: 'shop.catalog' } }],
+    ['names nothing', { meta: { unanswered: [] } }],
+    ['lists something without a subject', { meta: { unanswered: [{ address: 'shop.files' }] } }],
+    [
+      'names a subject nobody asked about',
+      { meta: { unanswered: [{ subject: 'shop.files' }, { subject: 'shop.other' }] } },
+    ],
+  ] as const) {
+    test(`when it ${name}, every question stays open and nothing is applied`, async () => {
+      const { operate, applied } = harness({ losses: [catalog, files] });
+      const { answer } = promptDeployQuestions({
+        statements: async () => {
+          throw new CliStructuredError('CLI.CONSENT_REQUIRED', 'refused', options);
+        },
+      });
+      const result = await operate({ answerQuestions: answer });
+
+      expect(result.ok ? undefined : result.failure.meta?.['unanswered']).toEqual([
+        { subject: 'shop.catalog', verbs: ['delete'] },
+        { subject: 'shop.files', verbs: ['delete'] },
+      ]);
+      expect(applied()).toBe(0);
+    });
+  }
 });
 
 describe('a terminal', () => {
@@ -426,11 +458,68 @@ describe('the text', () => {
     expect(message).not.toContain('has nothing at');
   });
 
-  test('a leftover says so, and does not say that the live app uses it', async () => {
-    const message = await messageFor([{ ...catalog, cause: { kind: 'left-over' } }]);
+  test('a leftover says that the running app may still use it, and never to undo the change', async () => {
+    const leftOver: DataLoss = { ...catalog, platformId: 'db_100', cause: { kind: 'left-over' } };
+    const message = await messageFor([leftOver]);
 
-    expect(message).toContain('left over from a replacement that did not finish');
-    expect(message).not.toContain('live app');
+    expect(message).toContain(
+      "A replacement of shop.catalog started and didn't finish. db_100 is the old database, and the running app may still use it. Check that first.",
+    );
+    expect(message).toContain('copy it out before you agree');
+    expect(message).toContain(
+      'The command deletes the database at once, while the running app may still use it.',
+    );
+    expect(message).not.toContain('undo the change');
+
+    const questions: string[] = [];
+    await harness({ losses: [leftOver] }).operate({
+      answerQuestions: async (asked) => {
+        questions.push(...asked.map(({ question }) => question));
+        return [];
+      },
+    });
+    expect(questions).toEqual([expect.stringContaining('the running app may still use it')]);
+  });
+
+  test('a database in modules names the id of each module it could have been renamed in', async () => {
+    const { idExample: _none, ...loss } = catalog;
+    const message = await messageFor([
+      { ...loss, address: 'shop.media.storage.db', ids: ['media', 'storage', 'db'] },
+    ]);
+
+    expect(message).toContain(
+      [
+        '- Renamed: keep the new name and give what you renamed its old id:',
+        "  - the database shop.media.storage.db: provision(<the database>, { id: 'db' })",
+        "  - the module media: provision(<the module>, { id: 'media' })",
+        "  - the module storage: provision(<the module>, { id: 'storage' })",
+        '- Moved',
+      ].join('\n'),
+    );
+  });
+
+  test('a row an earlier Composer named is not shown as an address of the code, and --delete still takes its name', async () => {
+    const message = await messageFor([{ ...catalog, address: 'catalog-db' }]);
+
+    expect(message).toContain('has no entry at the address shop.catalog. ');
+    expect(message).toContain(
+      'catalog-db is the name an earlier Composer gave the database of shop.catalog. Only --delete takes it.',
+    );
+    expect(message).toContain("give the entry the id 'catalog'");
+    expect(message).toContain('--delete catalog-db');
+  });
+
+  test('two resources each show their own way to keep the address', async () => {
+    const message = await messageFor([catalog, files]);
+
+    expect(message).toContain(
+      "  - shop.catalog: With provision(): provision(<the renamed entry>, { id: 'catalog' }).",
+    );
+    expect(message).toContain(
+      "  - shop.files: With provision(): provision(<the renamed entry>, { id: 'files' }).",
+    );
+    expect(message).toContain('a new, empty database or bucket');
+    expect(message).toContain('run the commands below');
   });
 
   test('more than ten: the first ten and a count, all of them in meta, and a build still gets the ways to keep them', async () => {
@@ -438,7 +527,8 @@ describe('the text', () => {
       const id = `db_${String(index).padStart(28, '0')}`;
       return {
         ...catalog,
-        address: `shop.a-module-with-a-long-name.database${String(index).padStart(2, '0')}`,
+        address: `shop.moduleWithALongName${index}.database${index}`,
+        ids: [`moduleWithALongName${index}`, `database${index}`],
         platformId: id,
         deleteCommand: `prisma postgres delete ${id} --project proj_cmabc123def456ghi789jkl0 --confirm ${id}`,
       };
@@ -452,7 +542,7 @@ describe('the text', () => {
     expect(result.failure.message).toContain('- and 4 more');
     expect(result.failure.message).toContain('with one --delete for each of the 14 addresses');
     expect(result.failure.meta?.['unanswered']).toHaveLength(14);
-    expect(build).toContain('- Deployed from another folder');
+    expect(build).toContain('- Deployed the wrong folder');
     expect(build).toContain('the owner of the data has to agree first');
   });
 });

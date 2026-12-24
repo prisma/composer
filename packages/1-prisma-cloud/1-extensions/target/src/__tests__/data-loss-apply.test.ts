@@ -10,7 +10,7 @@ import {
   type DataLoss,
   lower,
 } from '@internal/cli/converge';
-import { type ModuleNode, module } from '@internal/core';
+import { type ModuleBuilder, type ModuleNode, module } from '@internal/core';
 import type { PrismaAppConfig } from '@internal/core/config';
 import * as Prisma from '@internal/prisma-provider';
 import { data, fakeManagementApi, page } from '@internal/prisma-provider/testing';
@@ -345,14 +345,6 @@ const withFilesOnly = () =>
   });
 const empty = () => module('shop', {}, () => ({}));
 
-const removedCatalog = {
-  address: 'shop.catalog',
-  kind: 'database',
-  platformId: 'db_101',
-  cause: { kind: 'removed' },
-  deleteCommand: 'prisma postgres delete db_101 --project proj_1 --confirm db_101',
-} as const;
-
 async function deployed() {
   const env = environment();
   const first = await env.deploy(withCatalog());
@@ -365,70 +357,94 @@ async function deployed() {
 }
 
 describe('a database or bucket whose address is gone', () => {
-  const renamed = () =>
-    module('shop', {}, ({ provision }) => {
-      provision(database(), { id: 'products' });
-      provision(bucket({ name: 'files' }), { id: 'files' });
-      return {};
-    });
-  const moved = () =>
-    module('shop', {}, ({ provision }) => {
-      provision(
-        module('store', {}, (h) => {
-          h.provision(database(), { id: 'catalog' });
-          return {};
-        }),
-        { id: 'store' },
-      );
-      provision(bucket({ name: 'files' }), { id: 'files' });
-      return {};
-    });
+  type Kind = 'database' | 'bucket';
+  const provisionKind = (
+    { provision }: Pick<ModuleBuilder, 'provision'>,
+    kind: Kind,
+    id: string,
+  ) => {
+    if (kind === 'database') provision(database(), { id });
+    else provision(bucket({ name: 'files' }), { id });
+  };
+  const kinds = {
+    database: {
+      id: 'catalog',
+      stays: { kind: 'bucket', id: 'files' },
+      lost: {
+        address: 'shop.catalog',
+        platformId: 'db_101',
+        deleteCommand: 'prisma postgres delete db_101 --project proj_1 --confirm db_101',
+        idExample: "In a config() object: <new key>: prismaPostgres({ id: 'catalog' }).",
+      },
+    },
+    bucket: {
+      id: 'files',
+      stays: { kind: 'database', id: 'catalog' },
+      lost: {
+        address: 'shop.files',
+        platformId: 'bkt_101',
+        deleteCommand: 'prisma bucket delete bkt_101 --confirm bkt_101',
+        idExample: "In a config() object: <new key>: bucket({ id: 'files' }).",
+      },
+    },
+  } as const;
 
-  for (const [change, app] of [
-    ['removed', withFilesOnly],
-    ['renamed', renamed],
-    ['moved', moved],
-  ] as const) {
-    test(`${change}: a deploy nobody approves changes nothing, and an approved one deletes the database`, async () => {
-      const { platform, deploy, rows } = await deployed();
-      const before = structuredClone(Object.keys(rows()));
+  for (const kind of ['database', 'bucket'] as const) {
+    const { id, stays, lost } = kinds[kind];
+    const app = (change: 'removed' | 'renamed' | 'moved') =>
+      module('shop', {}, (root) => {
+        provisionKind(root, stays.kind, stays.id);
+        if (change === 'renamed') provisionKind(root, kind, 'renamed');
+        if (change === 'moved') {
+          const store = module('store', {}, (h) => {
+            provisionKind(h, kind, id);
+            return {};
+          });
+          root.provision(store, { id: 'store' });
+        }
+        return {};
+      });
 
-      const declined = await deploy(app());
+    for (const change of ['removed', 'renamed', 'moved'] as const) {
+      test(`${kind} ${change}: a deploy nobody approves changes nothing, and an approved one deletes it`, async () => {
+        const { platform, deploy, rows } = await deployed();
+        const before = Object.keys(rows());
 
-      expect(declined.outcome).toMatchObject({ kind: 'declined' });
-      expect(declined.asked).toEqual([[expect.objectContaining(removedCatalog)]]);
-      expect(platform.writes).toEqual([]);
-      expect(Object.keys(rows())).toEqual(before);
+        const declined = await deploy(app(change));
 
-      const approved = await deploy(app(), { approve: accept });
+        expect(declined.outcome).toMatchObject({ kind: 'declined' });
+        expect(declined.asked).toEqual([
+          [{ ...lost, kind, cause: { kind: 'removed' }, ids: [id] }],
+        ]);
+        expect(platform.writes).toEqual([]);
+        expect(Object.keys(rows())).toEqual(before);
 
-      expect(approved.outcome).toEqual({ kind: 'applied' });
-      expect(platform.deleted).toEqual(['db_101']);
-    });
+        const approved = await deploy(app(change), { approve: accept });
+
+        expect(approved.outcome).toEqual({ kind: 'applied' });
+        expect(platform.deleted).toEqual([lost.platformId]);
+      });
+    }
   }
 
-  test('a bucket is asked about like a database', async () => {
-    const { platform, deploy } = await deployed();
+  test('a database in a renamed module is asked about with the ids that make its address', async () => {
+    const { deploy } = environment();
+    const withModule = (id: string) =>
+      module('shop', {}, ({ provision }) => {
+        const storage = module('storage', {}, (h) => {
+          h.provision(database(), { id: 'db' });
+          return {};
+        });
+        provision(storage, { id });
+        return {};
+      });
+    await deploy(withModule('storage'));
 
-    const { outcome, asked } = await deploy(empty());
+    const { asked } = await deploy(withModule('media'));
 
-    expect(outcome).toMatchObject({ kind: 'declined' });
-    expect(asked[0]?.map(({ address, kind, platformId }) => [address, kind, platformId])).toEqual(
-      expect.arrayContaining([
-        ['shop.catalog', 'database', 'db_101'],
-        ['shop.files', 'bucket', 'bkt_101'],
-      ]),
-    );
-    expect(platform.deleted).toEqual([]);
-  });
-
-  test('the text shows how a renamed database keeps its address', async () => {
-    const { deploy } = await deployed();
-    const { asked } = await deploy(withFilesOnly());
-
-    expect(asked[0]?.[0]?.keepAddress).toBe(
-      "In code: provision(<the renamed entry>, { id: 'catalog' }). In config(): <new key>: prismaPostgres({ id: 'catalog' }).",
-    );
+    expect(asked[0]).toHaveLength(1);
+    expect(asked[0]?.[0]).toMatchObject({ address: 'shop.storage.db', ids: ['storage', 'db'] });
+    expect(asked[0]?.[0]).not.toHaveProperty('idExample');
   });
 
   test('one deleted by hand is not asked about', async () => {
@@ -665,7 +681,7 @@ describe('the database the app uses is never deleted, even when the deletion is 
 });
 
 describe('rows a deploy no longer writes', () => {
-  test('a row of an older release is asked about under its own name, and with the address the platform knows', async () => {
+  test('a row of an older release is asked about under its own name, and with the address the platform knows, and the id from its name keeps it', async () => {
     for (const [logicalId, address] of [
       [null, 'catalog-db'],
       ['shop.catalog', 'shop.catalog'],
@@ -679,9 +695,16 @@ describe('rows a deploy no longer writes', () => {
 
       const { asked } = await deploy(withFilesOnly());
 
-      expect(asked[0]?.map((loss) => [loss.address, loss.platformId])).toEqual([
-        [address, 'db_101'],
-      ]);
+      expect(asked[0]).toHaveLength(1);
+      expect(asked[0]?.[0]).toMatchObject({ address, platformId: 'db_101', ids: ['catalog'] });
+
+      const renamed = module('shop', {}, ({ provision }) => {
+        provision(rawPostgres({ name: 'products' }), { id: 'catalog' });
+        provision(bucket({ name: 'files' }), { id: 'files' });
+        return {};
+      });
+      expect(await deploy(renamed)).toEqual({ outcome: { kind: 'applied' }, asked: [[]] });
+      expect(platform.deleted).toEqual([]);
       expect((await deploy(withFilesOnly(), { approve: accept })).outcome.kind).toBe('applied');
       expect(platform.deleted).toEqual(['db_101']);
     }

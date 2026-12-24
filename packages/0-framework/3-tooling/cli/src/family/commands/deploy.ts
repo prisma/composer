@@ -154,16 +154,23 @@ function withDiagnostics(
   });
 }
 
-function subjectsIn(list: unknown): ReadonlySet<unknown> {
-  return new Set(
-    Array.isArray(list)
-      ? list.map((entry: unknown) =>
-          typeof entry === 'object' && entry !== null && 'subject' in entry
-            ? entry.subject
-            : undefined,
-        )
-      : [],
-  );
+/**
+ * The questions the engine's refusal leaves open. Only a list that names nothing but these questions
+ * says which ones a flag answered; without it, all of them are open, so a refusal is never a yes.
+ */
+function unansweredIn(error: CliStructuredError, subjects: readonly string[]): ReadonlySet<string> {
+  const unanswered = error.meta?.['unanswered'];
+  const named = Array.isArray(unanswered)
+    ? unanswered.map((entry: unknown) =>
+        typeof entry === 'object' && entry !== null && 'subject' in entry
+          ? entry.subject
+          : undefined,
+      )
+    : [];
+  const open = subjects.filter((subject) => named.includes(subject));
+  const understood =
+    named.length > 0 && named.every((subject) => subjects.some((s) => s === subject));
+  return new Set(understood ? open : subjects);
 }
 
 /** A `--delete` value that names nothing the deploy asked about, reported beside the refusal so a mistyped address shows. */
@@ -190,7 +197,7 @@ function unmatchedDiagnostics(error: CliStructuredError): readonly Diagnostic[] 
  * writes the refusal. Any other error the engine throws stops the deploy and is kept, because the
  * operation's error type would drop its next actions.
  */
-function promptDeployQuestions(prompt: PromptSurface) {
+export function promptDeployQuestions(prompt: Pick<PromptSurface, 'statements'>) {
   let stopped: CliStructuredError | undefined;
   let unmatched: readonly Diagnostic[] = [];
   const answer: AnswerDeployQuestions = async (questions) => {
@@ -207,7 +214,10 @@ function promptDeployQuestions(prompt: PromptSurface) {
     } catch (error) {
       if (isCode(error, 'CLI.CONSENT_REQUIRED')) {
         unmatched = unmatchedDiagnostics(error);
-        const unanswered = subjectsIn(error.meta?.['unanswered']);
+        const unanswered = unansweredIn(
+          error,
+          questions.map(({ subject }) => subject),
+        );
         return questions.map(({ subject }) =>
           unanswered.has(subject) ? undefined : { verb: 'delete', text: subject },
         );

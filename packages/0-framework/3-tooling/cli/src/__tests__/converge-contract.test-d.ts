@@ -99,7 +99,8 @@ interface DataLossAt3 {
   readonly platformId: string;
   readonly cause: DataLossCauseAt3;
   readonly deleteCommand?: string;
-  readonly keepAddress?: string;
+  readonly ids?: readonly string[];
+  readonly idExample?: string;
 }
 
 interface StoredResourceAt3 {
@@ -109,9 +110,13 @@ interface StoredResourceAt3 {
 
 interface DataResourceDescriptorAt3 {
   readonly kind: string;
-  identify(resource: StoredResourceAt3): { readonly address: string; readonly platformId: string };
+  identify(resource: StoredResourceAt3): {
+    readonly address: string;
+    readonly platformId: string;
+    readonly ids?: readonly string[];
+  };
   deleteCommand?(resource: StoredResourceAt3): string | undefined;
-  keepAddress?(resource: StoredResourceAt3): string | undefined;
+  idExample?(id: string): string;
   readonly neverDeleted?: true;
 }
 

@@ -812,6 +812,7 @@ async function convergeStack(
           : {
               resources: dataResourcesOf(config.extensions),
               approve: approveDataLossWith(opts.answerQuestions, {
+                app: pipeline.name,
                 environment,
                 name: opts.name,
                 entry: opts.entry,

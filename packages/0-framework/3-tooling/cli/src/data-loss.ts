@@ -41,7 +41,9 @@ export interface DataLoss {
   readonly platformId: string;
   readonly cause: DataLossCause;
   readonly deleteCommand?: string;
-  readonly keepAddress?: string;
+  /** The provision IDs that make its address below the app, outermost first. */
+  readonly ids?: readonly string[];
+  readonly idExample?: string;
 }
 
 /** A resource a deploy refuses to delete, whoever names it. */
@@ -288,13 +290,17 @@ function describeLoss(
   cause: DataLossCause,
 ): DataLoss {
   const deleteCommand = descriptor.deleteCommand?.(resource);
-  const keepAddress = descriptor.keepAddress?.(resource);
+  const { address, platformId, ids } = descriptor.identify(resource);
+  const id = ids?.length === 1 ? ids[0] : undefined;
+  const idExample = id === undefined ? undefined : descriptor.idExample?.(id);
   return {
-    ...descriptor.identify(resource),
+    address,
+    platformId,
     kind: descriptor.kind,
     cause,
     ...(deleteCommand === undefined ? {} : { deleteCommand }),
-    ...(keepAddress === undefined ? {} : { keepAddress }),
+    ...(ids === undefined ? {} : { ids }),
+    ...(idExample === undefined ? {} : { idExample }),
   };
 }
 
