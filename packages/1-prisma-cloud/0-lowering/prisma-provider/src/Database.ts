@@ -1,4 +1,4 @@
-// Modified by Prisma: `DatabaseDev` has no `port`, because `@prisma/dev` 0.27 has no HTTP server.
+// Modified by Prisma: `DatabaseDev` has no `port`, because `@prisma/dev` 0.27 has no HTTP server; a region never replaces a database, a deleted database is created again, and a replacement never takes over the database it replaces.
 import { Retry } from "@distilled.cloud/prisma";
 import {
   type GetDatabasesResponse,
@@ -52,6 +52,7 @@ import {
 } from "./internal/Refs.ts";
 import type { Project } from "./Project.ts";
 import type { Providers } from "./Providers.ts";
+import { RegionSetting, regionRefusal } from "./RegionSetting.ts";
 import type {
   DatabaseSourceInput,
   PrismaDatabaseRegionId,
@@ -153,7 +154,9 @@ export interface DatabaseProps {
   name?: string;
   /**
    * Region for the database. `"inherit"` uses the project's default region,
-   * or the default database's region when the project has none.
+   * or the default database's region when the project has none, and applies
+   * only when the database is created. A live database never moves: another
+   * explicit region is refused while planning.
    *
    * @default "us-east-1"
    */
@@ -297,8 +300,8 @@ export interface DatabaseLookup {
  *
  * Standalone `Prisma.Database` resources cannot be the project's default
  * database. Use `Prisma.Project` when the project should own a default
- * database. Project, region, and source changes require replacement; display
- * name and branch attachment can converge in place. Destroying this resource
+ * database. Project and source changes require replacement; display name and
+ * branch attachment can converge in place, and a region change is refused. Destroying this resource
  * deletes its database and data.
  *
  * ### Creating a Database
@@ -422,6 +425,13 @@ export class PrismaDatabaseLogicalIdTaken extends Data.TaggedError("PrismaDataba
   readonly message: string;
   readonly cause?: unknown;
 }> {}
+
+export class DatabaseRegionRefused extends Data.TaggedError("DatabaseRegionRefused")<{
+  readonly message: string;
+}> {}
+
+const explicitRegion = (region: PrismaDatabaseRegionId | undefined) =>
+  region === "inherit" ? undefined : (region ?? "us-east-1");
 
 const logicalIdTaken = (
   logicalId: string,
@@ -623,6 +633,22 @@ const ProviderLive = () =>
   Provider.effect(
     Database,
     Effect.gen(function* () {
+      const regionSetting = yield* RegionSetting;
+      const refuseRegion = (
+        address: string,
+        region: string | undefined,
+        requested: string,
+        planning: boolean,
+      ) =>
+        new DatabaseRegionRefused({
+          message: regionRefusal(regionSetting, {
+            kind: "database",
+            address,
+            region: region ?? "unknown",
+            requested,
+            planning,
+          }),
+        });
       return {
         stables: ["databaseId"],
         list: () =>
@@ -658,17 +684,6 @@ const ProviderLive = () =>
           const newProjectId = isResolved(news.project)
             ? unresolvedProjectIdOf(news.project)
             : undefined;
-          const desiredRegionInput = isResolved(news.region)
-            ? (news.region ?? "us-east-1")
-            : undefined;
-          const regionProjectId = newProjectId ?? oldProjectId;
-          const desiredRegion =
-            desiredRegionInput === "inherit"
-              ? regionProjectId
-                ? yield* resolveDatabaseRegion(regionProjectId, desiredRegionInput)
-                : undefined
-              : desiredRegionInput;
-          const observedRegion = output ? output.region : (olds.region ?? "us-east-1");
           const desiredIsDefault = isResolved(news.isDefault)
             ? (news.isDefault ?? false)
             : undefined;
@@ -690,7 +705,6 @@ const ProviderLive = () =>
           }
           if (
             concreteIdsChanged(oldProjectId, newProjectId) ||
-            (desiredRegion !== undefined && desiredRegion !== observedRegion) ||
             (desiredIsDefault !== undefined && desiredIsDefault !== observedIsDefault) ||
             (isResolved(news.source) && !desiredSourcesMatch(news.source, olds.source))
           ) {
@@ -703,6 +717,23 @@ const ProviderLive = () =>
                   (!output || (yield* createName(id, news.name)) === output.databaseName)
                 : true);
             return { action: "replace", deleteFirst } as const;
+          }
+          if (output) {
+            const live = yield* getDatabase({ databaseId: output.databaseId }).pipe(
+              Effect.map((response) => response.data),
+              Effect.catchTag("NotFound", () => Effect.undefined),
+            );
+            // Reconcile creates it again, so nothing that uses it may keep the old ID.
+            if (!live) return { action: "update" as const, stables: [] };
+            const requested = isResolved(news.region) ? explicitRegion(news.region) : undefined;
+            if (requested !== undefined && live.region?.id !== requested) {
+              return yield* refuseRegion(
+                isResolved(news.logicalId) ? (news.logicalId ?? fqn) : fqn,
+                live.region?.id,
+                requested,
+                true,
+              );
+            }
           }
           if (
             isResolved(news.logicalId) &&
@@ -775,6 +806,12 @@ const ProviderLive = () =>
             }
           }
           if (!database) return undefined;
+          // Taken over here, it would then be deleted as the old generation.
+          if (databaseId === undefined && database.id === previous?.databaseId) {
+            return yield* new DatabaseConflict({
+              message: `The deploy would replace the Prisma database '${database.id}' ('${olds.logicalId ?? fqn}') with itself and then delete it. It stopped, and the database was not deleted.`,
+            });
+          }
           if (databaseId === undefined && !sourceMatches(database.source, olds.source)) {
             return yield* new DatabaseConflict({
               message: `Prisma database '${database.name}' has immutable source ${JSON.stringify(database.source)} but ${JSON.stringify(olds.source ?? { type: "empty" })} was requested; refusing to adopt a database that cannot converge.`,
@@ -790,17 +827,11 @@ const ProviderLive = () =>
             password: cachedSecrets?.password,
           });
           // Only a declaration assigns a logical ID, so a match is this database.
-          // The generation a replacement is replacing is ours too.
-          return databaseId === undefined &&
-            !generatedIdentityMatch &&
-            database.id !== previous?.databaseId
-            ? Unowned(attrs)
-            : attrs;
+          return databaseId === undefined && !generatedIdentityMatch ? Unowned(attrs) : attrs;
         }),
         reconcile: Effect.fn(function* ({ id, fqn, news, olds, output }) {
           yield* validateDatabaseProps(news);
           const projectId = yield* resolveProjectId(news.project);
-          const region = yield* resolveDatabaseRegion(projectId, news.region);
           const name = yield* createName(id, news.name);
           const databaseId = isPrismaDevId(output?.databaseId) ? undefined : output?.databaseId;
           let database: ObservedProjectDatabase | undefined = databaseId
@@ -845,6 +876,7 @@ const ProviderLive = () =>
                 createAttach = { branchId, branchGitName: undefined };
               }
             }
+            const region = yield* resolveDatabaseRegion(projectId, news.region);
             const result = yield* createDatabase({
               projectId,
               name,
@@ -910,10 +942,9 @@ const ProviderLive = () =>
                 : `Prisma database '${database.name}' belongs to project '${database.project.id}', not requested project '${projectId}'. Refusing to claim convergence; replace the database.`,
             });
           }
-          if (database.region?.id !== region) {
-            return yield* new DatabaseConflict({
-              message: `Prisma database '${database.name}' is in immutable region '${database.region?.id ?? "unknown"}', not requested region '${region}'. Refusing to claim convergence; replace the database.`,
-            });
+          const requestedRegion = explicitRegion(news.region);
+          if (requestedRegion !== undefined && database.region?.id !== requestedRegion) {
+            return yield* refuseRegion(logicalId, database.region?.id, requestedRegion, false);
           }
           if (!sourceMatches(database.source, news.source)) {
             return yield* new DatabaseConflict({
@@ -941,7 +972,7 @@ const ProviderLive = () =>
             })).data;
           }
           if (database.logicalId !== logicalId) {
-            const { branchId } = database;
+            const { id: ownId, branchId } = database;
             // The API refuses to rebind a logical ID; it must be cleared first.
             if (database.logicalId) {
               database = (yield* updateDatabase({ databaseId: database.id, logicalId: null })).data;
@@ -953,7 +984,19 @@ const ProviderLive = () =>
               logicalId,
             }).pipe(
               Effect.catchTag("Conflict", (conflict) =>
-                Effect.fail(logicalIdTaken(logicalId, branchId, projectId, conflict)),
+                Effect.gen(function* () {
+                  const holder =
+                    branchId === null
+                      ? undefined
+                      : yield* findDatabaseByLogicalId(projectId, logicalId, { branchId });
+                  if (holder === undefined || output?.databaseId !== ownId) {
+                    return yield* logicalIdTaken(logicalId, branchId, projectId, conflict);
+                  }
+                  return yield* new PrismaDatabaseLogicalIdTaken({
+                    message: `There are two Prisma databases for '${logicalId}', and this deploy went on with neither. '${ownId}' is the one the app has used until now and holds its earlier data. '${holder.id}' has the logical ID, and an interrupted deploy may have created it. If '${holder.id}' holds nothing you need, delete '${holder.id}' in the Prisma Console and deploy again: the app then goes on with '${ownId}'.`,
+                    cause: conflict,
+                  });
+                }),
               ),
             )).data;
           }

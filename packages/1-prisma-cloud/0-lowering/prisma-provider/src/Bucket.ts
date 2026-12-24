@@ -1,3 +1,4 @@
+// Modified by Prisma: a replacement never takes over the bucket it replaces.
 import { Retry } from "@distilled.cloud/prisma";
 import {
   type GetBucketsResponse,
@@ -145,6 +146,10 @@ export const Bucket = Resource<Bucket>("Prisma.Bucket");
  * one requested or persisted. Convergence and deletion both refuse rather
  * than acting on a bucket that is not the one this resource manages.
  */
+export class BucketReplacedByItself extends Data.TaggedError("BucketReplacedByItself")<{
+  readonly message: string;
+}> {}
+
 export class BucketProjectMismatchError extends Data.TaggedError("BucketProjectMismatchError")<{
   bucketId: string;
   actualProjectId: string;
@@ -262,7 +267,7 @@ const ProviderLive = () =>
           return bucket ? attrsFrom(bucket) : undefined;
         }),
 
-        read: Effect.fn(function* ({ fqn, output, olds }) {
+        read: Effect.fn(function* ({ fqn, output, olds, previous }) {
           const bucketId = isPrismaDevId(output?.bucketId) ? undefined : output?.bucketId;
           if (!bucketId) {
             const projectId = unresolvedProjectIdOf(olds.project);
@@ -275,6 +280,12 @@ const ProviderLive = () =>
               olds.logicalId ?? fqn,
               olds.branchId,
             );
+            // Taken over here, it would then be deleted as the old generation.
+            if (bucket !== undefined && bucket.id === previous?.bucketId) {
+              return yield* new BucketReplacedByItself({
+                message: `The deploy would replace the Prisma bucket '${bucket.id}' ('${olds.logicalId ?? fqn}') with itself and then delete it. It stopped, and the bucket was not deleted.`,
+              });
+            }
             return bucket ? Unowned(attrsFrom(bucket)) : undefined;
           }
           const bucket = yield* getBucket({ bucketId }).pipe(

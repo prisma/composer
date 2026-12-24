@@ -35,6 +35,7 @@ import {
   variableDependents,
   withoutDependents,
 } from './legacy-resources.ts';
+import { liveDatabaseRow } from './live-database-row.ts';
 
 /**
  * The hosted Alchemy state store: alchemy's stock HTTP state client pointed
@@ -75,6 +76,9 @@ export const prismaStateLayer = (
   ).pipe(Layer.orDie);
 };
 
+const olderDatabaseKept = (id: string, live: string | undefined) =>
+  `An earlier deploy began to replace the database '${id}' and did not finish. The app now uses '${live}'. '${id}' was not deleted: if it still exists, it can hold the app's earlier data. Look at both in the Prisma Console before you delete either.`;
+
 /**
  * The stock service with legacy Composer resource rows rewritten to the
  * current shapes as they are read (see legacy-resources.ts) —
@@ -83,6 +87,9 @@ export const prismaStateLayer = (
  * A stored variable's row also loses its dependency on deployments: a deployment
  * has its own copy of the variable, so deleting the variable need not wait for an
  * old deployment to stop.
+ *
+ * An unfinished replacement of a database becomes one live row, so no database is
+ * deleted as the old one (see live-database-row.ts).
  */
 export const migrateRowsOnRead = (service: StateService) =>
   Effect.gen(function* () {
@@ -93,13 +100,21 @@ export const migrateRowsOnRead = (service: StateService) =>
           isDeploymentRow(migrateLegacyResourceState(row)),
         ),
     });
+    const reportedDatabases = new Set<string>();
 
     const migrateRow = (
       scope: { readonly stack: string; readonly stage: string },
       value: unknown,
     ) =>
       Effect.gen(function* () {
-        const row = migrateLegacyResourceState(value);
+        const { row, database, olderDatabases } = liveDatabaseRow(
+          migrateLegacyResourceState(value),
+        );
+        const unreported = olderDatabases.filter((id) => !reportedDatabases.has(id));
+        for (const id of unreported) reportedDatabases.add(id);
+        yield* Effect.forEach(unreported, (id) =>
+          Effect.logWarning(olderDatabaseKept(id, database)),
+        );
         const dependents = yield* Effect.filter(
           variableDependents(row),
           (fqn) =>
@@ -133,7 +148,7 @@ export const migrateRowsOnRead = (service: StateService) =>
                 >(row),
               ),
             ),
-          ),
+          ).pipe(Effect.map((rows) => rows.filter(({ status }) => status === 'replaced'))),
         ),
     };
     return migrated;

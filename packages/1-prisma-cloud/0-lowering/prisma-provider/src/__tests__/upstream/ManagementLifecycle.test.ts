@@ -1,4 +1,4 @@
-// Modified by Prisma: imports resolve in this copy, the tests of Branch and SourceRepository, which are not part of this copy, are removed, and the custom domain is under `example.test`, so the test does not wait for public DNS, and the custom domain fixture answers the service's RoutingUrls, which the delete reads.
+// Modified by Prisma: imports resolve in this copy, the tests of Branch and SourceRepository, which are not part of this copy, are removed, and the custom domain is under `example.test`, so the test does not wait for public DNS, and the custom domain fixture answers the service's RoutingUrls, which the delete reads; a live database keeps its region when the inherited one changes.
 import type { App } from "../../App.ts";
 import { PrismaApiError, PrismaClient } from "../../Client.ts";
 import type { PrismaManagementClient } from "../../Client.ts";
@@ -1147,7 +1147,7 @@ generatedDatabaseRecovery.test.provider(
         .pipe(Effect.provideService(ResourceContext, resourceContext(instanceId)), Effect.result);
       expect(Result.isFailure(wrongRegion)).toBe(true);
       if (Result.isFailure(wrongRegion)) {
-        expect(String(wrongRegion.failure)).toContain("immutable region");
+        expect(String(wrongRegion.failure)).toContain("can't move to another region");
       }
       const cannotPromoteAdopted = yield* provider
         .reconcile({
@@ -1289,9 +1289,9 @@ inheritedRegion.test.provider(
       const moved = yield* stack.deploy(
         PrismaDatabase("Database", { project: "project-1", name: "inherited", region: "inherit" }),
       );
-      expect(moved.databaseId).not.toBe(first.databaseId);
-      expect(moved.region).toBe("us-west-1");
-      expect(inheritedRegionCloud.calls.map(([operation]) => operation)).toContain(
+      expect(moved.databaseId).toBe(first.databaseId);
+      expect(moved.region).toBe("us-east-1");
+      expect(inheritedRegionCloud.calls.map(([operation]) => operation)).not.toContain(
         "createDatabase",
       );
 
