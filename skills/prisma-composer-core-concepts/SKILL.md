@@ -347,40 +347,7 @@ section's type is `PrismaAppConfig` from `@prisma/composer/config`.
 Two kinds of Postgres dependency:
 
 1. **`rawPostgres()`**: the binding is `{ url }` and the app owns its client.
-2. **`postgres(...)`**: a Prisma-ORM-typed database. The binding is
-   `{ url, connection, client, clientWith }` (ADR-0040, ADR-0055): the raw
-   connection URL, the connection pool, the typed client Composer constructs
-   from your data contract lazily on first access, and `clientWith(options)`,
-   which builds a typed client with Prisma ORM runtime options. Queries go
-   through `binding.client` and are compile-time checked. Both `postgres` and `dataContract` import from
-   `@prisma/composer-prisma-cloud/orm`, not the package root. The app's
-   `package.json` lists `@prisma/orm-postgres` and the four ORM packages it
-   is built from (`@prisma/orm-framework`, `@prisma/orm-family-sql`,
-   `@prisma/orm-target-postgres`, `@prisma/orm-toolchain`), all at the exact
-   version Composer names, plus `pg`, `@types/pg` and `temporal-polyfill`; the ORM's packages are
-   peers of each other, so the app's list decides the one copy installed. One
-   `dataContract`-wrapped value (emitted from `contract.prisma` by
-   `prisma contract emit`) is referenced by both the dependency end
-   (`deps: { db: postgres(catalogData) }`) and the resource end, which also
-   names the `prisma.config.ts` path so the deploy's migration step can
-   reload the emitted `contract.json` and find `migrations/`, and the required
-   `targetRef`, the ref every deploy migrates the database to (below).
-   Client options never go on the dependency declaration. A contract that
-   uses an extension type (for example `pgvector.Vector(length: 1024)`)
-   declares the PostgreSQL extension itself (`extension vector {}` in
-   `contract.prisma`), or its migration fails with
-   `type "vector" does not exist`. It also
-   needs the pack's runtime extension when the client is built:
-   `export const orm = db.clientWith({ extensions: [pgvectorRuntime] })`,
-   where `pgvectorRuntime` is the default export of
-   `@prisma/orm-extension-pgvector/runtime`; other runtime options, such as
-   `middleware`, go in the same object. Install the pack from the same
-   ORM release as `@prisma/orm-postgres`, at its exact version (an early
-   access pack is numbered like 8.0.1-ea.0): with a pack newer than the app's
-   ORM, npm refuses the install and pnpm, Yarn and Bun only warn, and the
-   client may reject the extension's values. Composer never looks extensions up itself;
-   with `binding.client` instead, the first access throws
-   "Contract requires extension pack(s) 'pgvector'".
+2. **`postgres(...)`**: a Prisma-ORM-typed database. The binding is `{ url, connection, client, clientWith }` (ADR-0040, ADR-0055): the raw connection URL, the connection pool, the typed client Composer constructs from your data contract lazily on first access, and `clientWith(options)`, which builds a typed client with Prisma ORM runtime options. Queries go through `binding.client` and are compile-time checked. Both `postgres` and `dataContract` import from `@prisma/composer-prisma-cloud/orm`, not the package root. The app's `package.json` lists `@prisma/orm-postgres` and the four ORM packages it is built from (`@prisma/orm-framework`, `@prisma/orm-family-sql`, `@prisma/orm-target-postgres`, `@prisma/orm-toolchain`), all at the exact version Composer names, plus `pg`, `@types/pg` and `temporal-polyfill`; the ORM's packages are peers of each other, so the app's list decides the one copy installed. One `dataContract`-wrapped value (emitted from `contract.prisma` by `prisma contract emit`) is referenced by both the dependency end (`deps: { db: postgres(catalogData) }`) and the resource end, which also names the `prisma.config.ts` path so the deploy's migration step can reload the emitted `contract.json` and find `migrations/`, and the required `targetRef`, the ref every deploy migrates the database to (below). Client options never go on the dependency declaration. A contract that uses an extension type (for example `pgvector.Vector(length: 1024)`) declares the PostgreSQL extension itself (`extension vector {}` in `contract.prisma`), or its migration fails with `type "vector" does not exist`. It also needs the pack's runtime extension when the client is built: `export const orm = db.clientWith({ extensions: [pgvectorRuntime] })`, where `pgvectorRuntime` is the default export of `@prisma/orm-extension-pgvector/runtime`; other runtime options, such as `middleware`, go in the same object. Install the pack from the same ORM release as `@prisma/orm-postgres`, at its exact version (an early access pack is numbered like 8.0.1-ea.0): with a pack newer than the app's ORM, npm refuses the install and pnpm, Yarn and Bun only warn, and the client may reject the extension's values. Composer never looks extensions up itself; with `binding.client` instead, the first access throws "Contract requires extension pack(s) 'pgvector'". The same holds when the `auth` module's tables share a database with your own (`authPack` in `prisma.config.ts`): `binding.client` throws, so use `db.clientWith({ extensions: [authRuntime] })`, where `authRuntime` is the default export of `@prisma/composer-prisma-cloud/auth/runtime`.
 
 **Every deploy and every `prisma dev` converge runs the ORM's migrate** for each ORM database: the equivalent of `prisma db migrate --to <targetRef>` against the database Composer provisioned, whether or not anything changed. The ORM decides what is pending; with nothing pending it applies nothing and no service is redeployed. A deploy only migrates: it never runs `db update`, `db init` or `db sign`, and never creates schema from the contract.
 
@@ -741,7 +708,7 @@ provision exactly like your own:
 | `cron` from `/cron` | An always-on scheduler (it holds Compute's keep-awake guard) firing your schedule at your runner service; `input` on `cron()` binds the runner's input schema | nothing |
 | `storage` from `/storage` | An S3-backed blob store (own Postgres + minted credentials) | `store` |
 | `streams` from `/streams` | Durable append-only event streams over a `store` | `streams` |
-| `auth` from `/auth` | Signup, login, sessions, and JWT verification (Better Auth in one service, own database). `auth({ signUp: 'closed' })` makes Better Auth refuse self-service sign-up; operator-created accounts go through `admin.createUser({ email, name, password?, emailVerified? })` from a service wired to `admin` (it throws on a duplicate email and sends no mail); a signed-in user deletes their own account with Better Auth's `POST /api/auth/delete-user` through the proxy (password, or a session < 24 h old); operators delete with `admin.removeUser({ userId })`; either way your own rows follow your `auth:User` FK's `onDelete` (`Cascade` deletes them, `Restrict` refuses the deletion). Bind `input: { baseUrl }`, the public app origin: `serviceOrigin('<app>.<service>')`, a root input field or a literal. | `api`, `session`, `admin` |
+| `auth` from `/auth` | Signup, login, sessions, and JWT verification (Better Auth in one service). Its dependencies are `db`, a database of its own or one shared with your tables, and `email`, the `send` port of `email()`. `auth({ signUp: 'closed' })` makes Better Auth refuse self-service sign-up; operator-created accounts go through `admin.createUser({ email, name, password?, emailVerified? })` from a service wired to `admin` (it throws on a duplicate email and sends no mail); a signed-in user deletes their own account with Better Auth's `POST /api/auth/delete-user` through the proxy (password, or a session < 24 h old); operators delete with `admin.removeUser({ userId })`; either way your own rows follow your `auth:auth.User` FK's `onDelete` (`Cascade` deletes them, `Restrict` refuses the deletion). All visitors who come through `authProxy()` share every rate limit (3 password sign-ins in 10 seconds, 5 magic-link requests in 60, then `429`), so one person can block everybody's sign-in; session checks have no limit. Bind `input: { baseUrl }`, the public app origin: `serviceOrigin('<app>.<service>')`, a root input field or a literal. | `api`, `session`, `admin` |
 | `email` from `/email` | Transactional email with a stored outbox (own service and database). Bind `input: { deliveryMode, from, deliveryCredential }`; the credential with a platform secret's value (`provision(variable.secret({ name: 'EMAIL_DELIVERY_CREDENTIAL' }))` in the root), required even when `deliveryMode` is `none`. `deliveryMode` is one of `emailDeliveryModes`; bind a literal or a root input field declared from it (`type.enumerated(...emailDeliveryModes)`, `z.enum(emailDeliveryModes)`). | `send`, `outbox` |
 
 `bucket()` (imported alongside `rawPostgres`) is a raw S3-compatible bucket:
