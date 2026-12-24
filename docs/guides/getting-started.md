@@ -277,13 +277,6 @@ pnpm tsc
 
 It prints nothing when everything fits together. A dependency wired to the wrong service or a missing RPC handler is an error here, in seconds. Run it again whenever you change the wiring.
 
-If correct wiring fails with `Property '[NODE]' is missing`, the wiring isn't the problem: two copies of `@prisma/composer` are installed. pnpm makes a second copy when your app's ArkType is not the version that `@prisma/composer-prisma-cloud` got, even if both are ArkType 2. `pnpm list arktype --depth 1` shows the two versions. These two commands bring them together:
-
-```sh
-pnpm add arktype@2
-pnpm update arktype
-```
-
 ## 5. Run it locally
 
 One command brings the whole app up on your machine — both services wired

@@ -59,13 +59,14 @@ describe('the arktype a reader installs is one @prisma/composer accepts', () => 
 
   // The type check above uses the workspace's arktype, so it can't notice this.
   test.each(['docs/guides/getting-started.md', 'README.md'])('%s', (file) => {
-    const [command, major] = read(file).match(/^pnpm add arktype(?:@(\d+))?$/m) ?? [];
-    expect(command, `${file} has no "pnpm add arktype@<major>" line`).toBeDefined();
+    const commands = [...read(file).matchAll(/^pnpm add arktype(?:@(\S+))?.*$/gm)];
+    expect(commands.length, `${file} has no "pnpm add arktype" line`).toBeGreaterThan(0);
 
-    const newestInstalled = `${major ?? 9999}.9999.9999`;
-    expect(
-      Bun.semver.satisfies(newestInstalled, accepted),
-      `${file}: "${command}" installs the newest arktype${major ? ` ${major}` : ''}, but @prisma/composer accepts ${accepted}`,
-    ).toBe(true);
+    for (const [command, major = '9999'] of commands) {
+      expect(
+        /^\d+$/.test(major) && Bun.semver.satisfies(`${major}.9999.9999`, accepted),
+        `${file}: "${command}" must install a major version of arktype that @prisma/composer accepts (${accepted})`,
+      ).toBe(true);
+    }
   });
 });
