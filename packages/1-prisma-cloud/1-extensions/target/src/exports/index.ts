@@ -36,3 +36,5 @@ export type { CredentialsConfig, CredentialsContract } from '../s3-credentials.t
 export { credentialsContract, s3Credentials } from '../s3-credentials.ts';
 export { s3StoreService } from '../s3-store.ts';
 export { STREAMS_API_KEY, STREAMS_API_KEY_ENV, streamsApiKeyNeed } from '../streams-keys.ts';
+export type { UrlVariableNode } from '../url-variable.ts';
+export { urlVariable } from '../url-variable.ts';
