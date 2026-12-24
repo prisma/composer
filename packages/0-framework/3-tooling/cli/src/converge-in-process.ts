@@ -21,19 +21,19 @@ import * as Logger from 'effect/Logger';
 import { convergeRunning, holdingConvergeProcess } from './converge-process.ts';
 import {
   approveDataLoss,
+  type DataAtRisk,
   DataLossDeclined,
   type DataLossPolicy,
   DataLossRefused,
-  type ProtectedData,
 } from './data-loss.ts';
 import { type ConvergeNextAction, nextActionOf } from './next-action.ts';
 
 export type {
   ChangedSetting,
+  DataAtRisk,
   DataLoss,
   DataLossCause,
   DataLossPolicy,
-  ProtectedData,
 } from './data-loss.ts';
 export type { ConvergeNextAction } from './next-action.ts';
 
@@ -99,8 +99,8 @@ export type ConvergeOutcome =
   | { readonly kind: 'failed'; readonly reasons: readonly ConvergeFailureReason[] }
   /** `dataLoss.approve` threw `error`, so nothing was applied. */
   | { readonly kind: 'declined'; readonly error: unknown }
-  /** Nothing was applied: the plan would delete data that no deploy may delete, whoever asks. */
-  | { readonly kind: 'data-at-risk'; readonly resources: readonly ProtectedData[] }
+  /** Nothing was applied: the plan would delete data that the app goes on using. */
+  | { readonly kind: 'data-at-risk'; readonly resources: readonly DataAtRisk[] }
   /** Nothing ran: another converge holds this process's environment and working directory, or this is a worker thread that cannot change directory. */
   | { readonly kind: 'refused'; readonly reason: 'already-running' | 'worker-thread' };
 

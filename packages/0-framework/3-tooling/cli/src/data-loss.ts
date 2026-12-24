@@ -3,17 +3,22 @@
  * generations under it, in `old`, and deletes them after the apply, so a plan can delete data
  * without listing a deletion.
  */
-import type { DataResourceDescriptor, StoredResource } from '@internal/core/config';
+import type { DataResourceDescriptor } from '@internal/core/config';
 import { blindCast } from '@internal/foundation/casts';
 import { Unowned } from 'alchemy/AdoptPolicy';
 import type * as Alchemist from 'alchemy/Alchemist';
 import { Artifacts, createArtifactStore, makeScopedArtifacts } from 'alchemy/Artifacts';
 import { isResolved } from 'alchemy/Diff';
 import { generateInstanceId } from 'alchemy/InstanceId';
-import { type ProviderError, type ProviderService, tryFindProviderByType } from 'alchemy/Provider';
+import {
+  type ProviderError,
+  type ProviderService,
+  tryFindProviderByType,
+  tryFindProviderRegistrationByType,
+} from 'alchemy/Provider';
 import { stampedMode } from 'alchemy/ProviderMode';
 import { ResourceContext } from 'alchemy/ResourceContext';
-import type { ResourceState } from 'alchemy/State';
+import { type ResourceState, State } from 'alchemy/State';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -41,21 +46,20 @@ export interface DataLoss {
   readonly platformId: string;
   readonly cause: DataLossCause;
   readonly deleteCommand?: string;
-  /** The provision IDs that make its address below the app, outermost first. */
-  readonly ids?: readonly string[];
-  readonly idExample?: string;
 }
 
-/** A resource a deploy refuses to delete, whoever names it. */
-export interface ProtectedData extends DataLoss {
-  /** `in-use`: the app goes on using it. `never-deleted`: a deploy never deletes its type. */
-  readonly protection: 'in-use' | 'never-deleted';
+/** A resource the plan would delete although the app goes on using it. */
+export interface DataAtRisk extends DataLoss {
+  /** The deploy state's row that names it for deletion. */
+  readonly row: string;
 }
 
 /** Whether a converge may delete data. */
 export type DataLossPolicy =
   | 'permitted'
   | {
+      /** The deployed app's name. */
+      readonly app: string;
       /** The types that hold data, by Alchemy resource type. */
       readonly resources: Readonly<Record<string, DataResourceDescriptor>>;
       /** Called once between plan and apply, also with an empty list. Resolves to go on; throws to stop before anything is applied. */
@@ -69,7 +73,7 @@ export class DataLossDeclined extends Data.TaggedError('DataLossDeclined')<{
 
 /** The plan would delete data that no deploy may delete. */
 export class DataLossRefused extends Data.TaggedError('DataLossRefused')<{
-  readonly resources: readonly ProtectedData[];
+  readonly resources: readonly DataAtRisk[];
 }> {}
 
 type StackPlan = Alchemist.StackPlan<unknown>;
@@ -284,25 +288,17 @@ const attributesInUse = Effect.fn(function* (node: Staying) {
   return found === undefined ? undefined : record(found);
 });
 
-function describeLoss(
-  descriptor: DataResourceDescriptor,
-  resource: StoredResource,
-  cause: DataLossCause,
-): DataLoss {
-  const deleteCommand = descriptor.deleteCommand?.(resource);
-  const { address, platformId, ids } = descriptor.identify(resource);
-  const id = ids?.length === 1 ? ids[0] : undefined;
-  const idExample = id === undefined ? undefined : descriptor.idExample?.(id);
-  return {
-    address,
-    platformId,
-    kind: descriptor.kind,
-    cause,
-    ...(deleteCommand === undefined ? {} : { deleteCommand }),
-    ...(ids === undefined ? {} : { ids }),
-    ...(idExample === undefined ? {} : { idExample }),
-  };
-}
+/** The descriptor of each data type, also under the older names its provider answers to. */
+const descriptorsByType = (resources: Readonly<Record<string, DataResourceDescriptor>>) =>
+  Effect.gen(function* () {
+    const byType = new Map(Object.entries(resources));
+    for (const [type, descriptor] of Object.entries(resources)) {
+      const provider = yield* tryFindProviderRegistrationByType(type);
+      if (Option.isNone(provider)) continue;
+      for (const alias of provider.value.aliases ?? []) byType.set(alias, descriptor);
+    }
+    return byType;
+  });
 
 /**
  * Stops the converge between plan and apply unless `approve` accepts what the plan would delete.
@@ -311,24 +307,27 @@ function describeLoss(
 export const approveDataLoss = (plan: StackPlan, policy: DataLossPolicy) =>
   Effect.gen(function* () {
     if (policy === 'permitted') return;
-    const descriptorOf = (resourceType: string): DataResourceDescriptor | undefined =>
-      Object.hasOwn(policy.resources, resourceType) ? policy.resources[resourceType] : undefined;
+    const { app } = policy;
+    const descriptors = yield* descriptorsByType(policy.resources);
     const { doomed, staying } = sortGenerations(plan.native);
 
     const found = yield* Effect.forEach(
       doomed,
       (generation) =>
         Effect.gen(function* () {
-          const descriptor = descriptorOf(generation.row.resourceType);
+          const descriptor = descriptors.get(generation.row.resourceType);
           if (descriptor === undefined) return [];
           const attributes = yield* attributesToDelete(generation);
           if (attributes === undefined) return [];
-          const loss = describeLoss(
-            descriptor,
-            { id: generation.logicalId, attributes },
-            generation.cause,
-          );
-          return [{ fqn: generation.fqn, neverDeleted: descriptor.neverDeleted === true, loss }];
+          const resource = { app, id: generation.logicalId, attributes };
+          const deleteCommand = descriptor.deleteCommand?.(resource);
+          const loss: DataLoss = {
+            ...descriptor.identify(resource),
+            kind: descriptor.kind,
+            cause: generation.cause,
+            ...(deleteCommand === undefined ? {} : { deleteCommand }),
+          };
+          return [{ row: generation.fqn, loss }];
         }),
       { concurrency: 8 },
     ).pipe(Effect.map((lists) => lists.flat()));
@@ -337,29 +336,37 @@ export const approveDataLoss = (plan: StackPlan, policy: DataLossPolicy) =>
       found.length === 0 ? [] : staying,
       (node) =>
         Effect.gen(function* () {
-          const descriptor = descriptorOf(node.resourceType);
+          const descriptor = descriptors.get(node.resourceType);
           if (descriptor === undefined) return [];
           const attributes = yield* attributesInUse(node);
           if (attributes === undefined) return [];
-          const { platformId } = descriptor.identify({ id: node.logicalId, attributes });
+          const { platformId } = descriptor.identify({ app, id: node.logicalId, attributes });
           const replaces = node.deleteFirst && node.row?.attr === undefined ? node.fqn : undefined;
           return [{ kind: descriptor.kind, platformId, replaces }];
         }),
       { concurrency: 8 },
     ).pipe(Effect.map((lists) => lists.flat()));
 
-    const refused = found.flatMap(({ fqn, neverDeleted, loss }): ProtectedData[] => {
-      const used = inUse.some(
+    const atRisk = found.flatMap(({ row, loss }): DataAtRisk[] =>
+      inUse.some(
         ({ kind, platformId, replaces }) =>
-          kind === loss.kind && platformId === loss.platformId && replaces !== fqn,
-      );
-      if (used) return [{ ...loss, protection: 'in-use' }];
-      return neverDeleted ? [{ ...loss, protection: 'never-deleted' }] : [];
-    });
-    if (refused.length > 0) return yield* new DataLossRefused({ resources: refused });
+          kind === loss.kind && platformId === loss.platformId && replaces !== row,
+      )
+        ? [{ ...loss, row }]
+        : [],
+    );
+    if (atRisk.length > 0) return yield* new DataLossRefused({ resources: atRisk });
 
     yield* Effect.tryPromise({
       try: () => policy.approve(found.map(({ loss }) => loss)),
       catch: (error) => new DataLossDeclined({ error }),
     });
+    if (found.length > 0) yield* requireDeployState(plan);
   }).pipe(Effect.provide(plan.context));
+
+/** Reads the state once more. A person can take longer than the state's lease lives, for example on a closed laptop, and the plan is then outdated: a store with a lease refuses here, before the apply changes anything. */
+const requireDeployState = ({ stack: { name: stack, stage } }: StackPlan) =>
+  Effect.gen(function* () {
+    const state = yield* yield* State;
+    yield* state.list({ stack, stage });
+  });

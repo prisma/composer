@@ -99,11 +99,10 @@ interface DataLossAt3 {
   readonly platformId: string;
   readonly cause: DataLossCauseAt3;
   readonly deleteCommand?: string;
-  readonly ids?: readonly string[];
-  readonly idExample?: string;
 }
 
 interface StoredResourceAt3 {
+  readonly app: string;
   readonly id: string;
   readonly attributes: Readonly<Record<string, unknown>>;
 }
@@ -113,20 +112,18 @@ interface DataResourceDescriptorAt3 {
   identify(resource: StoredResourceAt3): {
     readonly address: string;
     readonly platformId: string;
-    readonly ids?: readonly string[];
   };
   deleteCommand?(resource: StoredResourceAt3): string | undefined;
-  idExample?(id: string): string;
-  readonly neverDeleted?: true;
 }
 
-interface ProtectedDataAt3 extends DataLossAt3 {
-  readonly protection: 'in-use' | 'never-deleted';
+interface DataAtRiskAt3 extends DataLossAt3 {
+  readonly row: string;
 }
 
 type DataLossPolicyAt3 =
   | 'permitted'
   | {
+      readonly app: string;
       readonly resources: Readonly<Record<string, DataResourceDescriptorAt3>>;
       readonly approve: (losses: readonly DataLossAt3[]) => Promise<void>;
     };
@@ -148,7 +145,7 @@ type ConvergeOutcomeAt3 =
   | { readonly kind: 'interrupted' }
   | { readonly kind: 'failed'; readonly reasons: readonly ConvergeFailureReason[] }
   | { readonly kind: 'declined'; readonly error: unknown }
-  | { readonly kind: 'data-at-risk'; readonly resources: readonly ProtectedDataAt3[] }
+  | { readonly kind: 'data-at-risk'; readonly resources: readonly DataAtRiskAt3[] }
   | { readonly kind: 'refused'; readonly reason: 'already-running' | 'worker-thread' };
 
 interface NextActionAt3 {

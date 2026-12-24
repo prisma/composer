@@ -1,6 +1,6 @@
 /**
  * What a deploy asks before it deletes a database or a bucket: the real converge, Alchemy's real
- * plan and apply, the real lowering, and the real Database, Bucket and Project providers, against
+ * plan and apply, the real lowering, and the real Database and Bucket providers, against
  * a fake Management API. Connections, access keys and the warm-up are in-test providers.
  */
 import { describe, expect, test } from 'bun:test';
@@ -12,6 +12,7 @@ import {
 } from '@internal/cli/converge';
 import { type ModuleBuilder, type ModuleNode, module } from '@internal/core';
 import type { PrismaAppConfig } from '@internal/core/config';
+import { migrateRowsOnRead } from '@internal/lowering/state';
 import * as Prisma from '@internal/prisma-provider';
 import { data, fakeManagementApi, page } from '@internal/prisma-provider/testing';
 import * as Provider from 'alchemy/Provider';
@@ -31,7 +32,7 @@ const CREATED_AT = '2026-12-24T00:00:00.000Z';
 const URL_TEXT = 'postgres://user:pw@db.prisma.test:5432/shop';
 
 type Row = Record<string, unknown>;
-type StoredRow = Record<string, unknown> & { attr?: Row; props?: Row };
+type StoredRow = Record<string, unknown> & { attr?: Row | undefined; props?: Row };
 
 const record = (value: unknown): Row =>
   typeof value === 'object' && value !== null ? { ...value } : {};
@@ -228,7 +229,6 @@ function fakeProviders(platform: FakePlatform) {
   return Layer.effect(
     Prisma.Providers,
     Provider.collection([
-      Prisma.Project,
       Prisma.Database,
       Prisma.Bucket,
       Prisma.Connection,
@@ -237,7 +237,6 @@ function fakeProviders(platform: FakePlatform) {
   ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
-        Prisma.ProjectProvider(),
         Prisma.DatabaseProvider(),
         Prisma.BucketProvider(),
         connection,
@@ -256,22 +255,30 @@ const decline = async (losses: readonly DataLoss[]): Promise<void> => {
   if (losses.length > 0) throw new Error('declined');
 };
 
-/** One environment of the app `shop`, deployed as often as the test wants. */
-function environment() {
+/** One environment of the app `shop`, deployed as often as the test wants. `hosted` reads the state as Prisma Cloud's own store does; without it, the state is a layer of the user's own. */
+function environment({ hosted = false }: { readonly hosted?: boolean } = {}) {
   const platform = fakePlatform();
   const stored: Stored = {};
-  const extension = prismaCloud({ workspaceId: 'ws_1', region: 'us-east-1' });
-  const config: PrismaAppConfig = {
-    extensions: [{ ...extension, providers: () => fakeProviders(platform) as never }],
+  const extensionIn = (region: 'us-east-1' | 'eu-west-3') => ({
+    ...prismaCloud({ workspaceId: 'ws_1', region }),
+    providers: () => fakeProviders(platform) as never,
+  });
+  const extension = extensionIn('us-east-1');
+  const configIn = (region: 'us-east-1' | 'eu-west-3'): PrismaAppConfig => ({
+    extensions: [extensionIn(region)],
     state: {
       extension: extension.id,
       create: () =>
-        Layer.succeed(
+        Layer.effect(
           State.State,
-          Effect.sync(() => InMemoryService(stored)).pipe(Effect.flatten),
+          Effect.cached(
+            hosted
+              ? Effect.flatMap(InMemoryService(stored), migrateRowsOnRead)
+              : InMemoryService(stored),
+          ),
         ) as never,
     },
-  };
+  });
 
   async function deploy(
     app: ModuleNode,
@@ -279,11 +286,13 @@ function environment() {
       readonly approve?: (losses: readonly DataLoss[]) => Promise<void>;
       readonly permitted?: boolean;
       readonly projectId?: string;
+      readonly region?: 'eu-west-3';
       readonly operation?: 'deploy' | 'destroy';
     } = {},
   ): Promise<{ readonly outcome: ConvergeOutcome; readonly asked: readonly DataLoss[][] }> {
     const asked: DataLoss[][] = [];
     const projectId = options.projectId ?? PROJECT_ID;
+    const alreadyDeleted = platform.deleted.length;
     const container = extension.container?.deserialize(
       JSON.stringify({
         input: { appName: 'shop', environment: 'production' },
@@ -294,7 +303,7 @@ function environment() {
     if (container === undefined) throw new Error('prismaCloud() has a container');
     const outcome = await convergeInProcess({
       operation: options.operation ?? 'deploy',
-      stack: lower(app, config, {
+      stack: lower(app, configIn(options.region ?? 'us-east-1'), {
         name: 'shop',
         environment: 'production',
         bundles: {},
@@ -309,6 +318,7 @@ function environment() {
         options.permitted === true
           ? 'permitted'
           : {
+              app: 'shop',
               resources: extension.dataResources ?? {},
               approve: async (losses) => {
                 asked.push([...losses]);
@@ -316,6 +326,10 @@ function environment() {
               },
             },
     });
+    if (options.permitted !== true) {
+      const named = new Set(asked.flat().map(({ platformId }) => platformId));
+      expect(platform.deleted.slice(alreadyDeleted).filter((id) => !named.has(id))).toEqual([]);
+    }
     return { outcome, asked };
   }
 
@@ -374,7 +388,6 @@ describe('a database or bucket whose address is gone', () => {
         address: 'shop.catalog',
         platformId: 'db_101',
         deleteCommand: 'prisma postgres delete db_101 --project proj_1 --confirm db_101',
-        idExample: "In a config() object: <new key>: prismaPostgres({ id: 'catalog' }).",
       },
     },
     bucket: {
@@ -384,7 +397,6 @@ describe('a database or bucket whose address is gone', () => {
         address: 'shop.files',
         platformId: 'bkt_101',
         deleteCommand: 'prisma bucket delete bkt_101 --confirm bkt_101',
-        idExample: "In a config() object: <new key>: bucket({ id: 'files' }).",
       },
     },
   } as const;
@@ -413,9 +425,7 @@ describe('a database or bucket whose address is gone', () => {
         const declined = await deploy(app(change));
 
         expect(declined.outcome).toMatchObject({ kind: 'declined' });
-        expect(declined.asked).toEqual([
-          [{ ...lost, kind, cause: { kind: 'removed' }, ids: [id] }],
-        ]);
+        expect(declined.asked).toEqual([[{ ...lost, kind, cause: { kind: 'removed' } }]]);
         expect(platform.writes).toEqual([]);
         expect(Object.keys(rows())).toEqual(before);
 
@@ -427,7 +437,7 @@ describe('a database or bucket whose address is gone', () => {
     }
   }
 
-  test('a database in a renamed module is asked about with the ids that make its address', async () => {
+  test('a database in a renamed module is asked about under its full address', async () => {
     const { deploy } = environment();
     const withModule = (id: string) =>
       module('shop', {}, ({ provision }) => {
@@ -443,8 +453,7 @@ describe('a database or bucket whose address is gone', () => {
     const { asked } = await deploy(withModule('media'));
 
     expect(asked[0]).toHaveLength(1);
-    expect(asked[0]?.[0]).toMatchObject({ address: 'shop.storage.db', ids: ['storage', 'db'] });
-    expect(asked[0]?.[0]).not.toHaveProperty('idExample');
+    expect(asked[0]?.[0]).toMatchObject({ address: 'shop.storage.db' });
   });
 
   test('one deleted by hand is not asked about', async () => {
@@ -535,7 +544,7 @@ describe('a database whose address stays', () => {
         status,
         deleteFirst: false,
         old: {
-          ...structuredCloneRow(current),
+          ...withoutOld(current),
           status: 'created',
           instanceId: 'earlier',
           attr: { ...current.attr, databaseId: old['id'], logicalId: null },
@@ -565,7 +574,7 @@ describe('a database whose address stays', () => {
       deleteFirst: false,
       attr: { ...current.attr, databaseName: 'renamed-in-console', logicalId: 'other' },
       old: {
-        ...structuredCloneRow(current),
+        ...withoutOld(current),
         status: 'created',
         instanceId: 'earlier',
         attr: { ...current.attr, databaseId: 'db_old', logicalId: null },
@@ -579,10 +588,97 @@ describe('a database whose address stays', () => {
 });
 
 /** A copy of the row without its own old generation; attributes may hold Redacted values, which structuredClone refuses. */
-function structuredCloneRow(row: StoredRow): StoredRow {
+function withoutOld(row: StoredRow): StoredRow {
   const { old: _old, ...rest } = row;
   return { ...rest, attr: { ...row.attr }, props: { ...row.props } };
 }
+
+test('moving away from a replacement that did not finish asks about both databases', async () => {
+  const { platform, deploy, row } = await deployed();
+  const current = row('shop.catalog');
+  platform.addDatabase('db_old');
+  Object.assign(current, {
+    status: 'replaced',
+    deleteFirst: false,
+    old: {
+      ...withoutOld(current),
+      status: 'created',
+      instanceId: 'earlier',
+      attr: { ...current.attr, databaseId: 'db_old', logicalId: null },
+    },
+  });
+
+  const { asked } = await deploy(withCatalog(), { projectId: 'proj_2' });
+
+  const databases = asked[0]?.filter(({ kind }) => kind === 'database');
+  expect(databases?.map(({ platformId, cause }) => [platformId, cause.kind])).toEqual([
+    ['db_101', 'replaced'],
+    ['db_old', 'left-over'],
+  ]);
+});
+
+test('a changed region stops the deploy while planning, with its own text and no question', async () => {
+  const { platform, deploy } = await deployed();
+
+  const { outcome, asked } = await deploy(withCatalog(), { region: 'eu-west-3', approve: accept });
+
+  expect(outcome.kind).toBe('failed');
+  expect(JSON.stringify(outcome)).toContain("A database can't move to another region");
+  expect(asked).toEqual([]);
+  expect(platform.writes).toEqual([]);
+});
+
+describe("a replacement that 0.47.0 left unfinished in Prisma Cloud's own state", () => {
+  const states: Readonly<Record<string, (live: StoredRow) => StoredRow>> = {
+    replacing: (live) => ({ ...live, status: 'replacing', attr: undefined }),
+    replaced: (live) => ({ ...live, status: 'replaced' }),
+  };
+
+  for (const [status, half] of Object.entries(states)) {
+    test(`${status}: the deploy goes on with the live database, asks nothing and deletes nothing`, async () => {
+      const { platform, deploy, row, rows } = environment({ hosted: true });
+      await deploy(withCatalog());
+      const live = { ...withoutOld(row('shop.catalog')), instanceId: 'earlier' };
+      rows()['shop.catalog'] = {
+        ...half({ ...live, instanceId: 'newer' }),
+        deleteFirst: false,
+        old: live,
+      };
+
+      const { outcome, asked } = await deploy(withCatalog());
+
+      expect(outcome).toEqual({ kind: 'applied' });
+      expect(asked).toEqual([[]]);
+      expect(platform.deleted).toEqual([]);
+      expect(row('shop.catalog')).toMatchObject({
+        status: 'updated',
+        attr: { databaseId: 'db_101' },
+      });
+    });
+  }
+});
+
+test('with a state layer of your own, an old database that its replacement did not find is kept until somebody names it', async () => {
+  const { platform, deploy, row, rows } = await deployed();
+  Object.assign(platform.databases.get('db_101') ?? {}, { logicalId: null });
+  const live = withoutOld(row('shop.catalog'));
+  rows()['shop.catalog'] = {
+    ...live,
+    status: 'replacing',
+    instanceId: 'newer',
+    attr: undefined,
+    deleteFirst: false,
+    old: live,
+  };
+
+  const { outcome, asked } = await deploy(withCatalog());
+
+  expect(outcome).toMatchObject({ kind: 'declined' });
+  expect(asked[0]).toMatchObject([
+    { address: 'shop.catalog', platformId: 'db_101', cause: { kind: 'left-over' } },
+  ]);
+  expect([...platform.databases.keys()]).toEqual(['db_101']);
+});
 
 describe('the database the app uses is never deleted, even when the deletion is approved', () => {
   type Environment = Awaited<ReturnType<typeof deployed>>;
@@ -591,8 +687,6 @@ describe('the database the app uses is never deleted, even when the deletion is 
     readonly name: string;
     readonly damage: (env: Environment) => void;
     readonly platformId?: string;
-    /** The Database provider itself refuses this one, so the apply alone doesn't show the danger. */
-    readonly providerRefuses?: true;
   }[] = [
     {
       name: 'an old generation of its own row names it',
@@ -601,16 +695,15 @@ describe('the database the app uses is never deleted, even when the deletion is 
         Object.assign(current, {
           status: 'replaced',
           deleteFirst: false,
-          old: { ...structuredCloneRow(current), status: 'created', instanceId: 'earlier' },
+          old: { ...withoutOld(current), status: 'created', instanceId: 'earlier' },
         });
       },
     },
     {
       name: 'its row is a replacement without attributes, and the old generation names it',
-      providerRefuses: true,
       damage: ({ row }) => {
         const current = row('shop.catalog');
-        const old = { ...structuredCloneRow(current), status: 'created', instanceId: 'earlier' };
+        const old = { ...withoutOld(current), status: 'created', instanceId: 'earlier' };
         Object.assign(current, {
           status: 'replacing',
           deleteFirst: false,
@@ -623,7 +716,7 @@ describe('the database the app uses is never deleted, even when the deletion is 
       name: "another row, under a former release's name, names it",
       damage: ({ rows, row }) => {
         rows()['catalog-db'] = {
-          ...structuredCloneRow(row('shop.catalog')),
+          ...withoutOld(row('shop.catalog')),
           fqn: 'catalog-db',
           logicalId: 'catalog-db',
           instanceId: 'someone-else',
@@ -636,7 +729,7 @@ describe('the database the app uses is never deleted, even when the deletion is 
       damage: ({ platform, rows, row }) => {
         platform.databases.delete('db_101');
         platform.addDatabase('db_live', { logicalId: 'shop.catalog' });
-        const copy = structuredCloneRow(row('shop.catalog'));
+        const copy = withoutOld(row('shop.catalog'));
         rows()['stray'] = {
           ...copy,
           fqn: 'stray',
@@ -648,7 +741,7 @@ describe('the database the app uses is never deleted, even when the deletion is 
     },
   ];
 
-  for (const { name, damage, platformId = 'db_101', providerRefuses } of LEFTOVERS) {
+  for (const { name, damage, platformId = 'db_101' } of LEFTOVERS) {
     test(name, async () => {
       const env = await deployed();
       damage(env);
@@ -657,38 +750,31 @@ describe('the database the app uses is never deleted, even when the deletion is 
 
       expect(outcome).toMatchObject({
         kind: 'data-at-risk',
-        resources: [{ platformId, kind: 'database', protection: 'in-use' }],
+        resources: [{ platformId, kind: 'database' }],
       });
       expect(asked).toEqual([]);
       expect(env.platform.databases.has(platformId)).toBe(true);
       expect(env.platform.writes).toEqual([]);
     });
 
-    if (providerRefuses) continue;
-
-    test(`${name}: Alchemy alone would delete it`, async () => {
+    test(`${name}: without the check, the providers still keep it`, async () => {
       const env = await deployed();
       damage(env);
-      // The last case needs an update, because a plan that changes nothing never looks the address up.
-      if (platformId === 'db_live')
-        env.row('shop.catalog').attr = { ...env.row('shop.catalog').attr, logicalId: 'x' };
 
       await env.deploy(withCatalog(), { permitted: true });
 
-      expect(env.platform.deleted).toContain(platformId);
+      expect(env.platform.deleted).toEqual([]);
+      expect(env.platform.databases.has(platformId)).toBe(true);
     });
   }
 });
 
 describe('rows a deploy no longer writes', () => {
-  test('a row of an older release is asked about under its own name, and with the address the platform knows, and the id from its name keeps it', async () => {
-    for (const [logicalId, address] of [
-      [null, 'catalog-db'],
-      ['shop.catalog', 'shop.catalog'],
-    ] as const) {
+  test('a row of an older release is asked about under the address of its node, and an entry at that address keeps it', async () => {
+    for (const logicalId of [null, 'shop.catalog']) {
       const { platform, deploy, rows, row } = await deployed();
       Object.assign(platform.databases.get('db_101') ?? {}, { logicalId });
-      const legacy = structuredCloneRow(row('shop.catalog'));
+      const legacy = withoutOld(row('shop.catalog'));
       delete legacy.attr?.['logicalId'];
       rows()['catalog-db'] = { ...legacy, fqn: 'catalog-db', logicalId: 'catalog-db' };
       delete rows()['shop.catalog'];
@@ -696,7 +782,7 @@ describe('rows a deploy no longer writes', () => {
       const { asked } = await deploy(withFilesOnly());
 
       expect(asked[0]).toHaveLength(1);
-      expect(asked[0]?.[0]).toMatchObject({ address, platformId: 'db_101', ids: ['catalog'] });
+      expect(asked[0]?.[0]).toMatchObject({ address: 'shop.catalog', platformId: 'db_101' });
 
       const renamed = module('shop', {}, ({ provision }) => {
         provision(rawPostgres({ name: 'products' }), { id: 'catalog' });
@@ -733,30 +819,6 @@ describe('rows a deploy no longer writes', () => {
 
     expect(asked).toEqual([[]]);
     expect(outcome).toEqual({ kind: 'applied' });
-  });
-
-  test('a Project row is never deleted, even when the deletion is approved', async () => {
-    const { platform, deploy, rows, row } = await deployed();
-    rows()['shop-project'] = {
-      ...structuredCloneRow(row('shop.catalog')),
-      resourceType: 'Prisma.Project',
-      fqn: 'shop-project',
-      logicalId: 'shop-project',
-      instanceId: 'project',
-      downstream: [],
-      bindings: [],
-      props: { name: 'shop' },
-      attr: { projectId: PROJECT_ID, projectName: 'shop' },
-    };
-
-    const { outcome } = await deploy(withCatalog(), { approve: accept });
-
-    expect(outcome).toMatchObject({
-      kind: 'data-at-risk',
-      resources: [{ platformId: PROJECT_ID, protection: 'never-deleted' }],
-    });
-    expect(platform.projects.has(PROJECT_ID)).toBe(true);
-    expect(platform.writes).toEqual([]);
   });
 
   test('a database that becomes a bucket at the same address is not deleted', async () => {

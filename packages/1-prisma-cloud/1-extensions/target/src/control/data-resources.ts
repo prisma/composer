@@ -11,28 +11,19 @@ function text(resource: StoredResource, attribute: string): string | undefined {
  * and `legacySuffix`, such as `catalog-db`. No address ends that way: below the app, it has only
  * letters, digits and dots.
  */
-function identifiedBy(
-  attribute: string,
-  legacySuffix?: string,
-): DataResourceDescriptor['identify'] {
+function identifiedBy(attribute: string, legacySuffix: string): DataResourceDescriptor['identify'] {
   return (resource) => {
     const platformId = text(resource, attribute);
     if (platformId === undefined) {
       throw new Error(`prisma-cloud: the stored resource "${resource.id}" has no ${attribute}.`);
     }
-    const address = text(resource, 'logicalId') ?? resource.id;
-    const ids =
-      legacySuffix !== undefined && address.endsWith(legacySuffix)
-        ? address.slice(0, -legacySuffix.length).split('.')
-        : address.split('.').slice(1);
-    return { address, platformId, ...(ids.length === 0 ? {} : { ids }) };
+    const { app, id } = resource;
+    const address =
+      text(resource, 'logicalId') ??
+      (id.endsWith(legacySuffix) ? `${app}.${id.slice(0, -legacySuffix.length)}` : id);
+    return { address, platformId };
   };
 }
-
-const inConfigObject =
-  (factory: string) =>
-  (id: string): string =>
-    `In a config() object: <new key>: ${factory}({ id: '${id}' }).`;
 
 export const DATA_RESOURCES: Readonly<Record<string, DataResourceDescriptor>> = {
   'Prisma.Database': {
@@ -45,7 +36,6 @@ export const DATA_RESOURCES: Readonly<Record<string, DataResourceDescriptor>> = 
         ? undefined
         : `prisma postgres delete ${id} --project ${project} --confirm ${id}`;
     },
-    idExample: inConfigObject('prismaPostgres'),
   },
   'Prisma.Bucket': {
     kind: 'bucket',
@@ -54,11 +44,5 @@ export const DATA_RESOURCES: Readonly<Record<string, DataResourceDescriptor>> = 
       const id = text(resource, 'bucketId');
       return id === undefined ? undefined : `prisma bucket delete ${id} --confirm ${id}`;
     },
-    idExample: inConfigObject('bucket'),
-  },
-  'Prisma.Project': {
-    kind: 'project',
-    identify: identifiedBy('projectId'),
-    neverDeleted: true,
   },
 };

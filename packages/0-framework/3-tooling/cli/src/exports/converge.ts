@@ -9,10 +9,10 @@ export type {
   ConvergeNextAction,
   ConvergeOutcome,
   ConvergeRequest,
+  DataAtRisk,
   DataLoss,
   DataLossCause,
   DataLossPolicy,
   LoweredStack,
-  ProtectedData,
 } from '../converge-in-process.ts';
 export { convergeInProcess } from '../converge-in-process.ts';

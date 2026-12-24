@@ -54,6 +54,7 @@ import {
 import {
   type AnswerDeployQuestions,
   approveDataLossWith,
+  type DeployInvocation,
   liveDataAtRisk,
 } from './deploy-questions.ts';
 import type { DestroyInput, DestroyStep, NoLocalDeployStateEvent } from './destroy.ts';
@@ -682,8 +683,7 @@ const WORDS = {
 function convergeFailure(
   action: 'deploy' | 'destroy',
   outcome: Exclude<ConvergeOutcome, { readonly kind: 'applied' }>,
-  environment: string,
-  redact: (text: string) => string,
+  invocation: DeployInvocation,
 ): CliStructuredError {
   const words = WORDS[action];
   switch (outcome.kind) {
@@ -696,7 +696,7 @@ function convergeFailure(
       if (CliStructuredError.is(outcome.error)) return outcome.error;
       throw outcome.error;
     case 'data-at-risk':
-      return liveDataAtRisk(outcome.resources, environment);
+      return liveDataAtRisk(outcome.resources, invocation);
     case 'refused':
       return outcome.reason === 'already-running'
         ? new CliStructuredError(
@@ -716,7 +716,7 @@ function convergeFailure(
             },
           );
     case 'failed': {
-      const reasons = reportedReasons(outcome.reasons, redact);
+      const reasons = reportedReasons(outcome.reasons, invocation.redact);
       const cause = failureReasonsText(reasons);
       return new CliStructuredError(
         'DEPLOY.ENGINE_FAILED',
@@ -797,6 +797,13 @@ async function convergeStack(
       ),
     );
   }
+  const invocation: DeployInvocation = {
+    app: pipeline.name,
+    environment,
+    name: opts.name,
+    entry: opts.entry,
+    redact,
+  };
   const output = interactionMessages(steps, opts.redaction);
   let outcome: ConvergeOutcome;
   try {
@@ -810,13 +817,9 @@ async function convergeStack(
         action === 'destroy'
           ? 'permitted'
           : {
+              app: pipeline.name,
               resources: dataResourcesOf(config.extensions),
-              approve: approveDataLossWith(opts.answerQuestions, {
-                app: pipeline.name,
-                environment,
-                name: opts.name,
-                entry: opts.entry,
-              }),
+              approve: approveDataLossWith(opts.answerQuestions, invocation),
             },
       signal: opts.signal,
       onEvent: (event) =>
@@ -843,8 +846,7 @@ async function convergeStack(
   } finally {
     output.end();
   }
-  if (outcome.kind !== 'applied')
-    return notOk(convergeFailure(action, outcome, environment, redact));
+  if (outcome.kind !== 'applied') return notOk(convergeFailure(action, outcome, invocation));
   if (action === 'deploy' && summary === undefined) {
     throw new InternalError('the apply finished without running the deployment report');
   }

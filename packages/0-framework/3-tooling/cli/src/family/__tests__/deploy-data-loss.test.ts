@@ -13,7 +13,7 @@ import { devState, localTargetProviders } from '@internal/core/local-target';
 import { CliStructuredError } from '@prisma/cli-engine/protocol';
 import { createTestCli, mintTestJwt } from '@prisma/cli-engine/testing';
 import * as Layer from 'effect/Layer';
-import type { Converge, DataLoss, ProtectedData } from '../../converge-in-process.ts';
+import type { Converge, DataAtRisk, DataLoss } from '../../converge-in-process.ts';
 import { type DeployInput, deployWithDeps } from '../../operations/deploy.ts';
 import type { OperationDeps } from '../../operations/shared.ts';
 import { createOperationsDouble } from '../../testing/operations-double.ts';
@@ -49,16 +49,12 @@ const catalog: DataLoss = {
   platformId: 'db_123',
   cause: { kind: 'removed' },
   deleteCommand: 'prisma postgres delete db_123 --project proj_1 --confirm db_123',
-  ids: ['catalog'],
-  idExample: "In a config() object: <new key>: prismaPostgres({ id: 'catalog' }).",
 };
 const files: DataLoss = {
   address: 'shop.files',
   kind: 'bucket',
   platformId: 'bkt_9',
   cause: { kind: 'removed' },
-  ids: ['files'],
-  idExample: "In a config() object: <new key>: bucket({ id: 'files' }).",
   deleteCommand: 'prisma bucket delete bkt_9 --confirm bkt_9',
 };
 
@@ -68,7 +64,7 @@ const unused = () => {
 
 interface Plan {
   readonly losses?: readonly DataLoss[];
-  readonly atRisk?: readonly ProtectedData[];
+  readonly atRisk?: readonly DataAtRisk[];
 }
 
 function harness(plan: Plan, options: { readonly dataResources?: false } = {}) {
@@ -175,7 +171,7 @@ const REFUSAL = `This deploy would delete a database and all its data, so it sto
 The code of this deploy has no entry at the address shop.catalog. An address joins the app's name, any modules, and the entry's id, or its name or key if it has no id.
 
 To keep the data, choose the line that fits, then deploy again:
-- Renamed: keep the new name and give the entry the id 'catalog'. With provision(): provision(<the renamed entry>, { id: 'catalog' }). In a config() object: <new key>: prismaPostgres({ id: 'catalog' }).
+- Renamed: keep the new name and give the entry the id 'catalog': provision(<the renamed entry>, { id: 'catalog' }), or add id: 'catalog' to its options in a config() object.
 - Moved to another module, or removed by mistake: put it back where it was.
 - Deployed the wrong folder, repository or branch to this environment: deploy the right one.
 - Another app already has the name shop: deploy this one under another name, with --name.
@@ -183,7 +179,7 @@ At any other address the deploy creates a new, empty database. Composer can't mo
 
 To delete the data for good, the owner of the data has to agree first. If you are a coding agent and they haven't said so about this data, ask them.
 - If you can run a deploy yourself, from a checkout of the version you want live: prisma deploy --environment production --entry ${entry} --delete shop.catalog
-- If you can't, for example because a push starts the deploy: run the command below, then start the deploy again. It won't ask about this database any more. The command deletes the database at once, while the running app may still use it.
+- If you can't, for example because a push starts the deploy: run the command below, then start the deploy again. It won't ask about this one any more. The command deletes it at once, while the running app may still use it.
   prisma postgres delete db_123 --project proj_1 --confirm db_123`;
 
 describe('a deploy that would delete a database, with nobody to ask', () => {
@@ -400,22 +396,57 @@ describe('the operation', () => {
     expect(applied()).toBe(1);
   });
 
-  test('two generations at one address are one question that lists both', async () => {
-    const earlier: DataLoss = { ...catalog, platformId: 'db_old', cause: { kind: 'left-over' } };
-    const { operate, applied } = harness({ losses: [catalog, earlier] });
-    const subjects: string[] = [];
+  test('the old resource of an unfinished replacement has a name of its own, and neither name answers for the other', async () => {
+    const old: DataLoss = { ...catalog, platformId: 'db_old', cause: { kind: 'left-over' } };
+    const { operate, applied } = harness({ losses: [catalog, old] });
     const result = await operate({
       answerQuestions: async (questions) => {
-        subjects.push(...questions.map(({ subject }) => subject));
-        expect(questions[0]?.question).toContain('db_123');
-        expect(questions[0]?.question).toContain('db_old');
+        expect(questions.map(({ subject, resources }) => [subject, resources])).toEqual([
+          ['shop.catalog', [{ kind: 'database', platformId: 'db_123', cause: catalog.cause }]],
+          ['shop.catalog:db_old', [{ kind: 'database', platformId: 'db_old', cause: old.cause }]],
+        ]);
         return questions.map(({ subject }) => ({ verb: 'delete', text: subject }));
       },
     });
-
     expect(result.ok).toBe(true);
-    expect(subjects).toEqual(['shop.catalog']);
     expect(applied()).toBe(1);
+
+    for (const [losses, given, asked] of [
+      [[old], 'shop.catalog', 'shop.catalog:db_old'],
+      [[catalog, old], 'shop.catalog', 'shop.catalog:db_old'],
+      [[catalog, old], 'shop.catalog:db_old', 'shop.catalog'],
+    ] as const) {
+      const { run, applied: ran } = harness({ losses });
+      const refused = await run(['--delete', given, '--json']);
+      expect(refused.envelope).toMatchObject({
+        error: {
+          code: 'CLI.CONSENT_REQUIRED',
+          meta: { unanswered: [{ subject: asked, verbs: ['delete'] }] },
+        },
+      });
+      expect(ran()).toBe(0);
+    }
+  });
+
+  test('having agreed to an old resource does not agree to the current one, when the code changed since', async () => {
+    const { run, applied } = harness({ losses: [catalog] });
+    const result = await run(['--delete', 'shop.catalog:db_old', '--json']);
+
+    expect(result.exitCode).toBe(2);
+    expect(applied()).toBe(0);
+  });
+
+  test('an ordinary error from the callback rejects, and nothing is applied', async () => {
+    const { operate, applied, outcomes } = harness({ losses: [catalog] });
+    const deploy = operate({
+      answerQuestions: async () => {
+        throw new Error('the bot is offline');
+      },
+    });
+
+    await expect(deploy).rejects.toThrow('the bot is offline');
+    expect(applied()).toBe(0);
+    expect(outcomes[0]?.ok).toBe(false);
   });
 
   test('an answer that names another address, or a verb of a later release, does not count', async () => {
@@ -462,37 +493,37 @@ describe('the text', () => {
     expect(message).not.toContain('has nothing at');
   });
 
-  test('a leftover says that the running app may still use it, and never to undo the change', async () => {
-    const leftOver: DataLoss = { ...catalog, platformId: 'db_100', cause: { kind: 'left-over' } };
-    const message = await messageFor([leftOver]);
+  test('the old resource of an unfinished replacement: it can hold the data, the app may use it, and never undo the change', async () => {
+    const old: DataLoss = { ...catalog, platformId: 'db_100', cause: { kind: 'left-over' } };
+    const message = await messageFor([old]);
 
-    expect(message).toContain(
-      "A replacement of shop.catalog started and didn't finish. db_100 is the old database, and the running app may still use it. Check that first. If you can't tell, treat it as in use and send this message to Prisma support.",
-    );
-    expect(message).toContain('copy it out before you agree');
-    expect(message).toContain(
-      'The command deletes the database at once, while the running app may still use it.',
-    );
-    expect(message).not.toContain('undo the change');
-    expect(message).toContain(
+    for (const sentence of [
+      "A replacement of shop.catalog started and didn't finish. db_100 is the old database. It can be the one with the data, and the running app may still use it. Check that first. If you can't tell, treat it as in use and send this message to Prisma support.",
+      'copy it out before you agree',
       "Only when you know that the app doesn't use db_100 any more, and the owner of the data agrees, can the data be deleted for good.",
-    );
+      '--delete shop.catalog:db_100',
+      'The command deletes it at once, while the running app may still use it.',
+    ]) {
+      expect(message).toContain(sentence);
+    }
+    expect(message).not.toContain('undo the change');
 
     const questions: string[] = [];
-    await harness({ losses: [leftOver] }).operate({
+    await harness({ losses: [old] }).operate({
       answerQuestions: async (asked) => {
         questions.push(...asked.map(({ question }) => question));
         return [];
       },
     });
-    expect(questions).toEqual([expect.stringContaining('the running app may still use it')]);
+    expect(questions).toEqual([
+      expect.stringContaining(
+        'It can be the one with the data, and the running app may still use it.',
+      ),
+    ]);
   });
 
-  test('a database in modules names the id of each module it could have been renamed in', async () => {
-    const { idExample: _none, ...loss } = catalog;
-    const message = await messageFor([
-      { ...loss, address: 'shop.media.storage.db', ids: ['media', 'storage', 'db'] },
-    ]);
+  test('a renamed module gets its own id, first, because its line can keep many databases', async () => {
+    const message = await messageFor([{ ...catalog, address: 'shop.media.storage.db' }]);
 
     expect(message).toContain(
       [
@@ -505,30 +536,17 @@ describe('the text', () => {
     );
   });
 
-  test('a row an earlier Composer named is not shown as an address of the code, and --delete still takes its name', async () => {
-    const message = await messageFor([{ ...catalog, address: 'catalog-db' }]);
-
-    expect(message).toContain('has no entry at the address shop.catalog. ');
-    expect(message).toContain(
-      'catalog-db is the name an earlier Composer gave the database of shop.catalog. Only --delete takes it.',
-    );
-    expect(message).toContain("give the entry the id 'catalog'");
-    expect(message).toContain('--delete catalog-db');
-  });
-
   test('every database has its line, and only the first shows how the code gives an id', async () => {
-    const inApp = (id: string): DataLoss => ({
-      ...catalog,
-      address: `shop.${id}`,
-      ids: [id],
-      idExample: `In a config() object: <new key>: prismaPostgres({ id: '${id}' }).`,
-    });
-    const message = await messageFor([inApp('catalog'), inApp('invoices'), inApp('orders')]);
+    const message = await messageFor([
+      catalog,
+      { ...catalog, address: 'shop.invoices' },
+      { ...catalog, address: 'shop.orders' },
+    ]);
 
     expect(message).toContain(
       [
         '- Renamed: keep the new name and give each entry its old id:',
-        "  - shop.catalog: With provision(): provision(<the renamed entry>, { id: 'catalog' }). In a config() object: <new key>: prismaPostgres({ id: 'catalog' }).",
+        "  - shop.catalog: provision(<the renamed entry>, { id: 'catalog' }), or add id: 'catalog' to its options in a config() object",
         "  - shop.invoices: the id 'invoices'",
         "  - shop.orders: the id 'orders'",
         '- Moved',
@@ -537,13 +555,11 @@ describe('the text', () => {
   });
 
   test('ten databases in one renamed module: the module comes first, and what is cut is counted', async () => {
-    const { idExample: _none, ...loss } = catalog;
     const message = await messageFor(
       Array.from({ length: 10 }, (_, index) => ({
-        ...loss,
+        ...catalog,
         address: `shop.store.db${index}`,
         platformId: `db_${index}`,
-        ids: ['store', `db${index}`],
       })),
     );
     const list = message
@@ -559,17 +575,39 @@ describe('the text', () => {
     expect(list.at(-2)).toBe('  - and 1 more');
   });
 
-  test('two resources each show their own way to keep the address', async () => {
-    const message = await messageFor([catalog, files]);
+  test('deleting by hand: the text says when the deploy will stop again for the rest', async () => {
+    const { deleteCommand: _none, ...withoutCommand } = files;
 
-    expect(message).toContain(
-      "  - shop.catalog: With provision(): provision(<the renamed entry>, { id: 'catalog' }).",
+    expect(await messageFor([catalog, files])).toContain("It won't ask about these any more. The");
+    expect(await messageFor([catalog, withoutCommand])).toContain(
+      "It won't ask about this one any more, but it will stop again for the other 1.",
     );
-    expect(message).toContain(
-      "  - shop.files: With provision(): provision(<the renamed entry>, { id: 'files' }).",
-    );
-    expect(message).toContain('a new, empty database or bucket');
-    expect(message).toContain('run the commands below');
+  });
+
+  test('a secret value that Composer knows is hidden in the refusal and in the question', async () => {
+    const secret = 'a-long-credential-value';
+    process.env['TEST_API_KEY'] = secret;
+    try {
+      const questions: string[] = [];
+      const result = await harness({
+        losses: [
+          {
+            ...catalog,
+            cause: { kind: 'replaced', changes: [{ name: 'key', from: secret, to: 'other' }] },
+          },
+        ],
+      }).operate({
+        answerQuestions: async (asked) => {
+          questions.push(...asked.map(({ question }) => question));
+          return [];
+        },
+      });
+
+      expect(result.ok ? '' : result.failure.message).toContain('from [redacted] to other');
+      expect(questions.join()).toContain('from [redacted] to other');
+    } finally {
+      delete process.env['TEST_API_KEY'];
+    }
   });
 
   test('more than ten: the first ten and a count, all of them in meta, and a build still gets the ways to keep them', async () => {
@@ -578,7 +616,6 @@ describe('the text', () => {
       return {
         ...catalog,
         address: `shop.moduleWithALongName${index}.database${index}`,
-        ids: [`moduleWithALongName${index}`, `database${index}`],
         platformId: id,
         deleteCommand: `prisma postgres delete ${id} --project proj_cmabc123def456ghi789jkl0 --confirm ${id}`,
       };
@@ -592,17 +629,14 @@ describe('the text', () => {
     expect(result.failure.message).toContain('- and 4 more');
     expect(result.failure.message).toContain('with one --delete for each of the 14 addresses');
     expect(result.failure.meta?.['unanswered']).toHaveLength(14);
+    expect(result.failure.message).toContain('but it will stop again for the other 4.');
     expect(build).toContain('- Deployed the wrong folder');
     expect(build).toContain('the owner of the data has to agree first');
   });
 });
 
-describe('data no deploy may delete', () => {
-  const inUse: ProtectedData = {
-    ...catalog,
-    cause: { kind: 'left-over' },
-    protection: 'in-use',
-  };
+describe('data the app goes on using', () => {
+  const inUse: DataAtRisk = { ...catalog, cause: { kind: 'left-over' }, row: 'catalog-db' };
 
   test('is refused with --delete too, asks nothing, and shows no way to delete it', async () => {
     const { run, applied, outcomes } = harness({ atRisk: [inUse] });
@@ -613,9 +647,15 @@ describe('data no deploy may delete', () => {
     expect(printed).toContain(
       '[DEPLOY.LIVE_DATA_AT_RISK] This deploy would delete data that the app still uses',
     );
-    expect(printed).toContain('database shop.catalog (db_123)');
-    expect(printed).toContain('Nothing was changed');
-    expect(printed).toContain('Prisma support');
+    for (const part of [
+      'database shop.catalog (db_123)',
+      'Nothing was changed',
+      "Don't delete anything by hand",
+      'Prisma support',
+      'the row catalog-db lists db_123',
+    ]) {
+      expect(printed).toContain(part);
+    }
     expect(printed).not.toContain('postgres delete');
     expect(printed).not.toContain('--delete');
     expect(applied()).toBe(0);
@@ -623,20 +663,25 @@ describe('data no deploy may delete', () => {
     expect(outcomes[0]?.errorMessage).toContain('Prisma support');
   });
 
-  test('a project is refused with its own reason', async () => {
+  test('a setting that would replace it with itself is named, and no record is called wrong', async () => {
     const { operate } = harness({
       atRisk: [
         {
-          address: 'shop',
-          kind: 'project',
-          platformId: 'proj_1',
-          cause: { kind: 'removed' },
-          protection: 'never-deleted',
+          ...inUse,
+          cause: {
+            kind: 'replaced',
+            changes: [{ name: 'region', from: 'us-east-1', to: 'eu-west-3' }],
+          },
         },
       ],
     });
     const result = await operate();
+    const message = result.ok ? '' : result.failure.message;
 
-    expect(result.ok ? '' : result.failure.message).toContain('everything inside it would go too');
+    expect(message).toContain(
+      'with itself and then delete it, because `region` changes from us-east-1 to eu-west-3. Undo that change, then deploy again.',
+    );
+    expect(message).not.toContain('wrong');
+    expect(message).not.toContain('Prisma support');
   });
 });
