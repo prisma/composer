@@ -1,7 +1,6 @@
 import type { Graph, ResourceNode } from '@internal/core';
 import { resource } from '@internal/core';
 import { PRISMA_CLOUD_EXTENSION_ID } from './extension-id.ts';
-import { assertVariableName } from './variable-name.ts';
 
 const URL_VARIABLE_NODE_TYPE = 'url-variable';
 
@@ -23,25 +22,17 @@ export const urlVariableName = (entry: string): string => `${entry.toUpperCase()
 export const urlNodeId = (entry: string): string => `${entry.toLowerCase()}Url`;
 
 /**
- * Gives every Service of a template app the URL of the Service with the provision id `service`, as `config()` does.
- * `key` names the variable, by default `service`: `web` gives `WEB_URL`.
+ * Gives every Service of a template app the URL of the Service with the provision id `service`.
+ * `key` names the variable: `web` gives `WEB_URL`.
  * An app with one such node is a template app: a change to any variable on the platform redeploys every service.
- * For tools that write a template app out as code. In your own code, use the service's `origin()` for its own URL and a connection for another's.
+ * Not exported from the package: only `config()` provisions it (ADR-0069).
  */
-export function urlVariable(opts: { service: string; key?: string }): UrlVariableNode {
-  const { service, key = service } = opts;
-  if (!isEntryName(key)) {
-    throw new Error(
-      `urlVariable() \`key\` "${key}" can't be used. It is \`service\` unless you set it, and takes only letters and digits and starts with a letter, because it names the variable (WEB_URL for web).`,
-    );
-  }
-  const name = urlVariableName(key);
-  assertVariableName(name, `urlVariable() \`key\` "${key}":`, 'WEB_URL');
+export function urlVariable({ service, key }: { service: string; key: string }): UrlVariableNode {
   return resource({
     name: urlNodeId(key),
     extension: PRISMA_CLOUD_EXTENSION_ID,
     type: URL_VARIABLE_NODE_TYPE,
-    props: { name, service },
+    props: { name: urlVariableName(key), service },
   });
 }
 

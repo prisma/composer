@@ -15,7 +15,7 @@ Which of the variables count depends on how the app is written:
 
 | App | Variables that count for a service |
 | --- | --- |
-| A template app: `config()` with a list of Services, or the same app that a tool wrote out as files with `urlVariable()` | Every variable the service receives |
+| A template app: `config()` with a list of Services | Every variable the service receives |
 | An app written in code: its root is built with `appRoot()` and its services with `compute()` | The ones the service reads through its input, and the ones set on the service itself |
 
 In an app written in code, a change to any other variable replaces nothing. There is no option, command or output for this.
