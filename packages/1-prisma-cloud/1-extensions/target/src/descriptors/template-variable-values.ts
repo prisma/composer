@@ -20,7 +20,7 @@ export interface TemplateVariableValues {
   readonly migrations: readonly Output.Output<unknown>[];
 }
 
-/** Every template variable of the app (ADR-0069), which every template Service receives. Empty for an app written in code. */
+/** Every template variable of the app (ADR-0069), which every template Service receives. Empty when no node of the app declares one. */
 export function templateVariableValues(
   ctx: LowerContext,
   region: ProjectRegion | undefined,
