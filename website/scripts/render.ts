@@ -28,7 +28,7 @@ const GITHUB_TREE = 'https://github.com/prisma/composer/tree/main';
 const GITHUB_BLOB = 'https://github.com/prisma/composer/blob/main';
 
 // Sidebar order. A guide file not listed here sorts after these, alphabetically.
-const ORDER = ['getting-started', 'building-an-app', 'testing', 'deploying'];
+const ORDER = ['getting-started', 'add-a-contract', 'building-an-app', 'testing', 'deploying'];
 
 const LANG_ALIAS: Record<string, string> = {
   ts: 'typescript',

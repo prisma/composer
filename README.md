@@ -60,7 +60,9 @@ that doesn't run:
 
 The same material, written for humans, is in the [guides](#getting-started).
 
-## Two rules shape everything
+## Two rules shape services written in Composer code
+
+An app can start as a [list of ordinary services](docs/guides/getting-started.md#4-list-the-services) that read environment variables. These rules apply once you write a service with `compute()`:
 
 - **Your code never reaches for its environment.** No `process.env`, no URLs.
   Every dependency arrives typed, through one call — which is also why any
@@ -140,16 +142,14 @@ compiler-checked edge.
 
 ```sh
 pnpm add -E @prisma/composer @prisma/composer-prisma-cloud
-pnpm add arktype@2
 ```
 
-Start with **[Getting started](docs/guides/getting-started.md)** — an empty
-directory to a deployed two-service app, plus how to port an app you already
-have.
+Start with **[Getting started](docs/guides/getting-started.md)** — an empty directory to a deployed two-service app, plus how to port an app you already have.
 
 | Guide | Covers |
 | --- | --- |
 | [Getting started](docs/guides/getting-started.md) | Your first app end to end; porting an existing Node or Next.js app |
+| [Add a typed contract](docs/guides/add-a-contract.md) | Connecting the two services of that app, so that only one can call the other and TypeScript checks the calls |
 | [Building an app](docs/guides/building-an-app.md) | Contracts, databases (plain + Prisma-ORM-typed with migrations), reusable Modules, cron/storage/streams, config, secrets |
 | [Testing](docs/guides/testing.md) | Unit tests with `mockService`, integration tests with `bootstrapService` |
 | [Deploying and operating](docs/guides/deploying.md) | Environments, removing an app, CI, how apps behave in production |

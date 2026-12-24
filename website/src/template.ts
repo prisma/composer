@@ -164,6 +164,8 @@ function sidebar(guides: readonly Guide[], activeSlug: string): string {
 const CARD_BLURB: Record<string, string> = {
   'getting-started':
     'Empty directory to a deployed two-service app. Plus porting an app you already have.',
+  'add-a-contract':
+    'Connect two services so that only one can call the other, and TypeScript checks the calls.',
   'building-an-app':
     'Contracts, databases, reusable Modules, cron and storage, config, and secrets.',
   testing: 'Unit tests with mockService; integration tests with bootstrapService.',

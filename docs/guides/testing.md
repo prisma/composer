@@ -84,10 +84,7 @@ Five things to know:
   process — bun test does this per file — and the server dies with it.
 - **The service's code is untouched.** If you find yourself editing
   `server.ts` to make it testable, something upstream is wrong.
-- **You don't need a service key.** A deployed RPC provider rejects callers
-  that don't present one, but only a deploy creates keys — so in a test
-  nothing checks, every call reaches your handler, and there's nothing to put
-  in `inputs`.
+- **You don't need a service key.** An RPC provider that is deployed or runs under `prisma dev` rejects callers that don't present one. In a test nothing creates keys, so every call reaches your handler, and there's nothing to put in `inputs`.
 
 **Next.js services need a third argument** — a boot function — because the
 built entry lives inside Next's standalone output. Resolve it with

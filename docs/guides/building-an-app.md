@@ -1,11 +1,6 @@
 # Building an app
 
-This guide covers everything you reach for once
-[Getting started](getting-started.md) has shown you the shape: giving a
-service a database (plain or Prisma-ORM-typed), packaging pieces as reusable
-Modules, the cron/storage/streams modules that ship with the framework, the
-service input — configuration and secrets as one schema — and making a
-service reachable from the internet.
+This guide covers everything you reach for once [Add a typed contract](add-a-contract.md) has shown you the shape of an app in Composer code: giving a service a database (plain or Prisma-ORM-typed), packaging pieces as reusable Modules, the cron/storage/streams modules that ship with the framework, the service input — configuration and secrets as one schema — and making a service reachable from the internet.
 
 ## How the pieces fit
 
@@ -86,14 +81,9 @@ anything else with `401` before your handler runs. So a provider answers only
 the services your app connected to it — which matters, because a deployed
 service has a public URL and would otherwise answer the whole internet.
 
-The surprise: **`curl`ing your own endpoint returns `401`.** You aren't one of
-the services connected to it, so it turns you away. That's the feature, not a
-broken deploy. To exercise a provider by hand, call it through a consumer or
-run it locally.
+The surprise: **`curl`ing your own endpoint returns `401`.** You aren't one of the services connected to it, so it turns you away. That's the feature, not a broken deploy. To exercise a provider by hand, call it through a consumer.
 
-**Locally and in tests, nothing changes.** Only a deploy creates keys, so a
-service you run in a terminal, a fake, and `bootstrapService` all accept every
-call, and there's no key for you to supply.
+**`prisma dev` creates keys too**, so a service it runs answers `401` in the same way. A service you start yourself, a fake, and `bootstrapService` have no keys: they accept every call, and there's no key for you to supply.
 
 ### Calls retry safely for you
 
