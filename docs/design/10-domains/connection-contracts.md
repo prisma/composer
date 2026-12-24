@@ -24,16 +24,7 @@ the compile-time check actually works, and ends with the alternatives we weighed
 
 ## Purpose and scope
 
-Connections are **internal by definition** — where internal means *inside the
-application's topology*, not co-located on one network. Every Connection kind —
-service RPC, raw HTTP, any later kind — is an edge between two components
-declared in one application and provisioned by the framework. A service RPC
-edge is also authenticated with framework-minted keys; a raw HTTP edge leaves
-authentication to the app, because the framework does not generate the
-server. The components may be provided by different targets, and
-such an edge necessarily crosses networks; that is a deployment fact about the
-edge, not a change in what the kind is for. What internal never means: an
-endpoint for parties outside the application.
+Connections are **internal by definition** — where internal means *inside the application's topology*, not co-located on one network. Every Connection kind — service RPC, raw HTTP, any later kind — is an edge between two components declared in one application and provisioned by the framework. A service RPC edge is also authenticated with framework-minted keys; a raw HTTP edge leaves authentication to the app, because the framework does not generate the server. A module that ships both ends may carry a key on such an edge (see [Raw HTTP](#raw-http--the-untyped-tier)). The components may be provided by different targets, and such an edge necessarily crosses networks; that is a deployment fact about the edge, not a change in what the kind is for. What internal never means: an endpoint for parties outside the application.
 
 The service RPC kind serves that purpose and no other. It is deliberately
 minimal: a contract collapses to `method → { input, output }`, and a call is
@@ -396,8 +387,9 @@ await docs.fetch("/guides/intro")          // resolved against docs.url
 with it fills any `rawHttp()` slot. TypeScript and Load both reject a bare service
 reference and a port of another kind. That is all the framework checks: the
 consumer takes on knowing which paths, methods and headers the provider accepts.
-There is no service key, retry or idempotency key, because the provider is the
-app's own server and the framework cannot enforce anything on its side.
+A `rawHttp()` dependency has no service key, retry or idempotency key, because the provider is the app's own server and the framework cannot enforce anything on its side.
+
+A module that ships both ends can do more. Its own dependency on a raw HTTP port may declare the same key parameter as service RPC, and the deploy then issues a key for that connection, which the module's server checks. The auth module's `authProxy()` does this to prove the visitor's address it reports. The port stays an ordinary `rawHttpContract` port that also answers callers without a key.
 
 The provider declares the port, rather than every service offering one
 automatically, because the declaration states intent: a service that does not mean

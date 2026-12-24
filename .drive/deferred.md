@@ -98,6 +98,7 @@ registry). What we deliberately didn't do:
     at `provision()`, like a platform secret. A surface with no binding, public or
     in-graph, is not served. For auth, the recommended wiring gives the auth
     service no public surface at all; the storefront proxies to it.
+  - `authProxy()` needs two changes with it. The check that proves a visitor's address (`authFetchHandler` in the auth module) moves to the router, which then holds each port's keys. And the proxy overwrites the whole path of `url` with the visitor's, so it would drop a path prefix minted into `url`.
   Rationale in `docs/design/10-domains/auth-module.md`. The full design
   record (spec, rejected alternatives) is on branch
   `claude/wired-egress-project` under `.drive/projects/wired-egress/`.
@@ -164,7 +165,7 @@ These are changes to our own copy, `packages/1-prisma-cloud/0-lowering/prisma-pr
 - **`composeServiceFetch` matches the public prefix as a plain string.**
   `/api/auth` also matches `/api/authorize`. Match on a path-segment boundary
   (`packages/0-framework/2-authoring/service-rpc/src/compose-fetch.ts`).
-- **All visitors who come through the app share every rate limit, so one person can keep everybody from signing in.** Behind `authProxy()` the auth service sees the app's address, so all visitors count against the same limits: sign-in, sign-up, password reset, magic links and the blanket one. Three sign-in attempts every ten seconds, by anyone, refuse everybody else's. The four paths without a limit (`/get-session`, `/token`, `/jwks`, `/sign-out`) are open to direct callers too, and most cost a database query; per-visitor counters would allow a limit there again. Giving each visitor their own counter needs an address the auth service can trust. The service is public, so an address forwarded by `authProxy()` could be forged to get around the limit, and a raw HTTP port has no service key to prove the sender (ADR-0054). It needs a design first: a way for the auth service to know that a request came from the app. Found 2026-12-23 while exempting session checks from the blanket limit.
+- **The four auth paths without a rate limit could have one again.** `/get-session`, `/token`, `/jwks` and `/sign-out` are open to direct callers without limit, and most cost a database query. They lost their limit when all visitors who came through an app shared one counter. Each visitor now has their own, except behind a CDN or a gateway and for calls the app's server makes itself, such as reading a session for a page; a new limit must not refuse those.
 
 # Forcing-function apps — deferred at shelving (2026-07)
 
