@@ -43,7 +43,7 @@ describe('docs/guides/getting-started.md', () => {
       fs.writeFileSync(target, code);
     }
 
-    const tsc = spawnSync(process.execPath, [require.resolve('typescript/bin/tsc'), '--noEmit'], {
+    const tsc = spawnSync(process.execPath, [require.resolve('typescript/bin/tsc')], {
       cwd: appDir,
       encoding: 'utf8',
     });

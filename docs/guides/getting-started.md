@@ -65,7 +65,7 @@ pnpm add -D typescript @types/bun
 pnpm prisma skills sync
 ```
 
-`-E` saves exact versions. Composer is `0.x`, so any release may break, and each `prisma` release carries one exact Composer version: list Composer and `prisma` at exact versions and upgrade them together. `arktype@2` is the version Composer supports; without the `@2` you get version 3, and the app fails its type check. `prisma` is the Prisma CLI; `prisma skills sync` copies the skill out of the installed `@prisma/composer` into the skill directories your agent runtimes read (`.claude/skills/`, `.cursor/skills/`, `.agents/skills/`, `.windsurf/skills/`). Add it to `postinstall` so an upgrade brings the matching skill with it — `|| exit 0` keeps installs that have no `prisma` binary (a production install with no dev dependencies) from failing:
+`-E` saves exact versions. Composer is `0.x`, so any release may break, and each `prisma` release carries one exact Composer version: list Composer and `prisma` at exact versions and upgrade them together. ArkType is the library this guide writes its schemas with; it is `arktype@2` because Composer supports ArkType 2, not 3 yet. `prisma` is the Prisma CLI; `prisma skills sync` copies the skill out of the installed `@prisma/composer` into the skill directories your agent runtimes read (`.claude/skills/`, `.cursor/skills/`, `.agents/skills/`, `.windsurf/skills/`). Add it to `postinstall` so an upgrade brings the matching skill with it — `|| exit 0` keeps installs that have no `prisma` binary (a production install with no dev dependencies) from failing:
 
 ```jsonc
 // package.json
@@ -92,7 +92,7 @@ them rather than committing them.
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["module.ts", "src"]
+  "include": ["module.ts", "prisma.config.ts", "src"]
 }
 ```
 
@@ -244,15 +244,7 @@ export default appRoot('my-app', ({ provision }) => {
 });
 ```
 
-All the wiring is now in place, so check it:
-
-```sh
-pnpm tsc
-```
-
-It prints nothing when everything fits together. A dependency wired to the wrong service or a missing RPC handler is an error here, in seconds. Run it again whenever you change the wiring.
-
-Next to `module.ts` goes `prisma.config.ts`, the one config file the Prisma CLI reads.
+Next to it goes `prisma.config.ts`, the one config file the Prisma CLI reads.
 Composer's configuration is its `composer` section: the module your app starts from (`entry`), the extensions that deploy
 your app and the store that keeps deploy state. Composer's commands read the
 `composer` section; your app code never imports the file:
@@ -276,6 +268,21 @@ export default definePrismaConfig({
 The commands find `prisma.config.ts` from the directory you run them in, so
 run them from the app's root. When you add a database, its `orm` section goes
 in this same file.
+
+That is the whole app, so check it:
+
+```sh
+pnpm tsc
+```
+
+It prints nothing when everything fits together. A dependency wired to the wrong service or a missing RPC handler is an error here, in seconds. Run it again whenever you change the wiring.
+
+If correct wiring fails with `Property '[NODE]' is missing`, the wiring isn't the problem: two copies of `@prisma/composer` are installed. pnpm makes a second copy when your app's ArkType is not the version that `@prisma/composer-prisma-cloud` got, even if both are ArkType 2. `pnpm list arktype --depth 1` shows the two versions. These two commands bring them together:
+
+```sh
+pnpm add arktype@2
+pnpm update arktype
+```
 
 ## 5. Run it locally
 
