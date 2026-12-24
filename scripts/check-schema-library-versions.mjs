@@ -12,7 +12,7 @@
 //
 // Usage: node scripts/check-schema-library-versions.mjs [--keep] [<shape>...]
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import {
   cpSync,
   globSync,
@@ -42,6 +42,7 @@ const CLOUDS_ARKTYPE = '2.2.10';
 const ARKTYPE_3 = '3.0.11';
 
 const COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
+const CONCURRENT_SHAPES = 3;
 
 const PNPM = ['npx', '--yes', 'pnpm@10.27.0'];
 const YARN = ['npx', '--yes', '@yarnpkg/cli-dist@4.12.0'];
@@ -116,18 +117,27 @@ function writeJson(path, value) {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function run(command, cwd, env = {}) {
-  const [program, ...args] = command;
-  const result = spawnSync(program, args, {
+// `pnpm run` hands this repository's `node-linker` down to nested installs, and
+// `hoisted` merges the copies this check is about.
+const INSTALL_ENV = { ...process.env, npm_config_node_linker: 'isolated' };
+
+function run([program, ...args], cwd) {
+  const options = {
     cwd,
-    encoding: 'utf-8',
+    env: INSTALL_ENV,
     maxBuffer: 64 * 1024 * 1024,
     timeout: COMMAND_TIMEOUT_MS,
     killSignal: 'SIGKILL',
-    env: { ...process.env, ...env },
+  };
+  return new Promise((settle) => {
+    execFile(program, args, options, (error, stdout, stderr) => {
+      const timedOut = error?.killed ? `\nstopped after ${COMMAND_TIMEOUT_MS / 1000}s` : '';
+      settle({
+        ok: error === null,
+        output: `${stdout}${stderr}${timedOut || (error?.message ?? '')}`,
+      });
+    });
   });
-  if (result.error) fail(`${command.join(' ')}: ${result.error}`);
-  return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
 function pack(name) {
@@ -185,7 +195,7 @@ function checkBrandsAreDeclared(tarball, name) {
   if (used === 0) fail(`${name} uses no brand, so this check looks for the wrong text`);
 }
 
-function install({ name, manager, workspace, gateway, quotes, mixed }, tarballs) {
+async function install({ name, manager, workspace, gateway, quotes, mixed }, tarballs) {
   const app = join(work, name);
   mkdirSync(join(app, 'packages'), { recursive: true });
   cpSync(join(fixture, 'gateway'), join(app, 'packages/gateway'), { recursive: true });
@@ -257,8 +267,8 @@ function install({ name, manager, workspace, gateway, quotes, mixed }, tarballs)
     },
   });
 
-  const { status, output } = run([...manager, 'install'], app);
-  if (status !== 0) fail(`[${name}] the install failed:\n${output}`);
+  const { ok, output } = await run([...manager, 'install'], app);
+  if (!ok) fail(`[${name}] the install failed:\n${output}`);
   return app;
 }
 
@@ -289,41 +299,43 @@ function typecheck(app, ...options) {
   return run(['node', 'node_modules/typescript/bin/tsc', '--noEmit', ...options], app);
 }
 
-function checkLoads(name, app, workspace, runtime) {
+async function checkLoads(name, app, workspace, runtime) {
   const from = join(app, workspace ? 'packages/gateway' : '.');
   const imports = MODULES.map(
     (module) => `await import('@prisma/composer-prisma-cloud/${module}');`,
   );
-  const { status, output } = run(
+  const { ok, output } = await run(
     [...runtime, '-e', `${imports.join('\n')}\nprocess.exit(0);`],
     from,
   );
-  if (status !== 0) fail(`[${name}] the modules did not load under ${runtime[0]}:\n${output}`);
+  if (!ok) fail(`[${name}] the modules did not load under ${runtime[0]}:\n${output}`);
 }
 
-function checkShape(shape, tarballs) {
+async function checkShape(shape, tarballs) {
   const { name, workspace = false, onlyLoad, mixed, checkLibraries } = shape;
   process.stderr.write(`[${name}] installing\n`);
-  const app = install(shape, tarballs);
+  const app = await install(shape, tarballs);
 
   if (mixed) {
-    const { status, output } = typecheck(app);
+    const { ok, output } = await typecheck(app);
     const named = `Type '"${version}"' is not assignable to type '"${OTHER_VERSION}"'.`;
-    if (status === 0) fail(`[${name}] two versions of Composer pass the type check`);
+    if (ok) fail(`[${name}] two versions of Composer pass the type check`);
     if (!output.includes(named)) fail(`[${name}] no error says ${named}\n${output}`);
     process.stderr.write(`[${name}] OK: the type check names both versions\n`);
     return;
   }
 
-  checkLoads(name, app, workspace, ['node', '--input-type=module']);
-  checkLoads(name, app, workspace, ['bun']);
+  await Promise.all([
+    checkLoads(name, app, workspace, ['node', '--input-type=module']),
+    checkLoads(name, app, workspace, ['bun']),
+  ]);
   if (!onlyLoad) {
     if (composerCopies(app, workspace) === 1) {
       fail(`[${name}] has one copy of @prisma/composer, so it proves nothing about two`);
     }
     for (const options of checkLibraries ? [[], ['--skipLibCheck', 'false']] : [[]]) {
-      const { status, output } = typecheck(app, ...options);
-      if (status !== 0) fail(`[${name}] tsc ${options.join(' ')} failed:\n${output}`);
+      const { ok, output } = await typecheck(app, ...options);
+      if (!ok) fail(`[${name}] tsc ${options.join(' ')} failed:\n${output}`);
     }
   }
   process.stderr.write(`[${name}] OK\n`);
@@ -337,8 +349,12 @@ const cloud = pack('composer-prisma-cloud');
 checkBrandsAreDeclared(composer, 'composer');
 checkBrandsAreDeclared(cloud, 'cloud');
 const tarballs = { composer, cloud, other: repackAsOtherVersion(composer) };
-for (const shape of SHAPES) {
-  if (wanted.length === 0 || wanted.includes(shape.name)) checkShape(shape, tarballs);
-}
+const queue = SHAPES.filter(({ name }) => wanted.length === 0 || wanted.includes(name));
+const worker = async () => {
+  for (let shape = queue.shift(); shape !== undefined; shape = queue.shift()) {
+    await checkShape(shape, tarballs);
+  }
+};
+await Promise.all(Array.from({ length: CONCURRENT_SHAPES }, worker));
 if (args.includes('--keep')) process.stderr.write(`The installs are in ${work}\n`);
 else rmSync(work, { recursive: true, force: true });
