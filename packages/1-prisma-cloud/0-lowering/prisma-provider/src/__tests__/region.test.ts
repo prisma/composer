@@ -126,38 +126,41 @@ describe.each([
   test.each([
     ['database', "its database 'shop.old' is in region 'eu-central-1'"],
     ['service', "its service 'shop.web' is in region 'eu-central-1'"],
-  ])('is not created without a region when a %s of the project is in another region', async (kind, reason) => {
-    const { platform, stack, failure } = setUp(null);
-    const existing = Effect.gen(function* () {
-      if (kind === 'service') {
-        yield* Prisma.App('shop.web', {
+  ])(
+    'is not created without a region when a %s of the project is in another region',
+    async (kind, reason) => {
+      const { platform, stack, failure } = setUp(null);
+      const existing = Effect.gen(function* () {
+        if (kind === 'service') {
+          yield* Prisma.App('shop.web', {
+            project: 'proj_1',
+            regionId: 'eu-central-1',
+            logicalId: 'shop.web',
+            displayName: 'shop.web',
+          });
+          return;
+        }
+        yield* Prisma.Database('shop.old', {
           project: 'proj_1',
-          regionId: 'eu-central-1',
-          logicalId: 'shop.web',
-          displayName: 'shop.web',
+          name: 'shop.old',
+          logicalId: 'shop.old',
+          region: 'eu-central-1',
         });
-        return;
-      }
-      yield* Prisma.Database('shop.old', {
-        project: 'proj_1',
-        name: 'shop.old',
-        logicalId: 'shop.old',
-        region: 'eu-central-1',
       });
-    });
-    const both = Effect.gen(function* () {
-      yield* existing;
-      yield* database('inherit', branch);
-    });
-    await runScratch(stack.deploy(existing));
-    platform.writes.length = 0;
+      const both = Effect.gen(function* () {
+        yield* existing;
+        yield* database('inherit', branch);
+      });
+      await runScratch(stack.deploy(existing));
+      platform.writes.length = 0;
 
-    const text = await failure(both);
+      const text = await failure(both);
 
-    expect(text).toContain(reason);
-    expect(text).toContain('set PRISMA_REGION or prismaCloud({ region })');
-    expect(platform.writes).toEqual([]);
-  });
+      expect(text).toContain(reason);
+      expect(text).toContain('set PRISMA_REGION or prismaCloud({ region })');
+      expect(platform.writes).toEqual([]);
+    },
+  );
 
   test.each([null, 'us-east-1'])(
     'is created again in the region it had when it was deleted, none is set, and the project has region %s',
