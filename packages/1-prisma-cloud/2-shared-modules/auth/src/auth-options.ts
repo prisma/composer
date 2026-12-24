@@ -81,6 +81,15 @@ function hardenedPool(databaseUrl: string): pg.Pool {
   return pool;
 }
 
+// Apps call these routinely for every visitor, and the only secret any of them accepts is a random
+// 32-character session token. A path that takes anything easier to guess must keep its limit.
+const unlimitedSessionPaths = {
+  '/get-session': false,
+  '/token': false,
+  '/jwks': false,
+  '/sign-out': false,
+} as const;
+
 export function buildAuthOptions(inputs: AuthOptionsInputs): BetterAuthOptions {
   const send = async (
     purpose: keyof AuthTemplates,
@@ -134,7 +143,7 @@ export function buildAuthOptions(inputs: AuthOptionsInputs): BetterAuthOptions {
     user: { deleteUser: { enabled: true } },
     // Better Auth's own defaults, stated explicitly so they are pinned.
     session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
-    rateLimit: { enabled: true },
+    rateLimit: { enabled: true, customRules: unlimitedSessionPaths },
     // NO advanced.database.generateId override (spec erratum, verified at
     // better-auth 1.6.24): `generateId: false` DISABLES generation and
     // expects a database default the pack schema deliberately lacks —

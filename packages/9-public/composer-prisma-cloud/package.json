@@ -15,6 +15,7 @@
     "./testing": "./dist/testing.mjs",
     "./auth": "./dist/auth/index.mjs",
     "./auth/pack": "./dist/auth/pack.mjs",
+    "./auth/runtime": "./dist/auth/runtime.mjs",
     "./auth/auth-entrypoint": "./dist/auth/auth-entrypoint.mjs",
     "./auth/testing": "./dist/auth/testing.mjs",
     "./cron": "./dist/cron/index.mjs",

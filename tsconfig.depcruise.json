@@ -139,6 +139,9 @@
       "@internal/auth/pack": [
         "./packages/1-prisma-cloud/2-shared-modules/auth/src/exports/pack.ts"
       ],
+      "@internal/auth/runtime": [
+        "./packages/1-prisma-cloud/2-shared-modules/auth/src/exports/runtime.ts"
+      ],
       "@internal/auth/testing": [
         "./packages/1-prisma-cloud/2-shared-modules/auth/src/exports/testing.ts"
       ],
