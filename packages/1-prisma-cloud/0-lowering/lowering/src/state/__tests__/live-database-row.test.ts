@@ -64,7 +64,11 @@ const setUp = (projectRegion = 'us-east-1') => {
     if (Exit.isSuccess(exit)) throw new Error('expected the deploy to fail');
     return Cause.pretty(exit.cause);
   };
-  return { platform, stack, rows, deploy, failure, logged };
+  const destroy = () => {
+    logged.length = 0;
+    return runScratch(stack.destroy().pipe(Effect.provide(logger)));
+  };
+  return { platform, stack, rows, deploy, destroy, failure, logged };
 };
 
 const replacing = (old: Row, instanceId = NEW_INSTANCE, attr?: unknown): Row => ({
@@ -84,8 +88,8 @@ const replaced = (old: Row, attr: unknown, instanceId = NEW_INSTANCE): Row => ({
 
 const attrOf = (row: Row, changes: Row = {}) => ({ ...Object(row['attr']), ...changes });
 
-const DROPPED =
-  "An earlier deploy began to replace the database 'shop.db' and did not finish. That replacement is dropped, and no database is deleted because of it.";
+const UNFINISHED = "An earlier deploy began to replace the database 'shop.db' and did not finish.";
+const DROPPED = `${UNFINISHED} That replacement is dropped, and the app keeps its database 'db_1'.`;
 
 describe.each([
   ['production', 'br_main'],
@@ -153,7 +157,7 @@ describe.each([
       const second = await deploy(program(branch, 'inherit'));
 
       expect(logged).toEqual([
-        `An earlier deploy began to replace the database 'shop.db' and did not finish. The app now uses 'db_new'. '${first.databaseId}' was not deleted: if it still exists, it can hold the app's earlier data. Look at both in the Prisma Console before you delete either.`,
+        `${UNFINISHED} The app uses the newer database 'db_new'. '${first.databaseId}' was not deleted: if it still exists, it can hold the app's earlier data. If you need that data, copy it from '${first.databaseId}' into 'db_new'. Don't delete 'db_new': the next deploy would then create another empty database, and not go back to '${first.databaseId}'. This message appears only once.`,
       ]);
 
       expect(second.databaseId).toBe('db_new');
@@ -172,7 +176,6 @@ describe.each([
     const second = await deploy(program(branch, 'us-east-1'));
 
     expect(logged).toEqual([
-      DROPPED,
       `The database '${first.databaseId}' of 'shop.db' no longer exists on Prisma Cloud. This deploy created '${second.databaseId}' in its place: a new, empty database, without the data of '${first.databaseId}'.`,
     ]);
     expect(second.databaseId).not.toBe(first.databaseId);
@@ -181,15 +184,14 @@ describe.each([
   });
 });
 
-test('replacing, with another region still set: the deploy says what it dropped and how to go on', async () => {
-  const { platform, stack, rows, failure, logged } = setUp();
+test('replacing, with another region still set: the deploy says how to go on', async () => {
+  const { platform, stack, rows, failure } = setUp();
   await runScratch(stack.deploy(program('br_main', 'us-east-1')));
   rows()['shop.db'] = replacing({ ...rows()['shop.db'] });
   platform.writes.length = 0;
 
   const text = await failure(program('br_main', 'eu-west-3'));
 
-  expect(logged).toEqual([DROPPED]);
   expect(text).toContain("The database 'shop.db' is in region 'us-east-1'");
   expect(text).toContain('so the deploy stopped before it changed anything');
   expect(platform.writes).toEqual([]);
@@ -239,33 +241,38 @@ test('a new database that was created but never recorded stops the deploy with b
   expect([...platform.databases.keys()].sort()).toEqual([old.id, 'db_new'].sort());
 });
 
-test('destroying the app after a half-finished replacement deletes its database once', async () => {
-  const { platform, stack, rows } = setUp();
+test('destroying the app after a half-finished replacement deletes its database once and promises nothing', async () => {
+  const { platform, stack, rows, destroy, logged } = setUp();
   await runScratch(stack.deploy(program('br_main', 'us-east-1')));
   const live = { ...rows()['shop.db'] };
   rows()['shop.db'] = replaced(live, attrOf(live));
 
-  await runScratch(stack.destroy());
+  await destroy();
 
   expect(platform.databases.size).toBe(0);
   expect(rows()).toEqual({});
+  expect(logged.filter((text) => text.includes('replace'))).toEqual([]);
 });
 
-test('a move to another project that the platform stopped before its last step still finishes', async () => {
-  const { platform, stack, rows } = setUp();
-  await runScratch(stack.deploy(program('br_main', 'us-east-1')));
-  platform.refuse.databaseDeletes = true;
-  await runScratch(Effect.exit(stack.deploy(program('br_main', 'us-east-1', 'proj_2'))));
-  expect(rows()['shop.db']?.['status']).toBe('replaced');
-  expect(platform.databases.size).toBe(2);
+test('destroying the app names an older database that stays', async () => {
+  const { platform, stack, rows, destroy, logged } = setUp();
+  const first = await runScratch(stack.deploy(program('br_main', 'us-east-1')));
+  const old = platform.databases.get(first.databaseId);
+  if (old === undefined) throw new Error('the first deploy created no database');
+  platform.databases.set(old.id, { ...old, logicalId: null });
+  platform.databases.set('db_new', { ...old, id: 'db_new' });
+  const live = { ...rows()['shop.db'] };
+  rows()['shop.db'] = replaced(live, attrOf(live, { databaseId: 'db_new' }));
 
-  platform.refuse.databaseDeletes = false;
-  await runScratch(stack.deploy(program('br_main', 'us-east-1', 'proj_2')));
+  await destroy();
 
-  expect([...platform.databases.values()].map(({ projectId }) => projectId)).toEqual(['proj_2']);
+  expect([...platform.databases.keys()]).toEqual([old.id]);
+  expect(logged).toContain(
+    `${UNFINISHED} The older database '${old.id}' is not deleted with the app: if it still exists, it can hold the app's earlier data. If you don't need that data, delete '${old.id}' in the Prisma Console.`,
+  );
 });
 
-test('the store reports no database of the same project as waiting for its old one to be deleted', async () => {
+test('the store reports no database as waiting for its old one to be deleted, and other rows as before', async () => {
   const live = {
     resourceType: 'Prisma.Database',
     fqn: 'shop.db',
@@ -277,7 +284,7 @@ test('the store reports no database of the same project as waiting for its old o
   };
   const stored = [
     replaced(live, attrOf(live)),
-    replaced(live, attrOf(live, { databaseId: 'db_2', projectId: 'proj_2' })),
+    { ...replaced(live, attrOf(live)), resourceType: 'Prisma.Deployment' },
   ];
   const service = { getReplacedResources: () => Effect.succeed(stored) } as never;
 
@@ -287,7 +294,7 @@ test('the store reports no database of the same project as waiting for its old o
     ),
   );
 
-  expect(rows.map((row) => Object(row.attr).databaseId)).toEqual(['db_2']);
+  expect(rows.map(({ resourceType }) => resourceType)).toEqual(['Prisma.Deployment']);
 });
 
 test('a delete-first replacement whose delete the platform refused goes back to the old database', () => {
