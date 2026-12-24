@@ -19,6 +19,11 @@
     },
     "@prisma/integration-tests#test": {
       "dependsOn": ["^build", "build", "@internal/dev-emulators#test"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/README.md",
+        "$TURBO_ROOT$/docs/guides/getting-started.md"
+      ],
       "env": ["CI", "STATE_TEST_DATABASE_URL", "STATE_TEST_PG_TMPDIR"]
     },
     "test:types": {
