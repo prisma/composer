@@ -652,13 +652,13 @@ With Zod, import `secretString` from `@prisma/composer/zod` instead:
 library, accept a value for which `isSecretString()` or `isSecretPointer()`
 from `@prisma/composer` is true.
 
-These helpers use your app's copy of the schema library, so the app installs it: `pnpm add arktype@2` for `@prisma/composer/arktype`, which supports ArkType 2.2.3 and later and ArkType 3, and `pnpm add zod@4` for `@prisma/composer/zod`, which supports Zod 4.
+These helpers use your app's copy of the schema library, so the app installs it: `pnpm add arktype@2` for `@prisma/composer/arktype`, which supports ArkType 2.2.3 and later, and ArkType 3 from Composer 0.49.0, and `pnpm add zod@4` for `@prisma/composer/zod`, which supports Zod 4.
 
 In a workspace installed with npm or Bun, install one version of ArkType in every package that uses `secretString()`. Those package managers can install one `@prisma/composer` for the whole workspace, and it sees one ArkType. A service with another version then has a schema that mixes the two, with these effects:
 
 - The schema can throw when it is defined: `Cannot read properties of undefined (reading 'shell')`.
 - A real secret can be refused.
-- With two releases of ArkType 2, a plain value can pass as a secret, or be printed in an error. We saw a plain string pass only where a method was called on the helper, such as `secretString().or('undefined')` or `secretString().array()`.
+- With two releases of ArkType 2, a plain value can pass as a secret, or be printed in an error. We saw a plain string pass only where a method was called on the helper, such as `secretString().or('undefined')` or `secretString().array()`. Before Composer 0.49.0, a plain string could also pass with `secretString()` alone.
 
 The remedy for all three is the same version of ArkType in all of these packages. For an optional secret, write `'apiKey?': secretString()`. pnpm and Yarn give each package a Composer that sees its own ArkType.
 
