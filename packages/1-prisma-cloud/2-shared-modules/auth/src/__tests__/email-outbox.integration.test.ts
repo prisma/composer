@@ -46,7 +46,11 @@ describe.skipIf(pgServer === undefined)(
     const api = (path: string, init?: RequestInit) => fetch(`${auth.url}${path}`, init);
     const json = (body: unknown, headers: Record<string, string> = {}) => ({
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...headers },
+      headers: {
+        'content-type': 'application/json',
+        'prisma-connecting-ip': '10.10.0.5',
+        ...headers,
+      },
       body: JSON.stringify(body),
     });
 

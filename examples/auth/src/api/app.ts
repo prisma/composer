@@ -7,12 +7,11 @@
  * app runs behind `Bun.serve` in the deployed service (server.ts) and, in the
  * local integration test, behind that same entry booted by `bootstrapService`.
  *
- *   /api/auth/*  → authProxy(authApi)   (the browser golden path)
+ *   /api/auth/*  → authProxy   (the browser golden path)
  *   /me          → Authorization: Bearer <jwt> verified STATELESSLY
  *   /session     → POST { token } → the session port's getSession
  *   /health      → 200
  */
-import { authProxy } from '@prisma/composer-prisma-cloud/auth';
 import { type } from 'arktype';
 import { Hono } from 'hono';
 import type apiService from './service.ts';
@@ -22,11 +21,10 @@ const sessionBody = type({ token: 'string' });
 export function createApiApp(
   deps: ReturnType<typeof apiService.load>,
 ): (request: Request) => Promise<Response> {
-  const proxy = authProxy(deps.authApi);
   const app = new Hono();
 
-  app.all('/api/auth', (c) => proxy(c.req.raw));
-  app.all('/api/auth/*', (c) => proxy(c.req.raw));
+  app.all('/api/auth', (c) => deps.authProxy(c.req.raw));
+  app.all('/api/auth/*', (c) => deps.authProxy(c.req.raw));
 
   app.all('/me', async (c) => {
     const header = c.req.header('authorization') ?? '';

@@ -2,7 +2,7 @@
  * The list of provider-side reserved params the boot path validates and
  * stashes (ADR-0031): every brand's `{name, schema, brand}` declaration,
  * collected from that brand's own module (`service-keys.ts`,
- * `streams-keys.ts`, `origin-key.ts`) so `compute.ts` names no brand itself.
+ * `http-keys.ts`, `streams-keys.ts`, `origin-key.ts`) so `compute.ts` names no brand itself.
  *
  * This list exists separately from `control.ts`'s deploy-side registry
  * (`PROVIDER_PARAMS`) because `control.ts` is deploy-only code — it imports
@@ -20,6 +20,7 @@
  * registered for deploy but absent here is no longer expressible, because
  * deploy no longer names its own param set independently.
  */
+import { HTTP_ACCEPTED_KEYS_PARAM } from './http-keys.ts';
 import { ORIGIN_PARAM } from './origin-key.ts';
 import type { ProviderParamEntry } from './serializer.ts';
 import { RPC_ACCEPTED_KEYS_PARAM } from './service-keys.ts';
@@ -27,6 +28,7 @@ import { STREAMS_API_KEY_PARAM } from './streams-keys.ts';
 
 export const RESERVED_PROVIDER_PARAMS: readonly ProviderParamEntry[] = [
   RPC_ACCEPTED_KEYS_PARAM,
+  HTTP_ACCEPTED_KEYS_PARAM,
   STREAMS_API_KEY_PARAM,
   ORIGIN_PARAM,
 ];
