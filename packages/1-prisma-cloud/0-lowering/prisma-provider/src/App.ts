@@ -184,7 +184,7 @@ export const App = Resource<App>("Prisma.App");
 
 // Distilled emits the cursor-paginated list operations as plain ops, so
 // callers walk `pagination` themselves (see `src/Neon/Project.ts`).
-const listApps = (filter: { projectId?: string; logicalId?: string; branchId?: string } = {}) =>
+export const listApps = (filter: { projectId?: string; logicalId?: string; branchId?: string } = {}) =>
   Effect.gen(function* () {
     const apps: GetServicesResponse["data"][number][] = [];
     let cursor: string | undefined;
