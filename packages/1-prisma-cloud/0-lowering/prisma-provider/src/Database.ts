@@ -1,4 +1,4 @@
-// Modified by Prisma: `DatabaseDev` has no `port`, because `@prisma/dev` 0.27 has no HTTP server; a region never replaces a database, a deleted database is created again, and a replacement never deletes a database that this deploy treats as live, or an older one in the same project unless the source changed. A replacement that finds the database it replaces, also one that deletes first, goes on with it.
+// Modified by Prisma: `DatabaseDev` has no `port`, because `@prisma/dev` 0.27 has no HTTP server; a region never replaces a database, a deleted database is created again, and a replacement never deletes a database that this deploy treats as live. A replacement that finds the database it replaces, also one that deletes first, goes on with it.
 import { Retry } from "@distilled.cloud/prisma";
 import {
   type GetDatabasesResponse,
@@ -59,7 +59,7 @@ import type {
   PrismaRegionId,
   PrismaSecretConnection,
 } from "./Types.ts";
-import { olderDatabaseKept, replacementDropped } from "./UnfinishedReplacement.ts";
+import { replacementDropped } from "./UnfinishedReplacement.ts";
 
 export class DatabaseConflict extends Data.TaggedError("DatabaseConflict")<{
   readonly message: string;
@@ -640,8 +640,7 @@ const ProviderLive = () =>
         regionRefused(regionSetting, { kind: "database", address, region, requested, planning });
       // The engine plans and applies one deploy with one provider instance, and gives `delete`
       // only the old generation, so what this deploy treats as live is remembered here.
-      const live = new Map<string, { databaseId: string; projectId: string }>();
-      const replacedInProject = new Set<string>();
+      const live = new Map<string, string>();
       const reportedAsKept = new Set<string>();
       return {
         stables: ["databaseId"],
@@ -710,7 +709,6 @@ const ProviderLive = () =>
                 ? news.name !== undefined &&
                   (!output || (yield* createName(id, news.name)) === output.databaseName)
                 : true);
-            if (!concreteIdsChanged(oldProjectId, newProjectId)) replacedInProject.add(fqn);
             return { action: "replace", deleteFirst } as const;
           }
           if (output) {
@@ -720,7 +718,7 @@ const ProviderLive = () =>
             );
             // Reconcile creates it again, so nothing that uses it may keep the old ID.
             if (!observed) return { action: "update" as const, stables: [] };
-            live.set(fqn, { databaseId: observed.id, projectId: observed.project.id });
+            live.set(fqn, observed.id);
             const requested = isResolved(news.region) ? explicitRegion(news.region) : undefined;
             // The API answers null when it can't look the region up.
             const region = observed.region?.id ?? output.region;
@@ -805,7 +803,7 @@ const ProviderLive = () =>
           }
           if (!database) return undefined;
           if (databaseId === undefined && database.id === previous?.databaseId) {
-            live.set(fqn, { databaseId: database.id, projectId: database.project.id });
+            live.set(fqn, database.id);
           }
           if (databaseId === undefined && !sourceMatches(database.source, olds.source)) {
             return yield* new DatabaseConflict({
@@ -1014,7 +1012,7 @@ const ProviderLive = () =>
             )).data;
           }
 
-          live.set(fqn, { databaseId: database.id, projectId });
+          live.set(fqn, database.id);
 
           const persistedSecrets = output?.databaseId === database.id ? output : undefined;
           const knownSecrets = mergeConnectionSecrets(secrets, {
@@ -1040,18 +1038,10 @@ const ProviderLive = () =>
         delete: Effect.fn(function* ({ fqn, output }) {
           if (isPrismaDevId(output.databaseId)) return;
           const { databaseId } = output;
-          const successor = live.get(fqn);
-          const isLive = [...live.values()].some((current) => current.databaseId === databaseId);
-          const isOlderInProject =
-            successor !== undefined &&
-            successor.projectId === output.projectId &&
-            !replacedInProject.has(fqn);
-          if (isLive || isOlderInProject) {
+          if ([...live.values()].includes(databaseId)) {
             if (reportedAsKept.has(databaseId)) return;
             reportedAsKept.add(databaseId);
-            yield* isLive || successor === undefined
-              ? Effect.logInfo(replacementDropped("database", fqn, databaseId))
-              : Effect.logWarning(olderDatabaseKept(fqn, databaseId, successor.databaseId));
+            yield* Effect.logInfo(replacementDropped("database", fqn, databaseId));
             return;
           }
           const database = yield* getDatabase({
