@@ -7,9 +7,10 @@ metadata:
 description: >-
   Use when deploying or managing an app that uses Prisma Composer
   (`@prisma/composer`): wiring its services and Modules, running it locally,
-  testing composed services, or standing up / tearing down an environment.
+  testing composed services, running something every night, every hour or at a
+  set time, or standing up / tearing down an environment.
   Triggers on "prisma composer", "@prisma/composer", "prisma app",
-  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `config()`, `module()`, `contract()`,
+  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `config()`, `module()`, `contract()`, `cron()`,
   `service.load()`, `mockService`, `bootstrapService`.
 ---
 
@@ -722,7 +723,7 @@ provision exactly like your own:
 
 | Import | What it provisions | Exposes |
 | --- | --- | --- |
-| `cron` from `/cron` | An always-on scheduler (it holds Compute's keep-awake guard) firing your schedule at your runner service; `input` on `cron()` binds the runner's input schema | nothing |
+| `cron` from `/cron` | An always-on scheduler that runs your jobs on your runner service, on a cron expression or an interval ([below](#scheduled-jobs)) | nothing |
 | `storage` from `/storage` | An S3-backed blob store (own Postgres + minted credentials) | `store` |
 | `streams` from `/streams` | Durable append-only event streams over a `store` | `streams` |
 | `auth` from `/auth` | Signup, login, sessions, and JWT verification (Better Auth in one service). Its dependencies are `db`, a database of its own or one shared with your tables, and `email`, the `send` port of `email()`. `auth({ signUp: 'closed' })` makes Better Auth refuse self-service sign-up; operator-created accounts go through `admin.createUser({ email, name, password?, emailVerified? })` from a service wired to `admin` (it throws on a duplicate email and sends no mail); a signed-in user deletes their own account with Better Auth's `POST /api/auth/delete-user` through the proxy (password, or a session < 24 h old); operators delete with `admin.removeUser({ userId })`; either way your own rows follow your `auth:auth.User` FK's `onDelete` (`Cascade` deletes them, `Restrict` refuses the deletion). All visitors who come through `authProxy()` share every rate limit (3 password sign-ins in 10 seconds, 5 magic-link requests in 60, then `429`), so one person can block everybody's sign-in; session checks have no limit. Bind `input: { baseUrl }`, the public app origin: `serviceOrigin('<app>.<service>')`, a root input field or a literal. | `api`, `session`, `admin` |
@@ -732,6 +733,42 @@ provision exactly like your own:
 the dependency end receives `{ url, bucket, accessKeyId, secretAccessKey }`,
 shape-compatible with `/storage`'s `s3()` dependency, so a service wired to
 `s3()` can be rewired to a `bucket` resource unchanged.
+
+### Scheduled jobs
+
+Use `cron()` to run work every night, every hour or at a set time, however often the app is deployed.
+
+```ts
+// service.ts: the runner
+export const schedule = defineSchedule({
+  refresh: '5m',
+  deleteOldSessions: { cron: '0 2 * * *', timeZone: 'America/Chicago' },
+});
+export default compute({
+  name: 'runner',
+  deps: { worker: rpc(workerContract) },
+  build: node({ module: import.meta.url, entry: '../dist/server.mjs' }),
+  expose: { trigger: triggerContract },
+});
+
+// server.ts
+const handler = serveSchedule(service, schedule, {
+  refresh: (deps) => deps.worker.refresh({}),
+  deleteOldSessions: (deps) => deps.worker.deleteOldSessions({}),
+});
+Bun.serve({ port: service.port(), hostname: '0.0.0.0', fetch: handler });
+
+// module.ts: `deps` are the runner's own
+provision(cron({ schedule, runner }), { deps: { worker: worker.rpc } });
+```
+
+`cron`, `defineSchedule`, `serveSchedule` and `triggerContract` come from `@prisma/composer-prisma-cloud/cron`. A runner with an `input` schema takes its binding as `input` on `cron()`.
+
+- **Times.** `cron` is five fields (minute, hour, day of month, month, day of week). If both day fields are restricted, a day that matches either one counts. For the last day of a month, use `28-31` and return unless tomorrow is the 1st in the job's time zone. `timeZone` is required: an `Area/City` name or `'UTC'`. A time the clocks skip runs later by the gap, and one that happens twice runs once; an expression that allows every hour keeps its rhythm instead. Intervals (`'30s'`, `'5m'`, `'2h'`) line up with UTC; `'7d'` is Thursday at midnight UTC, so for weekly work use an expression such as `'0 9 * * MON'`.
+- **A run can be lost.** One that keeps failing is tried six times and then dropped until the job's next time. One due while no scheduler runs is missed.
+- **A handler can run twice** for the same `scheduledAt` (a `Date`, when the run was due).
+- **For work that must not be lost or repeated**, make the job due more often than needed, such as `'*/15 2-5 * * *'`, and claim the date of `scheduledAt` in the job's time zone under a unique key in the same transaction as the work; stop if it is already claimed. Keep the hours within one date, because the date is what is claimed: `22-23`, not `22-23,0-2`. For monthly work, use `'*/15 9-21 1-3 * *'` and claim the month. For email, write the messages in the transaction and let an interval job send them, with an idempotency key for the provider, as a sender can stop between sending and marking as sent.
+- **A job longer than about a minute** should record its work and return, for an interval job to do in steps.
 
 An extension (a package bringing its own Modules, resources, or deploy
 target) is published on npm as `prisma-composer-*`. The ecosystem is new:
