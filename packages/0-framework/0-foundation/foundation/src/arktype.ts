@@ -21,17 +21,31 @@ import { isSecretString, type SecretString } from './secret.ts';
  * ```
  */
 export const secretString = (): Type<SecretString | Pointer<SecretString>> =>
-  type('unknown').narrow(
-    (value, ctx): value is SecretString | Pointer<SecretString> =>
-      isSecretString(value) ||
-      isSecretPointer(value) ||
-      ctx.reject({
-        expected: 'a SecretString box — bind this field to a secret',
-        actual: isPlainPointer(value)
+  blindCast<
+    Type<SecretString | Pointer<SecretString>>,
+    'ArkType infers an instance of SecretField, whose instanceof check admits exactly a secret box or a secret pointer'
+  >(
+    type.instanceOf(SecretField).configure({
+      description: 'a SecretString box — bind this field to a secret',
+      actual: (value) =>
+        isPlainPointer(value)
           ? 'a value known only at boot that is not a secret'
           : describeKind(value),
-      }),
+    }),
   );
+
+/**
+ * What `instanceof` accepts as a secret. A narrow() would do the same in one
+ * ArkType, but two releases of ArkType 2 in one schema can take a check of one
+ * for the same kind of check of the other, and then a plain string passed as a
+ * secret. Every `instanceof` check refuses a string.
+ */
+// biome-ignore lint/complexity/noStaticOnlyClass: `instanceof` needs a class
+class SecretField {
+  static [Symbol.hasInstance](value: unknown): boolean {
+    return isSecretString(value) || isSecretPointer(value);
+  }
+}
 
 /** What `field()` needs of a schema's type. ArkType 2 and 3 both have it, and comparing their whole `Type`s does not finish. */
 interface ArkTypeSchema {

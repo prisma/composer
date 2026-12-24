@@ -62,6 +62,12 @@ export function describeHelpers({ type, helpers: { field, secretString }, major 
       );
     });
 
+    test('a missing secret is named as one', () => {
+      expect(printed(schema, {})).toBe(
+        `signingKey${major === 2 ? '' : ':'} must be a SecretString box — bind this field to a secret (was missing)`,
+      );
+    });
+
     test('rejects an unbranded look-alike', () => {
       const lookalike = { expose: () => 'sk_live_abc', toString: () => '[REDACTED]' };
       expect(schema({ signingKey: lookalike })).toBeInstanceOf(type.errors);

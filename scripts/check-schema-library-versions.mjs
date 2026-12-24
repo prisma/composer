@@ -26,7 +26,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = join(repoRoot, 'scripts/schema-library-versions');
@@ -39,6 +39,7 @@ const OTHER_VERSION = '0.0.1-other';
 const ARKTYPE_LOWEST = '2.2.3';
 // What the Prisma Cloud package gets, as in an app whose lockfile holds an older one for itself.
 const CLOUDS_ARKTYPE = '2.2.10';
+const ARKTYPE_3_LOWEST = '3.0.0';
 const ARKTYPE_3 = '3.0.11';
 
 const COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
@@ -54,7 +55,7 @@ const BUN = ['bun'];
  * ArkType it names, or none. Without `workspace`, both are in one package.
  * `checkLibraries` also checks our own declaration files, which `skipLibCheck`
  * leaves out. Those of other libraries may conflict with each other, as two
- * releases of ArkType 2 or of @types/node do. `onlyLoad` is for the package
+ * releases of ArkType 2 or of @types/node do. `oneCopy` is for the package
  * managers that install one copy of @prisma/composer, and `mixed` installs two
  * versions of it.
  */
@@ -83,8 +84,10 @@ const SHAPES = [
     workspace: true,
     quotes: ARKTYPE_LOWEST,
   },
-  { name: 'npm-arktype-lowest', manager: NPM, gateway: ARKTYPE_LOWEST, onlyLoad: true },
-  { name: 'bun-arktype-3', manager: BUN, gateway: ARKTYPE_3, onlyLoad: true },
+  { name: 'npm-arktype-lowest', manager: NPM, gateway: ARKTYPE_LOWEST, oneCopy: true },
+  { name: 'npm-arktype-3-lowest', manager: NPM, gateway: ARKTYPE_3_LOWEST, oneCopy: true },
+  { name: 'npm-arktype-3', manager: NPM, gateway: ARKTYPE_3, oneCopy: true },
+  { name: 'bun-arktype-3', manager: BUN, gateway: ARKTYPE_3, oneCopy: true },
   { name: 'pnpm-two-composer-versions', manager: PNPM, gateway: ARKTYPE_LOWEST, mixed: true },
 ];
 
@@ -309,15 +312,22 @@ async function checkLoads(name, app, workspace, runtime) {
   const imports = MODULES.map(
     (module) => `await import('@prisma/composer-prisma-cloud/${module}');`,
   );
+  const input = pathToFileURL(join(app, 'packages/quotes/input.ts')).href;
+  const useHelpers = `
+    const { quotesInput } = await import(${JSON.stringify(input)});
+    const { issues = [] } = quotesInput['~standard'].validate({ source: 1, retries: 'x', apiKey: 'k' });
+    const refused = Array.from(issues, ({ path }) => String(path[0])).sort().join();
+    if (refused !== 'apiKey,retries,source') throw new Error('the input refused: ' + refused);
+  `;
   const { ok, output } = await run(
-    [...runtime, '-e', `${imports.join('\n')}\nprocess.exit(0);`],
+    [...runtime, '-e', `${imports.join('\n')}\n${useHelpers}\nprocess.exit(0);`],
     from,
   );
   if (!ok) fail(`[${name}] the modules did not load under ${runtime[0]}:\n${output}`);
 }
 
 async function checkShape(shape, tarballs) {
-  const { name, workspace = false, onlyLoad, mixed, checkLibraries } = shape;
+  const { name, workspace = false, oneCopy, mixed, checkLibraries } = shape;
   process.stderr.write(`[${name}] installing\n`);
   const app = await install(shape, tarballs);
 
@@ -334,17 +344,15 @@ async function checkShape(shape, tarballs) {
     checkLoads(name, app, workspace, ['node', '--input-type=module']),
     checkLoads(name, app, workspace, ['bun']),
   ]);
-  if (!onlyLoad) {
-    if (composerCopies(app, workspace) === 1) {
-      fail(`[${name}] has one copy of @prisma/composer, so it proves nothing about two`);
-    }
-    const { ok, output } = await typecheck(app);
-    if (!ok) fail(`[${name}] tsc failed:\n${output}`);
-    if (checkLibraries) {
-      const libraries = await typecheck(app, '--skipLibCheck', 'false');
-      const ours = libraries.output.split('\n').filter((line) => OUR_DECLARATION_ERROR.test(line));
-      if (ours.length > 0) fail(`[${name}] our declaration files have errors:\n${ours.join('\n')}`);
-    }
+  if (!oneCopy && composerCopies(app, workspace) === 1) {
+    fail(`[${name}] has one copy of @prisma/composer, so it proves nothing about two`);
+  }
+  const { ok, output } = await typecheck(app);
+  if (!ok) fail(`[${name}] tsc failed:\n${output}`);
+  if (checkLibraries) {
+    const libraries = await typecheck(app, '--skipLibCheck', 'false');
+    const ours = libraries.output.split('\n').filter((line) => OUR_DECLARATION_ERROR.test(line));
+    if (ours.length > 0) fail(`[${name}] our declaration files have errors:\n${ours.join('\n')}`);
   }
   process.stderr.write(`[${name}] OK\n`);
 }

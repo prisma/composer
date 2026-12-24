@@ -5,7 +5,9 @@ import quotesService from 'quotes/service.ts';
 import gatewayService from './service.ts';
 
 export default appRoot('shop', ({ provision }) => {
-  const quotes = provision(quotesService);
+  const source = provision(variable({ name: 'QUOTES_SOURCE' }));
+  const apiKey = provision(variable.secret({ name: 'QUOTES_API_KEY' }));
+  const quotes = provision(quotesService, { input: { source, apiKey } });
   provision(gatewayService, { deps: { quotes: quotes.rpc } });
 
   const deliveryCredential = provision(variable.secret({ name: 'EMAIL_DELIVERY_CREDENTIAL' }));

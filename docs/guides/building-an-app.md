@@ -652,10 +652,11 @@ With Zod, import `secretString` from `@prisma/composer/zod` instead:
 library, accept a value for which `isSecretString()` or `isSecretPointer()`
 from `@prisma/composer` is true.
 
-These helpers use your app's copy of the schema library, so the app installs
-it: `arktype` for `@prisma/composer/arktype`, which supports ArkType 2, and
-`zod` for `@prisma/composer/zod`, which supports Zod 4. Composer installs
-neither.
+These helpers use your app's copy of the schema library, so the app installs it: `pnpm add arktype` for `@prisma/composer/arktype`, which supports ArkType 2.2.3 and later and ArkType 3, and `pnpm add zod@4` for `@prisma/composer/zod`, which supports Zod 4.
+
+In a workspace installed with npm or Bun, use one version of ArkType in every package that uses `secretString()`. Those package managers can install one `@prisma/composer` for the whole workspace, and it sees one ArkType. A service with another version then has a schema that mixes the two: the schema can throw when it is defined, or refuse a real secret. pnpm gives each package a Composer that sees its own ArkType.
+
+If you precompile ArkType 3 schemas with `@ark/aot`, a schema that uses `field()` or `secretString()` has to stay a runtime one. Write `// @ark-runtime` on the line before it, and set `"precompile": { "dependencies": { "@prisma/composer": "arktype" } }` in `ark.json`.
 
 Because the input is a real schema, legality can be conditional — "no
 `stripeSecretKey` unless billing is on" is a union, not a framework feature,
@@ -698,15 +699,7 @@ Secretness is checked twice. The binding's type refuses a plain literal where th
 
 **A field bound to a value known only at boot is wrapped.** A plain platform variable's value, `serviceOrigin()` and `generatedParam({ redacted: false })` exist only at boot, so at deploy the schema sees a pointer to the variable, and only a field wrapped with `field()`, from `@prisma/composer/arktype` (or `@prisma/composer/zod`), accepts it: `type({ returnUrl: field(type('string')) })`. Binding one to a plain `'string'` field fails to compile, in a service's binding as in a module's, and the deploy refuses it where the compiler cannot see the schema's types. A platform secret and a redacted `generatedParam()` are secrets, so their field is `secretString()`. In the service a wrapped field reads as its inner type: `service.input().returnUrl` is a `string`, because at boot the pointer has been replaced by the variable's text. `mockService()` takes the input double in the same shape.
 
-An ArkType schema with a `SecretString` field cannot also transform its
-input. A morph anywhere in the schema, such as `'string.trim'`,
-`.pipe()` or a wrapped transforming field like
-`field(type('string.integer.parse'))`, and deleting undeclared keys with
-`'+': 'delete'`, make ArkType copy the whole input, and a copied
-`SecretString` loses its value, so the service could not read the secret at
-boot. The deploy checks for this and refuses such a schema, naming the
-secret field. Do the transform in the service code instead. A Zod schema
-keeps the secret box when it transforms, so it can do both.
+An ArkType 2 schema with a `SecretString` field cannot also transform its input. A morph anywhere in the schema, such as `'string.trim'`, `.pipe()` or a wrapped transforming field like `field(type('string.integer.parse'))`, and deleting undeclared keys with `'+': 'delete'`, make ArkType 2 copy the whole input, and a copied `SecretString` loses its value, so the service could not read the secret at boot. The deploy checks for this and refuses such a schema, naming the secret field. Do the transform in the service code instead. ArkType 3 and Zod keep the secret box when they transform, so their schemas can do both.
 
 ### Two ways to get a value
 
@@ -807,7 +800,7 @@ mailer.input().smtpPort   // 587, a number
 **What a schema library loses on the way.** No library code runs on a platform variable's value, because the app's module code is not in the service. Composer asks the library for the plain JSON Schema it emits, and boot checks the text against that. Anything the JSON Schema cannot say does not run:
 
 - A transform or a default that the library writes into its JSON Schema is refused when the root's body runs, such as ArkType's `string.numeric.parse`, Zod's `.transform()`, or a default inside an object. Put the default on the service's field instead.
-- ArkType throws for `.narrow()` and for `string.url`, which have no JSON Schema, and the error says so.
+- ArkType's `.narrow()` has no JSON Schema. ArkType 3, and ArkType 2 from 2.2.9, leave it out without a word, so it does not run; earlier releases throw, and the error says so. `string.url` is checked as the format `uri` in the first case and throws in the second.
 - Zod drops `.refine()`. `.trim()`, `.toLowerCase()`, `z.coerce`, `z.preprocess()` and `.catch()` emit the same JSON Schema as the type without them, so they are accepted and do not run.
 - An undeclared key in an object is not removed. Zod's `z.object()` and ArkType's `'+': 'delete'` drop unknown keys when the library parses; on a platform variable nothing parses with the library, so an undeclared key reaches the service's field, and the service's own schema decides.
 - A regular expression's flags are dropped, and its pattern must be valid under the `u` flag, which is how the check compiles it. An escape such as `\-` outside a character class is the usual cause of a refusal; write `-` instead.
