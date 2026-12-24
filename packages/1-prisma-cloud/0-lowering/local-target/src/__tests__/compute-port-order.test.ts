@@ -11,15 +11,16 @@ import { ensureAppInstances } from '../app-instances.ts';
 import { LocalAppProvider } from '../compute.ts';
 import { ensureServiceInstance, nodeInstancesOf } from '../emulator-instances.ts';
 
-function ensureServiceInstances(
+async function ensureServiceInstances(
   forContainer: ContainerInstance,
   devDir: string,
   addresses: readonly string[],
 ) {
-  return ensureAppInstances(
+  const { portChanges } = await ensureAppInstances(
     { devDir, app: forContainer.input.appName, environment: 'dev' },
     addresses.map((address) => ({ address, kind: 'service' as const })),
   );
+  return portChanges;
 }
 
 const savedEmulatorsDir = process.env[EMULATORS_DIR_ENV];

@@ -1,3 +1,4 @@
+// Modified by Prisma: `DatabaseDev` has no `port`, because `@prisma/dev` 0.27 has no HTTP server.
 import { Retry } from "@distilled.cloud/prisma";
 import {
   type GetDatabasesResponse,
@@ -90,10 +91,6 @@ export interface DatabaseDev {
    * @default "stateful"
    */
   persistenceMode?: "stateless" | "stateful";
-  /**
-   * HTTP control port for the local server.
-   */
-  port?: number;
   /**
    * Direct Postgres port for the local database.
    */

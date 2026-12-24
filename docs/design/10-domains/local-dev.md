@@ -21,7 +21,7 @@ The services, databases and buckets are run by *emulators*, which the next secti
 | App | a place for one service in the Compute emulator, with a port of its own |
 | Deployment | the process that runs there, started with the variables the deployment carries |
 | EnvironmentVariable | a value in the app's local `env.json`. Only a service that runs a dev server uses one, because it has no Deployment to carry its variables |
-| Database, Connection | a Postgres server from `@prisma/dev`, run by the Postgres emulator. All connections to it share one session, unlike on Prisma Cloud |
+| Database, Connection | a Postgres server from `@prisma/dev`, run by the Postgres emulator. Each connection has its own prepared statements, settings and transactions, but only one transaction is open at a time, unlike on Prisma Cloud. It runs PostgreSQL 19, and Prisma Cloud runs 17 |
 | Bucket, BucketAccessKey | a folder of files, served over the S3 protocol by the bucket emulator |
 | CustomDomain | nothing: each service is reached at its `localhost` URL |
 
@@ -47,6 +47,8 @@ Composer keeps a record for each environment in the directory's `.prisma-compose
 
 If an emulator has lost an instance, the next start creates it again. A database comes back empty, while a bucket still has its objects, because they are files in the app's directory. A service or database asks for the port it had, and if something else has taken it, gets another one. `prisma dev` says so, and updates the services that use it.
 
+A database can also start empty while its instance stays. When `@prisma/dev` moves to a PostgreSQL version that can't read an existing data directory, it moves that directory aside and starts with a new one. The Postgres emulator reports the directories set aside for an instance, and `prisma dev` tells the user once, with the path. The record keeps the paths it has told the user about, so a start that fails before the message is printed doesn't lose it. The migrations run again as on every start.
+
 ## An app is ready only when its services accept connections
 
 `prisma dev` reports that an app is ready once every service that listens accepts connections. If a service exits first, or takes too long, the start fails and names the service and its log. Errors follow the same form as a [deploy's](deploy-cli.md#error-surface), and say how to fix the problem where Composer knows. A service that receives no requests, such as a scheduler, declares that it does not listen, and is ready as soon as its process starts.
@@ -60,7 +62,7 @@ Restarting an app needs one step that a deploy does not. When `prisma dev` ends,
 | What | How long it lasts |
 | --- | --- |
 | Services and database servers | until `prisma dev` ends. With `--detach`, until `prisma dev stop`, or the end of a later `prisma dev` that takes the app over |
-| Data, ports and the record of instances | until `prisma dev --fresh`, which deletes one app's copy in one environment. Removing a service from the app also deletes that service's port and record |
+| Data, ports and the record of instances | until `prisma dev --fresh`, which deletes one app's copy in one environment. A database also starts empty when `@prisma/dev` moves to a PostgreSQL version that can't read its data; the old data is kept beside it until `--fresh`. Removing a service from the app also deletes that service's port and record |
 | Emulators | across sessions and apps. One is replaced when a different Composer version needs it |
 
 If two checkouts use different Composer versions, each replaces the emulators the other started. `PRISMA_COMPOSER_EMULATORS_DIR` gives a checkout its own set.

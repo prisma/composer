@@ -17,6 +17,7 @@ import {
   isEmulatorRunning,
   postgresClient,
   type ServiceInstanceInfo,
+  type SetAsideData,
 } from '@internal/dev-emulators';
 import { createStore, type DevStore } from './dev-store.ts';
 import { withFullAddressKeys } from './legacy-address-keys.ts';
@@ -43,6 +44,8 @@ export interface DatabaseNodeInstance {
   readonly id: string;
   /** The port the database was given, requested again if it has to be re-created. */
   readonly port: number;
+  /** Paths of the set-aside data the user has been told about, so that each is announced once. */
+  readonly announcedSetAsideData?: readonly string[];
 }
 
 export interface BucketNodeInstance {
@@ -77,6 +80,13 @@ export interface PortChange {
   readonly address: string;
   readonly previous: number;
   readonly given: number;
+}
+
+/** A database that started empty, because its data is from a PostgreSQL version the emulator no longer runs. */
+export interface DatabaseStartedEmpty {
+  readonly address: string;
+  /** What the user has not been told about yet. */
+  readonly data: readonly SetAsideData[];
 }
 
 function isNodeInstance(value: unknown): value is NodeInstance {
@@ -387,6 +397,37 @@ export async function ensureDatabaseInstance(
     nodes[address] = { kind: 'database', id: created.id, port: created.port };
   });
   return { instance: created, ...portChangeOf('database', address, recorded?.port, created.port) };
+}
+
+/** The set-aside data of the database at `address` that the user has not been told about. */
+export async function unannouncedSetAsideData(
+  scope: AppScope,
+  address: string,
+  instance: DatabaseInstanceInfo,
+): Promise<readonly SetAsideData[]> {
+  const recorded = await recordedInstance(scope, address, 'database');
+  const announced = new Set(recorded?.announcedSetAsideData);
+  return (instance.setAsideData ?? []).filter((data) => !announced.has(data.path));
+}
+
+/** Records that the user has been told about `databases`' data. Called after telling them, so a start that fails first announces it again. */
+export async function recordSetAsideDataAnnounced(
+  scope: AppScope,
+  databases: readonly DatabaseStartedEmpty[],
+): Promise<void> {
+  await updateNodes(scope, (nodes) => {
+    for (const { address, data } of databases) {
+      const node = nodes[address];
+      if (node?.kind !== 'database') continue;
+      nodes[address] = {
+        ...node,
+        announcedSetAsideData: [
+          ...(node.announcedSetAsideData ?? []),
+          ...data.map(({ path }) => path),
+        ],
+      };
+    }
+  });
 }
 
 /**
