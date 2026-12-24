@@ -83,6 +83,15 @@ describe("authProxy() and the visitor's address", () => {
     expect(headers).not.toHaveProperty('prisma-connecting-ip');
   });
 
+  test("does not pass on the browser's connection header, which could have our headers removed", async () => {
+    const headers = await forwardedHeaders('good-key', {
+      'prisma-connecting-ip': '203.0.113.7',
+      connection: 'x-composer-client-address, x-composer-service-key',
+    });
+    expect(headers['connection'] ?? '').not.toContain('x-composer');
+    expect(headers['x-composer-service-key']).toBe('good-key');
+  });
+
   test.each([
     ['address', 'good-key', {}],
     ['key', undefined, { 'prisma-connecting-ip': '203.0.113.7' }],

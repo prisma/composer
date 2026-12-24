@@ -60,6 +60,8 @@ function forwardTo(url: string, serviceKey: string | undefined): Forward {
 
     const headers = new Headers(request.headers);
     headers.delete('host');
+    // Like `host`, it is about the browser's connection to the app, and it can name our headers for removal on the way.
+    headers.delete('connection');
     headers.set('x-forwarded-host', request.headers.get('host') ?? incoming.host);
     headers.set('x-forwarded-proto', incoming.protocol.replace(':', ''));
     headers.delete(CLIENT_ADDRESS_HEADER);
