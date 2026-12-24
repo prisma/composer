@@ -67,7 +67,7 @@
     "@internal/service-rpc": "workspace:0.47.0",
     "@internal/tsdown-config": "workspace:0.47.0",
     "@types/node": "^26.0.1",
-    "tsdown": "^0.22.7",
+    "tsdown": "^0.23.10",
     "typescript": "^6.0.3",
     "arktype": "^2.2.3",
     "zod": "^4.4.3"
