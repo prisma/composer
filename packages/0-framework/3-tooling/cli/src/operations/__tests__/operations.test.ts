@@ -1860,6 +1860,34 @@ describe('destroy()', () => {
     }
   });
 
+  test("destroy does not report a build's warnings, because it uploads nothing", async () => {
+    const app = makeAppDir('hello-destroy-warning');
+    const events: DestroyEvent[] = [];
+
+    const result = await silently(() =>
+      destroyWithDeps(
+        {
+          config: composerConfig(fakeConfig()),
+          entry: app.entryPath,
+          environment: 'staging',
+          cwd: app.dir,
+          onEvent: (event) => events.push(event),
+        },
+        {
+          runAssembler: async (node, _address, _cwd, _report, warn) => {
+            warn?.('the whole Service folder ships');
+            return fakeAssembler(node);
+          },
+          appConvergeEntry: appConvergeEntry(applied),
+        },
+      ),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(events.map(stepLine).join('\n')).not.toContain('the whole Service folder ships');
+    expect(events.map(stepLine)).toContain('finished assemble ok');
+  });
+
   test('destroy locates the container for the environment it names', async () => {
     for (const environment of ['staging', 'production']) {
       const app = makeAppDir();

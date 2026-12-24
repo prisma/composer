@@ -453,6 +453,8 @@ async function runStackPipelineInner(
             steps.start({ name: 'assemble-service', address: event.address });
             return;
           case 'service-warning':
+            // A destroy uploads nothing, so what a build says about its output does not matter to it.
+            if (action === 'destroy') return;
             steps.message('warn', opts.redaction.redact(`${event.address}: ${event.text}`));
             return;
           case 'service-assembled':
