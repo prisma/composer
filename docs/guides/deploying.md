@@ -636,10 +636,10 @@ as it does when given the ID. Deleting the
 Project removes the deploy state with it, as described below. This needs a `prisma` CLI release
 newer than 8.0.0-rc.28.
 
-**Deleting a service, database or bucket this way does not remove it from the app.** The deploy state still records it, so a later deploy does not bring it back. After you delete a service, or a database with migrations, every later deploy to that environment fails with `DEPLOY.ENGINE_FAILED`.
+**Deleting a service, database or bucket this way does not remove it from the app.** The deploy state still records it, so a deploy does not bring it back. After you delete a service, or a database with migrations, every deploy that still has it in its code fails with `DEPLOY.ENGINE_FAILED`.
 
-- **To get it back,** [destroy the environment](#removing-an-app-or-an-environment) and deploy again. That deletes all the environment's databases and buckets with their data. For `production` it also deletes the Project and the variables set on it, unless the Project still holds another app, database or bucket.
-- **To remove it for good,** remove it from the app's code and deploy. That deploy also deletes the resource, so you don't need to delete it by its address first.
+- **To remove it for good,** remove it from the app's code and deploy.
+- **To get it back,** remove it and whatever uses it from the app's code, deploy, put them back, and deploy again. A service that you take out and put back gets a new URL, and a database or bucket comes back empty. Everything else stays as it is.
 
 ## Removing an app or an environment
 
@@ -994,13 +994,15 @@ recreates the instances with full addresses, and deletes their local data.
 
 ## Upgrading from an older state store
 
+If the error says that the resources were deployed **under another app name**, this section is not for you: delete nothing. Your app or its Project was renamed, or the Project belongs to a different app. The error says how to go back to the old name.
+
 Older framework versions stored deploy state differently: first in a workspace-level `prisma-composer-state` project, later in a small `prisma-composer-state` database on each environment's Branch. The current version stores state behind the platform's API and never reads either legacy store — there is no automated migration. The cutover is the same for both generations: destroy, upgrade, redeploy.
 
 An app, database or bucket without a `logicalId`, such as one made in the Console or by another deploy tool, does not get in the way: a first deploy into that Project leaves it alone, and prints its name when the deploy goes ahead. The deploy sets a `logicalId` on every row it creates, so any row that has one counts as a deploy's, whoever set it. The one exception is a database named `prisma-composer-state`, which the deploy takes for a legacy state database (below).
 
 Deploying over a live legacy environment is refused up front. The deploy finds no API-hosted state but sees resources that belong to a deploy (an app, database or bucket with a `logicalId`, or a legacy `prisma-composer-state` database) already on the Branch, and stops with an error saying the environment has no deploy state but its Branch already holds resources — instead of blindly recreating every resource and failing halfway. Cut over per app:
 
-1. On the **old** framework version, destroy every environment: each named one, then production. (Equivalent: delete the environment's Branch — or the whole Project, for production — in the Console or via the Management API.)
+1. On the **old** framework version, destroy every environment: each named one, then production. This deletes the data in their databases and buckets. (If you cannot, delete the environment's Branch — or the whole Project, for production — in the Console or via the Management API, which deletes the data too.)
 2. Upgrade the framework packages.
 3. Deploy again — each environment starts fresh, hosted behind the platform state API.
 

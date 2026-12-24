@@ -49,12 +49,69 @@ const belongsToADeploy = (resource: LiveResource): boolean =>
   resource.logicalId !== null ||
   (resource.kind === 'database' && resource.name === LEGACY_STATE_DATABASE_NAME);
 
+const APP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/**
+ * The app that deployed `rows`, when their addresses name one: an address is the app's name, a dot
+ * and the rest. An address without a dot was written by Composer 0.30 to 0.34, which left the app's
+ * name out, so the first part of the others is not an app's name either.
+ */
+function appThatDeployed(rows: readonly LiveResource[]): string | undefined {
+  const names = new Set(
+    rows.map(({ logicalId }) => (logicalId?.includes('.') ? logicalId.split('.')[0] : undefined)),
+  );
+  const [name] = names;
+  return names.size === 1 && name !== undefined && APP_NAME.test(name) ? name : undefined;
+}
+
+/**
+ * A Project without a `logicalId` is found by its display name, so an app whose Project was renamed
+ * is deployed under the new name and finds no state. Its resources are healthy: never advise
+ * deleting anything here.
+ */
+function otherAppMessage(
+  projectId: string,
+  branchId: string,
+  stack: string,
+  rows: readonly LiveResource[],
+): string {
+  const app = appThatDeployed(rows);
+  const names = rows.map((r) => `${r.kind} "${r.logicalId}"`).join(', ');
+  return (
+    `the Branch ${branchId} of the Project ${projectId} has no deploy state for the app "${stack}", but ` +
+    `holds ${String(rows.length)} resource(s) deployed under another app name: ${names}. None of them was changed. ` +
+    (app === undefined
+      ? ''
+      : `The app that deployed them is "${app}", unless they were deployed by a Composer version before 0.35.0, ` +
+        'which left the app name out. ') +
+    'If this app or its Project was renamed, give both the old name again, then deploy again. For the Project, run ' +
+    `\`prisma project rename ${app ?? '<old name>'} --project ${projectId}\`. ` +
+    'If this is a different app, deploy it under a name that no other Project has.'
+  );
+}
+
+function olderStateMessage(branchId: string, stack: string, rows: readonly LiveResource[]): string {
+  return (
+    `the Branch ${branchId} (stack "${stack}") has no deploy state, but already ` +
+    `holds ${String(rows.length)} resource(s): ${describe(rows)}. Without state, a deploy would try to ` +
+    'recreate them and a destroy would remove nothing. This happens when the environment was deployed ' +
+    'by a Composer version that kept deploy state elsewhere. Destroy the environment with that version, ' +
+    'then deploy again. If you cannot, delete the environment (its branch, or the project for production) ' +
+    'in the Prisma Console or via the Management API, then deploy again. Either way, the data in its ' +
+    'databases and buckets is deleted. If the resources belong to something other than this app, deploy ' +
+    'into a different project.'
+  );
+}
+
+const describe = (rows: readonly LiveResource[]): string =>
+  rows.map((r) => `${r.kind} "${r.name}"`).join(', ');
+
 /**
  * The empty-scope-with-live-resources case: the platform state API holds no
  * resources for (stack, Alchemy stage) while the target Branch already has
  * resources that belong to a deploy ({@link belongsToADeploy}) — the
  * environment was deployed by an older Composer version whose state store is
- * never read, or by something other than this app. The rows could be
+ * never read, or under another app name. The rows could be
  * identified by logicalId, but the rest of the state could not be rebuilt from
  * them (ADR-0057), so fail once, up front.
  *
@@ -72,8 +129,6 @@ export const failOnEmptyScopeWithLiveResources = (
   Effect.gen(function* () {
     const client = yield* ManagementClient;
     const live = yield* listLiveResources(client, projectId, branchId);
-    const describe = (list: readonly LiveResource[]) =>
-      list.map((r) => `${r.kind} "${r.name}"`).join(', ');
     const resources = live.filter(belongsToADeploy);
     if (resources.length === 0) {
       if (live.length > 0) {
@@ -83,19 +138,16 @@ export const failOnEmptyScopeWithLiveResources = (
       }
       return;
     }
-    const names = describe(resources);
+    const underAnotherName = resources.filter(
+      ({ logicalId }) => logicalId !== null && logicalId.split('.')[0] !== stack,
+    );
     return yield* Effect.fail(
       new PrismaApiError({
         status: 0,
         message:
-          `the Branch ${branchId} (stack "${stack}") has no deploy state, but already ` +
-          `holds ${String(resources.length)} resource(s): ${names}. Without state, a deploy would try to ` +
-          'recreate them and a destroy would remove nothing. This happens when the environment was deployed ' +
-          'by a Composer version that kept deploy state elsewhere, or when the resources belong to ' +
-          'something other than this app. Delete the environment (its branch, or the project for production) ' +
-          'in the Prisma Console or via the Management API, then deploy again; an environment from an older ' +
-          'version can instead be destroyed with that version first. If the resources belong to ' +
-          'something else, remove them or deploy into a different project.',
+          underAnotherName.length > 0
+            ? otherAppMessage(projectId, branchId, stack, underAnotherName)
+            : olderStateMessage(branchId, stack, resources),
       }),
     );
   });
