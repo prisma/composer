@@ -804,6 +804,31 @@ describe('rows a deploy no longer writes', () => {
     });
   }
 
+  test('two rows of one address whose entry is gone are both asked about', async () => {
+    const { platform, deploy, rows, row } = await deployed();
+    const current = row('shop.catalog');
+    platform.addDatabase('db_second');
+    rows()['catalog-db'] = {
+      ...withoutOld(current),
+      fqn: 'catalog-db',
+      logicalId: 'catalog-db',
+      instanceId: 'someone-else',
+      attr: { ...current.attr, databaseId: 'db_second', logicalId: null },
+    };
+
+    const { asked } = await deploy(withFilesOnly());
+
+    const removed = { address: 'shop.catalog', cause: { kind: 'removed' } };
+    expect(asked[0]).toHaveLength(2);
+    expect(asked[0]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ...removed, platformId: 'db_101' }),
+        expect.objectContaining({ ...removed, platformId: 'db_second' }),
+      ]),
+    );
+    expect(platform.deleted).toEqual([]);
+  });
+
   test('a database that two generations of a removed row name is asked about once, as removed', async () => {
     const { platform, deploy, row } = await deployed();
     const current = row('shop.catalog');

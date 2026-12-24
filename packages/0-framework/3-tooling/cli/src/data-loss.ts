@@ -288,23 +288,32 @@ const attributesInUse = Effect.fn(function* (node: Staying) {
   return found === undefined ? undefined : record(found);
 });
 
-/** The descriptor of each data type, also under the older names its provider answers to. */
-const descriptorsByType = (resources: Readonly<Record<string, DataResourceDescriptor>>) =>
+interface DataType {
+  /** The name the extension lists it under, also for a row with an older one. */
+  readonly type: string;
+  readonly descriptor: DataResourceDescriptor;
+}
+
+/** Each data type, also under the older names its provider answers to. */
+const dataTypesByName = (resources: Readonly<Record<string, DataResourceDescriptor>>) =>
   Effect.gen(function* () {
-    const byType = new Map(Object.entries(resources));
+    const byName = new Map<string, DataType>();
     for (const [type, descriptor] of Object.entries(resources)) {
+      byName.set(type, { type, descriptor });
       const provider = yield* tryFindProviderRegistrationByType(type);
       if (Option.isNone(provider)) continue;
-      for (const alias of provider.value.aliases ?? []) byType.set(alias, descriptor);
+      for (const alias of provider.value.aliases ?? []) byName.set(alias, { type, descriptor });
     }
-    return byType;
+    return byName;
   });
 
 /** Two rows, or two generations of one, can name the same resource. */
-function oncePerResource(losses: readonly DataLoss[]): readonly DataLoss[] {
+function oncePerResource(
+  found: readonly { readonly type: string; readonly loss: DataLoss }[],
+): readonly DataLoss[] {
   const byResource = new Map<string, DataLoss>();
-  for (const loss of losses) {
-    const key = JSON.stringify([loss.kind, loss.platformId]);
+  for (const { type, loss } of found) {
+    const key = JSON.stringify([type, loss.platformId]);
     const known = byResource.get(key);
     if (known === undefined || known.cause.kind === 'left-over') byResource.set(key, loss);
   }
@@ -319,15 +328,16 @@ export const approveDataLoss = (plan: StackPlan, policy: DataLossPolicy) =>
   Effect.gen(function* () {
     if (policy === 'permitted') return;
     const { app } = policy;
-    const descriptors = yield* descriptorsByType(policy.resources);
+    const dataTypes = yield* dataTypesByName(policy.resources);
     const { doomed, staying } = sortGenerations(plan.native);
 
     const found = yield* Effect.forEach(
       doomed,
       (generation) =>
         Effect.gen(function* () {
-          const descriptor = descriptors.get(generation.row.resourceType);
-          if (descriptor === undefined) return [];
+          const dataType = dataTypes.get(generation.row.resourceType);
+          if (dataType === undefined) return [];
+          const { type, descriptor } = dataType;
           const attributes = yield* attributesToDelete(generation);
           if (attributes === undefined) return [];
           const resource = { app, id: generation.logicalId, attributes };
@@ -338,7 +348,7 @@ export const approveDataLoss = (plan: StackPlan, policy: DataLossPolicy) =>
             cause: generation.cause,
             ...(deleteCommand === undefined ? {} : { deleteCommand }),
           };
-          return [{ row: generation.fqn, loss }];
+          return [{ row: generation.fqn, type, loss }];
         }),
       { concurrency: 8 },
     ).pipe(Effect.map((lists) => lists.flat()));
@@ -347,7 +357,7 @@ export const approveDataLoss = (plan: StackPlan, policy: DataLossPolicy) =>
       found.length === 0 ? [] : staying,
       (node) =>
         Effect.gen(function* () {
-          const descriptor = descriptors.get(node.resourceType);
+          const descriptor = dataTypes.get(node.resourceType)?.descriptor;
           if (descriptor === undefined) return [];
           const attributes = yield* attributesInUse(node);
           if (attributes === undefined) return [];
@@ -377,17 +387,19 @@ export const approveDataLoss = (plan: StackPlan, policy: DataLossPolicy) =>
       [
         ...inUse,
         ...staying.flatMap(({ resourceType, logicalId }) => {
-          const kind = descriptors.get(resourceType)?.kind;
+          const kind = dataTypes.get(resourceType)?.descriptor.kind;
           return kind === undefined ? [] : [{ kind, address: logicalId }];
         }),
       ].map(({ kind, address }) => JSON.stringify([kind, address])),
     );
     const losses = oncePerResource(
-      found.map(({ loss }) =>
-        loss.cause.kind === 'removed' && occupied.has(JSON.stringify([loss.kind, loss.address]))
-          ? { ...loss, cause: LEFT_OVER }
-          : loss,
-      ),
+      found.map(({ type, loss }) => ({
+        type,
+        loss:
+          loss.cause.kind === 'removed' && occupied.has(JSON.stringify([loss.kind, loss.address]))
+            ? { ...loss, cause: LEFT_OVER }
+            : loss,
+      })),
     );
 
     yield* Effect.tryPromise({

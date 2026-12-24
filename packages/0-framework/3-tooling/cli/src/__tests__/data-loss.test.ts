@@ -1,11 +1,11 @@
 /**
  * What the converge asks between Alchemy's plan and its apply, for behaviour of a target's
  * resources that Prisma Cloud's don't have, and for what happens while somebody thinks. The real
- * converge, plan, apply and lowering, with an in-memory state store and one fake resource type.
+ * converge, plan, apply and lowering, with an in-memory state store and fake resource types.
  */
 import { expect, test } from 'bun:test';
 import { type Contract, module, resource } from '@internal/core';
-import type { ExtensionDescriptor, PrismaAppConfig } from '@internal/core/config';
+import type { ExtensionDescriptor, PrismaAppConfig, StoredResource } from '@internal/core/config';
 import { lower } from '@internal/core/deploy';
 import * as Provider from 'alchemy/Provider';
 import { Resource } from 'alchemy/Resource';
@@ -22,6 +22,17 @@ interface StoreProps {
 }
 type Store = Resource<'Test.Store', StoreProps, { storeId: string; address: string }>;
 const Store = Resource<Store>('Test.Store', { aliases: ['Test.OldStore'] });
+type Cache = Resource<'Test.Cache', object, { storeId: string }>;
+const Cache = Resource<Cache>('Test.Cache');
+const cacheProvider = Provider.effect(
+  Cache,
+  Effect.succeed({
+    list: () => Effect.succeed([]),
+    read: ({ output }) => Effect.succeed(output),
+    reconcile: () => Effect.die('no app declares a cache'),
+    delete: () => Effect.void,
+  }),
+);
 
 const contract: Contract<'fake/store', unknown> = Object.freeze({
   kind: 'fake/store',
@@ -79,6 +90,13 @@ function environment(options: { readonly deleteFirst?: boolean } = {}) {
     signal?: AbortSignal,
   ) {
     const asked: DataLoss[][] = [];
+    const store = {
+      kind: 'store',
+      identify: ({ id, attributes }: StoredResource) => ({
+        address: id,
+        platformId: String(attributes['storeId']),
+      }),
+    };
     const extension: ExtensionDescriptor = {
       id: 'test/pack',
       nodes: {
@@ -91,15 +109,10 @@ function environment(options: { readonly deleteFirst?: boolean } = {}) {
           { kind: 'resource' as const },
         ),
       },
-      providers: () => provider as never,
+      providers: () => Layer.merge(provider, cacheProvider) as never,
       dataResources: {
-        'Test.Store': {
-          kind: 'store',
-          identify: ({ id, attributes }) => ({
-            address: id,
-            platformId: String(attributes['storeId']),
-          }),
-        },
+        'Test.Store': store,
+        'Test.Cache': store,
       },
     };
     const state = Layer.effect(
@@ -217,6 +230,25 @@ test('a row under an older name of the type is asked about', async () => {
   const { asked } = await deploy({ other: { size: 1 } });
 
   expect(asked[0]?.map(({ platformId }) => platformId)).toEqual(['store_1']);
+});
+
+test('two types with one word and one ID are two resources', async () => {
+  const { deploy, rows } = environment();
+  await deploy({ files: { size: 1 }, other: { size: 1 } });
+  rows()['shop.cache'] = {
+    ...rows()['shop.files'],
+    fqn: 'shop.cache',
+    logicalId: 'shop.cache',
+    instanceId: 'cache',
+    resourceType: 'Test.Cache',
+  };
+
+  const { asked } = await deploy({ other: { size: 1 } });
+
+  expect(asked[0]?.map(({ address, platformId }) => [address, platformId]).sort()).toEqual([
+    ['shop.cache', 'store_1'],
+    ['shop.files', 'store_1'],
+  ]);
 });
 
 test('a changed setting is shown with its values, unless it is Redacted', async () => {

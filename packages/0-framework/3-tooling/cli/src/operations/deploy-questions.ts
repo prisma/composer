@@ -13,9 +13,9 @@ export type DeployQuestionVerb = 'delete' | (string & Record<never, never>);
 export interface DeployQuestion {
   readonly question: string;
   /**
-   * What `--delete` names: the node's address, such as `shop.catalog`. For a resource that an
-   * unfinished deploy left behind, the address and the resource's ID, `shop.catalog:db_100`,
-   * because the address stands for another one.
+   * What `--delete` names: the node's address, such as `shop.catalog`. When the address alone could
+   * mean another resource, because an unfinished deploy left this one behind or because the deploy
+   * would delete two at that address, the address and the resource's ID, `shop.catalog:db_100`.
    */
   readonly subject: string;
   readonly verbs: readonly DeployQuestionVerb[];
@@ -65,14 +65,12 @@ interface SubjectLoss {
 
 const LISTED = 10;
 
-function subjectOf({ address, platformId, cause }: DataLoss): string {
-  return cause.kind === 'left-over' ? `${address}:${platformId}` : address;
-}
-
 function bySubject(losses: readonly DataLoss[]): readonly SubjectLoss[] {
   const groups = new Map<string, DataLoss[]>();
   for (const loss of losses) {
-    const subject = subjectOf(loss);
+    const { address, platformId, cause } = loss;
+    const alone = losses.filter((other) => other.address === address).length === 1;
+    const subject = alone && cause.kind !== 'left-over' ? address : `${address}:${platformId}`;
     groups.set(subject, [...(groups.get(subject) ?? []), loss]);
   }
   return [...groups]
@@ -122,13 +120,13 @@ function deployCommand(
   if (subjects.length <= LISTED) {
     return [...command, ...subjects.map(({ subject }) => flag('delete', subject))].join(' ');
   }
-  const leftOver = subjects.find(({ losses }) =>
-    losses.some(({ cause }) => cause.kind === 'left-over'),
+  const withItsId = subjects.find(({ subject, losses }) =>
+    losses.some(({ address }) => address !== subject),
   );
   const withId =
-    leftOver === undefined
+    withItsId === undefined
       ? ''
-      : `. For one that an earlier deploy left behind, add its ID to the address: ${flag('delete', leftOver.subject)}`;
+      : `. For one that an earlier deploy left behind, and where two have the same address, add the ID: ${flag('delete', withItsId.subject)}`;
   return `${command.join(' ')} --delete <address>, with one --delete for each of the ${subjects.length}${withId}`;
 }
 
@@ -252,7 +250,7 @@ function byHandText(open: readonly DataLoss[]): readonly string[] {
 
 function shortFix(open: readonly DataLoss[]): string {
   if (open.some(({ cause }) => cause.kind === 'removed')) {
-    return 'Choose the line above that fits, then deploy again.';
+    return 'To keep the data, choose the line above that fits, then deploy again.';
   }
   return open.some(({ cause }) => cause.kind === 'replaced')
     ? 'Undo the change that caused this, then deploy again.'

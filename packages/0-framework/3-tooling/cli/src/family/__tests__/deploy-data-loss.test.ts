@@ -209,7 +209,7 @@ describe('a deploy that would delete a database, with nobody to ask', () => {
       nextActions: [
         {
           kind: 'user-choice',
-          label: 'Choose the line above that fits, then deploy again.',
+          label: 'To keep the data, choose the line above that fits, then deploy again.',
         },
       ],
     });
@@ -396,13 +396,16 @@ describe('the operation', () => {
     expect(applied()).toBe(1);
   });
 
-  test('a resource that an unfinished deploy left behind has a name of its own, and neither name answers for the other', async () => {
+  test('one that an unfinished deploy left behind, and each of two at one address, needs its ID in the name', async () => {
     const old: DataLoss = { ...catalog, platformId: 'db_old', cause: { kind: 'left-over' } };
     const { operate, applied } = harness({ losses: [catalog, old] });
     const result = await operate({
       answerQuestions: async (questions) => {
         expect(questions.map(({ subject, resources }) => [subject, resources])).toEqual([
-          ['shop.catalog', [{ kind: 'database', platformId: 'db_123', cause: catalog.cause }]],
+          [
+            'shop.catalog:db_123',
+            [{ kind: 'database', platformId: 'db_123', cause: catalog.cause }],
+          ],
           ['shop.catalog:db_old', [{ kind: 'database', platformId: 'db_old', cause: old.cause }]],
         ]);
         return questions.map(({ subject }) => ({ verb: 'delete', text: subject }));
@@ -413,8 +416,8 @@ describe('the operation', () => {
 
     for (const [losses, given, asked] of [
       [[old], 'shop.catalog', 'shop.catalog:db_old'],
-      [[catalog, old], 'shop.catalog', 'shop.catalog:db_old'],
-      [[catalog, old], 'shop.catalog:db_old', 'shop.catalog'],
+      [[catalog, old], 'shop.catalog:db_123', 'shop.catalog:db_old'],
+      [[catalog, old], 'shop.catalog:db_old', 'shop.catalog:db_123'],
     ] as const) {
       const { run, applied: ran } = harness({ losses });
       const refused = await run(['--delete', given, '--json']);
@@ -426,6 +429,26 @@ describe('the operation', () => {
       });
       expect(ran()).toBe(0);
     }
+  });
+
+  test('the address alone answers for neither of two databases that were at it', async () => {
+    const second: DataLoss = { ...catalog, platformId: 'db_second' };
+    const { run, applied } = harness({ losses: [catalog, second] });
+
+    const result = await run(['--delete', 'shop.catalog', '--json']);
+
+    expect(result.envelope).toMatchObject({
+      error: {
+        code: 'CLI.CONSENT_REQUIRED',
+        meta: {
+          unanswered: [
+            { subject: 'shop.catalog:db_123', verbs: ['delete'] },
+            { subject: 'shop.catalog:db_second', verbs: ['delete'] },
+          ],
+        },
+      },
+    });
+    expect(applied()).toBe(0);
   });
 
   test('having agreed to an old resource does not agree to the current one, when the code changed since', async () => {
@@ -649,7 +672,7 @@ describe('the text', () => {
     ]);
 
     expect(message).toContain(
-      '--delete <address>, with one --delete for each of the 11. For one that an earlier deploy left behind, add its ID to the address: --delete shop.catalog:db_100\n',
+      '--delete <address>, with one --delete for each of the 11. For one that an earlier deploy left behind, and where two have the same address, add the ID: --delete shop.catalog:db_100\n',
     );
   });
 

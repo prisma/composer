@@ -13,7 +13,7 @@ $ prisma deploy
 $ prisma deploy --environment production --delete shop.catalog
 ```
 
-A resource that an unfinished deploy left behind has the node's address and its own ID for a name, `--delete shop.catalog:db_100`, because the address stands for another resource now. It is the old one of a replacement, or an old row beside the one the code still declares, such as `catalog-db` beside `shop.catalog`. Agreeing to one never covers the other. A resource that the state names twice is asked about once.
+A resource that an unfinished deploy left behind has the node's address and its own ID for a name, `--delete shop.catalog:db_100`, because the address stands for another resource now. It is the old one of a replacement, or an old row beside the one the code still declares, such as `catalog-db` beside `shop.catalog`. When the deploy would delete two at one address, for example those two rows after the entry was removed, both need the ID, and the address alone answers for neither. Agreeing to one never covers the other. A resource that the state names twice is asked about once.
 
 In a terminal, the deploy asks one question per name, and the answer is `delete` or `delete shop.catalog`. Enter and `--yes` don't answer it. Without a terminal, only the flag does. A `--delete` that names something the deploy would not delete fails with `CLI.CONSENT_UNUSED`, before anything is applied. The rule holds in every environment.
 
