@@ -387,15 +387,14 @@ describe('assemble() — the directory form', () => {
     expect(Object.keys(result).sort()).toEqual(['dir', 'entry', 'watch']);
   }, 20_000);
 
-  test('leaves out every env file, keeps the built directory as it is, and names the variables of the ones at its root', async () => {
+  test('leaves out every env file, keeps the built directory as it is, and says nothing about them', async () => {
     const serviceDir = makeServiceDir();
-    const planted = 'never-described-91c2';
     const built = writeTree(path.join(serviceDir, 'dist', 'server'), {
       'start.js': 'export default "app-entry";\n',
-      '.env': `STRIPE_KEY=${planted}\nNODE_ENV=${planted}`,
-      '.env.example': `EXAMPLE=${planted}`,
-      'nested/.env.production': `NESTED=${planted}`,
-      'node_modules/db/.env': `PACKAGE_ONLY=${planted}`,
+      '.env': 'STRIPE_KEY=fake',
+      '.env.example': 'EXAMPLE=fake',
+      'nested/.env.production': 'NESTED=fake',
+      'node_modules/db/.env': 'PACKAGE_ONLY=fake',
       'node_modules/db/index.js': '',
     });
     const before = treeContents(built);
@@ -413,11 +412,7 @@ describe('assemble() — the directory form', () => {
       'start.js',
     ]);
     expect(treeContents(built)).toEqual(before);
-    expect(result.leftOutVariables).toEqual([
-      { name: 'STRIPE_KEY', file: '.env' },
-      { name: 'NODE_ENV', file: '.env' },
-    ]);
-    expect(JSON.stringify(result)).not.toContain(planted);
+    expect(Object.keys(result).sort()).toEqual(['dir', 'entry', 'watch']);
   }, 20_000);
 
   test('boots an entry nested inside the tree, reported relative to bundle/', async () => {

@@ -757,11 +757,6 @@ describe('what a successful run presents', () => {
                   commands: ['prisma env set EMAIL_API_KEY'],
                 },
                 { name: 'MAIL_FROM', readers: [], commands: [] },
-                {
-                  name: 'STRIPE_KEY',
-                  readers: [{ kind: 'left-out-file', service: 'shop.web', file: '.env' }],
-                  commands: ['prisma env set STRIPE_KEY'],
-                },
               ],
             },
           },
@@ -794,23 +789,6 @@ describe('what a successful run presents', () => {
           severity: 'warn',
           summary: 'The platform variable MAIL_FROM has no value.',
           nextActions: [],
-        },
-        {
-          code: 'DEPLOY.PLATFORM_VARIABLE_UNSET',
-          severity: 'warn',
-          summary: 'The platform variable STRIPE_KEY has no value.',
-          why: 'It is set in ".env" of service "shop.web", which the deploy does not upload.',
-          nextActions: [
-            {
-              kind: 'run-command',
-              label: 'Set STRIPE_KEY',
-              command: 'prisma env set STRIPE_KEY',
-            },
-          ],
-          meta: {
-            name: 'STRIPE_KEY',
-            readers: [{ kind: 'left-out-file', service: 'shop.web', file: '.env' }],
-          },
         },
       ],
     });
@@ -905,47 +883,6 @@ describe('step events', () => {
     expect(
       lines.findIndex((line) => line.includes('Deployed shop to pr-7 in 12.3s.')),
     ).toBeLessThan(lines.findIndex((line) => line.includes('DEPLOY.PLATFORM_VARIABLE_UNSET')));
-  });
-
-  test('advice is printed under the variable, and is a next action at the end and with --json', async () => {
-    const unset: PreflightFindings = {
-      unset: [
-        {
-          name: 'DATABASE_URL',
-          readers: [{ kind: 'left-out-file', service: 'shop.web', file: '.env' }],
-          commands: [],
-          advice: 'Set the URL of this environment.',
-        },
-      ],
-    };
-    const { cli } = composerCli({
-      fixtures: {
-        deploy: ok({ summary: { app: 'shop', nodes: [], findings: unset }, durationMs: 850 }),
-        deployEvents: [{ kind: 'preflight-findings', findings: unset }],
-      },
-    });
-
-    const person = await cli.run(['deploy', '--entry', 'src/service.ts'], AS_TTY);
-    const json = await cli.run(['deploy', '--entry', 'src/service.ts', '--json'], AS_TTY);
-
-    const text = plain(person.stderr);
-    expect(text).toContain(
-      'Platform variables with no value:\n' +
-        '  - DATABASE_URL  (set in ".env" of service "shop.web", which the deploy does not upload)\n' +
-        '    Set the URL of this environment.\n',
-    );
-    expect(text).toContain(
-      '⚠ [DEPLOY.PLATFORM_VARIABLE_UNSET] The platform variable DATABASE_URL has no value.\n' +
-        '  why: It is set in ".env" of service "shop.web", which the deploy does not upload.\n' +
-        '→ Set the URL of this environment.\n',
-    );
-    expect(json.envelope?.diagnostics).toEqual([
-      expect.objectContaining({
-        code: 'DEPLOY.PLATFORM_VARIABLE_UNSET',
-        why: 'It is set in ".env" of service "shop.web", which the deploy does not upload.',
-        nextActions: [{ kind: 'user-choice', label: 'Set the URL of this environment.' }],
-      }),
-    ]);
   });
 
   test("each resource Alchemy applies is a step under apply, and Alchemy's log lines are messages", async () => {

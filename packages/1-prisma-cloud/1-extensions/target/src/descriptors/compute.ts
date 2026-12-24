@@ -284,7 +284,7 @@ export function computeDescriptor(
           .filter((edge) => edge.kind === 'dependency' && edge.to === id)
           .flatMap((edge) => Object.values(lowered.get(edge.from) ?? {}))
           .filter(Output.isOutput);
-        const { platformVariableVersion, leftOutVariableNames } = preflightView(preflight);
+        const { platformVariableVersion } = preflightView(preflight);
         const template = yield* templateVariableValues(ctx, o().region);
         const variables = { ...serialized.variables, ...template.variables };
         const count = Object.keys(variables).length;
@@ -309,9 +309,7 @@ export function computeDescriptor(
                 names: (yield* declareServiceVariableNames(address, Object.keys(variables))).names,
               },
               receivedVariables: {
-                names: isTemplateApp(graph)
-                  ? ('all' as const)
-                  : [...serialized.platformVariables, ...leftOutVariableNames(address)],
+                names: isTemplateApp(graph) ? ('all' as const) : serialized.platformVariables,
               },
             };
         const app = graph.root.id;

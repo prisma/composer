@@ -1,10 +1,9 @@
 // Two services, deployed under the real Alchemy apply engine and the real `Prisma.App`, `Prisma.Deployment` and `Prisma.EnvironmentVariable` providers, against a fake Management API that stores each service's variables.
 import { describe, expect, test } from 'bun:test';
 import * as path from 'node:path';
-import { appRoot, dependency, Load, string } from '@internal/core';
+import { dependency, string } from '@internal/core';
 import type { LowerContext } from '@internal/core/deploy';
 import { secretString } from '@internal/foundation/arktype';
-import type { ManagementApiClient } from '@internal/lowering';
 import { migrateRowsOnRead } from '@internal/lowering/state';
 import * as Prisma from '@internal/prisma-provider';
 import {
@@ -26,14 +25,10 @@ import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as Redacted from 'effect/Redacted';
 import { compute } from '../compute.ts';
-import { PrismaCloudContainer } from '../container.ts';
-import { serializeDeployPreflightPayload } from '../control/preflight-payload.ts';
 import { computeDescriptor } from '../descriptors/compute.ts';
 import { legacyNodeResourceId } from '../legacy-resource-ids.ts';
 import { MigrateCommand } from '../migrate-command-resource.ts';
 import { PgWarm } from '../pg-warm-resource.ts';
-import { variable } from '../platform-variable.ts';
-import { runPreflight } from '../preflight.ts';
 import { rawPostgresNode } from '../raw-postgres.ts';
 import { resourceId } from '../resource-ids.ts';
 import { ServiceVariableNamesProvider } from '../service-variable-names.ts';
@@ -535,8 +530,6 @@ interface Shape {
   readonly branchId?: string | undefined;
   /** The state was written before 0.35.0, when resource IDs and variable names left out the app name. */
   readonly legacyIds?: boolean;
-  /** What the deploy check handed the lowering. */
-  readonly preflight?: string | undefined;
   /** Whether web reads STRIPE_SECRET_KEY through its input. */
   readonly readsStripeKey?: boolean;
   /** Whether auth does. */
@@ -587,7 +580,6 @@ function program(shape: Shape = {}) {
         application,
         lowered,
         services,
-        preflight: shape.preflight,
         opts: { configDirectory: import.meta.dir },
       }) as unknown as LowerContext;
     const web = shape.readsStripeKey
@@ -812,34 +804,6 @@ describe('a variable the user sets on Prisma Cloud', () => {
     expect(storedOn('shop.web')).toHaveProperty('DATABASE_URL', 'postgres://user');
   });
 
-  test('that a left-out file had set replaces its service when it is set and when it is changed, with the same artifact', async () => {
-    const { deploy, sentTo, setOnBranch } = fakePlatform();
-    const deployWithoutFile = async () =>
-      deploy(program({ preflight: await leftOutOf('shop.web', { declared: false }) }));
-    await deployWithoutFile();
-
-    for (const deployments of [2, 3]) {
-      setOnBranch('STRIPE_SECRET_KEY');
-      await deployWithoutFile();
-      await deployWithoutFile();
-      expect(sentTo('shop.web')).toHaveLength(deployments);
-    }
-  });
-
-  test('that web reads through its input and a left-out file of auth had set replaces both', async () => {
-    const { deploy, sentTo, setOnBranch } = fakePlatform();
-    const preflight = await leftOutOf('shop.auth', { declared: true });
-    setOnBranch('STRIPE_SECRET_KEY');
-    await deploy(readByWeb({ preflight }));
-
-    setOnBranch('STRIPE_SECRET_KEY');
-    await deploy(readByWeb({ preflight }));
-    await deploy(readByWeb({ preflight }));
-
-    expect(sentTo('shop.web')).toHaveLength(2);
-    expect(sentTo('shop.auth')).toHaveLength(2);
-  });
-
   test('changed in its group replaces every service, and nothing while an override on the branch hides it', async () => {
     const { deploy, sentTo, setInGroup, setOnBranch } = fakePlatform();
     const deploymentsAfterDeploy = async () => {
@@ -926,49 +890,6 @@ describe('a variable the user sets on Prisma Cloud', () => {
     expect(platform.requests.filter((request) => request.endsWith('/variables'))).toEqual([]);
   });
 });
-
-/** What the real preflight hands the lowering when a file left out of the service's bundle had set STRIPE_SECRET_KEY, which the branch receives. */
-async function leftOutOf(
-  address: string,
-  { declared }: { readonly declared: boolean },
-): Promise<string | undefined> {
-  const graph = Load(
-    appRoot('shop', ({ provision }) => {
-      if (!declared) {
-        provision(compute({ name: 'web', deps: {}, build }));
-        return;
-      }
-      const stripeKey = provision(variable.secret({ name: 'STRIPE_SECRET_KEY' }));
-      provision(
-        compute({ name: 'web', deps: {}, input: type({ stripeKey: secretString() }), build }),
-        { input: { stripeKey } },
-      );
-    }),
-  );
-  const received = { key: 'STRIPE_SECRET_KEY', updatedAt: CREATED_AT, isManagedBySystem: false };
-  const client = {
-    GET: async () => ({
-      data: { data: [received], pagination: { nextCursor: null, hasMore: false } },
-      response: new Response(null, { status: 200 }),
-    }),
-  } as unknown as ManagementApiClient;
-  const checked = await runPreflight(
-    {
-      graph,
-      configuration: {},
-      secrets: {},
-      container: new PrismaCloudContainer(
-        { appName: 'shop', environment: 'staging' },
-        PROJECT_ID,
-        'br_staging',
-      ),
-      environment: 'staging',
-      leftOutVariables: { [address]: [{ name: 'STRIPE_SECRET_KEY', file: '.env' }] },
-    },
-    { client },
-  );
-  return serializeDeployPreflightPayload(checked);
-}
 
 test('a dropped dependency replaces the service once and removes its variables, and the next unchanged deploy replaces nothing', async () => {
   const { deploy, sentTo, storedOn } = fakePlatform();

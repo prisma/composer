@@ -55,13 +55,12 @@ When the list of a service cannot be read, the deploy stops before it changes an
 - Setting a variable again to the value it had counts as a change, because Composer sees only the time.
 - A template Service can be replaced once more on the deploy after one that dropped a value. The user has `DATABASE_URL` in the group, and the app drops the database entry whose value hid it. The list is read before the create removes Composer's value, so the fingerprint does not hold the user's `DATABASE_URL`, and the next deploy sees it as new. The same happens when an environment last deployed by 0.44.0 or earlier drops an entry in the deploy that upgrades Composer, because the old value is still on the branch when the list is read. After that one extra deployment nothing is replaced, and no Service keeps an old value.
 - Planning a deploy makes a request for each service, except a new one or one whose last deployment failed.
-- For now, a variable that a left-out `.env` file had set counts for its service too ([ADR-0074](ADR-0074-assembly-leaves-env-files-out-of-the-bundle.md)).
 
 ## Alternatives considered
 
 - **Replace every service for a variable that no service reads through its input, in an app written in code too.** Rejected for the principle: Composer would support reading global configuration in code that must not do it. And every such change would replace the servers of Composer's modules, which never read it.
 - **Compare the variables of the branch, which the check before the deploy already reads.** Composer did this for the variables that services read through their input. It misses a variable set on one service.
-- **Print a message that the running version lacks the value.** For a template app it tells the user about a problem that the deploy can fix. For an app written in code it could help, and [ADR-0074](ADR-0074-assembly-leaves-env-files-out-of-the-bundle.md) prints a warning although Composer cannot tell there either whether the code reads the variable. But a list of every variable that no input reads would name all the ones the app does not use, on every deploy. A useful message needs a design of its own, so it is deferred and not rejected.
+- **Print a message that the running version lacks the value.** For a template app it tells the user about a problem that the deploy can fix. For an app written in code it could help, but Composer cannot tell whether the code reads the variable. A list of every variable that no input reads would name all the ones the app does not use, on every deploy, and people stop reading such a list ([ADR-0074](ADR-0074-assembly-leaves-env-files-out-of-the-bundle.md)). A useful message needs a design of its own, so it is deferred and not rejected.
 
 ## Related
 
