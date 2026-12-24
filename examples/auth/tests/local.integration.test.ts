@@ -74,7 +74,7 @@ describe.skipIf(pgServer === undefined)('the example wiring against startLocalAu
     apiApp = await bootstrapService(apiService, {
       service: { port: API_PORT },
       inputs: {
-        authApi: { url: auth.url },
+        authProxy: { url: auth.url },
         verifier: { url: auth.url },
         session: { url: auth.url },
       },

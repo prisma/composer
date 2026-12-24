@@ -1,14 +1,22 @@
 /**
- * `authProxy()` — the mount-anywhere forwarder for the public auth surface:
+ * `authProxy()` — the dependency that forwards the public auth surface:
  * the consumer app proxies `/api/auth/*` to the auth service so
  * browsers get first-party httpOnly cookies on the app's own origin, and
  * redirect flows (magic-link verify → callbackURL) land back on it.
  */
 
-/** What the proxy needs of the auth service's `api` port, wired as `rawHttp()` — just the origin. */
-export interface AuthProxyTarget {
-  readonly url: string;
-}
+import type { DependencyEnd } from '@internal/core';
+import { dependency, string } from '@internal/core';
+import { CliStructuredError } from '@internal/foundation/errors';
+import { rawHttpContract } from '@internal/http';
+import { perBindingToken } from '@internal/service-rpc';
+
+/** Our own headers from the proxy to the auth service. A name that starts with `Prisma-` would be deleted by the platform's edge. */
+export const CLIENT_ADDRESS_HEADER = 'x-composer-client-address';
+export const SERVICE_KEY_HEADER = 'x-composer-service-key';
+
+/** The address of whoever connected. The platform's edge sets it on every request, so no caller can choose it. */
+export const CONNECTING_IP_HEADER = 'prisma-connecting-ip';
 
 // The error's code or name. Its message can hold the full URL, and with it a token.
 function codeOf(error: unknown): string {
@@ -28,6 +36,8 @@ function loggablePath(pathname: string): string {
   return action === undefined ? '/api/auth' : `/api/auth/${action}`;
 }
 
+type Forward = (request: Request) => Promise<Response>;
+
 /**
  * Forwards method, body (streamed, not buffered), and all request headers
  * except `host`; sets `x-forwarded-host`/`x-forwarded-proto` from the
@@ -37,13 +47,14 @@ function loggablePath(pathname: string): string {
  * through as-is (status, headers including set-cookie, body streamed);
  * `redirect: 'manual'` so 302s reach the browser. No retry, no timeout
  * beyond the platform's; a fetch failure surfaces as a 502 and is logged
- * without the URL, which can hold tokens.
+ * without the URL, which can hold tokens. With a service key, the visitor's
+ * address goes along too; the browser's own copies of our headers never do.
  */
-export function authProxy(api: AuthProxyTarget): (request: Request) => Promise<Response> {
+function forwardTo(url: string, serviceKey: string | undefined): Forward {
   return async (request) => {
     const incoming = new URL(request.url);
     // Set on the service's URL, not resolved against it: a path like `//other.example` would change the host.
-    const target = new URL(api.url);
+    const target = new URL(url);
     target.pathname = incoming.pathname;
     target.search = incoming.search;
 
@@ -51,6 +62,15 @@ export function authProxy(api: AuthProxyTarget): (request: Request) => Promise<R
     headers.delete('host');
     headers.set('x-forwarded-host', request.headers.get('host') ?? incoming.host);
     headers.set('x-forwarded-proto', incoming.protocol.replace(':', ''));
+    headers.delete(CLIENT_ADDRESS_HEADER);
+    headers.delete(SERVICE_KEY_HEADER);
+    // It describes the browser's connection to the app, not this one.
+    headers.delete(CONNECTING_IP_HEADER);
+    const address = request.headers.get(CONNECTING_IP_HEADER);
+    if (serviceKey !== undefined && address !== null) {
+      headers.set(CLIENT_ADDRESS_HEADER, address);
+      headers.set(SERVICE_KEY_HEADER, serviceKey);
+    }
 
     // GET/HEAD must not carry a body — fetch rejects the combination.
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
@@ -76,4 +96,44 @@ export function authProxy(api: AuthProxyTarget): (request: Request) => Promise<R
       return new Response('auth proxy: upstream unreachable', { status: 502 });
     }
   };
+}
+
+function calledWithArgument(): CliStructuredError {
+  return new CliStructuredError(
+    'COMPOSE.CALL_RETIRED',
+    'authProxy() no longer takes an argument.',
+    {
+      why: 'authProxy(api) made all visitors share each rate limit, so one of them could keep everybody else from signing in. authProxy() is now a dependency, for which the deploy issues a key.',
+      fix: [
+        'Declare the dependency, wire it, and use what load() returns as the handler:',
+        '  service.ts: deps: { authProxy: authProxy() }',
+        '  module.ts:  deps: { authProxy: identity.api }',
+        '  server.ts:  const { authProxy } = service.load();',
+        'Remove the rawHttp() dependency if only authProxy(api) used it.',
+      ].join('\n'),
+    },
+  );
+}
+
+/**
+ * A dependency on the auth module's `api` port that hydrates to the handler
+ * for `/api/auth/*`. Each visitor's requests count against rate limits of
+ * their own.
+ */
+export function authProxy(): DependencyEnd<Forward, typeof rawHttpContract>;
+export function authProxy(
+  ...args: readonly unknown[]
+): DependencyEnd<Forward, typeof rawHttpContract> {
+  if (args.length > 0) throw calledWithArgument();
+  return dependency({
+    type: rawHttpContract.kind,
+    connection: {
+      params: {
+        url: string(),
+        serviceKey: string({ optional: true, provision: perBindingToken() }),
+      },
+      hydrate: ({ url, serviceKey }): Forward => forwardTo(url, serviceKey),
+    },
+    required: rawHttpContract,
+  });
 }

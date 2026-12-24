@@ -6,6 +6,9 @@
  * text on an unreachable upstream.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { CliStructuredError } from '@internal/foundation/errors';
+import { rawHttpContract } from '@internal/http';
+import { RPC_PEER_KEY } from '@internal/service-rpc';
 import { authProxy } from '../proxy.ts';
 
 interface Seen {
@@ -50,12 +53,88 @@ afterAll(() => {
   upstream.stop(true);
 });
 
-const proxy = () => authProxy({ url: `http://127.0.0.1:${upstream.port}` });
+const upstreamUrl = () => `http://127.0.0.1:${upstream.port}`;
+const proxyTo = async (url: string, serviceKey?: string) =>
+  authProxy().connection.hydrate({ url, serviceKey });
+const proxy = async (request: Request) => (await proxyTo(upstreamUrl()))(request);
 
-describe('authProxy', () => {
+describe("authProxy() and the visitor's address", () => {
+  const forwardedHeaders = async (
+    serviceKey: string | undefined,
+    headers: Record<string, string>,
+  ) => {
+    seen = [];
+    const handler = await proxyTo(upstreamUrl(), serviceKey);
+    const res = await handler(new Request('https://app.example/api/auth/session', { headers }));
+    expect(res.status).toBe(201);
+    return seen[0]?.headers ?? {};
+  };
+
+  test("sends the visitor's address with the key, in place of the browser's own copies", async () => {
+    const headers = await forwardedHeaders('good-key', {
+      'prisma-connecting-ip': '203.0.113.7',
+      'x-composer-client-address': '198.51.100.1',
+      'x-composer-service-key': 'a-guessed-key',
+      authorization: 'Bearer of-the-browser',
+    });
+    expect(headers['x-composer-client-address']).toBe('203.0.113.7');
+    expect(headers['x-composer-service-key']).toBe('good-key');
+    expect(headers['authorization']).toBe('Bearer of-the-browser');
+    expect(headers).not.toHaveProperty('prisma-connecting-ip');
+  });
+
+  test.each([
+    ['address', 'good-key', {}],
+    ['key', undefined, { 'prisma-connecting-ip': '203.0.113.7' }],
+  ])('sends neither header without the %s', async (_, serviceKey, connection) => {
+    const headers = await forwardedHeaders(serviceKey, {
+      ...connection,
+      'x-composer-client-address': '198.51.100.1',
+      'x-composer-service-key': 'a-guessed-key',
+    } as Record<string, string>);
+    expect(headers).not.toHaveProperty('x-composer-client-address');
+    expect(headers).not.toHaveProperty('x-composer-service-key');
+  });
+});
+
+describe('the retired authProxy(api)', () => {
+  const untyped = authProxy as unknown as (...args: unknown[]) => unknown;
+
+  test.each([[{ url: 'https://auth.example' }], [undefined]])(
+    'called with %p throws an error that shows the lines to change',
+    (argument) => {
+      let thrown: unknown;
+      try {
+        untyped(argument);
+      } catch (error) {
+        thrown = error;
+      }
+      if (!CliStructuredError.is(thrown)) throw new Error('expected a structured error');
+      expect(thrown.code).toBe('COMPOSE.CALL_RETIRED');
+      expect(thrown.why).toContain('share each rate limit');
+      for (const line of [
+        'deps: { authProxy: authProxy() }',
+        'deps: { authProxy: identity.api }',
+        'const { authProxy } = service.load();',
+      ]) {
+        expect(thrown.fix).toContain(line);
+      }
+    },
+  );
+});
+
+describe('authProxy()', () => {
+  test('requires rawHttpContract and asks the deploy for a key', () => {
+    const dep = authProxy();
+    expect(dep.kind).toBe('dependency');
+    expect(dep.required).toBe(rawHttpContract);
+    expect(Object.keys(dep.connection.params)).toEqual(['url', 'serviceKey']);
+    expect(dep.connection.params['serviceKey']?.provision?.brand).toBe(RPC_PEER_KEY);
+  });
+
   test('forwards method, body, and path+search verbatim — no path rewriting', async () => {
     seen = [];
-    const res = await proxy()(
+    const res = await proxy(
       new Request('https://app.example/api/auth/sign-in/email?foo=b%20ar', {
         method: 'POST',
         headers: { 'content-type': 'application/json', host: 'app.example' },
@@ -71,7 +150,7 @@ describe('authProxy', () => {
 
   test('drops host, keeps other headers, sets x-forwarded-host and x-forwarded-proto', async () => {
     seen = [];
-    await proxy()(
+    await proxy(
       new Request('https://app.example/api/auth/session', {
         headers: {
           host: 'app.example',
@@ -92,7 +171,7 @@ describe('authProxy', () => {
 
   test('a path that starts with // still goes to the auth service', async () => {
     seen = [];
-    const res = await proxy()(
+    const res = await proxy(
       new Request('https://app.example//other.example/steal?a=1', {
         headers: { cookie: 'better-auth.session_token=abc' },
       }),
@@ -103,18 +182,18 @@ describe('authProxy', () => {
   });
 
   test('passes a redirect through untouched instead of following it', async () => {
-    const res = await proxy()(new Request('https://app.example/api/auth/redirect'));
+    const res = await proxy(new Request('https://app.example/api/auth/redirect'));
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('https://app.example/done');
   });
 
   test('passes set-cookie through', async () => {
-    const res = await proxy()(new Request('https://app.example/api/auth/session'));
+    const res = await proxy(new Request('https://app.example/api/auth/session'));
     expect(res.headers.get('set-cookie')).toContain('better-auth.session_token=abc');
   });
 
   test('an unreachable upstream is a 502 with the pinned body', async () => {
-    const res = await authProxy({ url: 'http://127.0.0.1:1' })(
+    const res = await (await proxyTo('http://127.0.0.1:1'))(
       new Request('https://app.example/api/auth/session'),
     );
     expect(res.status).toBe(502);
@@ -126,7 +205,7 @@ describe('authProxy', () => {
     const realError = console.error;
     console.error = (...args: unknown[]) => void logged.push(args);
     try {
-      const res = await authProxy({ url: 'http://127.0.0.1:1' })(new Request(url));
+      const res = await (await proxyTo('http://127.0.0.1:1'))(new Request(url));
       expect(res.status).toBe(502);
     } finally {
       console.error = realError;
