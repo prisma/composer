@@ -83,7 +83,7 @@ describe('assemble a Service built by its own commands', () => {
     expect(JSON.stringify(plan)).toContain('node server.js');
   });
 
-  test.each(['node server.js', `node \${SERVER:-server.js}`])(
+  test.each(['node server.js', 'node ${SERVER:-server.js}'])(
     'ships the server that `%s` starts and the packages it loads, not the whole node_modules',
     async (start) => {
       const { configDirectory, module } = makeApp();
