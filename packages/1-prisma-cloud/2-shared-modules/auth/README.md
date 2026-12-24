@@ -156,7 +156,7 @@ Some visitors still share a counter, and one of them can use up the limit for th
 
 The limits slow down one address. Somebody who guesses from many addresses gets a counter for each.
 
-The auth service believes a visitor's address only from a caller with a service key that the deploy issued, so nobody gets a fresh counter by sending an address themselves, through your app or directly. Whoever calls the auth service directly is counted by the address they connect from.
+The auth service believes a visitor's address only from a caller with the key of an `authProxy()`, so nobody gets a fresh counter by sending an address themselves, through your app or directly. Whoever calls the auth service directly is counted by the address they connect from.
 
 **The visitor's address is stored.** Better Auth keeps the address a session was started from in `session.ipAddress`, and `getSession` and `listSessions` return it. For sign-ins through `authProxy()` it is the visitor's address, which is personal data. For direct calls it is the caller's, so a sign-in that your server makes with `authApi.fetch` stores your app's address. For IPv6 only the `/64` network is stored, such as `2001:0db8:0001:0002:0000:0000:0000:0000`, so a search for the full address finds nothing. Behind a CDN or a gateway it is the address of the CDN or the gateway.
 
