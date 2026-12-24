@@ -792,7 +792,9 @@ today the blocks above plus your own Modules are the whole set, so verify a
    node names must be ASCII letters and digits only (`[A-Za-z0-9]`): they
    derive config keys and address segments, so a hyphenated name like
    `my-db` passes `tsc` and then fails the load. The root module's name is
-   the app name and may also contain `-` and `_`. Every platform name is the
+   the app name and may also contain `-`, `_` and spaces; a deploy takes a
+   space only for a Project that already exists under that name. Changing a
+   deployed app's name creates a new app with empty databases. Every platform name is the
    node's full address, so short provision ids are fine: `db` in the app
    `shop` names its platform rows `shop.db`. Only a full address over its
    kind's limit fails the deploy: 52 characters for a database's

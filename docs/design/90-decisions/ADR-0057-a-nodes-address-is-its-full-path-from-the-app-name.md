@@ -41,7 +41,7 @@ If children left the app name out, as `auth.api` does, a reference to a node wou
 
 The root's address is the *deployed* app name. That is the root module's name, or the value of `prisma deploy --name` when it is given (ADR-0006). Every place that writes an address uses the deployed name, so the topology's root node and the Project always carry the same `logicalId`.
 
-Below the root, provision IDs are letters and digits only. The app name must start with a letter or digit and contain only letters, digits, `-` and `_`; Load refuses any other name, whether it comes from the code or from `--name`, before anything is deployed. A `.` would split it, and it becomes part of every environment variable key. So an address is the app name, then any number of dots each followed by letters and digits. Addresses are unique within a graph, they are derived from code, and git carries them between branches with the rest of the configuration.
+Below the root, provision IDs are letters and digits only. The app name must start with a letter or digit and contain only letters, digits, spaces, `-` and `_`; Load refuses any other name, whether it comes from the code or from `--name`, before anything is deployed. A `.` would split it, and it becomes part of every environment variable key. Spaces are allowed because Projects made in the Console have display names such as `My first project`, and a Project without a `logicalId` is found by that name, so an app deployed into one can only keep its Project and its deploy state under that exact name. The platform refuses a space in a new Project's `logicalId`, so Composer cannot create a Project with such a name. (Amended 2026-12-24: until then a space was refused, and apps already deployed under such a name could not upgrade.) So an address is the app name, then any number of dots each followed by letters and digits. Addresses are unique within a graph, they are derived from code, and git carries them between branches with the rest of the configuration.
 
 ### The address is the platform `logicalId`
 
@@ -87,7 +87,7 @@ These IDs cannot collide with an address. Every node is either a module, which h
 
 ### Environment variable keys are built from the full address
 
-Composer passes a service its configuration as environment variables in the reserved `COMPOSER_` namespace, which apps cannot declare. A key is `COMPOSER_`, the address's segments upper-cased and joined with `_`, then the owner and name of the value: the address `my-shop.api` gives `COMPOSER_MY_SHOP_API_…`. App names may contain `-`, which is not valid in a POSIX variable name, so `-` is replaced by `_`. Within this format that replacement cannot make two keys collide: one app has one root name, and below the root the segments are letters and digits only.
+Composer passes a service its configuration as environment variables in the reserved `COMPOSER_` namespace, which apps cannot declare. A key is `COMPOSER_`, the address's segments upper-cased and joined with `_`, then the owner and name of the value: the address `my-shop.api` gives `COMPOSER_MY_SHOP_API_…`. App names may contain `-` and spaces, which are not valid in a POSIX variable name, so each is replaced by `_`. Within this format that replacement cannot make two keys collide: one app has one root name, and below the root the segments are letters and digits only.
 
 The variables are stored on the service they belong to ([ADR-0073](ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)), so a key has to be unique on one service only.
 

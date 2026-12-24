@@ -147,11 +147,11 @@ describe('Load', () => {
 });
 
 describe('assertAppName', () => {
-  test.each(['shop', 'my-shop', 'my_shop', 'Shop2'])('accepts %p', (name) => {
+  test.each(['shop', 'my-shop', 'my_shop', 'Shop2', 'My first project'])('accepts %p', (name) => {
     expect(() => assertAppName(name)).not.toThrow();
   });
 
-  test.each(['acme.shop', 'My Shop', 'acme/shop', '@acme/shop', '-shop', ''])(
+  test.each(['acme.shop', ' shop', 'acme/shop', '@acme/shop', '-shop', ''])(
     'rejects %p with a LoadError naming it',
     (name) => {
       expect(() => assertAppName(name)).toThrow(LoadError);

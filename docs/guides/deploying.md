@@ -321,6 +321,13 @@ place. An environment name must be a valid git ref name
 Every node has an **address**: the app name, then the path of provision ids
 down to the node (`storefront-auth.auth.database`).
 
+The app name starts with a letter or digit and contains only letters, digits,
+spaces, `-` and `_`. To deploy into a Project that already exists under a name
+with spaces, pass that exact name: `prisma deploy --name "My first project"`.
+A deploy can't create a Project with a space or an upper-case letter in its
+name. Don't change the name of a deployed app to remove its spaces: that is a
+different app, with new empty databases.
+
 Piped, `prisma deploy` writes one line per deployed entity with four tab-separated fields: the node's address, the entity kind, the entity id and its URL, which is empty for an entity without one. On Prisma Cloud the entity kind is `compute-service`, `postgres-database` or `bucket`. For example, `prisma deploy | cut -f4` prints each entity's URL, or an empty line for one without. Everything else the deploy prints, including Alchemy's progress, goes to stderr. [Piped output](running-locally.md#piped-output) gives the rules every data line follows.
 
 A node that published no entities, such as S3 credentials, gets no line, and the deploy still exits 0. A script that needs every node uses `--json`: its result's `nodes` lists every node, including those without entities.

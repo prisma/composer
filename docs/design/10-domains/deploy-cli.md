@@ -120,7 +120,7 @@ bun APIs can only deploy under bun, since loading the graph imports that module
    graph the CLI reports and the graph it lowers alike
    ([ADR-0057](../90-decisions/ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md)).
    The name must start with a letter or digit and contain only letters,
-   digits, `-` and `_`; Load refuses any other. An app that uses
+   digits, spaces, `-` and `_`; Load refuses any other. An app that uses
    `serviceOrigin()` can't be deployed under `--name`: the addresses in its
    code start with its own name, which then names no node.
 4. **Read the app secrets and the app configuration.** For `deploy` the CLI first calls the `secrets` adapters, then for every command the `config` adapters, in list order, each awaited, and merges what each list returns by top-level key, a later adapter winning. Both lists default to `[environmentVariables()]`. The app configuration is Load's input: it fills the root's input, and Load reads nothing else from it. The app secrets are held in memory. A deploy does not write a value from them to the platform. Once Load has run, the values under the secrets keys of the graph's secret sources, in either list, become the known secrets the CLI redacts, and nothing else in the app secrets is read. An adapter that throws or returns something other than an object fails with `CONFIG.ADAPTER_FAILED` or `CONFIG.ADAPTER_INVALID`. No other process runs an adapter.
