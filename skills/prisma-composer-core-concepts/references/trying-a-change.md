@@ -1,6 +1,13 @@
 # Letting someone try a change before release
 
-Someone who wants to try a change before release often can't run the app: they may have nothing but your messages. (If they work on the code and run the app themselves, `prisma dev` is enough, unless they ask for a link or a copy; see "Local development" in `SKILL.md`. If you can't tell, plan the online copy and say in your report that you made it.) So plan the copy as part of the work. When the change is built, deploy it to a new environment with `prisma deploy --environment <new name>`, which leaves production's services and data alone, and make your first report one they can act on. Commands to run, a `localhost` address or a path to a file on your machine stop them, and each one costs them another message.
+Someone who wants to try a change before release often can't run the app: they may have nothing but your messages. (If they work on the code and run the app themselves, `prisma dev` is enough, unless they ask for a link or a copy; see "Local development" in `SKILL.md`. If you can't tell, plan the online copy and say in your report that you made it.) So plan the copy as part of the work. When the change is built, deploy it to a new environment, which leaves production's services and data alone, and make your first report one they can act on. Commands to run, a `localhost` address or a path to a file on your machine stop them, and each one costs them another message.
+
+There are two ways to get the environment, and both give the same thing:
+
+- **`prisma deploy --environment <new name>`** works for every project.
+- **A push,** when the project is connected to GitHub and pushes deploy: `prisma build list` then shows builds with the source `webhook` (Prisma builds the push) or `ci` (a workflow does). Push the change on a branch of its own, never the default branch, because a push there deploys production. The environment gets the branch's name, `prisma service list --branch <branch>` shows its URL, and deleting the branch removes it. A push reaches a repository that others may share, so follow what the user has said about commits and pushes. If they haven't agreed to one, or the list shows no such builds, use `prisma deploy`.
+
+Neither way gives the person a sign-in or data. That part is yours.
 
 If the ORM's `targetRef` uses the environment's name, commit a ref for the new name first (see "Databases and migrations" in `SKILL.md`).
 
@@ -14,4 +21,4 @@ Then do what they will do: open the URL, sign in with that password, and find th
 
 ## Afterwards
 
-Say in the message that the copy stays online until it is removed. When the change is released or dropped, remove it (see "Destroying one environment" in `SKILL.md`), delete a variable group you made for it with `prisma project variable group delete <name> --confirm <name>`, and say that the URL has stopped working. In a project connected to GitHub or Vercel, the platform may remove the copy by itself after a few days without a build, even while someone is trying it. Deploying again brings it back with empty databases.
+Say in the message that the copy stays online until it is removed. When the change is released or dropped, remove it: delete its branch if a push made it, otherwise see "Destroying one environment" in `SKILL.md`. Then delete a variable group you made for it with `prisma project variable group delete <name> --confirm <name>`, and say that the URL has stopped working. In a project connected to GitHub or Vercel, the platform may remove the copy by itself after a few days without a build, even while someone is trying it. Deploying again brings it back with empty databases.
