@@ -576,7 +576,7 @@ cron: job "deleteOldSessions" is next due at 2026-12-24T08:00:00.000Z (2026-12-2
 cron: job "deleteOldSessions" due at 2026-12-24T08:00:00.000Z (2026-12-24 02:00 in America/Chicago) ran, next due at 2026-12-25T08:00:00.000Z (2026-12-25 02:00 in America/Chicago)
 ```
 
-`ran` means that the handler returned. `failed` means that the scheduler gave up after its last attempt; a handler that takes too long may still finish its work. The handler's own error is in the runner's log, `@my-app.cron.runner`.
+These lines are for people to read. Their wording can change in any release, so don't make a script depend on it. `ran` means that the handler returned. `failed` means that the scheduler gave up after its last attempt; a handler that takes too long may still finish its work. The handler's own error is in the runner's log, `@my-app.cron.runner`.
 
 The log starts when the scheduler was last replaced, and the deploy that replaces it deletes the earlier log. If the first due time in it is later than the run you are looking for, the log can't say whether that run was made.
 
