@@ -12,12 +12,29 @@ import type {
   ServiceNode,
 } from '@internal/core';
 import { hydrateSync, number, service } from '@internal/core';
+import { hiddenState } from '@internal/foundation/brand';
 import { blindCast } from '@internal/foundation/casts';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { deserialize, inputKey, readInput, readOrigin, stashRows } from './serializer.ts';
 
 const reservedParams = { port: number({ default: 3000 }) } as const;
 type ReservedParams = typeof reservedParams;
+
+/** What one service has read in this process, each part once. */
+interface Boot {
+  config?: Config;
+  deps?: HydratedDeps<Deps>;
+  input?: { readonly value: unknown };
+  origin?: string;
+}
+
+const boots = hiddenState<Boot>();
+
+function processConfig(service: ServiceNode): Config {
+  const boot = boots.of(service);
+  boot.config ??= deserialize(service, '');
+  return boot.config;
+}
 
 /**
  * A Prisma Compute service — declarations only (deps + one input schema +
@@ -39,7 +56,7 @@ type ReservedParams = typeof reservedParams;
  *   · origin() — this service's platform-assigned public origin, read from the
  *     stash `run()` populates; memoized per process.
  *   · port() — this service's resolved reserved port (the value `run()` routes
- *     to and exports as PORT), read from that same stash via #processConfig();
+ *     to and exports as PORT), read from that same stash via processConfig();
  *     defaults to 3000 when the platform binds none.
  *
  * The underlying node carries `extension: '@prisma/composer-prisma-cloud'` —
@@ -71,19 +88,10 @@ export class ComputeService<
   /** Whether the service listens on its port. `prisma dev` waits for the port only when it does. */
   readonly listens: boolean;
 
-  #resolved: Config | undefined;
-  #loadedDeps: HydratedDeps<D> | undefined;
-  #loadedInput: InputValueOf<I> | undefined;
-  #origin: string | undefined;
-
   constructor(node: ServiceNode<D, ReservedParams, E, I>, listens: boolean) {
     Object.assign(this, node);
     this.listens = listens;
-  }
-
-  #processConfig(): Config {
-    if (this.#resolved === undefined) this.#resolved = deserialize(this, '');
-    return this.#resolved;
+    boots.set(this, {});
   }
 
   async run(address: string, boot: () => Promise<unknown>, inputDocument?: unknown) {
@@ -96,38 +104,37 @@ export class ComputeService<
   }
 
   load(): HydratedDeps<D> {
-    if (this.#loadedDeps === undefined) {
-      this.#loadedDeps = blindCast<
-        HydratedDeps<D>,
-        'hydrateSync returns HydratedDeps<Deps>; for this node the deps are D'
-      >(hydrateSync(this, this.#processConfig()));
-    }
-    return this.#loadedDeps;
+    const boot = boots.of(this);
+    boot.deps ??= hydrateSync(this, processConfig(this));
+    return blindCast<
+      HydratedDeps<D>,
+      'hydrateSync returns HydratedDeps<Deps>; for this node the deps are D'
+    >(boot.deps);
   }
 
   input(): InputValueOf<I> {
-    if (this.#loadedInput === undefined) {
-      this.#loadedInput = blindCast<
-        InputValueOf<I>,
-        "readInput validates the hydrated document with this node's own declared schema, so its unknown return is exactly the schema's inferred output"
-      >(readInput(this, ''));
-    }
-    return this.#loadedInput;
+    const boot = boots.of(this);
+    boot.input ??= { value: readInput(this, '') };
+    return blindCast<
+      InputValueOf<I>,
+      "readInput validates the hydrated document with this node's own declared schema, so its unknown return is exactly the schema's inferred output"
+    >(boot.input.value);
   }
 
   /** This service's platform-assigned public origin — read from the stash
    *  run() populates and memoized per process. Throws if called before run()
    *  has stashed it (readOrigin's pinned message). */
   origin(): string {
-    this.#origin ??= readOrigin();
-    return this.#origin;
+    const boot = boots.of(this);
+    boot.origin ??= readOrigin();
+    return boot.origin;
   }
 
   /** This service's resolved reserved port — the value run() routes to and
    *  exports as PORT — read the same way load() reads the stash. Defaults to
    *  3000 when the platform binds none. */
   port(): number {
-    const port = this.#processConfig().service['port'];
+    const port = processConfig(this).service['port'];
     if (typeof port !== 'number') {
       throw new Error(
         `service "${this.name}" resolved a non-numeric port — the reserved port param is number({ default: 3000 }), so a stashed config always carries a number here.`,

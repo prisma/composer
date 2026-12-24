@@ -1626,6 +1626,9 @@ importers:
       '@internal/core':
         specifier: workspace:0.47.0
         version: link:../../../0-framework/1-core/core
+      '@internal/foundation':
+        specifier: workspace:0.47.0
+        version: link:../../../0-framework/0-foundation/foundation
       '@internal/node':
         specifier: workspace:0.47.0
         version: link:../../../0-framework/2-authoring/node

@@ -26,7 +26,7 @@ import type { Config, ConfigParam, Params, ServiceNode } from '@internal/core';
 import { isParamSource, isSecretPointer, isSecretSource } from '@internal/core';
 import { blindCast } from '@internal/foundation/casts';
 import { issuePath, issuesText } from '@internal/foundation/errors';
-import { SecretBox } from '@internal/foundation/secret';
+import { isSecretString, SecretBox } from '@internal/foundation/secret';
 import {
   addressKeySegments,
   escapeKey,
@@ -467,7 +467,7 @@ function refuseLostSecrets(node: ServiceNode, address: string, resolved: unknown
     );
   }
   const walk = (value: unknown, path: string): void => {
-    if (value instanceof SecretBox) {
+    if (isSecretString(value)) {
       if (!standInPaths.has(path)) return;
       let text: unknown;
       try {
@@ -620,7 +620,7 @@ function substitutePointers(
           'schema replaced it. A schema may check such a field, never move or transform it.',
       );
     }
-    if (v instanceof SecretBox) {
+    if (isSecretString(v)) {
       throw new Error(
         `input key "${path}" of service "${address}" validated to a SecretString that the binding did not supply. ` +
           "A schema's default or transform cannot create a secret, because no platform variable holds it. " +

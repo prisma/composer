@@ -1,3 +1,3 @@
-/** Public surface: how a package declares a brand. Implementation lives in `../brand.ts`. */
+/** Public surface: how a package makes a type the same in every installed copy. Implementation lives in `../brand.ts`. */
 
-export { brand } from '../brand.ts';
+export { brand, type HiddenState, hiddenState } from '../brand.ts';

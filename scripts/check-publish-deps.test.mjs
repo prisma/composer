@@ -6,6 +6,7 @@ import {
   isLeak,
   isNonRegistrySpec,
   runCheck,
+  versionTypesIn,
 } from './check-publish-deps.mjs';
 
 describe('isLeak', () => {
@@ -168,6 +169,15 @@ describe('findNonRegistryDependencies', () => {
   });
 });
 
+describe('versionTypesIn', () => {
+  it('finds every version type, whatever quotes the bundler writes', () => {
+    assert.deepEqual(
+      versionTypesIn(`type ComposerVersion = '1.0.0';\n// …\ntype ComposerVersion = "1.0.1";\n`),
+      ['1.0.0', '1.0.1'],
+    );
+  });
+});
+
 describe('runCheck', () => {
   function makeIo(overrides = {}) {
     const rm = mock.fn();
@@ -242,6 +252,23 @@ describe('runCheck', () => {
     });
     assert.equal(runCheck({ argv: [], io }), 1);
     assert.equal(rm.mock.calls.length, 1);
+  });
+
+  it('returns 1 when the version type of @prisma/composer is not the version it is packed as', () => {
+    const check = (declarations) =>
+      runCheck({
+        argv: [],
+        io: makeIo({
+          listPublishablePackageDirs: () => ['packages/composer'],
+          readdirSync: () => ['prisma-composer-1.0.0.tgz'],
+          readPackageJson: () => ({ name: '@prisma/composer', version: '1.0.0' }),
+          readPackedManifest: () => ({ name: '@prisma/composer', version: '1.0.0' }),
+          readPackedDeclarations: () => declarations,
+        }).io,
+      });
+    assert.equal(check("type ComposerVersion = '1.0.0';\n"), 0);
+    assert.equal(check("type ComposerVersion = '0.9.0';\n"), 1);
+    assert.equal(check('type Other = string;\n'), 1);
   });
 
   it('emits structured JSON when --json is passed', () => {

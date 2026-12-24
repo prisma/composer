@@ -15,6 +15,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import {
   cpSync,
+  existsSync,
   globSync,
   mkdirSync,
   mkdtempSync,
@@ -36,11 +37,14 @@ const cloudManifest = readJson(
 const { version } = cloudManifest;
 const OTHER_VERSION = '0.0.1-other';
 
-const ARKTYPE_LOWEST = '2.2.3';
+const composerManifest = readJson(join(repoRoot, 'packages/9-public/composer/package.json'));
+const [ARKTYPE_LOWEST] = composerManifest.peerDependencies.arktype.match(/\d+\.\d+\.\d+/);
 // What the Prisma Cloud package gets, as in an app whose lockfile holds an older one for itself.
 const CLOUDS_ARKTYPE = '2.2.10';
 const ARKTYPE_3_LOWEST = '3.0.0';
 const ARKTYPE_3 = '3.0.11';
+const [ZOD_LOWEST] = composerManifest.peerDependencies.zod.match(/\d+\.\d+\.\d+/);
+const ZOD_NEWER = '4.6.7';
 
 const COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
 const CONCURRENT_SHAPES = 3;
@@ -56,12 +60,14 @@ const BUN = ['bun'];
  * `checkLibraries` also checks our own declaration files, which `skipLibCheck`
  * leaves out. Those of other libraries may conflict with each other, as two
  * releases of ArkType 2 or of @types/node do. `oneCopy` is for the package
- * managers that install one copy of @prisma/composer, and `mixed` installs two
- * versions of it.
+ * managers that install one copy of @prisma/composer. Their type check also
+ * writes declaration files, which TypeScript refuses for the types of a nested
+ * copy. `mixed` installs two versions of @prisma/composer. `typescript` is for the version a new app gets, where it is
+ * not the one we build with.
  */
 const SHAPES = [
   { name: 'pnpm-arktype-3', manager: PNPM, gateway: ARKTYPE_3, checkLibraries: true },
-  { name: 'pnpm-arktype-lowest', manager: PNPM, gateway: ARKTYPE_LOWEST },
+  { name: 'pnpm-arktype-lowest', manager: PNPM, gateway: ARKTYPE_LOWEST, typescript: '^7.1.2' },
   { name: 'yarn-arktype-3', manager: YARN, gateway: ARKTYPE_3, checkLibraries: true },
   { name: 'yarn-arktype-lowest', manager: YARN, gateway: ARKTYPE_LOWEST },
   {
@@ -83,6 +89,14 @@ const SHAPES = [
     manager: PNPM,
     workspace: true,
     quotes: ARKTYPE_LOWEST,
+  },
+  {
+    name: 'pnpm-workspace-two-zods',
+    manager: PNPM,
+    workspace: true,
+    gateway: CLOUDS_ARKTYPE,
+    quotes: CLOUDS_ARKTYPE,
+    zod: { gateway: ZOD_NEWER, quotes: ZOD_LOWEST },
   },
   { name: 'npm-arktype-lowest', manager: NPM, gateway: ARKTYPE_LOWEST, oneCopy: true },
   { name: 'npm-arktype-3-lowest', manager: NPM, gateway: ARKTYPE_3_LOWEST, oneCopy: true },
@@ -113,8 +127,7 @@ const TSCONFIG = {
 let work;
 
 function fail(message) {
-  process.stderr.write(`\nFAIL: ${message}\nThe installs are in ${work}\n`);
-  process.exit(1);
+  throw new Error(message);
 }
 
 function readJson(path) {
@@ -185,7 +198,10 @@ function repackAsOtherVersion(tarball) {
   return other;
 }
 
-/** Every declaration file declares the brands it uses, so none is `any` where only that file is loaded. */
+/**
+ * Every declaration file declares the brands it uses, so none is `any` where only that file is
+ * loaded, and holds nothing that is a different type in every installed copy.
+ */
 function checkBrandsAreDeclared(tarball, name) {
   const directory = unpack(tarball, name);
   let used = 0;
@@ -198,17 +214,38 @@ function checkBrandsAreDeclared(tarball, name) {
       used++;
       if (!declared.has(key)) fail(`${path} uses the brand ${key} and does not declare it`);
     }
+    const hidden = source.match(/^\s+(?:#private;|private |protected ).*$/m);
+    if (hidden) {
+      fail(`${path} has a class that differs in every installed copy, by its member: ${hidden[0]}`);
+    }
     const ownSymbol = source.match(/const \w+: unique symbol/);
     if (ownSymbol) fail(`${path} has a brand of its own in every installed copy: ${ownSymbol[0]}`);
   }
   if (used === 0) fail(`${name} uses no brand, so this check looks for the wrong text`);
 }
 
-async function install({ name, manager, workspace, gateway, quotes, mixed }, tarballs) {
+/** A file that names the types of every public entry, so that the type check reads all our declaration files. */
+function typesOfEveryEntry() {
+  const entries = ['composer', 'cloud'].flatMap((unpacked) => {
+    const directory = join(work, 'unpacked', unpacked, 'package');
+    const { name, exports } = readJson(join(directory, 'package.json'));
+    return Object.entries(exports)
+      .filter(([, path]) => existsSync(join(directory, path.replace(/\.mjs$/, '.d.mts'))))
+      .filter(([, path]) => path.endsWith('.mjs'))
+      .map(([subpath]) => name + subpath.slice(1));
+  });
+  return entries.map((entry, i) => `export type * as entry${i} from '${entry}';\n`).join('');
+}
+
+async function install(shape, tarballs) {
+  const { name, manager, workspace, gateway, quotes, mixed, checkLibraries } = shape;
+  const zod = shape.zod ?? (checkLibraries ? { gateway: ZOD_NEWER } : {});
   const app = join(work, name);
   mkdirSync(join(app, 'packages'), { recursive: true });
   cpSync(join(fixture, 'gateway'), join(app, 'packages/gateway'), { recursive: true });
   cpSync(join(fixture, 'quotes'), join(app, 'packages/quotes'), { recursive: true });
+
+  writeFileSync(join(app, 'packages/gateway/entries.ts'), typesOfEveryEntry());
 
   const file = (path) => `file:${path}`;
   const composer = {
@@ -224,8 +261,15 @@ async function install({ name, manager, workspace, gateway, quotes, mixed }, tar
     ...orm,
     '@prisma/orm-toolchain': cloudManifest.dependencies['@prisma/orm-toolchain'],
   };
-  const arktype = (specifier) => (specifier === undefined ? {} : { arktype: specifier });
-  const tools = { typescript: '^6.0.3', '@types/bun': '^1.3.13', '@types/pg': '^8.20.0' };
+  const libraries = (arktype, zodVersion) => ({
+    ...(arktype === undefined ? {} : { arktype }),
+    ...(zodVersion === undefined ? {} : { zod: zodVersion }),
+  });
+  const tools = {
+    typescript: shape.typescript ?? '^6.0.3',
+    '@types/bun': '^1.3.13',
+    '@types/pg': '^8.20.0',
+  };
   const ofCloud = (dependency) =>
     `@prisma/composer-prisma-cloud${manager === YARN ? '/' : '>'}${dependency}`;
   const cloudsOwn = {
@@ -244,10 +288,10 @@ async function install({ name, manager, workspace, gateway, quotes, mixed }, tar
         type: 'module',
         dependencies: { ...composer, ...orms, ...dependencies },
       });
-    member('gateway', { ...arktype(gateway), quotes: 'workspace:*' });
-    member('quotes', arktype(quotes));
+    member('gateway', { ...libraries(gateway, zod.gateway), quotes: 'workspace:*' });
+    member('quotes', libraries(quotes, zod.quotes));
   } else {
-    root.dependencies = { ...composer, ...orms, ...arktype(gateway) };
+    root.dependencies = { ...composer, ...orms, ...libraries(gateway, zod.gateway) };
   }
 
   if (manager === PNPM) {
@@ -348,7 +392,7 @@ async function checkShape(shape, tarballs) {
   if (!oneCopy && composerCopies(app, workspace) === 1) {
     fail(`[${name}] has one copy of @prisma/composer, so it proves nothing about two`);
   }
-  const { ok, output } = await typecheck(app);
+  const { ok, output } = await typecheck(app, ...(oneCopy ? ['--declaration'] : []));
   if (!ok) fail(`[${name}] tsc failed:\n${output}`);
   if (checkLibraries) {
     const libraries = await typecheck(app, '--skipLibCheck', 'false');
@@ -361,6 +405,13 @@ async function checkShape(shape, tarballs) {
 
 const args = process.argv.slice(2);
 const wanted = args.filter((argument) => argument !== '--keep');
+const unknown = wanted.filter((name) => !SHAPES.some((shape) => shape.name === name));
+if (unknown.length > 0) {
+  process.stderr.write(
+    `No such shape: ${unknown.join(', ')}. The shapes are ${SHAPES.map(({ name }) => name).join(', ')}.\n`,
+  );
+  process.exit(1);
+}
 work = realpathSync(mkdtempSync(join(tmpdir(), 'schema-library-versions-')));
 const composer = pack('composer');
 const cloud = pack('composer-prisma-cloud');
@@ -368,11 +419,17 @@ checkBrandsAreDeclared(composer, 'composer');
 checkBrandsAreDeclared(cloud, 'cloud');
 const tarballs = { composer, cloud, other: repackAsOtherVersion(composer) };
 const queue = SHAPES.filter(({ name }) => wanted.length === 0 || wanted.includes(name));
+const failures = [];
 const worker = async () => {
   for (let shape = queue.shift(); shape !== undefined; shape = queue.shift()) {
-    await checkShape(shape, tarballs);
+    await checkShape(shape, tarballs).catch((error) => failures.push(error.message));
   }
 };
 await Promise.all(Array.from({ length: CONCURRENT_SHAPES }, worker));
+if (failures.length > 0) {
+  process.stderr.write(`\n${failures.map((failure) => `FAIL: ${failure}`).join('\n\n')}\n`);
+  process.stderr.write(`The installs are in ${work}\n`);
+  process.exit(1);
+}
 if (args.includes('--keep')) process.stderr.write(`The installs are in ${work}\n`);
 else rmSync(work, { recursive: true, force: true });

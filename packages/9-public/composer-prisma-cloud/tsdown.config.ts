@@ -2,14 +2,16 @@ import { inputDocumentRuntimeDependencies } from '@internal/input-document/bundl
 import { baseConfig } from '@internal/tsdown-config';
 import { defineConfig } from 'tsdown';
 
-// Cloud-domain internals (@internal/lowering, /prisma-cloud, /cron) are
-// inlined from their built dist. Framework internals are NOT bundled: a
-// resolve hook rewrites them to the public `@prisma/composer` subpaths and
-// marks them external, so an app that has one framework copy runs one, and
-// the types name `@prisma/composer`. `@internal/foundation/arktype` is the
-// exception and is inlined: `field()` and `secretString()` must use the same
-// ArkType as the schemas of `email()` and `auth()` they go into, which is this
-// package's, and `@prisma/composer/arktype` uses the app's (ADR-0076).
+// A resolve hook rewrites the framework internals in this map to the public
+// `@prisma/composer` subpaths and marks them external, so an app that has one
+// framework copy runs one, and the types name `@prisma/composer`. Every other
+// internal is inlined from its built dist. For framework code that is safe
+// because it is plain functions and registered symbols, which work across
+// copies (ADR-0076).
+// `@internal/foundation/arktype` has to stay out of the map: `field()` and
+// `secretString()` must use the same ArkType as the schemas of `email()` and
+// `auth()` they go into, which is this package's, and
+// `@prisma/composer/arktype` uses the app's.
 const FRAMEWORK: Record<string, string> = {
   '@internal/foundation/casts': '@prisma/composer/casts',
   '@internal/foundation/secret': '@prisma/composer',
