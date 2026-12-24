@@ -656,12 +656,12 @@ Where the local Postgres differs from a deployed database:
 
 1. **Only one transaction is open at a time.** Simultaneous requests work: each connection has its own prepared statements, settings and transactions, which take turns. Temporary tables, session advisory locks and `LISTEN` are shared by all connections.
 2. **`55P03`**: the query waited while another connection left a transaction or query open and unused for 4 seconds. Find out which before changing code:
-   - Code inside that transaction runs the failed query on another connection: run it on the transaction's own connection.
-   - The transaction is only slow, such as during a call to a slow service: the code is correct and works deployed. Don't redesign it; move the slow call out of the transaction only if that is easy.
-   - The transaction was never committed or rolled back: end it.
+   - Code inside that transaction runs a query on another connection: run it on the transaction's own connection, unless it is meant to survive a rollback; then run it after the transaction ends.
+   - The transaction is only slow, such as during a call to a slow service: the code is correct and works deployed. Change nothing; a local test can use a faster stand-in.
+   - The transaction was never ended: a bug when deployed too. Every path, errors included, must commit or roll back.
 3. **A passing local test does not prove a race is absent.** Test races, `SKIP LOCKED` and `NOWAIT` with `prisma deploy --environment <name>` (a `targetRef` that follows the environment's name needs a committed ref first), then remove the environment with the `destroy` operation.
 4. **It runs PostgreSQL 19; Prisma Postgres runs 17.** SQL new in 18 or 19, such as `uuidv7()`, works locally, then stops the deploy (in a migration) or fails in the deployed app (in a query).
-5. **`[dev] the local database "<address>" starts empty`** after a Composer upgrade (from 0.47 or older, for example) is expected, once: the old data can't be read by the newer PostgreSQL. `postgres()` tables are created again, a `rawPostgres()` database stays empty, deployed databases are not affected. Seed the data again. The message names the folder that keeps the old data; `--fresh` deletes it.
+5. **`[dev] the local database "<address>" starts empty`** after a Composer upgrade is expected, once: the local Postgres went from version 17 to 19, which can't read the old data. `postgres()` tables are created again, a `rawPostgres()` database stays empty, deployed databases are not affected. Seed the data again. The message names the folder that keeps the old data; `--fresh` deletes it.
 6. **`PGlite failed to initialize properly`** after switching to a branch with an older Composer: it can't open the newer database. To keep the new database, give the branch its own, which starts empty: check it out in its own directory (`git worktree`), or run `prisma dev --environment <other name>` (a `targetRef` that follows the environment's name needs a ref first). `prisma dev --fresh` deletes the new database and the old data.
 
 The README of `@prisma/dev` lists every difference, under "Connections and transactions".

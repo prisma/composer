@@ -617,7 +617,7 @@ Error: Dynamic require of "assert" is not supported
 
 **Filed upstream:** no separate report; fixed in `@prisma/dev` 0.27.1
 **Product:** Prisma Postgres local (`prisma dev` / `@prisma/dev` 0.25.2, PGlite)
-**Version:** Bun 1.3.11 (`Bun.SQL`, prepared statements on by default); `@prisma/composer-prisma-cloud` ≤ 0.47.0
+**Version:** Bun 1.3.11 (`Bun.SQL`, prepared statements on by default); every `@prisma/composer-prisma-cloud` that uses `@prisma/dev` older than 0.27.1
 **First hit:** a consumer app wiring `email()` + `auth()` under `prisma dev`; reproduced in `examples/email`
 
 **Symptom.** The first `prisma dev` run is fine. The next one (or any restart of the service against the same database) crash-loops until the emulator holds it:
@@ -634,7 +634,7 @@ Consumers then see `Unable to connect` / `ConnectionRefused` on the service's RP
 
 **Cause.** `@prisma/dev` 0.25.2 runs PGlite, a single-session Postgres, behind a socket: every client connection shares **one** backend session (same `pg_backend_pid()`, a `SET` on one connection is visible on the next, and so is `pg_prepared_statements`). Nothing is reset when a connection closes, and the emulator daemon outlives `Ctrl-C`. Bun names prepared statements `P<query text>$<per-connection counter>`, so a restarted process's first query gets the same name as the dead process's first query, and the `PREPARE` collides. A real Postgres gives each connection its own session, so this never happens against Prisma Postgres.
 
-**Fixed upstream** in `@prisma/dev` 0.27.1, which Composer uses since 0.48.0: each connection has its own prepared statements, settings and transactions. Transactions still take turns, so a query fails with `55P03` when it waits while another connection leaves a transaction or a query open and unused for 4 seconds. [Running locally](docs/guides/running-locally.md#whats-local-vs-whats-real) says what can cause that, and when the code is correct. The [README of `@prisma/dev`](https://www.npmjs.com/package/@prisma/dev) lists the remaining differences from a hosted database, under "Connections and transactions".
+**Fixed upstream** in `@prisma/dev` 0.27.1: each connection has its own prepared statements, settings and transactions. Transactions still take turns, so a query fails with `55P03` when it waits while another connection leaves a transaction or a query open and unused for 4 seconds. [Running locally](docs/guides/running-locally.md#whats-local-vs-whats-real) says what can cause that, and when the code is correct. The [README of `@prisma/dev`](https://www.npmjs.com/package/@prisma/dev) lists the remaining differences from a hosted database, under "Connections and transactions".
 
 **Workaround for older versions.** Turn off named prepared statements for Bun.SQL clients that may run against `prisma dev`: `new SQL({ url, max: 1, idleTimeout: 10, prepare: false })`. The same session also mixes up the queries of simultaneous requests, which this does not prevent; only the upgrade does.
 
