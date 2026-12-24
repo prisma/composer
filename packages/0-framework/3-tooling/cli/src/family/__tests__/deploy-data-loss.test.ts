@@ -463,7 +463,7 @@ describe('the text', () => {
     const message = await messageFor([leftOver]);
 
     expect(message).toContain(
-      "A replacement of shop.catalog started and didn't finish. db_100 is the old database, and the running app may still use it. Check that first.",
+      "A replacement of shop.catalog started and didn't finish. db_100 is the old database, and the running app may still use it. Check that first. If you can't tell, treat it as in use and don't delete it.",
     );
     expect(message).toContain('copy it out before you agree');
     expect(message).toContain(
@@ -490,9 +490,9 @@ describe('the text', () => {
     expect(message).toContain(
       [
         '- Renamed: keep the new name and give what you renamed its old id:',
-        "  - the database shop.media.storage.db: provision(<the database>, { id: 'db' })",
         "  - the module media: provision(<the module>, { id: 'media' })",
         "  - the module storage: provision(<the module>, { id: 'storage' })",
+        "  - the database shop.media.storage.db: provision(<the database>, { id: 'db' })",
         '- Moved',
       ].join('\n'),
     );
@@ -507,6 +507,49 @@ describe('the text', () => {
     );
     expect(message).toContain("give the entry the id 'catalog'");
     expect(message).toContain('--delete catalog-db');
+  });
+
+  test('every database has its line, and only the first shows how the code gives an id', async () => {
+    const inApp = (id: string): DataLoss => ({
+      ...catalog,
+      address: `shop.${id}`,
+      ids: [id],
+      idExample: `In a config() object: <new key>: prismaPostgres({ id: '${id}' }).`,
+    });
+    const message = await messageFor([inApp('catalog'), inApp('invoices'), inApp('orders')]);
+
+    expect(message).toContain(
+      [
+        '- Renamed: keep the new name and give each entry its old id:',
+        "  - shop.catalog: With provision(): provision(<the renamed entry>, { id: 'catalog' }). In a config() object: <new key>: prismaPostgres({ id: 'catalog' }).",
+        "  - shop.invoices: the id 'invoices'",
+        "  - shop.orders: the id 'orders'",
+        '- Moved',
+      ].join('\n'),
+    );
+  });
+
+  test('ten databases in one renamed module: the module comes first, and what is cut is counted', async () => {
+    const { idExample: _none, ...loss } = catalog;
+    const message = await messageFor(
+      Array.from({ length: 10 }, (_, index) => ({
+        ...loss,
+        address: `shop.store.db${index}`,
+        platformId: `db_${index}`,
+        ids: ['store', `db${index}`],
+      })),
+    );
+    const list = message
+      .slice(message.indexOf('- Renamed'), message.indexOf('- Moved'))
+      .split('\n');
+
+    expect(list.slice(0, 4)).toEqual([
+      '- Renamed: keep the new name and give what you renamed its old id:',
+      "  - the module store: provision(<the module>, { id: 'store' })",
+      "  - the database shop.store.db0: provision(<the database>, { id: 'db0' })",
+      "  - the database shop.store.db1: the id 'db1'",
+    ]);
+    expect(list.at(-2)).toBe('  - and 1 more');
   });
 
   test('two resources each show their own way to keep the address', async () => {

@@ -130,33 +130,35 @@ function renamedEntry(id: string, idExample: string | undefined): string {
   return idExample === undefined ? inCode : `${inCode} ${idExample}`;
 }
 
-/** One entry directly under the app for each kind, because the others are kept the same way, then each entry in a module, and each module once. */
+/** Each module once, first, because its line can keep many resources; then every entry. Only the first of a kind shows how the code gives an id. */
 function renamedParts(losses: readonly DataLoss[], app: string): readonly string[] {
-  const examples = new Set<string>();
-  const entries: string[] = [];
   const modules = new Map<string, string>();
+  const entries = new Map<string, string>();
+  const shown = new Set<string>();
   for (const loss of losses) {
     const { ids, kind, idExample } = loss;
     const id = ids?.at(-1);
-    if (ids === undefined || id === undefined) continue;
     const address = addressInCode(loss, app);
-    const example = ids.length === 1 ? kind : address;
-    if (!examples.has(example)) {
-      examples.add(example);
-      entries.push(
-        ids.length === 1
-          ? `${address}: ${renamedEntry(id, idExample)}`
-          : `the ${kind} ${address}: ${provisionWith(`the ${kind}`, id)}`,
-      );
-    }
+    if (ids === undefined || id === undefined || entries.has(address)) continue;
     ids.slice(0, -1).forEach((module, depth) => {
       modules.set(
         ids.slice(0, depth + 1).join('.'),
         `the module ${module}: ${provisionWith('the module', module)}`,
       );
     });
+    const example = `${kind} ${ids.length === 1 ? 'in the app' : 'in a module'}`;
+    const how = shown.has(example)
+      ? `the id '${id}'`
+      : ids.length === 1
+        ? renamedEntry(id, idExample)
+        : provisionWith(`the ${kind}`, id);
+    shown.add(example);
+    entries.set(
+      address,
+      ids.length === 1 ? `${address}: ${how}` : `the ${kind} ${address}: ${how}`,
+    );
   }
-  return [...entries, ...modules.values()].slice(0, LISTED);
+  return [...modules.values(), ...entries.values()];
 }
 
 function renamedText(losses: readonly DataLoss[], app: string): string {
@@ -169,10 +171,8 @@ function renamedText(losses: readonly DataLoss[], app: string): string {
   if (parts.length === 0) {
     return '- Renamed: keep the new name and give the entry its old id: provision(<the renamed entry>, { id: <the old id> }).';
   }
-  return [
-    `- Renamed: keep the new name and give ${losses.length === 1 ? 'what you renamed' : 'each entry'} its old id:`,
-    ...parts.map((part) => `  - ${part}`),
-  ].join('\n');
+  const inModules = losses.some(({ ids }) => ids !== undefined && ids.length > 1);
+  return `- Renamed: keep the new name and give ${inModules ? 'what you renamed' : 'each entry'} its old id:\n  - ${listed(parts, '\n  - ')}`;
 }
 
 function removedText(losses: readonly DataLoss[], app: string): string {
@@ -215,7 +215,7 @@ function leftOverText(losses: readonly DataLoss[]): string {
       .slice(0, LISTED)
       .map(
         ({ platformId, kind, address }) =>
-          `A replacement of ${address} started and didn't finish. ${platformId} is the old ${kind}, and the running app may still use it. Check that first.`,
+          `A replacement of ${address} started and didn't finish. ${platformId} is the old ${kind}, and the running app may still use it. Check that first. If you can't tell, treat it as in use and don't delete it.`,
       ),
     '',
     'To keep the data, copy it out before you agree to the deletion.',
