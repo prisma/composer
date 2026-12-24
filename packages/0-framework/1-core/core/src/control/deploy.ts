@@ -1,6 +1,7 @@
 /** Routes each graph node to its extension descriptor (by node.extension/type) and runs provision → serialize → package → deploy in dependency order. */
 
 import { blindCast } from '@internal/foundation/casts';
+import { issuesText } from '@internal/foundation/errors';
 import type { Input, StackServices } from 'alchemy';
 import * as Alchemy from 'alchemy';
 import type { State } from 'alchemy/State/State';
@@ -367,7 +368,7 @@ function resolveParam(
       );
     }
     if (result.issues !== undefined) {
-      const messages = result.issues.map((issue) => issue.message).join('; ');
+      const messages = issuesText(result.issues);
       throw new LowerError(
         `Param "${name}" of "${serviceId}" (service "${node.name}") received an invalid ` +
           `provision-time value: ${messages}`,

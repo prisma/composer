@@ -1373,6 +1373,18 @@ importers:
       '@types/pg':
         specifier: ^8.20.0
         version: 8.20.4
+      arktype-2:
+        specifier: npm:arktype@^2.2.10
+        version: arktype@2.2.10
+      arktype-2-lowest:
+        specifier: npm:arktype@2.2.3
+        version: arktype@2.2.3
+      arktype-3:
+        specifier: npm:arktype@^3.0.11
+        version: arktype@3.0.11
+      arktype-3-lowest:
+        specifier: npm:arktype@3.0.0
+        version: arktype@3.0.0
       tsdown:
         specifier: ^0.22.7
         version: 0.22.12(typescript@6.0.3)

@@ -1,5 +1,5 @@
 import { blindCast } from '@internal/foundation/casts';
-import { describeKind } from '@internal/foundation/errors';
+import { describeKind, issuesText } from '@internal/foundation/errors';
 import { isSecretPointer } from '@internal/foundation/pointer';
 import { isSecretString } from '@internal/foundation/secret';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
@@ -419,7 +419,7 @@ function validateModuleInput(
     );
   }
   if (result.issues !== undefined) {
-    const messages = result.issues.map((issue) => issue.message).join('; ');
+    const messages = issuesText(result.issues);
     if (entry.isLoadRoot) {
       const forEnvironment =
         environment === undefined ? '' : ` for the environment "${environment.name}"`;

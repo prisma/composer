@@ -25,6 +25,7 @@
 import type { Config, ConfigParam, Params, ServiceNode } from '@internal/core';
 import { isParamSource, isSecretPointer, isSecretSource } from '@internal/core';
 import { blindCast } from '@internal/foundation/casts';
+import { issuePath, issuesText } from '@internal/foundation/errors';
 import { isSecretString, SecretBox } from '@internal/foundation/secret';
 import {
   addressKeySegments,
@@ -773,12 +774,8 @@ function standardValidate<S extends StandardSchemaV1>(
   }
   if (result.issues !== undefined) {
     return {
-      issues: result.issues.map((issue) => issue.message).join('; '),
-      issuePaths: result.issues.map((issue) =>
-        (issue.path ?? [])
-          .map((segment) => String(typeof segment === 'object' ? segment.key : segment))
-          .join('.'),
-      ),
+      issues: issuesText(result.issues),
+      issuePaths: result.issues.map((issue) => issuePath(issue).map(String).join('.')),
     };
   }
   return { value: result.value };

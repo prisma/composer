@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { POINTER } from './pointer.ts';
+import { issuesText } from './schema-issues.ts';
 import { isSecretString, SecretBox } from './secret.ts';
 import { field, secretString } from './zod.ts';
 
@@ -99,6 +100,23 @@ describe('field', () => {
     expect(messages(z.object({ from: field(z.string()) }), { from: 3 })).toEqual([
       'Invalid input: expected string, received number',
     ]);
+  });
+
+  test('a wrapped object schema reports where inside it each error is', () => {
+    const smtp = field(z.object({ host: z.string(), ports: z.array(z.number()) }));
+    const printed = (schema: z.ZodType, value: unknown) =>
+      issuesText(schema.safeParse(value).error?.issues ?? []);
+    const wrong = { host: 1, ports: [1, 'a'] };
+    expect(printed(z.object({ smtp }), { smtp: wrong })).toBe(
+      'smtp.host: Invalid input: expected string, received number; ' +
+        'smtp.ports[1]: Invalid input: expected number, received string',
+    );
+    expect(printed(z.object({ mail: z.object({ smtp }) }), { mail: { smtp: wrong } })).toStartWith(
+      'mail.smtp.host: Invalid input',
+    );
+    expect(printed(z.object({ smtp }), { smtp: 3 })).toBe(
+      'smtp: Invalid input: expected object, received number',
+    );
   });
 
   test('no message names a Composer class', () => {

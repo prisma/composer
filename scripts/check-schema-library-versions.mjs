@@ -27,7 +27,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = join(repoRoot, 'scripts/schema-library-versions');
@@ -41,6 +41,7 @@ const composerManifest = readJson(join(repoRoot, 'packages/9-public/composer/pac
 const [ARKTYPE_LOWEST] = composerManifest.peerDependencies.arktype.match(/\d+\.\d+\.\d+/);
 // What the Prisma Cloud package gets, as in an app whose lockfile holds an older one for itself.
 const CLOUDS_ARKTYPE = '2.2.10';
+const ARKTYPE_3_LOWEST = '3.0.0';
 const ARKTYPE_3 = '3.0.11';
 const [ZOD_LOWEST] = composerManifest.peerDependencies.zod.match(/\d+\.\d+\.\d+/);
 const ZOD_NEWER = '4.6.7';
@@ -98,6 +99,8 @@ const SHAPES = [
     zod: { gateway: ZOD_NEWER, quotes: ZOD_LOWEST },
   },
   { name: 'npm-arktype-lowest', manager: NPM, gateway: ARKTYPE_LOWEST, oneCopy: true },
+  { name: 'npm-arktype-3-lowest', manager: NPM, gateway: ARKTYPE_3_LOWEST, oneCopy: true },
+  { name: 'npm-arktype-3', manager: NPM, gateway: ARKTYPE_3, oneCopy: true },
   { name: 'bun-arktype-3', manager: BUN, gateway: ARKTYPE_3, oneCopy: true },
   { name: 'pnpm-two-composer-versions', manager: PNPM, gateway: ARKTYPE_LOWEST, mixed: true },
 ];
@@ -365,8 +368,15 @@ async function checkLoads(name, app, workspace, runtime) {
   const imports = MODULES.map(
     (module) => `await import('@prisma/composer-prisma-cloud/${module}');`,
   );
+  const input = pathToFileURL(join(app, 'packages/quotes/input.ts')).href;
+  const useHelpers = `
+    const { quotesInput } = await import(${JSON.stringify(input)});
+    const { issues = [] } = quotesInput['~standard'].validate({ source: 1, retries: 'x', apiKey: 'k' });
+    const refused = Array.from(issues, ({ path }) => String(path[0])).sort().join();
+    if (refused !== 'apiKey,retries,source') throw new Error('the input refused: ' + refused);
+  `;
   const { ok, output } = await run(
-    [...runtime, '-e', `${imports.join('\n')}\nprocess.exit(0);`],
+    [...runtime, '-e', `${imports.join('\n')}\n${useHelpers}\nprocess.exit(0);`],
     from,
   );
   if (!ok) fail(`[${name}] the modules did not load under ${runtime[0]}:\n${output}`);
