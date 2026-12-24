@@ -1,6 +1,6 @@
 # ADR-0045: Deploy state lives behind the platform state API; deploys hold a server-side lease
 
-Amended by [ADR-0077](ADR-0077-a-deploy-deletes-data-only-when-a-person-names-it.md): the lease is also held while a deploy waits for a person to answer whether it may delete data. That can take long, and other deploys of the environment fail at once with the holder's name for all that time. If the machine sleeps and the lease runs out, the next state operation gets the 409 and the deploy stops before it changes anything.
+Amended by [ADR-0077](ADR-0077-a-deploy-deletes-data-only-when-a-person-names-it.md): the lease is also held while a deploy waits for a person to answer whether it may delete data. That can take long, and other deploys of the environment fail at once with the holder's name for all that time. If the machine sleeps and the lease runs out, the deploy finds out before it changes anything: it reads the state once more after the answer, and gets the 409.
 
 ## Decision
 

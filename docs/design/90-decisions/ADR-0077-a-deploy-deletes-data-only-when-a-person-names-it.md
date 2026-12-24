@@ -10,10 +10,12 @@ $ prisma deploy
 - database shop.catalog (db_123)
 …
 
-$ prisma deploy --delete shop.catalog
+$ prisma deploy --environment production --delete shop.catalog
 ```
 
-In a terminal, the deploy asks one question per address, and the answer is `delete` or `delete shop.catalog`. Enter and `--yes` don't answer it. Without a terminal, only the flag does. A `--delete` that names something the deploy would not delete fails with `CLI.CONSENT_UNUSED`, before anything is applied. The rule holds in every environment.
+The old resource of a replacement that didn't finish has the node's address and its own ID for a name, `--delete shop.catalog:db_100`, because the node has another resource now. Agreeing to one never covers the other.
+
+In a terminal, the deploy asks one question per name, and the answer is `delete` or `delete shop.catalog`. Enter and `--yes` don't answer it. Without a terminal, only the flag does. A `--delete` that names something the deploy would not delete fails with `CLI.CONSENT_UNUSED`, before anything is applied. The rule holds in every environment.
 
 One case has no answer. If the plan would delete a database or bucket that the app goes on using, the deploy fails with `DEPLOY.LIVE_DATA_AT_RISK`, whatever flags it was given.
 
@@ -35,13 +37,19 @@ One case has no answer. If the plan would delete a database or bucket that the a
 
 One that is gone from the platform is not lost, so it isn't asked about. A row without attributes, left by an interrupted create, is looked up exactly as Alchemy's delete looks it up. Otherwise such a row would stop every later deploy. If the platform doesn't answer, the deploy fails.
 
-**A resource in use is refused without a question.** A leftover row can name the database the app is using. A person who sees "delete the earlier database of `shop.catalog`" and agrees would then lose the live one. So before it asks, the deploy compares what it would delete with what stays anywhere in the plan. For a node that has no resource yet, or whose resource is gone, it asks the provider what is at the node's address, because the provider would take that one. No flag and no printed command gets around this refusal, and its text sends the reader to Prisma support.
+**A resource in use is refused without a question.** A leftover row can name the database the app is using. A person who sees "delete the earlier database of `shop.catalog`" and agrees would then lose the live one. So before it asks, the deploy compares what it would delete with what stays anywhere in the plan. For a node that has no resource yet, or whose resource is gone, it asks the provider what is at the node's address, because the provider would take that one. No flag and no printed command gets around this refusal. When a changed setting would replace a resource with itself, the text names the setting. Otherwise the deploy state is wrong, and the text says which row and who can correct it.
 
-**A Project is never deleted by a deploy.** Its row would take every environment with it. Composer has not declared one since 2026-07, and none should exist.
+**Three parts protect a live resource, each where it knows most.**
+
+1. Prisma Cloud's own state store reads the row of an unfinished database replacement as the row of the one live database, so such a deploy goes on without a question ([ADR-0048](ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md)).
+2. This check sees every other state, a state layer of the user's own included. It asks, or refuses a resource in use.
+3. The providers of Database and Bucket still never delete a row that the deploy treats as live. That is the last stop, for what the first two miss. They no longer keep an older database that a person agreed to delete.
+
+**The state is read once more after the answer.** The plan is only as good as the lease, and a laptop can sleep while the question is open. Alchemy can write to the platform before it touches the state again, so the deploy itself reads it, and a lost lease stops it there.
 
 ## Which resources ask
 
-The extension says which of its resource types hold data, as `dataResources` on its descriptor. Core and the CLI name no target's types. For Prisma Cloud:
+The extension says which of its resource types hold data, as `dataResources` on its descriptor, and gives each stored row its address and platform ID. Core and the CLI name no target's types. A type that nobody lists is deleted without a question, so a test compares the types that Prisma Cloud's providers register with the listed ones and a list of types without data. For Prisma Cloud:
 
 | Resource | Asks | Why |
 | --- | --- | --- |
@@ -50,7 +58,9 @@ The extension says which of its resource types hold data, as `dataResources` on 
 | Generated secrets (`ServiceKey`, `S3Credentials`, `GeneratedParam`) | no | No row of a user is deleted. |
 | Services, deployments, variables, connections, access keys, URLs | no | They hold no data, and the deploy makes them again. |
 
-An extension with `providers` and without `dataResources` is refused with `DEPS.EXTENSION_INCOMPATIBLE` before anything is created, because the deploy could not know what to ask about.
+An extension with `providers` and without `dataResources` is refused with `DEPS.EXTENSION_INCOMPATIBLE` before anything is created, because the deploy could not know what to ask about. The type says this only in a comment: `ExtensionDescriptor` is an interface that others extend, and a union of two shapes would take that away.
+
+`Prisma.Project` isn't listed. Deleting one would take every environment with it, but no release has ever declared one: all 51 versions published from 0.1.0 to 0.47.0 were checked.
 
 ## Commands that don't ask
 
@@ -74,12 +84,15 @@ An extension with `providers` and without `dataResources` is refused with `DEPS.
 - **The environment's lease is held while somebody thinks** ([ADR-0045](ADR-0045-deploy-state-lives-behind-the-platform-state-api.md)). Other deploys of it fail at once and name the holder.
 - **The converge contract is 3** ([ADR-0066](ADR-0066-deploy-runs-alchemy-in-process.md)). An app's older Composer would ignore the check and delete.
 - **A database that becomes a bucket at the same address is not deleted**, so nothing asks. But the deploy state then holds the bucket, and nothing manages the database any more.
+- **The check follows Alchemy's rules for what an apply deletes, and nothing at run time compares the two.** The tests do, on every deploy they make, and the skill for upgrading Alchemy names the code to compare.
+- **Changed settings are shown with their values,** because what changed from what to what tells the reader how to go back. A value that is `Redacted` or that Composer knows as a secret is hidden.
 - **The comparison with what stays needs known settings.** If a target's data resource depends on the output of another resource in the same deploy, the deploy can't look up what is at its address, and asks instead of refusing. No Prisma Cloud database or bucket does.
 
 ## Alternatives considered
 
 - **Alchemy's `RemovalPolicy.protect()` on every database and bucket.** Rejected: it stops the plan, but lifting it takes two deploys, and its error speaks of Alchemy's resources.
 - **`RemovalPolicy.retain()`.** Rejected: the database stays but leaves the deploy state, so it costs money and nobody manages it.
+- **Let a person keep the database and take it out of the app.** Not solved here. Whoever wants to move a database to another app, or manage it by hand, can only put the entry back or delete the data. It needs a design of its own, and the open set of verbs leaves room for one.
 - **An environment variable that gives consent, for hosted builds.** Rejected: it stays set and allows the next deletion too.
 - **One flag that allows every deletion.** Rejected: it says nothing about what the person looked at, and it would end up in workflows.
 - **Ask only in production.** Rejected: core doesn't know which environment matters.
