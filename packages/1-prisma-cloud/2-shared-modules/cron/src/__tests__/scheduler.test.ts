@@ -204,6 +204,19 @@ describe('runScheduler()', () => {
       clock.advanceTo(at('2026-12-24T11:00:00Z'));
       expect(runs.slice(1)).toEqual(['2026-12-24T11:00:00.000Z']);
     });
+
+    test('when the clock was a day ahead and is corrected during a run', async () => {
+      const clock = new FakeClock(at('2026-12-24T09:59:00Z'));
+      const { runs, answer } = startHourly(clock);
+      clock.advanceTo(at('2026-12-24T10:00:00Z'));
+
+      clock.setWallClock(at('2026-12-23T08:30:00Z'));
+      await answer();
+      expect(loggedNext()).toBe('2026-12-23T09:00:00.000Z');
+
+      clock.advanceTo(at('2026-12-23T09:00:00Z'));
+      expect(runs.slice(1)).toEqual(['2026-12-23T09:00:00.000Z']);
+    });
   });
 
   test('a timer that fires early does not run the job early, or twice', () => {
