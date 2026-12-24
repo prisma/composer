@@ -25,6 +25,10 @@ const handler = serveSchedule(service, schedule, {
     fired('heartbeat');
     return deps.worker.tick({});
   },
+  deleteOldSessions: (deps, { scheduledAt }) => {
+    fired('deleteOldSessions');
+    return deps.worker.deleteOldSessions({ before: scheduledAt.toISOString() });
+  },
 });
 export default handler;
 
