@@ -154,8 +154,8 @@ export interface DatabaseProps {
   name?: string;
   /**
    * Region for the database. `"inherit"` uses the project's default region,
-   * or the default database's region when the project has none, and applies
-   * only when the database is created. A live database never moves: another
+   * or the default database's region when the project has none, or us-east-1
+   * when there is neither, and applies only when the database is created. A live database never moves: another
    * explicit region is refused while planning.
    *
    * @default "us-east-1"
@@ -487,6 +487,7 @@ const findDefaultDatabase = (projectId: string) =>
 const resolveDatabaseRegion = Effect.fn(function* (
   projectId: string,
   region: PrismaDatabaseRegionId | undefined,
+  logicalId: string,
 ) {
   if (region !== "inherit") {
     return (region ?? "us-east-1") as PrismaRegionId;
@@ -496,10 +497,17 @@ const resolveDatabaseRegion = Effect.fn(function* (
     return project.data.defaultRegion as PrismaRegionId;
   }
   const database = yield* findDefaultDatabase(projectId);
-  const inherited = database?.region?.id;
+  if (!database) {
+    // Nothing to inherit: the platform creates an App of such a project here too.
+    yield* Effect.logWarning(
+      `The project has no region, so the database '${logicalId}' is created in us-east-1. A database can't move later. Any other region has to be set before the deploy that creates the database.`,
+    );
+    return "us-east-1" as PrismaRegionId;
+  }
+  const inherited = database.region?.id;
   if (inherited === undefined) {
     return yield* new DatabaseOperationFailed({
-      message: `Cannot resolve Prisma database region 'inherit' because project '${projectId}' has no default region and no default database region. Create or promote a default database first, or specify an explicit region.`,
+      message: `Cannot resolve Prisma database region 'inherit' because project '${projectId}' has no default region and the region of its default database '${database.id}' is unknown. Try again, or specify an explicit region.`,
     });
   }
   return inherited as PrismaRegionId;
@@ -882,7 +890,7 @@ const ProviderLive = () =>
                 createAttach = { branchId, branchGitName: undefined };
               }
             }
-            const region = yield* resolveDatabaseRegion(projectId, news.region);
+            const region = yield* resolveDatabaseRegion(projectId, news.region, logicalId);
             const result = yield* createDatabase({
               projectId,
               name,
