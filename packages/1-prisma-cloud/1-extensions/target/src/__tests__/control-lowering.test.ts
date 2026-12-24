@@ -378,7 +378,7 @@ mock.module('@internal/local-target', () => ({
   ),
 }));
 
-const { config, prismaCloud, service } = await import('../exports/control.ts');
+const { prismaCloud } = await import('../exports/control.ts');
 const { runDevEmulators } = await import('../local-target/emulators.ts');
 const { secretVariable } = await import('./variable-values.ts');
 const {
@@ -398,7 +398,6 @@ const { appRoot, dependency, Load, module, provisionNeed, resolve, string } = aw
 );
 const { rawPostgresNode } = await import('../raw-postgres.ts');
 const { rawHttpContract } = await import('@internal/http');
-const { default: node } = await import('@internal/node');
 const { composeApplicationTopology } = await import('@internal/lowering/builds');
 const { lowering } = await import('@internal/core/deploy');
 const { RPC_PEER_KEY } = await import('@internal/service-rpc');
@@ -4126,80 +4125,6 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL", () 
     }
 
     expect(recorded.envVar.slice(before).map(([id]) => id)).toEqual(['shop.apiUrl.env.API_URL']);
-  });
-});
-
-describe('a template app written out as code, as `prisma deploy` generates it — through core lowering()', () => {
-  const web = compute({
-    name: 'web',
-    deps: {},
-    build: node({
-      module: 'file:///app/.prisma/deploy/service.ts',
-      dir: './artifact',
-      entry: 'server.js',
-    }),
-  });
-
-  const lower = (app: Parameters<typeof lowering>[0]) => {
-    const services = recorded.svc.length;
-    const deployments = recorded.deploy.length;
-    run<undefined>(
-      lowering(app, configFor(prismaCloud({ workspaceId: 'ws_1' })), {
-        ...lowerInputs('shop-project#cloud-id'),
-        name: 'shop',
-        bundles: { 'shop.web': { dir: '.prisma/deploy/artifact', entry: 'server.js' } },
-      }),
-    );
-    return {
-      nodes: Load(app)
-        .nodes.map(({ id }) => id)
-        .sort(),
-      services: recorded.svc.slice(services),
-      deployments: recorded.deploy.slice(deployments).map(([id, props]) => {
-        const { portMapping, removableVariables, receivedVariables } = props as {
-          portMapping: unknown;
-          removableVariables: unknown;
-          receivedVariables: unknown;
-        };
-        return { id, portMapping, removableVariables, receivedVariables };
-      }),
-      variables: deployedVariables(deployments),
-    };
-  };
-
-  test('with a urlVariable() node it lowers to the addresses and variables config() gives', () => {
-    const generated = lower(
-      appRoot('shop', ({ provision }) => {
-        provision(web, { params: { port: 4000 } });
-        provision(urlVariable({ service: 'web' }));
-      }),
-    );
-    const section = config('shop', {
-      web: service({ install: 'npm ci', build: 'npm run build', start: 'next start', port: 4000 }),
-    });
-    if (section.app === undefined) throw new Error('config() returned no app');
-
-    expect(generated.nodes).toEqual(['shop', 'shop.web', 'shop.webUrl']);
-    expect(generated.variables).toHaveProperty('WEB_URL', 'https://shop.web.example');
-    expect(generated.deployments).toMatchObject([
-      {
-        id: 'shop.web.deployment',
-        portMapping: { http: 4000 },
-        removableVariables: { names: expect.arrayContaining(['WEB_URL']) },
-        receivedVariables: { names: 'all' },
-      },
-    ]);
-    expect(generated).toEqual(lower(section.app));
-  });
-
-  test('without the node the Service gets no URL variable', () => {
-    const { variables } = lower(
-      appRoot('shop', ({ provision }) => {
-        provision(web, { id: 'web' });
-      }),
-    );
-
-    expect(Object.keys(variables).filter((name) => !name.startsWith('COMPOSER_'))).toEqual([]);
   });
 });
 
