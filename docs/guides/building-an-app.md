@@ -652,9 +652,15 @@ With Zod, import `secretString` from `@prisma/composer/zod` instead:
 library, accept a value for which `isSecretString()` or `isSecretPointer()`
 from `@prisma/composer` is true.
 
-These helpers use your app's copy of the schema library, so the app installs it: `pnpm add arktype` for `@prisma/composer/arktype`, which supports ArkType 2.2.3 and later and ArkType 3, and `pnpm add zod@4` for `@prisma/composer/zod`, which supports Zod 4.
+These helpers use your app's copy of the schema library, so the app installs it: `pnpm add arktype@2` for `@prisma/composer/arktype`, which supports ArkType 2.2.3 and later and ArkType 3, and `pnpm add zod@4` for `@prisma/composer/zod`, which supports Zod 4.
 
-In a workspace installed with npm or Bun, use one version of ArkType in every package that uses `secretString()`. Those package managers can install one `@prisma/composer` for the whole workspace, and it sees one ArkType. A service with another version then has a schema that mixes the two: the schema can throw when it is defined, or refuse a real secret. pnpm gives each package a Composer that sees its own ArkType.
+In a workspace installed with npm or Bun, install one version of ArkType in every package that uses `secretString()`. Those package managers can install one `@prisma/composer` for the whole workspace, and it sees one ArkType. A service with another version then has a schema that mixes the two, with these effects:
+
+- The schema can throw when it is defined: `Cannot read properties of undefined (reading 'shell')`.
+- A real secret can be refused.
+- With two releases of ArkType 2, a plain value can pass as a secret, or be printed in an error. We saw a plain string pass only where a method was called on the helper, such as `secretString().or('undefined')` or `secretString().array()`.
+
+The remedy for all three is the same version of ArkType in all of these packages. For an optional secret, write `'apiKey?': secretString()`. pnpm and Yarn give each package a Composer that sees its own ArkType.
 
 If you precompile ArkType 3 schemas with `@ark/aot`, a schema that uses `field()` or `secretString()` has to stay a runtime one. Write `// @ark-runtime` on the line before it, and set `"precompile": { "dependencies": { "@prisma/composer": "arktype" } }` in `ark.json`.
 
@@ -800,7 +806,7 @@ mailer.input().smtpPort   // 587, a number
 **What a schema library loses on the way.** No library code runs on a platform variable's value, because the app's module code is not in the service. Composer asks the library for the plain JSON Schema it emits, and boot checks the text against that. Anything the JSON Schema cannot say does not run:
 
 - A transform or a default that the library writes into its JSON Schema is refused when the root's body runs, such as ArkType's `string.numeric.parse`, Zod's `.transform()`, or a default inside an object. Put the default on the service's field instead.
-- ArkType's `.narrow()` has no JSON Schema. ArkType 3, and ArkType 2 from 2.2.9, leave it out without a word, so it does not run; earlier releases throw, and the error says so. `string.url` is checked as the format `uri` in the first case and throws in the second.
+- ArkType's `.narrow()` has no JSON Schema. ArkType 3, and ArkType 2 from 2.2.9, leave it out without a word, so it does not run; earlier releases throw, and the error says so. From 2.2.9 on, and in 3, `string.url` is checked as the format `uri`; before 2.2.9 it throws.
 - Zod drops `.refine()`. `.trim()`, `.toLowerCase()`, `z.coerce`, `z.preprocess()` and `.catch()` emit the same JSON Schema as the type without them, so they are accepted and do not run.
 - ArkType 3 writes `string.date.iso` with the format `date-time`, which is narrower than the type. A variable with that schema refuses a date without a time, such as `2024-01-01`, and fails `"format" at #/format`. Give the variable `type('string')`, and check the date in the service's field: `field(type('string.date.iso'))`. ArkType 2 does not add the format.
 - An undeclared key in an object is not removed. Zod's `z.object()` and ArkType's `'+': 'delete'` drop unknown keys when the library parses; on a platform variable nothing parses with the library, so an undeclared key reaches the service's field, and the service's own schema decides.

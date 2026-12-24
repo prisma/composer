@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { blindCast } from './casts.ts';
 import { describeKind } from './describe-kind.ts';
 import { isPlainPointer, isSecretPointer, type Pointer } from './pointer.ts';
+import { issuePath, pathText, type SchemaIssue } from './schema-issues.ts';
 import { isSecretString, type SecretString } from './secret.ts';
 
 /**
@@ -33,6 +34,21 @@ export const secretString = () =>
   );
 
 /**
+ * The text of the issues that the wrapped schema reports. The field reports one
+ * issue at its own path, so an issue inside an object carries its full path.
+ */
+function innerMessage(field: readonly PropertyKey[], issues: readonly SchemaIssue[]): string {
+  return issues
+    .map((issue) => {
+      const path = issuePath(issue);
+      return path.length === 0
+        ? issue.message
+        : `${pathText([...field, ...path])}: ${issue.message}`;
+    })
+    .join('; ');
+}
+
+/**
  * Wraps the schema of one field so the field also accepts a plain pointer,
  * which stands for a value known only at boot. The field's input type is
  * `In | Pointer<In>` and its output type `Out | Pointer<In>`, where `In` and
@@ -54,7 +70,9 @@ export function field<S extends z.ZodType>(
   >(
     z.union([inner, pointer], {
       error: (issue) =>
-        issue.code === 'invalid_union' ? issue.errors[0]?.[0]?.message : undefined,
+        issue.code === 'invalid_union'
+          ? innerMessage(issue.path ?? [], issue.errors[0] ?? [])
+          : undefined,
     }),
   );
 }

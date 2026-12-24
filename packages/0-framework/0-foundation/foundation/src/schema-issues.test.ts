@@ -69,6 +69,11 @@ describe('issuesText', () => {
     );
   });
 
+  test('an ArkType 2 value that breaks two rules is named once', () => {
+    const schema = type2({ n: 'number > 5 & number % 2' });
+    expect(printed(schema, { n: 3 })).toBe('n (3) must be...\n  ◦ even\n  ◦ more than 5');
+  });
+
   test('a field named "must" is still named', () => {
     expect(printed(type3({ must: 'string' }), { must: 1 })).toBe('must: must be a string');
   });

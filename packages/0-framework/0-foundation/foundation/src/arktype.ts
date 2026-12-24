@@ -35,10 +35,11 @@ export const secretString = (): Type<SecretString | Pointer<SecretString>> =>
   );
 
 /**
- * What `instanceof` accepts as a secret. A narrow() would do the same in one
- * ArkType, but two releases of ArkType 2 in one schema can take a check of one
- * for the same kind of check of the other, and then a plain string passed as a
- * secret. Every `instanceof` check refuses a string.
+ * What `instanceof` accepts as a secret. A narrow() would do the same with one
+ * ArkType, but a schema that mixes two releases of ArkType 2 can take a check of
+ * one for the same kind of check of the other. An `instanceof` check can then
+ * only be taken for another one, and those all refuse a string. `.or()` and
+ * `.array()` add checks of other kinds, so they lose that protection.
  */
 // biome-ignore lint/complexity/noStaticOnlyClass: `instanceof` needs a class
 class SecretField {

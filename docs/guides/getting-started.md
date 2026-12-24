@@ -59,7 +59,7 @@ You'll need:
 ```sh
 mkdir my-app && cd my-app && pnpm init
 pnpm add -E @prisma/composer @prisma/composer-prisma-cloud
-pnpm add arktype
+pnpm add arktype@2
 pnpm add -D -E prisma
 pnpm add -D typescript @types/bun
 pnpm prisma skills sync

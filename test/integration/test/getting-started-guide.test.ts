@@ -62,9 +62,9 @@ describe('the arktype a reader installs is one @prisma/composer accepts', () => 
     const commands = [...read(file).matchAll(/^pnpm add arktype(?:@(\S+))?.*$/gm)];
     expect(commands.length, `${file} has no "pnpm add arktype" line`).toBeGreaterThan(0);
 
-    for (const [command, major] of commands) {
+    for (const [command, major = '9999'] of commands) {
       expect(
-        major === undefined || Bun.semver.satisfies(`${major}.9999.9999`, accepted),
+        /^\d+$/.test(major) && Bun.semver.satisfies(`${major}.9999.9999`, accepted),
         `${file}: "${command}" must install a major version of arktype that @prisma/composer accepts (${accepted})`,
       ).toBe(true);
     }

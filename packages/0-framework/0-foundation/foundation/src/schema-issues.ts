@@ -22,8 +22,8 @@ export function pathText(path: readonly PropertyKey[]): string {
   }, '');
 }
 
-/** What follows a field's name when a message names it: the rest of a longer path, then `must` or a colon. */
-const AFTER_FIELD = /^(?:\.[\w$]+|\[(?:"(?:[^"\\]|\\.)*"|[^\]"]*)\])*(?: must |: )/;
+/** What follows a field's name when a message names it: the rest of a longer path, then `must`, the refused value in brackets, or a colon. */
+const AFTER_FIELD = /^(?:\.[\w$]+|\[(?:"(?:[^"\\]|\\.)*"|[^\]"]*)\])*(?: must | \(|: )/;
 
 function beginsWithField(message: string, field: string): boolean {
   const text = message.replace(/^value at /, '');
