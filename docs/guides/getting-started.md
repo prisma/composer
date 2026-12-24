@@ -55,7 +55,7 @@ pnpm prisma skills sync
 pnpm pkg set scripts.postinstall="prisma skills sync || exit 0"
 ```
 
-`|| exit 0` keeps an install without dev dependencies, which has no `prisma` command, from failing. The copies come from the installed package, so add the directories the command names to `.gitignore`.
+`|| exit 0` keeps an install without dev dependencies, which has no `prisma` command, from failing. Commit the copies, so that agents have the skills on a fresh clone.
 
 In a monorepo (a pnpm, npm or Yarn workspace), put the `postinstall` script in the `package.json` at the workspace root, and list `prisma` there as a dev dependency, at the version your packages use. It installs the skills of every workspace package. Don't put it in a workspace package's own `package.json`: scripts in several packages run at the same time and can leave the skill copy at the root missing a file. If `prisma` warns with `SKILLS.MEMBER_LEFTOVER`, a workspace package still has something an earlier `prisma` put there: move the script to the root, and delete the other files the warning names, such as old skill copies.
 
@@ -226,7 +226,7 @@ pnpm prisma auth login
 
 In CI, set `PRISMA_SERVICE_TOKEN` instead ([Credentials](deploying.md#credentials)).
 
-A deploy into an existing project of the same name replaces the app there and deletes its databases, so if `pnpm prisma project list` already shows a `hello-composer`, add `--name <another-name>` to every deploy command of this app.
+If a project named `hello-composer` already holds an app that `prisma deploy` put there, this deploy replaces that app and deletes the databases that were deployed with it. So if `pnpm prisma project list` already shows that name, add `--name <another-name>` to every deploy command of this app.
 
 The first deploy creates the project, and a new project needs a region. This example uses `us-east-1`; [Limitations](https://www.prisma.io/docs/compute/limitations#runtime) lists the others. Deploy the app:
 
@@ -267,13 +267,14 @@ You don't rewrite an app to use it with Composer. The server code you have stays
 - **List your services** if they read their settings from environment variables. Their code stays almost as it is.
 - **Write your services in Composer code** if you want typed connections between them, or calls that only your own services can make.
 
-You can start with the list and move to Composer code later. The services keep their URLs as long as you keep their names.
+You can start with the list and move to Composer code later. The services keep their URLs as long as you keep their names. Move databases and buckets in the same change, or the next deploy deletes them with their data ([Add a typed contract](add-a-contract.md#5-compose-the-app)).
 
 ### List your services
 
 Add an entry for each service to `prisma.config.ts`, with the commands you already use:
 
 ```ts
+// shop/prisma.config.ts
 import { config, prismaPostgres, service, variable } from '@prisma/composer-prisma-cloud/control';
 import { definePrismaConfig } from 'prisma/config';
 
@@ -287,15 +288,16 @@ export default definePrismaConfig({
 });
 ```
 
-Then check three things in the code of each service:
+Then check four things in the code of each service:
 
-1. It listens on the port in `PORT`, on the host name `0.0.0.0`.
-2. It reads the URL of another service from the variable named after that service's entry: `API_URL` for `api`.
-3. It reads its database from the variable named after the database's entry: `DATABASE_URL` for `database`. Composer creates a new, empty database. To create its tables, give `prismaPostgres()` your migration command.
+1. Everything it imports is in its own folder or its `node_modules`. The deploy refuses a service that imports a file from elsewhere, such as a shared package of a monorepo; write such an app in Composer code instead.
+2. It listens on the port in `PORT`, on the host name `0.0.0.0`.
+3. It reads the URL of another service from the variable named after that service's entry: `API_URL` for `api`.
+4. It reads its database from the variable named after the database's entry: `DATABASE_URL` for `database`. Composer creates a new, empty database. To create its tables, give `prismaPostgres()` your migration command. To keep the database you have, leave `prismaPostgres()` out and declare its connection string with `variable.secret()`. The name `DATABASE_URL` is reserved, so use another, such as `APP_DATABASE_URL`, and read that one in the service.
 
-Declare each other setting that you keep on Prisma Cloud, such as an API key, with `variable()` or `variable.secret()`. Your services read it from `process.env`, as before. A deploy stops while a declared variable has no value, and prints the command that sets it.
+A deploy does not upload `.env` files. Declare each other setting that a service reads, such as an API key, with `variable()` or `variable.secret()`, and set its value on Prisma Cloud. Your services read it from `process.env`, as before. A deploy stops while a declared variable has no value, and prints the command that sets it.
 
-[Template Services](deploying.md#template-services) describes every option, with [databases and buckets](deploying.md#databases-and-buckets) and [variables](deploying.md#variables).
+The reference calls a listed service a template Service. [Template Services](deploying.md#template-services) describes every option, with [databases and buckets](deploying.md#databases-and-buckets) and [variables](deploying.md#variables).
 
 ### Write your services in Composer code
 

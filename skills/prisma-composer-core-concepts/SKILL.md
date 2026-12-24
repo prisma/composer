@@ -220,13 +220,13 @@ compile time) and consumer (`rpc(contract)`) reference the same value. Calls
 travel as RPC over HTTP. Two behaviours are provisioned for you and must not
 be reimplemented:
 
-1. **Service keys.** At deploy, Composer mints a distinct unguessable key per
+1. **Service keys.** At deploy and under `prisma dev`, Composer mints a distinct unguessable key per
    consumer→provider binding; `serve()` returns `401` to anything else before
    the handler runs. Nothing in your code declares it. Consequences: don't
-   build your own service-to-service auth, and don't `curl` a deployed
-   `/rpc/<method>` to check it works. An unwired caller always gets `401`,
+   build your own service-to-service auth, and don't `curl` `/rpc/<method>`
+   to check it works, deployed or under `prisma dev`. An unwired caller always gets `401`,
    which looks like a broken deploy and isn't. Debug through a consumer, or
-   locally, where nothing is enforced. Keys are per binding (one leaking
+   test the handler with `bootstrapService`, where no key exists. Keys are per binding (one leaking
    can't impersonate another consumer), service-scoped (any valid key
    reaches every method; split services to gate separately), rotated by
    removing the binding, deploying, adding it back and deploying again (the
@@ -240,7 +240,7 @@ be reimplemented:
    about it (there is no "is this idempotent" flag; don't invent one). A
    handler may take an optional third argument `(input, deps, ctx)` and read
    `ctx.idempotencyKey` (`string | undefined`) if it needs exactly-once
-   beyond one instance's memory; most don't. Locally and in tests nothing is
+   beyond one instance's memory; most don't. In tests, and in a service you start yourself, nothing is
    provisioned, so `serve()` passes every call through: never supply a key
    in test inputs.
 
