@@ -17,6 +17,7 @@ import type {
   PlainPointer,
   Pointer,
   RuntimeValue,
+  SecretBox,
   SecretString,
   ServiceNode,
   Value,
@@ -25,6 +26,7 @@ import {
   dependency,
   isPlainPointer,
   isSecretPointer,
+  isSecretString,
   module,
   resolve,
   resource,
@@ -305,6 +307,14 @@ test("Zod: service.input() is the schema's output with every pointer removed", (
     replyTo?: string | undefined;
     tags: string[];
   }>();
+});
+
+test('service.input() keeps the type of the value a secret box holds', () => {
+  const schema = type({
+    token: type('unknown').narrow((value): value is SecretBox<'token'> => isSecretString(value)),
+    port: 'string.integer.parse',
+  });
+  expectTypeOf<InputValueOf<typeof schema>['token']>().toEqualTypeOf<SecretBox<'token'>>();
 });
 
 test('a schema without type information still reads as unknown', () => {

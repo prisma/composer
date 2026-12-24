@@ -311,15 +311,13 @@ export type InputBindingOf<I extends StandardSchemaV1 | undefined> = InputBindin
 type WithoutPointers<T> =
   T extends Pointer<unknown>
     ? never
-    : T extends SecretString
-      ? SecretString
-      : T extends SecretBox<infer V>
-        ? SecretBox<V>
-        : T extends readonly unknown[]
+    : T extends SecretBox<infer V>
+      ? SecretBox<V>
+      : T extends readonly unknown[]
+        ? { [K in keyof T]: WithoutPointers<T[K]> }
+        : T extends Record<PropertyKey, unknown>
           ? { [K in keyof T]: WithoutPointers<T[K]> }
-          : T extends Record<PropertyKey, unknown>
-            ? { [K in keyof T]: WithoutPointers<T[K]> }
-            : T;
+          : T;
 
 /** What `input()` returns: the schema's validated output type with every pointer removed; `never` on a service that declares no input schema. */
 export type InputValueOf<I> = I extends StandardSchemaV1
