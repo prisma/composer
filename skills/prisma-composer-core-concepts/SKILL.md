@@ -648,12 +648,24 @@ that surprise:
 7. Windows isn't supported yet.
 
 Local Postgres runs on `@prisma/dev`, which `@prisma/composer-prisma-cloud`
-declares as its own dependency (`^0.25.2`) and resolves from its own package.
-Nothing needs adding to the app, and an app's own `@prisma/dev` (for example the
-`^0.20.0` alchemy pulls in, which crashes on any Postgres message over 64 KiB) is
-ignored. If the emulator reports that `@prisma/dev` did not resolve, the install
-is broken: reinstall dependencies rather than adding `@prisma/dev` or `prisma`.
+declares as its own dependency and resolves from its own package.
+Nothing needs adding to the app, and an app's own `@prisma/dev` is ignored. If
+the emulator reports that `@prisma/dev` did not resolve, the install is broken: reinstall dependencies rather than adding `@prisma/dev` or `prisma`.
 Cloud deployment and local apps without Postgres never load this runtime.
+
+Where the local Postgres differs from a deployed database:
+
+1. **Only one transaction is open at a time.** Simultaneous requests work: each connection has its own prepared statements, settings and transactions, which take turns. Temporary tables, session advisory locks and `LISTEN` are shared by all connections.
+2. **`55P03`**: the query waited while another connection left a transaction or query open and unused for 4 seconds. Find out which before changing code:
+   - Code inside that transaction runs a query on another connection: run it on the transaction's own connection, unless it is meant to survive a rollback; then run it after the transaction ends.
+   - The transaction is only slow, such as during a call to a slow service: the code is correct and works deployed. Change nothing; a local test can use a faster stand-in.
+   - The transaction was never ended: a bug when deployed too. Every path, errors included, must commit or roll back.
+   - A cursor or stream is read with pauses: read all its rows first, or run the other query after it ends.
+3. **A passing local test does not prove a race is absent.** Test races, `SKIP LOCKED` and `NOWAIT` with `prisma deploy --environment <name>` (a `targetRef` that follows the environment's name needs a committed ref first), then remove the environment with the `destroy` operation.
+4. **It runs PostgreSQL 19; Prisma Postgres runs 17.** SQL new in 18 or 19, such as `uuidv7()`, works locally, then stops the deploy (in a migration) or fails in the deployed app (in a query).
+5. **`[dev] the local database "<address>" starts empty`** after a Composer upgrade is expected, once: the local Postgres went from version 17 to 19, which can't read the old data. `postgres()` tables are created again, a `rawPostgres()` database stays empty, deployed databases are not affected. Seed the data again. The message names the folder that keeps the old data; `--fresh` deletes it.
+
+The README of `@prisma/dev` lists every difference, under "Connections and transactions".
 
 ## Testing is a dependency-injection seam
 
@@ -733,10 +745,7 @@ today the blocks above plus your own Modules are the whole set, so verify a
    crashes into a 502 restart loop unless the pool is small and
    reconnect-friendly (`new SQL({ url, max: 1, idleTimeout: 10 })` for Bun)
    and the process logs `uncaughtException`/`unhandledRejection` instead of
-   dying. Under `dev`, add `prepare: false` as well: the local Postgres
-   is one session shared by every connection and it outlives your
-   processes, so a restarted process collides on prepared-statement
-   names (42P05) and crash-loops.
+   dying.
 4. **Cold starts reset service-to-service connections.** A call into a
    scaled-to-zero service can get `ECONNRESET`; retry it.
 5. **Bind `0.0.0.0`, not loopback.** The platform routes external HTTP to

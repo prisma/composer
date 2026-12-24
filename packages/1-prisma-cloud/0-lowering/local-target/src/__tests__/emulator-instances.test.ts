@@ -187,15 +187,16 @@ async function appProvider(devDir: string) {
 }
 
 /** The services' instances, ensured through the record as the emulators hook ensures them. */
-function ensureServiceInstances(
+async function ensureServiceInstances(
   forContainer: ContainerInstance,
   devDir: string,
   addresses: readonly string[],
 ) {
-  return ensureAppInstances(
+  const { portChanges } = await ensureAppInstances(
     { devDir, app: forContainer.input.appName, environment: forContainer.input.environment },
     addresses.map((address) => ({ address, kind: 'service' as const })),
   );
+  return portChanges;
 }
 
 async function mappingOf(

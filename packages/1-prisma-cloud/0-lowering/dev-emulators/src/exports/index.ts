@@ -41,3 +41,4 @@ export type {
   EmulatorListing,
 } from '../emulator-list.ts';
 export { EMULATOR_KINDS, isEmulatorRunning, listEmulators } from '../emulator-list.ts';
+export type { SetAsideData } from '../set-aside-data.ts';

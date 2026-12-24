@@ -13,6 +13,7 @@ import {
   isPidAlive,
   registryFilePath,
 } from './daemon.ts';
+import { isSetAsideDataArray, type SetAsideData } from './set-aside-data.ts';
 
 function notRunningError(name: DaemonName): Error {
   return new Error(
@@ -469,6 +470,8 @@ export interface DatabaseInstanceInfo {
   readonly port: number;
   readonly url: string;
   readonly status: 'running' | 'stopped';
+  /** Data of an older PostgreSQL version that was moved aside when the database started empty on a newer one; left out when there is none, and while the database is stopped. */
+  readonly setAsideData?: readonly SetAsideData[];
 }
 
 export interface CreateDatabaseRequest {
@@ -492,7 +495,8 @@ function isDatabaseInstanceInfo(value: unknown): value is DatabaseInstanceInfo {
     'url' in value &&
     typeof value.url === 'string' &&
     'status' in value &&
-    (value.status === 'running' || value.status === 'stopped')
+    (value.status === 'running' || value.status === 'stopped') &&
+    (!('setAsideData' in value) || isSetAsideDataArray(value.setAsideData))
   );
 }
 
