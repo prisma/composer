@@ -7,9 +7,10 @@ metadata:
 description: >-
   Use when deploying or managing an app that uses Prisma Composer
   (`@prisma/composer`): wiring its services and Modules, running it locally,
-  testing composed services, or standing up / tearing down an environment.
+  testing composed services, running something every night, every hour or at a
+  set time, or standing up / tearing down an environment.
   Triggers on "prisma composer", "@prisma/composer", "prisma app",
-  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `config()`, `module()`, `contract()`,
+  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `config()`, `module()`, `contract()`, `cron()`,
   `service.load()`, `mockService`, `bootstrapService`.
 ---
 
@@ -709,6 +710,8 @@ shape-compatible with `/storage`'s `s3()` dependency, so a service wired to
 
 ### Scheduled jobs
 
+Use `cron()` to run work every night, every hour or at a set time, however often the app is deployed.
+
 ```ts
 // service.ts: the runner
 export const schedule = defineSchedule({
@@ -735,10 +738,10 @@ provision(cron({ schedule, runner }), { deps: { worker: worker.rpc } });
 
 `cron`, `defineSchedule`, `serveSchedule` and `triggerContract` come from `@prisma/composer-prisma-cloud/cron`. A runner with an `input` schema takes its binding as `input` on `cron()`.
 
-- **Times.** `cron` is five fields (minute, hour, day of month, month, day of week) with `*`, lists, ranges, names, and steps on `*` or a range (`5-59/15`, not `5/15`); no seconds, `@daily`, `L`, `W` or `#`. If both day fields are restricted, a day that matches either one counts. For the last day of a month, use `28-31` and return unless tomorrow is the 1st. `timeZone` is required: an IANA name or `'UTC'`. A time the clocks skip runs later by the gap, and one that happens twice runs once; an expression that allows every hour keeps its rhythm instead. Intervals (`'30s'`, `'5m'`, `'2h'`) line up with UTC. Deploys don't move them.
+- **Times.** `cron` is five fields (minute, hour, day of month, month, day of week). If both day fields are restricted, a day that matches either one counts. For the last day of a month, use `28-31` and return unless tomorrow is the 1st in the job's time zone. `timeZone` is required: an IANA name or `'UTC'`. A time the clocks skip runs later by the gap, and one that happens twice runs once; an expression that allows every hour keeps its rhythm instead. Intervals (`'30s'`, `'5m'`, `'2h'`) line up with UTC.
 - **A run can be lost.** One that keeps failing is tried six times and then dropped until the job's next time. One due while no scheduler runs is missed.
 - **A handler can run twice** for the same `scheduledAt` (a `Date`, when the run was due).
-- **For work that must not be lost or repeated**, make the job due more often than needed, such as `'*/15 2-5 * * *'`, and claim the local date under a unique key in the same transaction as the work; stop if it is already claimed. For monthly work, use `'*/15 9-21 1-3 * *'` and claim the month. For email, write the messages in the transaction and let an interval job send them, with an idempotency key for the provider, as a sender can stop between sending and marking as sent.
+- **For work that must not be lost or repeated**, make the job due more often than needed, such as `'*/15 2-5 * * *'`, and claim the date of `scheduledAt` in the job's time zone under a unique key in the same transaction as the work; stop if it is already claimed. Keep the hours within one date, because the date is what is claimed: `22-23`, not `22-23,0-2`. For monthly work, use `'*/15 9-21 1-3 * *'` and claim the month. For email, write the messages in the transaction and let an interval job send them, with an idempotency key for the provider, as a sender can stop between sending and marking as sent.
 - **A job longer than about a minute** should record its work and return, for an interval job to do in steps.
 
 An extension (a package bringing its own Modules, resources, or deploy

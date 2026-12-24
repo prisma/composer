@@ -78,8 +78,22 @@ describe('defineSchedule()', () => {
     ['*/90 * * * *', 'must be from 1 to 59'],
     ['0 0 30 2 *', 'no month it names has the day it names, so it would never run'],
     ['0 0 31 FEB,APR,JUN *', 'so it would never run'],
-    ['0 0 */10 * MON', 'cron implementations disagree about "*/n" in one day field'],
-    ['0 0 1 * */2', 'cron implementations disagree about "*/n" in one day field'],
+    [
+      '0 0 */10 * MON',
+      'cron implementations disagree about "*" with a step or in a list in one day field',
+    ],
+    [
+      '0 0 1 * */2',
+      'cron implementations disagree about "*" with a step or in a list in one day field',
+    ],
+    [
+      '0 0 5,* * MON',
+      'cron implementations disagree about "*" with a step or in a list in one day field',
+    ],
+    [
+      '0 0 1 * *,5',
+      'cron implementations disagree about "*" with a step or in a list in one day field',
+    ],
   ])('rejects the expression %p, naming the job, the value and what to write', (cron, reason) => {
     const define = () => defineSchedule({ report: { cron, timeZone: 'UTC' } });
     expect(define).toThrow(

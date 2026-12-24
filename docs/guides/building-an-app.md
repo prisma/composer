@@ -555,7 +555,7 @@ provision(cron({ schedule, runner: ingestService, input: { token } }), {
 
 Jobs follow the clock, so a deploy or a restart does not move them.
 
-- **A cron expression** runs at the times it names in `timeZone`: `'0 2 * * *'` is 02:00 every day, `'0 9 * * MON-FRI'` is 09:00 on weekdays, `'0 8 1 * *'` is 08:00 on the first of each month. Its five fields are minute, hour, day of month, month and day of week (0 or 7 is Sunday). They take `*`, lists, ranges, month and weekday names, and steps on `*` or a range (`5-59/15`, not `5/15`). Seconds, `@daily`, `L`, `W` and `#` are refused. If both day fields are restricted, a day that matches either one counts. For the last day of a month, use `28-31` and return unless tomorrow is the 1st. `timeZone` is required: an IANA name such as `'America/Chicago'`, or `'UTC'`.
+- **A cron expression** runs at the times it names in `timeZone`: `'0 2 * * *'` is 02:00 every day, `'0 9 * * MON-FRI'` is 09:00 on weekdays, `'0 8 1 * *'` is 08:00 on the first of each month. Its five fields are minute, hour, day of month, month and day of week (0 or 7 is Sunday). They take `*`, lists, ranges, month and weekday names, and steps on `*` or a range (`5-59/15`, not `5/15`). Seconds, `@daily`, `L`, `W` and `#` are refused. If both day fields are restricted, a day that matches either one counts. For the last day of a month, use `28-31` and return unless tomorrow is the 1st in the job's time zone. `timeZone` is required: an IANA name such as `'America/Chicago'`, or `'UTC'`.
 - **An interval** is a whole number and `s`, `m`, `h` or `d`. It lines up with UTC: `'5m'` runs at :00, :05, :10, and `'24h'` at midnight UTC.
 - **When the clocks change**, an expression still runs once at each time it names. A time that is skipped runs later by the length of the gap (02:30 becomes 03:30), and one that happens twice runs at the first. An expression that allows every hour, such as `'*/15 * * * *'`, keeps its rhythm instead, like an interval.
 
@@ -586,6 +586,8 @@ sendReminders: (_deps, { scheduledAt }) =>
     await tx`insert into outgoing_email (user_id) select id from users where reminder_due`;
   }),
 ```
+
+Keep the hours within one date, because the date is what is claimed: `22-23`, not `22-23,0-2`.
 
 For monthly work, use `'*/15 9-21 1-3 * *'` and claim `date_trunc('month', … at time zone …)::date`: it works at 09:00 on the 1st, tries again until the 3rd, and does nothing when you first deploy in the middle of a month. Sending email can't be part of a transaction, so write the messages in it and let an interval job send them, with an idempotency key for the provider, because the job can stop between sending a message and marking it as sent. `scheduledAt` is a `Date`, the time the run was due.
 

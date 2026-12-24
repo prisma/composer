@@ -66,10 +66,10 @@ function parse(expression: string): CronExpression {
 
   const anyDay = isUnrestricted(dayText);
   const anyWeekday = isUnrestricted(weekdayText);
-  // Crontab requires both fields to match here, Kubernetes either one.
+  // For "*/2" crontab requires both fields to match and Kubernetes either one; for "5,*" it is the reverse.
   if (!anyDay && !anyWeekday && (dayText.includes('*') || weekdayText.includes('*'))) {
     throw new Error(
-      'cron implementations disagree about "*/n" in one day field when the other is restricted too, so list the days, such as "1,11,21"',
+      'cron implementations disagree about "*" with a step or in a list in one day field when the other is restricted too, so list the days, such as "1,11,21"',
     );
   }
   if (
@@ -97,7 +97,7 @@ function parse(expression: string): CronExpression {
 }
 
 function isUnrestricted(text: string): boolean {
-  return text.split(',').some((part) => /^\*(\/0?1)?$/.test(part));
+  return /^\*(\/0?1)?$/.test(text);
 }
 
 function parseField(text: string, field: Field): Set<number> {
