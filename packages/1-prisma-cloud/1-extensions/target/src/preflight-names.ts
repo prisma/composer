@@ -1,5 +1,5 @@
 import type { Graph } from '@internal/core';
-import { inputManifest, isParamSource, isSecretSource } from '@internal/core';
+import { isParamSource, isSecretSource } from '@internal/core';
 import { isGeneratedParamSource, isOriginParamSource } from './param.ts';
 import { bindingPlace, platformVariableName, platformVariableNodes } from './platform-variable.ts';
 
@@ -36,17 +36,6 @@ export function inputVariableNames(
   const names = new Map<string, VariableName>();
   collectVariableNames(binding, serviceAddress, '', names);
   return [...names.values()];
-}
-
-/** The platform variables that other services of the app read through their inputs and this one does not. */
-export function namesOnlyOtherServicesRead(graph: Graph, address: string): readonly string[] {
-  const namesOf = (own: boolean) =>
-    inputManifest(graph)
-      .filter(({ serviceAddress }) => (serviceAddress === address) === own)
-      .flatMap(({ serviceAddress, binding }) => inputVariableNames(binding, serviceAddress))
-      .map(({ name }) => name);
-  const own = new Set(namesOf(true));
-  return [...new Set(namesOf(false))].filter((name) => !own.has(name)).sort();
 }
 
 export interface UnreadVariable {

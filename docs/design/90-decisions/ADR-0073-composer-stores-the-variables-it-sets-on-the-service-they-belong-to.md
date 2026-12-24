@@ -35,24 +35,7 @@ The variables of the branch are then the user's alone. If the user has set `DATA
 
 The platform accepts service variables only in the request that creates a deployment. So Composer records a salted fingerprint of the values it sent, and replaces the deployment when the fingerprint differs or when there is none. An update would keep the running deployment, and the new value would never reach the platform. An unchanged deploy has the same fingerprint and replaces nothing.
 
-### A variable the user changes creates a new deployment too
-
-The user runs `prisma project variable add GREETING=hello --group production` and deploys the same code again. The running deployment has the variables it was created with, so only a new one gets `GREETING`.
-
-So a deploy asks the platform which variables each service would receive now, with `GET /v1/services/{id}/variables`. The answer has each variable's name, the time it last changed and where it comes from, never its value. Composer keeps a second fingerprint with the deployment, of these names and times, and replaces the deployment when it differs. A variable that was added, changed or removed counts, whether in the group, by a branch override or on the service itself. So does a branch that starts to receive another group.
-
-Which services a change replaces depends on who is known to read the variable:
-
-- **One or more services read it through their input.** Those services are replaced and the others are not. [An app declares its platform variables](ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md) so that Composer knows the readers, and that decision stands.
-- **No service reads it through its input.** Every service is replaced. Code can read any variable from `process.env`, and Composer cannot see which code does. A template Service reads all its configuration that way ([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)), and so does code that was not written with Composer's model in mind.
-- **It is set on one service.** That service is replaced, whichever service declares the name.
-- **A `.env` file that was left out of a service's bundle had set it.** That service is replaced too, even when only other services declare the variable ([ADR-0074](ADR-0074-assembly-leaves-env-files-out-of-the-bundle.md)).
-
-Two kinds of variable are left out of the fingerprint. The ones Composer sets or is about to remove are covered above, and the platform gives them a new time at every deployment. The ones Prisma Cloud manages itself are not set by any user, and rewriting one with the same value would replace the deployment for nothing.
-
-Composer reads the list just before it creates a deployment. If the user changes a variable between the two, the next deploy replaces the deployment once more, and no change is missed. A deploy that keeps the deployment keeps its fingerprint. When none is recorded, Composer cannot know what the deployment received, so it replaces it. When the list of a service cannot be read, the deploy stops before it changes anything. The exception is a new service, or one whose last deployment failed: its list is first read when its deployment is created, and other resources may have changed by then.
-
-`prisma dev` stores nothing on a platform, so it compares a keyed hash of each value a service declares ([ADR-0058](ADR-0058-prisma-dev-reads-secrets-from-the-app-secrets-and-never-invents-them.md)).
+The variables the user sets are compared as well, in another way: [a deploy replaces a service whose variables changed on the platform](ADR-0075-a-deploy-replaces-a-service-whose-variables-changed-on-the-platform.md).
 
 ### A value the app no longer needs is removed
 
@@ -71,7 +54,7 @@ After several failed deploys in a row the list holds the names of all of them, a
 
 The list is a resource of its own, `PrismaCloud.ServiceVariableNames`, one for each service. That is what stops an older Composer from deploying the environment, as described below. Deploy state keeps the type's name, so it cannot be renamed after a release. `prisma dev` has no list, because nothing outlives a local deployment.
 
-A removal alone does not replace a deployment. The names that may be removed are not part of the fingerprint, so dropping a value replaces the deployment once. The next deploy replaces nothing, unless the dropped value had hidden a variable of the user, as described under Consequences.
+A removal alone does not replace a deployment. The names that may be removed are not part of the fingerprint, so dropping a value replaces the deployment once. The next deploy replaces nothing, unless the dropped value had hidden a variable of the user ([ADR-0075](ADR-0075-a-deploy-replaces-a-service-whose-variables-changed-on-the-platform.md)).
 
 ### The platform stores at most 50 variables on a service
 
@@ -100,12 +83,6 @@ An older Composer must not deploy the environment afterwards. It would store its
 - A variable that a user adds to a service by hand under a name that starts with `COMPOSER_` is deleted when the service next gets a new deployment.
 - When a destroy deletes Composer's record of a service and not the service, the template variables stored on it stay there after the next deploy, unless the app sets them again. Their names could be the user's, so Composer does not guess.
 - The values are still in deploy state in plain text, because Alchemy stores a resource's props as given.
-- The first deploy with the release that adds the second fingerprint replaces every service's deployment once.
-- When service A declares a variable and service B reads it from `process.env` without declaring it, a change replaces A only, and B keeps the old value. The app has to pass the variable to B's input too.
-- Setting a variable again to the value it had counts as a change, because Composer sees only the time.
-- When the app starts or stops declaring a variable that the platform already has, the services that do not declare it are replaced once too, because the names they leave out changed.
-- A service can be replaced once more on the deploy after one that dropped a value. The user has `DATABASE_URL` in the group, and the app drops the database entry whose value hid it. The list is read before the create removes Composer's value, so the fingerprint does not hold the user's `DATABASE_URL`, and the next deploy sees it as new. The same happens when an environment last deployed by 0.44.0 or earlier drops an entry in the deploy that upgrades Composer, because the old value is still on the branch when the list is read. After that one extra deployment nothing is replaced, and no service keeps an old value.
-- Planning a deploy makes a request for each service, except a new one or one whose last deployment failed.
 
 ## Alternatives considered
 
@@ -117,14 +94,11 @@ An older Composer must not deploy the environment afterwards. It would store its
 - **Keep the names only with the deployment, in its own entry in deploy state.** Alchemy saves what a deployment was declared with before it creates it, so this should survive a failed deploy as well, with one resource less. Nothing would then stop an older Composer.
 - **Treat the values as `triggers`.** A deployment with no recorded triggers is updated, not replaced, so the first values would never be sent.
 - **Stop the deploy, or print a notice, when the user has set a template variable's name on the branch.** The app's own entry already says which value its Services use, and the user's variable is unchanged.
-- **Compare the variables of the branch, which the check before the deploy already reads, and pass each time as one of the deployment's `triggers`.** Composer did this for the variables a service declares. It misses a variable set on one service, and one that no service declares.
-- **Compare received variables for template apps only.** An app written in code whose service reads an undeclared variable from `process.env` would keep the old value after a deploy that reports success.
-- **Replace every service for a declared variable too.** The readers are known, so the others would restart for nothing.
-- **Print a message that the running version lacks the value.** It tells the user about a problem that the deploy can fix.
 - **Give each template Service only the variables it reads.** Composer does not know which ones its code reads, so it would have to be told, and existing apps would receive less than they do now.
 
 ## Related
 
+- [A deploy replaces a service whose variables changed on the platform](ADR-0075-a-deploy-replaces-a-service-whose-variables-changed-on-the-platform.md): the variables the user sets.
 - [The input document travels in the artifact](ADR-0065-a-compute-services-input-document-travels-in-its-artifact.md), so it is not one of these variables.
 - [An app declares its platform variables in its root](ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md): the variables the user sets.
 - [How Composer uses the Prisma Cloud resources](ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md), and [why it has its own copy of them](ADR-0071-composer-owns-its-prisma-cloud-resources.md).

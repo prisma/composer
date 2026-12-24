@@ -441,6 +441,8 @@ function fakePlatform() {
       platform.stored
         .get(String(serviceIdOf(address)))
         ?.set(key, { value, updatedAt: changedNow(platform) }),
+    removeFromService: (address: string, key: string) =>
+      platform.stored.get(String(serviceIdOf(address)))?.delete(key),
     variableKeys: () => [...platform.variables.values()].map(({ key }) => String(key)).sort(),
     variableWrites: () =>
       platform.requests.filter((request) => /^(POST|PATCH) .*environment-variables/.test(request)),
@@ -535,9 +537,9 @@ interface Shape {
   readonly legacyIds?: boolean;
   /** What the deploy check handed the lowering. */
   readonly preflight?: string | undefined;
-  /** Whether web declares STRIPE_SECRET_KEY. */
+  /** Whether web reads STRIPE_SECRET_KEY through its input. */
   readonly readsStripeKey?: boolean;
-  /** Whether auth declares it. */
+  /** Whether auth does. */
   readonly authReadsStripeKey?: boolean;
   /** Lowered as under `prisma dev`. */
   readonly branchless?: boolean;
@@ -680,31 +682,60 @@ describe('a variable the user sets on Prisma Cloud', () => {
   const templateApp = () => program({ template: [authUrl] });
   const readByWeb = (shape: Shape = {}) => program({ readsStripeKey: true, ...shape });
 
-  for (const [kind, app] of [
-    ['an app written in code', () => program()],
-    ['a template app', templateApp],
-  ] as const) {
-    test(`that no service declares replaces every service of ${kind} once when it is added, changed and removed, with the same artifact`, async () => {
-      const { deploy, sentTo, setOnBranch, removeFromBranch } = fakePlatform();
-      const deployTwice = async () => {
-        await deploy(app());
-        await deploy(app());
-        return [sentTo('shop.auth').length, sentTo('shop.web').length];
-      };
-      expect(await deployTwice()).toEqual([1, 1]);
+  const countsAfterTwoDeploys = async (
+    { deploy, sentTo }: Pick<ReturnType<typeof fakePlatform>, 'deploy' | 'sentTo'>,
+    app: () => Effect.Effect<void>,
+  ) => {
+    await deploy(app());
+    await deploy(app());
+    return [sentTo('shop.auth').length, sentTo('shop.web').length];
+  };
 
-      setOnBranch('GREETING');
-      expect(await deployTwice()).toEqual([2, 2]);
+  test('replaces every Service of a template app once when it is added, changed and removed, with the same artifact', async () => {
+    const platform = fakePlatform();
+    expect(await countsAfterTwoDeploys(platform, templateApp)).toEqual([1, 1]);
 
-      setOnBranch('GREETING');
-      expect(await deployTwice()).toEqual([3, 3]);
+    platform.setOnBranch('GREETING');
+    expect(await countsAfterTwoDeploys(platform, templateApp)).toEqual([2, 2]);
 
-      removeFromBranch('GREETING');
-      expect(await deployTwice()).toEqual([4, 4]);
-    });
-  }
+    platform.setOnBranch('GREETING');
+    expect(await countsAfterTwoDeploys(platform, templateApp)).toEqual([3, 3]);
 
-  test('that one service declares replaces only that service, once when it is set and once when it is changed', async () => {
+    platform.removeFromBranch('GREETING');
+    expect(await countsAfterTwoDeploys(platform, templateApp)).toEqual([4, 4]);
+  });
+
+  test('replaces nothing in an app in Composer code when no service reads it through its input', async () => {
+    const platform = fakePlatform();
+    await platform.deploy(program());
+
+    platform.setOnBranch('GREETING');
+    expect(await countsAfterTwoDeploys(platform, program)).toEqual([1, 1]);
+
+    platform.setOnBranch('GREETING');
+    expect(await countsAfterTwoDeploys(platform, program)).toEqual([1, 1]);
+
+    platform.removeFromBranch('GREETING');
+    expect(await countsAfterTwoDeploys(platform, program)).toEqual([1, 1]);
+  });
+
+  test('on the first deploy after an upgrade, replaces each service with something to compare once, and no other', async () => {
+    const platform = fakePlatform();
+    const app = () => program({ readsStripeKey: true });
+    await platform.deploy(app());
+    platform.forgetReceivedVariables();
+    expect(await countsAfterTwoDeploys(platform, app)).toEqual([1, 2]);
+
+    platform.setOnService('shop.auth', 'GREETING', 'hello');
+    expect(await countsAfterTwoDeploys(platform, app)).toEqual([2, 2]);
+
+    const template = fakePlatform();
+    await template.deploy(templateApp());
+    template.forgetReceivedVariables();
+    expect(await countsAfterTwoDeploys(template, templateApp)).toEqual([2, 2]);
+  });
+
+  test('that one service reads through its input replaces only that service, once when it is set and once when it is changed', async () => {
     const { deploy, sentTo, setOnBranch } = fakePlatform();
     await deploy(readByWeb());
 
@@ -718,7 +749,7 @@ describe('a variable the user sets on Prisma Cloud', () => {
     expect(sentTo('shop.auth')).toHaveLength(1);
   });
 
-  test('that both services declare replaces both', async () => {
+  test('that both services read through their input replaces both', async () => {
     const { deploy, sentTo, setOnBranch } = fakePlatform();
     await deploy(readByWeb({ authReadsStripeKey: true }));
 
@@ -733,7 +764,7 @@ describe('a variable the user sets on Prisma Cloud', () => {
     ['shop.web', 'shop.auth'],
     ['shop.auth', 'shop.web'],
   ] as const) {
-    test(`that web declares, set on ${address} itself, replaces ${address} only`, async () => {
+    test(`that web reads through its input, set on ${address} itself, replaces ${address} only`, async () => {
       const { deploy, sentTo, setOnBranch, setOnService } = fakePlatform();
       setOnBranch('STRIPE_SECRET_KEY');
       await deploy(readByWeb());
@@ -747,8 +778,8 @@ describe('a variable the user sets on Prisma Cloud', () => {
     });
   }
 
-  test('that no service declares, set on one service, replaces that service once and stays there', async () => {
-    const { deploy, sentTo, setOnService, storedOn } = fakePlatform();
+  test('that no service reads through its input, set on one service, replaces that service once and stays there', async () => {
+    const { deploy, sentTo, setOnService, removeFromService, storedOn } = fakePlatform();
     await deploy(program());
 
     setOnService('shop.web', 'GREETING', 'hello');
@@ -758,6 +789,12 @@ describe('a variable the user sets on Prisma Cloud', () => {
     expect(sentTo('shop.web')).toHaveLength(2);
     expect(sentTo('shop.auth')).toHaveLength(1);
     expect(storedOn('shop.web')).toEqual({ ...webVariables, GREETING: 'hello' });
+
+    removeFromService('shop.web', 'GREETING');
+    await deploy(program());
+    await deploy(program());
+    expect(sentTo('shop.web')).toHaveLength(3);
+    expect(sentTo('shop.auth')).toHaveLength(1);
   });
 
   test('replaces the service and stays there under a name that Composer removed in the deploy before', async () => {
@@ -789,7 +826,7 @@ describe('a variable the user sets on Prisma Cloud', () => {
     }
   });
 
-  test('that web declares and a left-out file of auth had set replaces both', async () => {
+  test('that web reads through its input and a left-out file of auth had set replaces both', async () => {
     const { deploy, sentTo, setOnBranch } = fakePlatform();
     const preflight = await leftOutOf('shop.auth', { declared: true });
     setOnBranch('STRIPE_SECRET_KEY');
@@ -806,7 +843,7 @@ describe('a variable the user sets on Prisma Cloud', () => {
   test('changed in its group replaces every service, and nothing while an override on the branch hides it', async () => {
     const { deploy, sentTo, setInGroup, setOnBranch } = fakePlatform();
     const deploymentsAfterDeploy = async () => {
-      await deploy(program());
+      await deploy(templateApp());
       return [sentTo('shop.auth').length, sentTo('shop.web').length];
     };
     setInGroup('GREETING');
@@ -822,10 +859,10 @@ describe('a variable the user sets on Prisma Cloud', () => {
 
   test('replaces nothing when Prisma Cloud manages the variable itself', async () => {
     const { deploy, sentTo, setOnBranch } = fakePlatform();
-    await deploy(program());
+    await deploy(templateApp());
 
     setOnBranch('DATABASE_URL', { managed: true });
-    await deploy(program());
+    await deploy(templateApp());
 
     expect(sentTo('shop.web')).toHaveLength(1);
     expect(sentTo('shop.auth')).toHaveLength(1);
@@ -844,7 +881,7 @@ describe('a variable the user sets on Prisma Cloud', () => {
       const requests = platform.requests.length;
 
       expect(await failToDeploy(program({ authArtifact: changedArtifact, ...changed }))).toContain(
-        "Composer could not check which variables the service 'svc_2' receives: GET /v1/services/svc_2/variables answered HTTP 400",
+        "Composer could not check which variables the service receives for 'shop.web.deployment' (service ID 'svc_2'): GET /v1/services/svc_2/variables answered HTTP 400",
       );
 
       expect(
@@ -855,17 +892,17 @@ describe('a variable the user sets on Prisma Cloud', () => {
 
   test('reaches the service whose deployment failed to start on the next deploy, which replaces no other', async () => {
     const { platform, deploy, failToDeploy, sentTo, setOnBranch } = fakePlatform();
-    await deploy(program());
+    await deploy(templateApp());
     setOnBranch('GREETING');
     platform.failStartOf = 'shop.web';
-    expect(await failToDeploy(program())).toContain('start refused');
+    expect(await failToDeploy(templateApp())).toContain('start refused');
     expect([sentTo('shop.auth').length, sentTo('shop.web').length]).toEqual([2, 2]);
     platform.failStartOf = undefined;
 
-    await deploy(program());
+    await deploy(templateApp());
     expect([sentTo('shop.auth').length, sentTo('shop.web').length]).toEqual([2, 3]);
 
-    await deploy(program());
+    await deploy(templateApp());
     expect([sentTo('shop.auth').length, sentTo('shop.web').length]).toEqual([2, 3]);
   });
 

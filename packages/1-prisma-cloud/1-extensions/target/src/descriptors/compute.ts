@@ -19,7 +19,6 @@ import {
   legacyGeneratedParamId,
   legacyNodeResourceId,
 } from '../legacy-resource-ids.ts';
-import { namesOnlyOtherServicesRead } from '../preflight-names.ts';
 import { provisionedEdges } from '../provisioned-edges.ts';
 import { resourceId } from '../resource-ids.ts';
 import { encode, type InputDocumentRow, paramEntries, serializeInput } from '../serializer.ts';
@@ -65,7 +64,7 @@ export interface ComputeProvisioned {
 export interface ComputeSerialized {
   /** The `COMPOSER_` variables the service reads at boot. One with no value is left out. */
   readonly variables: Readonly<Record<string, VariableValue>>;
-  /** Platform variables the service reads and Composer does not write. Under `prisma dev`, each is a trigger. */
+  /** Platform variables the service reads through its input. A change to one replaces its deployment. */
   readonly platformVariables: readonly string[];
   /** The port the service listens on, which its deployment routes to. */
   readonly port: number;
@@ -285,7 +284,6 @@ export function computeDescriptor(
           .flatMap((edge) => Object.values(lowered.get(edge.from) ?? {}))
           .filter(Output.isOutput);
         const { platformVariableVersion, leftOutVariableNames } = preflightView(preflight);
-        const leftOutNames = leftOutVariableNames(address);
         const template = yield* templateVariableValues(ctx, o().region);
         const variables = { ...serialized.variables, ...template.variables };
         const count = Object.keys(variables).length;
@@ -309,10 +307,12 @@ export function computeDescriptor(
                 prefix: COMPOSER_NAME_PREFIX,
                 names: (yield* declareServiceVariableNames(address, Object.keys(variables))).names,
               },
-              replaceWhenReceivedVariablesChange: {
-                ignoredNames: namesOnlyOtherServicesRead(graph, address).filter(
-                  (name) => !leftOutNames.includes(name),
-                ),
+              // Code written with Composer's model reads only its input; a template Service may read any variable (ADR-0075).
+              receivedVariables: {
+                names:
+                  Object.keys(template.variables).length > 0
+                    ? ('all' as const)
+                    : [...serialized.platformVariables, ...leftOutVariableNames(address)],
               },
             };
         const app = graph.root.id;

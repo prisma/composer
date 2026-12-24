@@ -1679,7 +1679,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -1714,7 +1714,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
             prefix: 'COMPOSER_',
             names: ['names-of:shop.auth', 'COMPOSER_AUTH_DB_URL'],
           },
-          replaceWhenReceivedVariablesChange: { ignoredNames: [] },
+          receivedVariables: { names: ['STRIPE_SECRET_KEY'] },
           start: true,
           promote: true,
         },
@@ -1743,7 +1743,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
           {
             id: 'shop.auth',
             address: 'shop.auth',
-            graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
+            graph: { root: { id: 'shop' }, nodes: [], edges: [] },
             application: { ...deployApplication(), branchless },
             lowered: new Map(),
             opts: {},
@@ -1769,7 +1769,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -1813,7 +1813,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.mailer',
       address: 'shop.mailer',
-      graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -1857,7 +1857,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -2009,7 +2009,7 @@ describe("prismaCloud().nodes['s3-store'] — the service descriptor with extend
     const ctx = {
       id: 'shop.store',
       address: 'shop.store',
-      graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -3107,7 +3107,7 @@ describe('resource IDs are built from the full address, and each declares the ID
     recorded.renamePolicy.filter(([r]) => r === resource).at(-1)?.[1];
   const idsSince = (rows: ReadonlyArray<[string, unknown]>, before: number) =>
     rows.slice(before).map(([id]) => id);
-  const shopGraph = { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] };
+  const shopGraph = { root: { id: 'shop' }, nodes: [], edges: [] };
 
   test('compute: the App and Deployment of a nested service', () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
@@ -3832,18 +3832,19 @@ describe("prismaCloud().nodes['platform-variable'] — a platform variable node"
     expect(JSON.stringify(packed)).not.toContain('sk_planted');
   });
 
-  test('each deployment ignores the variables that only other services read, and no variable that none reads', async () => {
+  test('each deployment compares the variables its service reads, and no others', async () => {
     const before = recorded.deploy.length;
 
     await lowerShop();
 
-    const ignoredBy = (id: string) => {
-      const props = recorded.deploy.slice(before).find(([deployment]) => deployment === id)?.[1];
-      return (props as { replaceWhenReceivedVariablesChange: { ignoredNames: string[] } })
-        .replaceWhenReceivedVariablesChange.ignoredNames;
-    };
-    expect(ignoredBy('shop.mailer.deployment')).toEqual(['WEB_GREETING']);
-    expect(ignoredBy('shop.web.deployment')).toEqual(['EMAIL_FROM', 'EMAIL_KEY']);
+    const comparedBy = (id: string) =>
+      recorded.deploy.slice(before).find(([deployment]) => deployment === id)?.[1];
+    expect(comparedBy('shop.mailer.deployment')).toHaveProperty('receivedVariables', {
+      names: ['EMAIL_FROM', 'EMAIL_KEY'],
+    });
+    expect(comparedBy('shop.web.deployment')).toHaveProperty('receivedVariables', {
+      names: ['WEB_GREETING'],
+    });
     expect(JSON.stringify(recorded.deploy.slice(before))).not.toContain('UNREAD_NAME');
   });
 });
@@ -4002,7 +4003,7 @@ describe("a compute service's input document travels in its artifact", () => {
 
     const props = recorded.deploy.slice(before)[0]?.[1];
     expect(props).toHaveProperty('triggers', { 'STRIPE_SECRET_KEY:updatedAt': 'hmac-of-value' });
-    expect(props).not.toHaveProperty('replaceWhenReceivedVariablesChange');
+    expect(props).not.toHaveProperty('receivedVariables');
   });
 
   test('package packs the input document into the artifact, and a changed input document changes its path', async () => {
@@ -4056,7 +4057,6 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL", () 
     root: { id: 'shop' },
     nodes: [{ id: 'shop.apiUrl', node: urlVariable({ service: 'api' }) }],
     edges: [],
-    inputBindings: [],
   };
   const web = {
     serviceId: 'web#cloud-id',
@@ -4156,12 +4156,12 @@ describe('a template app written out as code, as `prisma deploy` generates it �
         .sort(),
       services: recorded.svc.slice(services),
       deployments: recorded.deploy.slice(deployments).map(([id, props]) => {
-        const { portMapping, removableVariables, replaceWhenReceivedVariablesChange } = props as {
+        const { portMapping, removableVariables, receivedVariables } = props as {
           portMapping: unknown;
           removableVariables: unknown;
-          replaceWhenReceivedVariablesChange: unknown;
+          receivedVariables: unknown;
         };
-        return { id, portMapping, removableVariables, replaceWhenReceivedVariablesChange };
+        return { id, portMapping, removableVariables, receivedVariables };
       }),
       variables: deployedVariables(deployments),
     };
@@ -4186,7 +4186,7 @@ describe('a template app written out as code, as `prisma deploy` generates it �
         id: 'shop.web.deployment',
         portMapping: { http: 4000 },
         removableVariables: { names: expect.arrayContaining(['WEB_URL']) },
-        replaceWhenReceivedVariablesChange: { ignoredNames: [] },
+        receivedVariables: { names: 'all' },
       },
     ]);
     expect(generated).toEqual(lower(section.app));
@@ -4238,7 +4238,6 @@ describe("prismaCloud().nodes['resource-variables'] — a template database's or
       },
     ],
     edges: [],
-    inputBindings: [],
   };
   const ctxAt = (address: string, handle: unknown) =>
     ({
@@ -4388,7 +4387,6 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: templateDatabase }],
       edges: [],
-      inputBindings: [],
     };
 
     lowerDatabase(templateDatabase, graph, application());
@@ -4412,7 +4410,6 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: codeDatabase }],
       edges: [],
-      inputBindings: [],
     };
 
     lowerDatabase(codeDatabase, graph, application());
@@ -4438,7 +4435,6 @@ describe("a database's migrate command", () => {
         },
       ],
       edges: [],
-      inputBindings: [],
     };
 
     const { variables, after } = deployWeb(graph, handle);
@@ -4454,7 +4450,6 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: codeDatabase }],
       edges: [{ from: 'shop.database', to: 'shop.web', input: 'database', kind: 'dependency' }],
-      inputBindings: [],
     };
     const { outputs } = lowerDatabase(codeDatabase, graph, handle);
 
@@ -4472,7 +4467,6 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: plain }],
       edges: [],
-      inputBindings: [],
     };
 
     const { outputs } = lowerDatabase(plain, graph, application());
@@ -4486,7 +4480,6 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: templateDatabase }],
       edges: [],
-      inputBindings: [],
     };
 
     expect(() =>
@@ -4518,7 +4511,6 @@ describe("a database's migrate command", () => {
         },
       ],
       edges: [],
-      inputBindings: [],
     };
     const handedBefore = handedOverConnections.length;
     connectionsHavePooler = false;
@@ -4541,7 +4533,6 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: templateDatabase }],
       edges: [],
-      inputBindings: [],
     };
     connectionsHavePooler = false;
     try {

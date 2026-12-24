@@ -2168,14 +2168,14 @@ describe(
         }).pipe(provideVariables(client));
       });
 
-      describe("replaceWhenReceivedVariablesChange", () => {
+      describe("receivedVariables", () => {
         const LATER = "2026-01-02T00:00:00Z";
         const variables = { API_URL: "1", COMPOSER_PORT: "3000" };
         const removableVariables = { prefix: "COMPOSER_", names: ["API_URL", "OLD_URL"] };
         const props = {
           variables,
           removableVariables,
-          replaceWhenReceivedVariablesChange: { ignoredNames: ["ONLY_API"] },
+          receivedVariables: { names: "all" as const },
         };
         const original = [received("GREETING", "group"), received("OWN", "service")];
         const replaced = { action: "replace" as const };
@@ -2185,11 +2185,12 @@ describe(
           before: ReturnType<typeof received>[],
           after: ReturnType<typeof received>[],
           diffProps: Partial<DeploymentProps> = props,
+          createProps: Partial<DeploymentProps> = props,
         ) => {
           const stored = [...before];
           const { client } = variablesClient({ stored });
           return Effect.gen(function* () {
-            const output = yield* createWith(props);
+            const output = yield* createWith(createProps);
             stored.splice(0, stored.length, ...after);
             return yield* diffWith(output, diffProps);
           }).pipe(provideVariables(client));
@@ -2233,17 +2234,20 @@ describe(
           }),
         );
 
-        it.effect("ignores an ignored name on the branch and in a group, and not on the App", () =>
-          Effect.gen(function* () {
-            const before = [...original, received("ONLY_API", "group")];
+        const named = { ...props, receivedVariables: { names: ["GREETING"] } };
 
-            expect(
-              yield* diffBetween(before, [...original, received("ONLY_API", "override", LATER)]),
-            ).toBeUndefined();
-            expect(yield* diffBetween(before, original)).toBeUndefined();
-            expect(
-              yield* diffBetween(before, [...original, received("ONLY_API", "service", LATER)]),
-            ).toEqual(replaced);
+        it.effect("compares the given names, and every variable stored on the App", () =>
+          Effect.gen(function* () {
+            const between = (after: ReturnType<typeof received>[]) =>
+              diffBetween(original, after, named, named);
+
+            expect(yield* between([...original, received("OTHER", "group")])).toBeUndefined();
+            expect(yield* between([...original, received("OTHER", "override")])).toBeUndefined();
+            expect(yield* between([received("GREETING", "group", LATER), original[1]!])).toEqual(
+              replaced,
+            );
+            expect(yield* between([...original, received("OTHER", "service")])).toEqual(replaced);
+            expect(yield* between([original[0]!])).toEqual(replaced);
           }),
         );
 
@@ -2290,16 +2294,25 @@ describe(
           }),
         );
 
-        it.effect("replaces a deployment that has no recorded fingerprint", () => {
-          const { client } = variablesClient({ stored: original });
+        for (const [kind, stored, names, expected] of [
+          ["all variables are compared", [], "all", replaced],
+          ["names are compared", [], ["GREETING"], replaced],
+          ["a variable is stored on the App", [received("OWN", "service")], [], replaced],
+          ["there is nothing to compare", [received("OTHER", "group")], [], undefined],
+        ] as const) {
+          it.effect(`with no recorded fingerprint, ${expected ? "replaces" : "keeps"} the deployment when ${kind}`, () => {
+            const { client } = variablesClient({ stored: [...stored] });
 
-          return Effect.gen(function* () {
-            const output = yield* createWith({ variables, removableVariables });
+            return Effect.gen(function* () {
+              const output = yield* createWith({ variables, removableVariables });
 
-            expect(output.receivedVariablesHash).toBeUndefined();
-            expect(yield* diffWith(output, props)).toEqual(replaced);
-          }).pipe(provideVariables(client));
-        });
+              expect(output.receivedVariablesHash).toBeUndefined();
+              expect(
+                yield* diffWith(output, { ...props, receivedVariables: { names } }),
+              ).toEqual(expected as never);
+            }).pipe(provideVariables(client));
+          });
+        }
 
         it.effect("compares nothing when unset", () => {
           const { client, lists } = variablesClient();
@@ -2355,7 +2368,7 @@ describe(
           }).pipe(provideVariables(client));
         });
 
-        const refuseList = (client: PrismaManagementClient, status: number) =>
+        const refuseList = (client: PrismaManagementClient, status: number, reason = "list refused") =>
           ({
             ...client,
             listServiceVariables: () =>
@@ -2364,7 +2377,7 @@ describe(
                   method: "GET",
                   path: "/v1/services/app-1/variables",
                   status,
-                  message: "list refused",
+                  message: reason,
                 }),
               ),
           }) as unknown as PrismaManagementClient;
@@ -2384,7 +2397,7 @@ describe(
         it.effect("fails when the variables cannot be listed", () => {
           const { client, creates } = variablesClient();
           const message =
-            "Composer could not check which variables the service 'app-1' receives: GET /v1/services/app-1/variables answered HTTP 403: list refused";
+            "Composer could not check which variables the service receives for 'Deployment' (service ID 'app-1'): GET /v1/services/app-1/variables answered HTTP 403: list refused";
 
           return Effect.gen(function* () {
             const output = yield* createWith(props).pipe(provideVariables(client));
@@ -2393,6 +2406,10 @@ describe(
             expect((yield* diffWith(output, props).pipe(Effect.flip, refusing)).message).toBe(
               message,
             );
+            const withoutReason = provideVariables(refuseList(client, 502, "HTTP 502"));
+            expect(
+              (yield* diffWith(output, props).pipe(Effect.flip, withoutReason)).message,
+            ).toEndWith("GET /v1/services/app-1/variables answered HTTP 502");
             for (const replacedAnyway of [
               { ...output, receivedVariablesHash: undefined },
               { ...output, variablesHash: undefined },

@@ -472,15 +472,22 @@ prisma project variable add 'EMAIL_API_KEY=<value>' --project '<project id>' --g
 
 ### Changing a variable
 
-Prisma Cloud copies the variables into a deployment when it creates it, so a change reaches a running service only through a new deployment. After you add, change or remove a variable, run `prisma deploy` again. It redeploys the services that need the change, also when your code is the same:
+Prisma Cloud copies the variables into a deployment when it creates it, so a change reaches a running service only through a new deployment. Change the variable, then deploy again, also when your code is the same:
 
-- **A variable the app declares** redeploys the services that declare it, which are the ones whose input it is passed to.
-- **A variable that no service declares** redeploys every service, because any of them may read it from `process.env`.
-- **A variable you set on one service in the Console** redeploys that service.
+```sh
+prisma project variable update 'STRIPE_KEY=<value>' --project '<project id>' --group production
+prisma deploy
+```
 
-Declare a variable once in the app root and pass it to every service that reads it. If you pass `STRIPE_KEY` to `billing` only and `web` reads `process.env.STRIPE_KEY`, a new value redeploys only `billing`, and `web` keeps the old one.
+To remove one, run `prisma project variable delete STRIPE_KEY --project '<project id>' --group production --confirm STRIPE_KEY`, then deploy. If you are replacing a leaked key, revoke the old one at its provider after the deploy.
 
-Setting a variable again to the same value counts as a change. A change to a variable that Prisma Cloud manages itself does not.
+Which services it redeploys depends on your app:
+
+- **An app of [template Services](#template-services)**: every Service, because any of them may read the variable.
+- **An app in Composer code**: the services whose input the variable is passed to. A variable that a service only reads from `process.env` does not reach it through a deploy, also when another service gets it through its input: declare it in the app root and [pass it to every service that reads it](building-an-app.md#platform-variables).
+- **A variable you set on one service in the Console** redeploys only that service, and later deploys keep the value.
+
+Setting a variable again to the same value counts as a change.
 
 ### Give an environment its own values
 
@@ -580,7 +587,7 @@ If the service needs the variable, run the command and deploy again. The service
 
 The deploy prints names, never values. For `nextjs()`, it lists what Next.js would have read when the server started: the variables in `.env.production.local`, `.env.local`, `.env.production` and `.env` beside `server.js`. For `node()`, it looks at the same files at the root of the directory you ship. `node()` does not load these files itself, so your service may never have read them. Empty values are skipped. For a template Service, the files are left out but nothing is listed, so set the variables its code reads yourself. The deploy lists only names in upper case, such as `STRIPE_KEY`. If your code reads `stripe_key` from a `.env` file, you get no warning: rename it, because Prisma Cloud stores only upper-case names.
 
-Deploy an environment from one place. If your computer has a `.env` and CI does not, the service can be deployed again each time you switch between them. That happens for a variable that the file sets, the environment receives and only other services declare.
+Deploy an environment from one place. If your computer has a `.env` and CI does not, the service can be deployed again each time you switch between them. That happens for a variable that the file sets, the environment receives.
 
 Put quotes around a value that spans several lines, such as a private key. Without them, each later line that holds a `=` can be read as a variable of its own, and a piece of the value could be listed as a name.
 
@@ -887,9 +894,9 @@ footguns with diagnoses, kept current as we hit them.
 
 ## Upgrading to deploys that apply changed variables
 
-After Composer 0.47.0, a deploy notices every variable you added, changed or removed on Prisma Cloud. Earlier versions noticed only a variable that a service declares, so any other change could leave the old value running after a deploy that said it succeeded.
+In versions newer than 0.47.0, a deploy of an app of template Services applies every variable you added, changed or removed on Prisma Cloud. Earlier versions noticed only the ones the config declares, so any other change could leave the old value running after a deploy that said it succeeded. In every app, a variable you set on one service in the Console now survives the next deploys.
 
-The first deploy with this version gives every service of every app one new deployment, also when nothing changed, because Composer has no record of the variables the running one received. If you changed a variable since the last deployment, its value goes live then. Later deploys follow [Changing a variable](#changing-a-variable). There is nothing to do yourself.
+The first deploy to each environment gives services one new deployment, also when nothing changed, because Composer has no record of the variables the running one received. In an app in Composer code it leaves alone a service that gets no platform variable through its input and has none set on it. If you changed a variable since the last deployment, its value goes live then. Later deploys follow [Changing a variable](#changing-a-variable). There is nothing to do yourself.
 
 ## Upgrading to deploys without `.env` files
 

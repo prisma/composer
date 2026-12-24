@@ -10,7 +10,8 @@ description: >-
   testing composed services, or standing up / tearing down an environment.
   Triggers on "prisma composer", "@prisma/composer", "prisma app",
   `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `config()`, `module()`, `contract()`,
-  `service.load()`, `mockService`, `bootstrapService`.
+  `service.load()`, `mockService`, `bootstrapService`, and on changing an
+  environment variable or secret of a deployed app.
 ---
 
 # Prisma Composer core concepts
@@ -18,8 +19,8 @@ description: >-
 A **Prisma App** is a tree of typed declarations composed in TypeScript and
 handed to the `prisma` CLI, whose two main Composer commands are `prisma deploy`
 and `prisma dev`. Removing a whole app is `prisma project delete`. Removing
-one environment and reading logs are not commands; they are the `destroy` and `log`
-operations of `@prisma/composer/control`, called from a script.
+one environment is not a command; it is the `destroy` operation of
+`@prisma/composer/control`, called from a script.
 This file covers structures, hierarchies, relationships, and workflows: the
 concepts you cannot observe from the code or the CLI's help output. It is not
 a CLI reference; discover each command's flags with `prisma <command> --help`
@@ -206,9 +207,21 @@ The graph is the same in every environment; only configuration may differ.
 
 To see what a deployed environment receives: `prisma project variable list --branch staging` names its group and each variable with its source.
 
-`prisma project variable update 'KEY=<value>' --group staging` changes a value. After you add, change or remove a variable, run `prisma deploy` again; no code change is needed. A variable passed to the input of one or more services redeploys those services. Any other variable redeploys every service. Declare a variable once in the app root and pass it to every service that reads it: a service that only reads it from `process.env` keeps the old value when the variable is passed to another service.
-
 For one service to have its own value, declare a second variable (`BILLING_STRIPE_KEY`), pass it to that service, and set it in every group (`prisma project variable group list` names them).
+
+### Changing a variable
+
+A running deployment keeps the values it was created with, so deploy again after you add, change or remove a variable; no code change is needed:
+
+```sh
+prisma project variable update 'STRIPE_KEY=<value>' --project '<project id>' --group production
+prisma deploy
+```
+
+- In a template app any changed variable redeploys every Service. In an app in Composer code it redeploys the services whose input it is passed to.
+- In an app in Composer code, a variable that a service only reads from `process.env` does not reach it through a deploy, also when another service gets it through its input. Declare it once in the app root and pass it to every service that reads it.
+- A variable set on one service in the Console redeploys only that service, and later deploys keep the value.
+- After replacing a leaked key, revoke the old one at its provider once the deploy has finished.
 
 ## Contracts and RPC
 
@@ -385,7 +398,7 @@ Upgrading an app from before `targetRef` was required: add `targetRef` to each `
 ## Deploy model: converge, don't script
 
 Deploy compares the declared topology against recorded deploy state and
-applies only the difference. Re-deploying with nothing changed is a no-op;
+applies only the difference. Re-deploying with nothing changed is a no-op (a changed variable counts, see Changing a variable);
 removing a node removes its deployed resource. `prisma deploy` needs a signed-in
 identity: `prisma auth login` stores a session on a developer machine, and
 `PRISMA_SERVICE_TOKEN` overrides it in CI. The `/control` operations, and so
@@ -471,7 +484,7 @@ never creates anything:
 destroying a
 never-deployed environment fails rather than standing one up.
 
-**Upgrading to deploys that apply changed variables.** The first deploy after 0.47.0 gives every service one new deployment, also when nothing changed. A variable changed since the last deployment goes live then. There is nothing to do.
+**Upgrading to deploys that apply changed variables.** With a version newer than 0.47.0, the first deploy to each environment gives services one new deployment, also when nothing changed. A variable changed since the last deployment goes live then.
 
 **Upgrading to deploys without `.env` files.** After 0.47.0 the deploy no longer uploads `.env` and `.env.*` files from the build output. Before upgrading, set each value the service read from one on the platform, but not a development `DATABASE_URL`. Upgrade `prisma` with the Composer packages: an older `prisma` leaves the files out without listing the variables. Deploy first to an environment other than production, and read the list.
 
@@ -774,15 +787,15 @@ today the blocks above plus your own Modules are the whole set, so verify a
     exposes its own operator route that makes that call.
 11. **`prisma deploy` stops at `ERR_UNKNOWN_FILE_EXTENSION` naming the app's own `.ts` entry.** Node is too old to strip TypeScript types. Composer supports Node.js 22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer, with the npm that Node release ships (npm 10 on Node 22); its packages declare `engines.node` as `^22.18.0 || ^24.11.0 || >=26.0.0`. Upgrade Node.
 12. **A variable set in `preview` is missing in one environment.** The environment receives a custom variable group, which replaces `preview`. Add the variable to that group and deploy again (see Values that differ per environment).
+13. **A service in Composer code still uses an old value after a deploy.** It reads the variable from `process.env`. Declare it in the app root and pass it to this service's input (see Changing a variable).
 
 ## What Composer doesn't do yet
 
 Name the gap instead of inventing an API:
 
-1. **No `prisma` command for removing one environment, or for logs.** Remove a whole
-   app with `prisma project delete <id> --confirm <id>`. For one environment and for
-   logs, use the `destroy` and `log` operations of `@prisma/composer/control`
-   from a script. A destroy script
+1. **No `prisma` command for removing one environment.** Remove a whole
+   app with `prisma project delete <id> --confirm <id>`. For one environment,
+   use the `destroy` operation of `@prisma/composer/control` from a script. A destroy script
    cannot use the `prisma auth login` session; it needs `PRISMA_SERVICE_TOKEN`
    and `PRISMA_WORKSPACE_ID` as environment variables.
 2. **No in-memory contract bindings.** A dependency can't yet be wired to a

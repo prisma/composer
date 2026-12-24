@@ -20,7 +20,7 @@ A URL variable is not a node of the application topology and creates no resource
 
 Every Service receives every template variable, because Composer does not know which ones a Service's code reads. So a change to one value, or an added or removed entry, replaces every Service's deployment.
 
-The same holds for a variable the user sets on the platform. The Service reads it from `process.env`, Composer cannot see that it does, and the platform gives a deployment only the variables that exist when it is created. So a deploy after the user added, changed or removed a variable replaces every Service's deployment, whether or not the config declares it. When it is set on one Service, only that Service is replaced. This is not special to template apps: [ADR-0073](ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md#a-variable-the-user-changes-creates-a-new-deployment-too) decides it for every service.
+The same holds for a variable the user sets on the platform. The Service reads it from `process.env`, Composer cannot see that it does, and the platform gives a deployment only the variables that exist when it is created. So a deploy after the user added, changed or removed a variable replaces every Service's deployment, whether or not the config declares it. When it is set on one Service, only that Service is replaced. In an app in Composer code only the variables a service reads through its input count, and those set on the service itself ([ADR-0075](ADR-0075-a-deploy-replaces-a-service-whose-variables-changed-on-the-platform.md)).
 
 ### A template app written out as files
 
