@@ -13,6 +13,7 @@ import type { ComposerConfigSource } from '../composer-config.ts';
 import type { DeploymentSummary } from '../deployment-summary.ts';
 import { redactError, SecretRedaction } from '../redaction.ts';
 import { RUN_REPORT_FILE_ENV, recordRunReport, resolveRunReportPath } from '../run-report.ts';
+import type { AnswerDeployQuestions } from './deploy-questions.ts';
 import { executorLoadFailure, type OperationDeps } from './shared.ts';
 import type { StackStep, StepEvent } from './steps.ts';
 
@@ -78,6 +79,8 @@ export interface DeployInput {
   readonly reportId?: string | undefined;
   /** Each step as it starts and finishes, in real time. Rendering is the host's. */
   readonly onEvent?: ((event: DeployEvent) => void) | undefined;
+  /** Answers for the databases and buckets the deploy would delete. Without it, such a deploy fails with `CLI.CONSENT_REQUIRED` before it changes any resource. */
+  readonly answerQuestions?: AnswerDeployQuestions | undefined;
   /** Interrupts the plan or apply when it aborts. The deploy then fails with `DEPLOY.INTERRUPTED`, after releasing the environment's state lease. */
   readonly signal?: AbortSignal | undefined;
 }

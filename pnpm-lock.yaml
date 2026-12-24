@@ -1346,6 +1346,9 @@ importers:
       '@distilled.cloud/prisma':
         specifier: 'catalog:'
         version: 1.0.0-rc.24(effect@4.2.0)
+      '@internal/cli':
+        specifier: workspace:0.47.0
+        version: link:../../../0-framework/3-tooling/cli
       '@internal/tsdown-config':
         specifier: workspace:0.47.0
         version: link:../../../0-framework/0-foundation/tsdown-config

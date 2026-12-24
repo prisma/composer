@@ -53,6 +53,14 @@ export interface ExtensionDescriptor {
    * METHOD SYNTAX REQUIRED, like `preflight`: an extension types `input` against its own client, which assigns here only through method bivariance.
    */
   providers?(input: ProvidersInput): Layer.Layer<never>;
+  /**
+   * The resource types `providers()` manages that hold what users stored, by Alchemy resource
+   * type. A deploy deletes one only when a person names it. `{}` says there are none. Required
+   * when `providers` is set: a deploy refuses an extension without it. The plain settings of these
+   * types are shown to the user when a change would replace the resource, so a secret among them
+   * must be `Redacted`.
+   */
+  readonly dataResources?: Readonly<Record<string, DataResourceDescriptor>>;
   /** Refuses a loaded graph this extension cannot deploy by throwing `GraphCheckError`. The CLI calls it right after Load in every command that runs Load. Any other throw is a bug. */
   readonly checkGraph?: (graph: Graph) => void;
   /**
@@ -109,6 +117,31 @@ export interface ExtensionDescriptor {
    * deploy path.
    */
   readonly localTarget?: () => Promise<LocalTargetDescriptor>;
+}
+
+/** How a deploy names one type of resource that holds data. */
+export interface DataResourceDescriptor {
+  /** The target's word for it, shown to the user, such as `database`. */
+  readonly kind: string;
+  identify(resource: StoredResource): StoredResourceIdentity;
+  /** The shell command that deletes it outside a deploy, runnable from any directory. Absent when there is none. */
+  deleteCommand?(resource: StoredResource): string | undefined;
+}
+
+export interface StoredResourceIdentity {
+  /** The full address of the node it belongs to, which starts with the app's name. `--delete` takes it. */
+  readonly address: string;
+  /** The resource's ID on the platform. */
+  readonly platformId: string;
+}
+
+/** A resource in the deploy state, as the provider last read it from the platform. */
+export interface StoredResource {
+  /** The deployed app's name. */
+  readonly app: string;
+  /** Its Alchemy resource ID. */
+  readonly id: string;
+  readonly attributes: Readonly<Record<string, unknown>>;
 }
 
 /**

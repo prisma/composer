@@ -149,8 +149,12 @@ const replacing = (old: Row, changes: Row = {}): Row => ({
 
 const replaced = (old: Row): Row => replacing(old, { status: 'replaced', attr: old['attr'] });
 
-/** Without the state store's repair of old rows, as with a custom state layer. */
-describe('an unfinished replacement that the state store does not repair', () => {
+/**
+ * The providers' own last stop, without the state store's repair of old rows. A real deploy stops
+ * before it gets here and asks (ADR-0077): `data-loss-apply.test.ts` in the target package has
+ * these rows with that check.
+ */
+describe('an unfinished replacement that nothing before the providers stopped', () => {
   const bucket = (project = 'proj_1') =>
     Prisma.Bucket('shop.files', { project, name: 'shop.files', logicalId: 'shop.files' });
 
@@ -194,21 +198,6 @@ describe('an unfinished replacement that the state store does not repair', () =>
       expect(platform.buckets.size).toBe(0);
     },
   );
-
-  test('a database from before logical IDs stays beside the new one', async () => {
-    const { platform, stack } = setUp();
-    const first = await runScratch(stack.deploy(database('us-east-1', 'br_main')));
-    const old = platform.databases.get(first.databaseId);
-    if (old === undefined) throw new Error('the first deploy created no database');
-    platform.databases.set(old.id, { ...old, logicalId: null });
-    const rows = (stack.stored[stack.name]?.[stack.stage] ?? {}) as unknown as Record<string, Row>;
-    rows['shop.db'] = replacing({ ...rows['shop.db'] });
-
-    const second = await runScratch(stack.deploy(database('us-east-1', 'br_main')));
-
-    expect(second.databaseId).not.toBe(first.databaseId);
-    expect([...platform.databases.keys()]).toEqual([first.databaseId, second.databaseId]);
-  });
 
   test('a bucket whose move to another project failed and was taken back stays', async () => {
     const { platform, stack } = setUp();

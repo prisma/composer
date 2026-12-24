@@ -130,6 +130,7 @@ function request(
     stage: 'test',
     cwd: tmpDir(),
     env: {},
+    dataLoss: 'permitted',
     ...overrides,
   };
 }

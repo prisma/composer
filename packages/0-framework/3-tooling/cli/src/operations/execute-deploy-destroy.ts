@@ -11,6 +11,8 @@ import type { Graph } from '@internal/core';
 import type {
   CallerCredentials,
   ContainerInstance,
+  DataResourceDescriptor,
+  ExtensionDescriptor,
   PlatformVariableCheck,
   PreflightFindings,
   ReporterDescriptor,
@@ -49,6 +51,12 @@ import {
   type DeployStep,
   type DeploySuccess,
 } from './deploy.ts';
+import {
+  type AnswerDeployQuestions,
+  approveDataLossWith,
+  type DeployInvocation,
+  liveDataAtRisk,
+} from './deploy-questions.ts';
 import type { DestroyInput, DestroyStep, NoLocalDeployStateEvent } from './destroy.ts';
 import {
   type ExtensionId,
@@ -115,6 +123,8 @@ interface StackPipelineOptions {
   readonly reportId: string | undefined;
   /** Deploy only: where to write the run report, already resolved. */
   readonly reportPath: string | undefined;
+  /** Deploy only: answers for the data the deploy would delete. */
+  readonly answerQuestions: AnswerDeployQuestions | undefined;
   /** Interrupts the plan or apply. */
   readonly signal: AbortSignal | undefined;
   readonly redaction: SecretRedaction;
@@ -136,6 +146,7 @@ export async function executeDeploy(
       deps,
       reportId: input.reportId,
       reportPath: resolveRunReportPath(input.reportPath, process.env[RUN_REPORT_FILE_ENV], cwd),
+      answerQuestions: input.answerQuestions,
       signal: input.signal,
       redaction: deps.redaction ?? new SecretRedaction(process.env),
     },
@@ -170,6 +181,7 @@ export async function executeDestroy(
       deps,
       reportId: undefined,
       reportPath: undefined,
+      answerQuestions: undefined,
       signal: input.signal,
       redaction: deps.redaction ?? new SecretRedaction(process.env),
     },
@@ -259,9 +271,9 @@ function reporterEnv(
   return env;
 }
 
-/** An interrupted converge — reported as `cancelled`, never as `failed`. */
+/** The user stopped it, during the converge or at its question — reported as `cancelled`, never as `failed`. */
 function wasInterrupted(failure: CliStructuredError): boolean {
-  return failure.code === 'DEPLOY.INTERRUPTED';
+  return failure.code === 'DEPLOY.INTERRUPTED' || failure.code === 'CLI.PROMPT_CANCELLED';
 }
 
 /**
@@ -442,6 +454,7 @@ async function runStackPipelineInner(
     const pipelineDeps: PipelineDeps = {
       runAssembler: deps.runAssembler,
       readSecrets: action === 'deploy',
+      requireDataResources: action === 'deploy',
       redaction: opts.redaction,
       onEvent: (event) => {
         switch (event.kind) {
@@ -670,7 +683,7 @@ const WORDS = {
 function convergeFailure(
   action: 'deploy' | 'destroy',
   outcome: Exclude<ConvergeOutcome, { readonly kind: 'applied' }>,
-  redact: (text: string) => string,
+  invocation: DeployInvocation,
 ): CliStructuredError {
   const words = WORDS[action];
   switch (outcome.kind) {
@@ -679,6 +692,11 @@ function convergeFailure(
         why: 'It stopped while Alchemy planned or applied it. Resources it had already changed stay as they are.',
         fix: `${words.Action} again to finish.`,
       });
+    case 'declined':
+      if (CliStructuredError.is(outcome.error)) return outcome.error;
+      throw outcome.error;
+    case 'data-at-risk':
+      return liveDataAtRisk(outcome.resources, invocation);
     case 'refused':
       return outcome.reason === 'already-running'
         ? new CliStructuredError(
@@ -698,7 +716,7 @@ function convergeFailure(
             },
           );
     case 'failed': {
-      const reasons = reportedReasons(outcome.reasons, redact);
+      const reasons = reportedReasons(outcome.reasons, invocation.redact);
       const cause = failureReasonsText(reasons);
       return new CliStructuredError(
         'DEPLOY.ENGINE_FAILED',
@@ -711,6 +729,12 @@ function convergeFailure(
     'DEPLOY.ENGINE_FAILED',
     'The converge ended with an outcome this Composer does not know.',
   );
+}
+
+function dataResourcesOf(
+  extensions: readonly ExtensionDescriptor[],
+): Readonly<Record<string, DataResourceDescriptor>> {
+  return Object.assign({}, ...extensions.map(({ dataResources }) => dataResources));
 }
 
 /**
@@ -773,6 +797,13 @@ async function convergeStack(
       ),
     );
   }
+  const invocation: DeployInvocation = {
+    app: pipeline.name,
+    environment,
+    name: opts.name,
+    entry: opts.entry,
+    redact,
+  };
   const output = interactionMessages(steps, opts.redaction);
   let outcome: ConvergeOutcome;
   try {
@@ -782,6 +813,14 @@ async function convergeStack(
       stage: resolved.stage,
       cwd,
       env,
+      dataLoss:
+        action === 'destroy'
+          ? 'permitted'
+          : {
+              app: pipeline.name,
+              resources: dataResourcesOf(config.extensions),
+              approve: approveDataLossWith(opts.answerQuestions, invocation),
+            },
       signal: opts.signal,
       onEvent: (event) =>
         reportConvergeEvent(
@@ -807,7 +846,7 @@ async function convergeStack(
   } finally {
     output.end();
   }
-  if (outcome.kind !== 'applied') return notOk(convergeFailure(action, outcome, redact));
+  if (outcome.kind !== 'applied') return notOk(convergeFailure(action, outcome, invocation));
   if (action === 'deploy' && summary === undefined) {
     throw new InternalError('the apply finished without running the deployment report');
   }

@@ -1,5 +1,7 @@
 # ADR-0050: Composer runs as `prisma deploy` and `prisma dev`; it has no binary of its own
 
+Amended by [ADR-0077](ADR-0077-a-deploy-deletes-data-only-when-a-person-names-it.md): `prisma deploy` takes `--delete <address>`, repeatable.
+
 Amended by [ADR-0062](ADR-0062-environment-values-come-from-resolve-and-config-adapters.md): the flag is `--environment`, defaulting to `production` on `prisma deploy` and to `dev` on `prisma dev`, which gains it; `destroy` targets an environment by name only.
 
 Amended by [ADR-0053](ADR-0053-dev-url-dev-stop-and-emulator-list.md): the family also ships `dev url`, `dev stop` and `emulator list`, so `prisma dev` is both a command and a group.

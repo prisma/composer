@@ -3,17 +3,19 @@
  * process and reports its progress as step events.
  */
 import { platformVariableReaderText, type UnsetPlatformVariable } from '@internal/core/config';
-import type { EngineEvent } from '@prisma/cli-engine';
+import type { EngineEvent, PromptSurface } from '@prisma/cli-engine';
 import { defineCommand, flag } from '@prisma/cli-engine';
-import { notOk, ok } from '@prisma/cli-engine/protocol';
+import { CliStructuredError, notOk, ok } from '@prisma/cli-engine/protocol';
 import type { DeployedNodeSummary } from '../../deployment-summary.ts';
 import { type Diagnostic, toDiagnostic } from '../../diagnostic.ts';
+import { nextActionOf } from '../../next-action.ts';
 import {
   DEFAULT_DEPLOY_ENVIRONMENT,
   type DeployEvent,
   type DeployStep,
 } from '../../operations/deploy.ts';
-import { SecretRedaction } from '../../redaction.ts';
+import type { AnswerDeployQuestions } from '../../operations/deploy-questions.ts';
+import { redactFields, SecretRedaction } from '../../redaction.ts';
 import { unsetPlatformVariablesText } from '../../unset-platform-variables.ts';
 import { withConsoleOnStderr } from '../console-to-stderr.ts';
 import type { ComposerOperations } from '../family.ts';
@@ -132,6 +134,104 @@ function unsetVariableDiagnostic(variable: UnsetPlatformVariable): Diagnostic {
   };
 }
 
+function isCode(error: unknown, code: string): error is CliStructuredError {
+  return CliStructuredError.is(error) && error.code === code;
+}
+
+/** An error of the engine as the command's own, with `diagnostics` beside it. The engine repeats the flags it was given, so every text is redacted, and the cause, which holds them as they were, is dropped. */
+function stoppedByEngine(
+  error: CliStructuredError,
+  diagnostics: readonly Diagnostic[],
+  redaction: SecretRedaction,
+): CliStructuredError {
+  return new CliStructuredError(error.code, redaction.redact(error.message), {
+    severity: error.severity,
+    nextActions: error.nextActions.flatMap(
+      (action) => nextActionOf(redactFields({ ...action }, redaction)) ?? [],
+    ),
+    diagnostics: [...error.diagnostics, ...diagnostics],
+    ...(error.why === undefined ? {} : { why: redaction.redact(error.why) }),
+    ...(error.where === undefined ? {} : { where: error.where }),
+    ...(error.meta === undefined ? {} : { meta: redactFields(error.meta, redaction) }),
+    ...(error.docsUrl === undefined ? {} : { docsUrl: error.docsUrl }),
+  });
+}
+
+/**
+ * The questions the engine's refusal leaves open. Only a list that names nothing but these questions
+ * says which ones a flag answered; without it, all of them are open, so a refusal is never a yes.
+ */
+function unansweredIn(error: CliStructuredError, subjects: readonly string[]): ReadonlySet<string> {
+  const unanswered = error.meta?.['unanswered'];
+  const named = Array.isArray(unanswered)
+    ? unanswered.map((entry: unknown) =>
+        typeof entry === 'object' && entry !== null && 'subject' in entry
+          ? entry.subject
+          : undefined,
+      )
+    : [];
+  const open = subjects.filter((subject) => named.includes(subject));
+  const understood =
+    named.length > 0 && named.every((subject) => subjects.some((s) => s === subject));
+  return new Set(understood ? open : subjects);
+}
+
+/** A `--delete` value that names nothing the deploy asked about, reported beside the refusal so a mistyped address shows. */
+function unmatchedDiagnostics(error: CliStructuredError): readonly Diagnostic[] {
+  const unmatched = error.meta?.['unmatched'];
+  if (!Array.isArray(unmatched)) return [];
+  return unmatched.flatMap((flag: unknown): Diagnostic[] =>
+    typeof flag === 'object' && flag !== null && 'values' in flag && Array.isArray(flag.values)
+      ? [
+          {
+            code: 'CLI.CONSENT_UNUSED',
+            severity: 'warn',
+            summary: `--delete ${flag.values.join(' ')} names nothing this deploy would delete.`,
+            nextActions: [],
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * Answers the deploy's questions through the engine's statement prompt. The engine's own refusal
+ * names no database in its summary, so what nobody answered goes back to the operation, which
+ * writes the refusal. Any other error the engine throws stops the deploy and is kept, because the
+ * operation's error type would drop its next actions.
+ */
+export function promptDeployQuestions(prompt: Pick<PromptSurface, 'statements'>) {
+  let stopped: CliStructuredError | undefined;
+  let unmatched: readonly Diagnostic[] = [];
+  const answer: AnswerDeployQuestions = async (questions) => {
+    try {
+      return await prompt.statements(
+        questions.map(({ question, subject, validate }) => ({
+          question,
+          subject,
+          verbs: ['delete'] as const,
+          validate,
+        })),
+        { last: true },
+      );
+    } catch (error) {
+      if (isCode(error, 'CLI.CONSENT_REQUIRED')) {
+        unmatched = unmatchedDiagnostics(error);
+        const unanswered = unansweredIn(
+          error,
+          questions.map(({ subject }) => subject),
+        );
+        return questions.map(({ subject }) =>
+          unanswered.has(subject) ? undefined : { verb: 'delete', text: subject },
+        );
+      }
+      if (CliStructuredError.is(error)) stopped = error;
+      throw error;
+    }
+  };
+  return { answer, stoppedBy: () => stopped, unmatched: () => unmatched };
+}
+
 export const createDeployCommand = (operations: ComposerOperations) =>
   defineCommand({
     maturity: 'preview',
@@ -144,7 +244,18 @@ export const createDeployCommand = (operations: ComposerOperations) =>
         '{bin} deploy',
         '{bin} deploy --environment staging',
         '{bin} deploy --entry other-module.ts',
+        '{bin} deploy --environment staging --delete shop.catalog',
       ],
+    },
+    statements: {
+      delete: {
+        arity: 1,
+        brief:
+          'Allow this deploy to delete the database or bucket at address <subject>, with all its ' +
+          "data (repeatable). Only with the agreement of the data's owner: it can't be undone. A " +
+          'deploy that would delete one you did not name stops before it changes any resource. If ' +
+          'a deploy deleted it and then failed, repeat it without the flag.',
+      },
     },
     args: {
       flags: {
@@ -193,6 +304,7 @@ export const createDeployCommand = (operations: ComposerOperations) =>
       // credential's.
       const credential = await ctx.activeCredential();
       const redaction = new SecretRedaction(process.env);
+      const questions = promptDeployQuestions(ctx.prompt);
       const result = await withConsoleOnStderr(
         (text) => redaction.redact(text),
         () =>
@@ -209,6 +321,7 @@ export const createDeployCommand = (operations: ComposerOperations) =>
                 const engineEvent = toEngineEvent(event);
                 if (engineEvent !== undefined) ctx.report(engineEvent);
               },
+              answerQuestions: questions.answer,
               signal: ctx.signal,
             },
             {
@@ -222,11 +335,18 @@ export const createDeployCommand = (operations: ComposerOperations) =>
       );
       if (!result.ok) {
         const { reportFailure } = result.failure;
+        const diagnostics = [
+          ...questions.unmatched().map((unmatched) => ({
+            ...unmatched,
+            summary: redaction.redact(unmatched.summary),
+          })),
+          ...(reportFailure === undefined ? [] : [toDiagnostic(reportFailure)]),
+        ];
+        const stopped = questions.stoppedBy();
         return notOk(
-          toEngineError(
-            result.failure,
-            reportFailure === undefined ? [] : [toDiagnostic(reportFailure)],
-          ),
+          stopped !== undefined && stopped.code === result.failure.code
+            ? stoppedByEngine(stopped, diagnostics, redaction)
+            : toEngineError(result.failure, diagnostics),
         );
       }
 

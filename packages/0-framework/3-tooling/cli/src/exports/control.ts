@@ -23,6 +23,7 @@ export type { CliStructuredError } from '@internal/foundation/errors';
 export type { NotOk, Ok, Result } from '@internal/foundation/result';
 export type { ComposerConfigSource } from '../composer-config.ts';
 export type { ConvergeFailureReason, ConvergeNextAction } from '../converge-in-process.ts';
+export type { ChangedSetting, DataLossCause } from '../data-loss.ts';
 export type { DeployedNodeSummary, DeploymentSummary } from '../deployment-summary.ts';
 export type { Diagnostic } from '../diagnostic.ts';
 export type {
@@ -33,6 +34,12 @@ export type {
   DeploySuccess,
 } from '../operations/deploy.ts';
 export { deploy } from '../operations/deploy.ts';
+export type {
+  AnswerDeployQuestions,
+  DeployAnswer,
+  DeployQuestion,
+  DeployQuestionVerb,
+} from '../operations/deploy-questions.ts';
 export type {
   DestroyEvent,
   DestroyInput,
