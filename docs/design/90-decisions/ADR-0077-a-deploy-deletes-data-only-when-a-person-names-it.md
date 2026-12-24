@@ -1,0 +1,90 @@
+# ADR-0077: A deploy deletes a database or a bucket only when a person names it
+
+## Decision
+
+A deploy works out its plan first. If applying the plan would delete a database or a bucket that still exists, the deploy changes nothing and asks about each one. It goes on only when each is named by its address:
+
+```sh
+$ prisma deploy
+✘ [CLI.CONSENT_REQUIRED] This deploy would delete a database and all its data, so it stopped before changing any resource (environment: production):
+- database shop.catalog (db_123)
+…
+
+$ prisma deploy --delete shop.catalog
+```
+
+In a terminal, the deploy asks one question per address, and the answer is `delete` or `delete shop.catalog`. Enter and `--yes` don't answer it. Without a terminal, only the flag does. A `--delete` that names something the deploy would not delete fails with `CLI.CONSENT_UNUSED`, before anything is applied. The rule holds in every environment.
+
+One case has no answer. If the plan would delete a database or bucket that the app goes on using, the deploy fails with `DEPLOY.LIVE_DATA_AT_RISK`, whatever flags it was given.
+
+## Reasoning
+
+**One edit in the code deleted a live database.** A node's address is its identity ([ADR-0057](ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md)), so renaming a database, moving it into another module or taking it out makes the next deploy delete it. Deploying another folder or an old branch under the same name does the same. The author often doesn't know, and nothing told them. A user lost a production database this way ([prisma/composer#500](https://github.com/prisma/composer/issues/500)).
+
+**The person names the resource, not the risk.** A general "yes" is given by habit, by a script and by a coding agent. An address says which data the person has thought about, and it is wrong as soon as the plan holds another one. This is Prisma ORM's form for the same question, `prisma db update --delete User.nickname`, and the CLI engine provides it.
+
+**What counts is the data, not the word in the plan.** Alchemy keeps a replaced resource under the row of its replacement and deletes it after the apply, so a plan can delete a database without listing a deletion. The check therefore looks at every generation of every row, with its own type, and asks the platform about each through the provider that would delete it:
+
+| Plan | What it deletes |
+| --- | --- |
+| a deletion | the row and its earlier generations |
+| a deletion of a row with `retain` | nothing |
+| a replacement that resumes | the earlier generations |
+| any other replacement | the row and its earlier generations |
+| anything else on a row that was replaced | the earlier generations |
+
+One that is gone from the platform is not lost, so it isn't asked about. A row without attributes, left by an interrupted create, is looked up exactly as Alchemy's delete looks it up. Otherwise such a row would stop every later deploy. If the platform doesn't answer, the deploy fails.
+
+**A resource in use is refused without a question.** A leftover row can name the database the app is using. A person who sees "delete the earlier database of `shop.catalog`" and agrees would then lose the live one. So before it asks, the deploy compares what it would delete with what stays anywhere in the plan. For a node that has no resource yet, or whose resource is gone, it asks the provider what is at the node's address, because the provider would take that one. No flag and no printed command gets around this refusal, and its text sends the reader to Prisma support.
+
+**A Project is never deleted by a deploy.** Its row would take every environment with it. Composer has not declared one since 2026-07, and none should exist.
+
+## Which resources ask
+
+The extension says which of its resource types hold data, as `dataResources` on its descriptor. Core and the CLI name no target's types. For Prisma Cloud:
+
+| Resource | Asks | Why |
+| --- | --- | --- |
+| Database, Bucket | yes | They hold what users stored. |
+| Event streams (`streams()`) | through their store | The module keeps streams in the bucket or database it is given. |
+| Generated secrets (`ServiceKey`, `S3Credentials`, `GeneratedParam`) | no | No row of a user is deleted. |
+| Services, deployments, variables, connections, access keys, URLs | no | They hold no data, and the deploy makes them again. |
+
+An extension with `providers` and without `dataResources` is refused with `DEPS.EXTENSION_INCOMPATIBLE` before anything is created, because the deploy could not know what to ask about.
+
+## Commands that don't ask
+
+- **`destroy`** deletes everything in the environment its caller names. That is what it is for.
+- **`prisma dev`** converges on every save and holds local copies, which `--fresh` also deletes.
+- **Deleting a preview's git branch** makes the platform remove the environment, without Composer.
+
+## Consequences
+
+- **A hosted build can't be given a flag.** The owner puts the address back and pushes, or somebody runs `prisma deploy --delete` once from a checkout. With neither, they delete the database by hand and start the build again. Deleting by hand counts as naming it. Its cost is that the live app loses the database at once, so the refusal says that beside the command.
+- **The refusal is written to stand alone.** A hosted build shows only the failure's message. So the message holds the cause, the ways to keep the data and the commands, in that order, and the operation writes it, not the command.
+- **A flag left in a CI workflow is noticed.** Once the resource is gone, the next run fails with `CLI.CONSENT_UNUSED`.
+- **A deploy that deleted and then failed is repeated without the flag.**
+- **Previews ask too.** Core compares no environment's name with `production` ([ADR-0059](ADR-0059-a-deployment-environment-is-called-an-environment.md)), and a shared staging database matters as well. A preview whose database was renamed between two pushes stops.
+- **A service that moves gets new generated secrets, and nothing asks.** For `auth()` this signs everybody out and makes the encrypted key rows unreadable.
+- **Deleted services are not listed before the apply.** They show as steps when they are deleted.
+- **The environment's lease is held while somebody thinks** ([ADR-0045](ADR-0045-deploy-state-lives-behind-the-platform-state-api.md)). Other deploys of it fail at once and name the holder.
+- **The converge contract is 3** ([ADR-0066](ADR-0066-deploy-runs-alchemy-in-process.md)). An app's older Composer would ignore the check and delete.
+- **A database that becomes a bucket at the same address is not deleted**, so nothing asks. But the deploy state then holds the bucket, and nothing manages the database any more.
+- **The comparison with what stays needs known settings.** If a target's data resource depends on the output of another resource in the same deploy, the deploy can't look up what is at its address, and asks instead of refusing. No Prisma Cloud database or bucket does.
+
+## Alternatives considered
+
+- **Alchemy's `RemovalPolicy.protect()` on every database and bucket.** Rejected: it stops the plan, but lifting it takes two deploys, and its error speaks of Alchemy's resources.
+- **`RemovalPolicy.retain()`.** Rejected: the database stays but leaves the deploy state, so it costs money and nobody manages it.
+- **An environment variable that gives consent, for hosted builds.** Rejected: it stays set and allows the next deletion too.
+- **One flag that allows every deletion.** Rejected: it says nothing about what the person looked at, and it would end up in workflows.
+- **Ask only in production.** Rejected: core doesn't know which environment matters.
+- **Warn when the app's Composer is older, and go on.** Rejected: it would delete without asking under a CLI that documents the question.
+- **Put the check in the target's providers.** Rejected: a provider sees one resource at a time, after the apply has begun. It can't list everything at once or compare a leftover with the rest of the plan.
+
+## Related
+
+- [ADR-0057](ADR-0057-a-nodes-address-is-its-full-path-from-the-app-name.md): why a new name is a new resource.
+- [ADR-0043](ADR-0043-the-control-subpath-is-the-programmatic-deploy-surface.md): the operation's `answerQuestions`.
+- [ADR-0044](ADR-0044-errors-are-structural-envelopes-with-dotted-namespace-codes.md): the codes.
+- [deploying.md § When a deploy would delete data](../../guides/deploying.md#when-a-deploy-would-delete-data).

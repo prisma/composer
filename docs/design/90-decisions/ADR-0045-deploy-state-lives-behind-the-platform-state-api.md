@@ -1,5 +1,7 @@
 # ADR-0045: Deploy state lives behind the platform state API; deploys hold a server-side lease
 
+Amended by [ADR-0077](ADR-0077-a-deploy-deletes-data-only-when-a-person-names-it.md): the lease is also held while a deploy waits for a person to answer whether it may delete data. That can take long, and other deploys of the environment fail at once with the holder's name for all that time. If the machine sleeps and the lease runs out, the next state operation gets the 409 and the deploy stops before it changes anything.
+
 ## Decision
 
 Each stage's deploy state — the provisioning engine's record of what exists in the cloud — lives behind the Management API. The platform implements Alchemy's stock `HttpStateApi` wire contract verbatim under `/v1/projects/{projectId}/branches/{branchId}/alchemy-state`, and composer's state layer is Alchemy's own stock HTTP client (`makeHttpStateStore`) pointed at it — no store code of our own. Around every run the deploy holds a **server-side lease** per `(stack, stage)`; every state operation carries the lease id and the server rejects any operation without a live lease.

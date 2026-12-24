@@ -1,5 +1,7 @@
 # ADR-0038: Containers are an extension descriptor
 
+> Amended by [ADR-0077](ADR-0077-a-deploy-deletes-data-only-when-a-person-names-it.md): `ExtensionDescriptor` also has `dataResources`, the resource types that hold what users stored. It is required beside `providers`.
+
 > Amended by [ADR-0068](ADR-0068-destroy-runs-alchemy-in-process.md): `destroy` hands each located container to `lower()` as a value too. The environment-variable transport below is deleted; `serialize()` and `deserialize` remain for the dev worker thread and for the check that a container names its environment.
 
 > Amended by [ADR-0067](ADR-0067-prisma-dev-converges-in-a-worker-thread.md): `prisma dev` sends each resolved container to its converge's worker thread in memory, in the text form `serialize()` produced. The environment-variable transport below remains for `destroy` only.

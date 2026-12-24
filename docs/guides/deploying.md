@@ -211,7 +211,7 @@ Under `prisma dev`, each Service's `build` runs in its folder when the session s
 
 Every Service gets every Service's URL in a variable named after the entry: the entry in upper case, followed by `_URL`. Above, both Services read `API_URL` and `WEB_URL`. An entry whose variable Prisma Cloud or Composer reserves (a Service named `database` would write `DATABASE_URL`), or two entries that would write the same variable, are refused when the config loads. Adding or removing a Service redeploys every Service, because each one receives every URL.
 
-Composer stores these variables on each Service, not in the project. If you have set a variable with the same name in the project, such as your own `API_URL`, it stays as it is, and the app's Services read Composer's. One you set on one of the app's Services is replaced. A Service that the app does not deploy does not receive the app's variables. When you remove an entry, the next deploy removes its variables from every Service. If the entry is a database or bucket, that deploy also deletes it, with its data.
+Composer stores these variables on each Service, not in the project. If you have set a variable with the same name in the project, such as your own `API_URL`, it stays as it is, and the app's Services read Composer's. One you set on one of the app's Services is replaced. A Service that the app does not deploy does not receive the app's variables. When you remove an entry, the next deploy removes its variables from every Service. If the entry is a database or bucket, the deploy stops first and asks whether it may delete it, with its data ([When a deploy would delete data](#when-a-deploy-would-delete-data)).
 
 To move to code later, replace the object with a function that provisions each Service under the same id: `config('shop', ({ provision }) => { provision(api, { id: 'api' }); })`. The function form also loads the Node build extension; pass `{ extensions: [...] }` as a third argument to add others. The addresses stay the same, so each Service keeps its App and URL. Nothing sets the template variables any more, so the next deploy removes them; read another Service's URL through a typed connection instead. A database or bucket entry moves the same way: provision `rawPostgres({ name: 'database' })` or `bucket({ name: 'uploads' })` under the entry's provision id, and it keeps the same database or bucket. `rawPostgres()` takes the same `migrate` and `dir`, and runs the command the same way, with `module: import.meta.url` naming the file `dir` is relative to, as for a build; a Service written in code waits for the migration only if it depends on the database. A `variable()` entry moves as it is: provision it in the root and pass its value to the services that read it. If your code reads one of them as a platform variable, for example `variable({ name: 'API_URL' })`, set its value in the project yourself. If the environment was last deployed by a release before 0.45.0, the project still holds the value that release stored, and the deploy stops before it deletes it: deploy once without reading it, then set your own value if the environment has none. Or run the commands in the message, which delete only what Composer stored, and then set your own value if the environment has none.
 
@@ -336,15 +336,11 @@ or the half-created resource is left behind. Existing environments
 receive the address on their next deploy, without replacing the resource. Local
 dev creates no platform rows.
 
-The address is the identity, so changing it makes a different entity. Renaming
-a node that has no explicit provision `id`, changing its `id`, or moving it into
-another module creates new rows and deletes the old ones on the next deploy; for
-a database or a bucket, that deletes its data. Renaming a resource in the
-Console changes nothing.
+The address is the identity, so changing it makes a different entity. Renaming a node that has no explicit provision `id`, changing its `id`, or moving it into another module creates new rows and deletes the old ones on the next deploy. For a database or a bucket, that would delete its data, so the deploy stops first and asks ([When a deploy would delete data](#when-a-deploy-would-delete-data)). Renaming a resource in the Console changes nothing.
 
 A Compute deployment keeps the variables it was created with. Composer sends a service's variables with the request that creates its deployment, so a changed value gives the service a new deployment, and changing a variable on the platform has no effect on a deployment that is already running. Prisma Cloud stores the variables on that one service: no other service receives them. A service's input document is not an environment variable: the deploy writes it into the service's artifact, in `compute.bootstrap.json`, so it is not limited to a variable's 8 KB, and changing it gives the service a new artifact and a new deployment.
 
-**A service can have at most 50 variables**, which is Prisma Cloud's limit. A service written in code rarely comes near it, but a template Service can, because it receives one for each Service, two for each database and four for each bucket. A deploy that would set more than 50 on one service stops before it changes any resource, with the service's address and the count. If you are adding entries, leave some of them out. If the app was already over the limit, keep it on the Composer version it uses now: there is no safe way to get it under the limit. Contact us if this affects you, because Prisma Cloud will stop accepting the branch overrides that version uses for preview environments. Do not make room with a database or bucket that is already deployed: removing its entry, or moving it to another app, deletes it with its data.
+**A service can have at most 50 variables**, which is Prisma Cloud's limit. A service written in code rarely comes near it, but a template Service can, because it receives one for each Service, two for each database and four for each bucket. A deploy that would set more than 50 on one service stops before it changes any resource, with the service's address and the count. If you are adding entries, leave some of them out. If the app was already over the limit, keep it on the Composer version it uses now: there is no safe way to get it under the limit. Contact us if this affects you, because Prisma Cloud will stop accepting the branch overrides that version uses for preview environments. Do not make room with a database or bucket that is already deployed: removing its entry, or moving it to another app, means deleting it with its data, and the deploy stops until you agree to that.
 
 Prisma Cloud also counts two things that Composer does not: the variables a deploy removes, and any variables you added to the service yourself. When those take a service over 50, Prisma Cloud refuses the service's new deployment partway through the deploy, after other resources may have changed. The deployment that was serving goes on serving, but trying again gives the same refusal. If you added variables to the service yourself, you can delete ones that no code reads any more. Make sure you have each value somewhere else first, because a deleted value cannot be recovered. Here too, do not remove a database or bucket from the app to make room.
 
@@ -419,6 +415,49 @@ line for that reason.
 
 A node that deployed but published nothing reportable is still listed, marked
 `(no entities reported)`, so a node is never silently missing from the tree.
+
+### When a deploy would delete data
+
+A deploy never deletes a database or a bucket unless you name it. When the plan would delete one, the deploy stops before it changes any resource, in every environment:
+
+```text
+✘ [CLI.CONSENT_REQUIRED] This deploy would delete a database and all its data, so it stopped before changing any resource (environment: production):
+- database shop.catalog (db_123)
+
+The code of this deploy has nothing at the address shop.catalog. …
+```
+
+This happens when you rename a database or bucket in the code, move it into another module or take it out, and when you deploy another folder, repository or branch than the live app. Composer can't move data to a new address: a database at a new address starts empty.
+
+**To keep the data**, make the code declare the old address again and deploy. To use a new name in the code, keep the old one as the `id`:
+
+```ts
+// config(): the key changed from `catalog` to `products`
+products: prismaPostgres({ id: 'catalog' }),
+
+// in code
+provision(rawPostgres({ name: 'products' }), { id: 'catalog' });
+```
+
+The `id` keeps the address only in the same module.
+
+**To delete the data for good**, name each address. Repeat the flag for more than one:
+
+```bash
+prisma deploy --delete shop.catalog
+```
+
+In a terminal, `prisma deploy` asks instead, one question per address, and you answer `delete`. Enter and `--yes` don't answer it. A coding agent should ask you before it uses `--delete`.
+
+- **A flag that names something the deploy would not delete** fails with `CLI.CONSENT_UNUSED`, before anything is deployed. So don't leave `--delete` in a CI workflow: the run after the deletion fails. In CI, a deploy that needs it fails with `CLI.CONSENT_REQUIRED`; run the command it prints once, from your own computer.
+- **If a deploy deleted the database and then failed**, repeat it without the flag.
+- **A hosted build can't be given a flag.** Put the address back and push, or run the printed command from a checkout. Without a checkout, delete the database with the printed `prisma postgres delete` command and start the build again. The live app loses that database at once, before the new version is up.
+- **A replacement asks too.** The message says which setting changed, or that a database is left over from an earlier replacement.
+- **Event streams** are stored in the bucket or database you give `streams()`. Losing that asks.
+- **Services, variables and access keys** hold no data, so a deploy deletes them without asking. That includes the secrets Composer generates: when you move or rename the `auth()` module, its service gets new ones, so everybody is signed out and stored signing keys can't be read any more.
+- **`destroy` and `prisma dev` don't ask.** `destroy` deletes everything in the environment you name.
+
+**`DEPLOY.LIVE_DATA_AT_RISK`** is different. The deploy would delete a database the app still uses, because its record of the environment is wrong. No flag allows it. Nothing was changed, and the app keeps running. Don't delete anything by hand and don't deploy with another version of Composer. Send the message to Prisma support.
 
 ### A public URL whose hostname is not serving yet
 
@@ -672,6 +711,8 @@ pattern: on push, run `prisma deploy --environment "pr-$PR_NUMBER"`; on
 close, run a script like the one under [Removing an app or an environment](#removing-an-app-or-an-environment)
 that passes that name, `environment: 'pr-42'` for PR 42.
 
+A deploy that would delete a database or bucket fails in CI, in every environment, a preview included. See [When a deploy would delete data](#when-a-deploy-would-delete-data).
+
 One extra: if your app declares platform variables (see [Building an app § Platform variables](building-an-app.md#platform-variables)), they live on the platform, and CI does not supply them. Set each one once with `--group preview`, and every new `pr-42` environment reads it. If the pull request environments need other values than your other previews, add a [custom group](#give-an-environment-its-own-values) for branch names that start with `pr-`. A variable a service needs that has no value fails the deploy, naming it. A root input field is different: the deploy reads it from the app configuration on every deploy, so CI exports it, or commits it in `.env.<environment>` and lists `dotenv()`, every time.
 
 An ORM database migrates to its `targetRef` on every deploy ([Building an app § `postgres()`](building-an-app.md#postgres--a-prisma-orm-typed-database)). A `targetRef` computed as the environment's name needs a ref file for every environment it deploys, so per-PR environments need one rule for all of them, such as `name.startsWith('pr-') ? 'preview' : name` with a committed `migrations/app/refs/preview.json`, or `'@contract'` to migrate each preview to the contract the pull request emits. A deploy to an environment with no ref file fails with the ORM's `MIGRATION.UNKNOWN_REF`. So before the first deploy to a new environment name, commit its ref. From the directory of the `prisma.config.ts` that names the migrations, run `prisma migration ref set <environment> <migration directory>`, naming the newest migration the environment should reach, or `prisma migration ref set <environment> production` to point it at the same contract as production. Either way the new ref declares no policies. If you copy another environment's file instead, such as `migrations/app/refs/production.json`, you also copy its policies; check that they suit the new environment ([When a deploy refuses a ref's policies](#when-a-deploy-refuses-a-refs-policies)).
@@ -854,6 +895,14 @@ What deployed apps actually run into, and what to do about it:
 When something misbehaves in ways these don't explain, check
 [`gotchas.md`](../../gotchas.md) at the repo root — the catalogue of platform
 footguns with diagnoses, kept current as we hit them.
+
+## Upgrading to deploys that ask before deleting data
+
+A deploy that would delete a database or a bucket now stops before it changes any resource, and goes on only when you name it with `--delete <address>` ([When a deploy would delete data](#when-a-deploy-would-delete-data)). It used to delete it with its data.
+
+- **Upgrade `prisma` and `@prisma/composer` together.** With one from before this release and one from after it, `prisma deploy`, `prisma dev` and `destroy` stop with `DEPS.CONVERGE_CONTRACT_MISMATCH`, which says which one to upgrade.
+- **A workflow or script that removes a database on purpose** now fails with `CLI.CONSENT_REQUIRED`. Run that one deploy from your own computer with `--delete`. A script that calls `deploy` from `@prisma/composer/control` passes `answerQuestions` ([Driving deploys from code](#driving-deploys-from-code)). `destroy` works as before.
+- **An extension you wrote yourself** that has `providers` must also declare `dataResources`, the resource types that hold data. `dataResources: {}` says there are none. Without it, a deploy stops with `DEPS.EXTENSION_INCOMPATIBLE`.
 
 ## Upgrading to jobs that follow the clock
 
@@ -1218,6 +1267,7 @@ What to know before embedding it:
   deploy engine ran and failed (`DEPLOY.ENGINE_FAILED`), the message ends with
   the engine's own errors, whole, with every secret Composer knows redacted. An error that was structured, such as the ORM's, is shown in the layout the CLI prints errors in: its code and summary, its `why`, one `→` line per next action and its docs link, with the structured error it was caused by indented under it. `failure.meta.reasons` holds each of those errors as data, with the same fields, its next actions as `{ kind, label, command?, commands?, url?, reason? }` objects, and its `cause`; the `--report` file carries them as `failure.meta.reasons` too, and `prisma dev`'s `converge-failed` events as `reasons`. A deploy reporting to Prisma Cloud also records the message on the build, which holds at most 5000 characters: when it is longer, the middle of the longest `why` is cut out, so the next actions at the end survive. A `deploy` stopped by its `signal` fails with `DEPLOY.INTERRUPTED`, after it has released the environment's lease. A `destroy` stopped by its `signal` fails the same way. Importing the module executes nothing until you call an operation.
 - Composer replaces every secret it knows with `[redacted]` in the deploy engine's output: the value under the name of each platform secret your app declares, in your `config` and `secrets` lists, however short. Other values in those lists, such as the shell's, are printed as they are, apart from values that look like credentials, such as a long value under a name containing `TOKEN` or `KEY`. `deploy` and `destroy` redact each engine event and log line before `onEvent` receives it.
+- **`answerQuestions` allows a deletion.** When the deploy would delete a database or bucket, it calls `answerQuestions` with one question per address: its `subject` is the address, and `resources` lists what is there. Return one answer per question, in order: `{ verb: 'delete', text: question.subject }`, or `undefined` to refuse. Without the callback, or with an answer missing, the deploy fails with `CLI.CONSENT_REQUIRED` before it changes any resource. It is called once per deploy, with an empty list when nothing would be deleted. Don't answer every question with `delete`: compare the subject with what you meant to remove.
 - **`onEvent` reports each step.** Pass `onEvent` to `deploy` to receive a `step-started` and a `step-finished` event per step (`prepare`, `assemble`, one `assemble-service` per service, `connect`, `preflight`, `apply`, one `apply-resource` per resource the engine touches, with its `resourceId` and the engine's `status` word, which is for people to read, `record`), as they happen, and a `message` event for each line the engine logs. A finished step has `outcome`, `durationMs` and the `data` described in [What a deploy prints](#what-a-deploy-prints). Right after `preflight`, a `preflight-findings` event lists the platform variables with no value that no service needs, when there are any. When a step fails, it and the steps around it finish as `failed`; `record` still runs. An `onEvent` that throws does not fail the deploy. A successful result's `durationMs` is the whole deploy's total. `destroy` takes `onEvent` too and reports the same steps without `preflight`, and one `no-local-deploy-state` event as `prepare` starts when the working directory has no `.alchemy` directory.
 - **`deploy` and `destroy` run the engine in your process.** `deploy` returns `summary` as a value and reports the engine's progress through `onEvent`; it prints nothing. When a run report was asked for and cannot be written, a deploy that succeeded returns `DEPLOY.REPORT_UNWRITABLE` as its success's `reportFailure`, and a deploy that failed keeps its own failure, with `DEPLOY.REPORT_UNWRITABLE` as its `reportFailure`. While it plans and applies it sets each deploy reporter's variables in `process.env` and changes to `cwd` when your process is elsewhere, then restores both, so a process runs one deploy or destroy at a time (`DEPLOY.CONVERGE_RUNNING`), and from a worker thread `cwd` must be the process's working directory (`DEPLOY.WORKER_THREAD`). Both use the lowering and the converge from the app's own install of `@prisma/composer`, found beside its `prisma.config.ts`, which must speak the same converge contract as the Composer running the operation (`DEPS.CONVERGE_CONTRACT_MISMATCH` otherwise); the package versions may differ. Pass `signal` to interrupt either.
 - **`dev` resolves to `{ ok: true, value: session }` or a failure** —

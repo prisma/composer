@@ -1,5 +1,7 @@
 # ADR-0043: `@prisma/composer/control` is the programmatic deploy surface
 
+Amended by [ADR-0077](ADR-0077-a-deploy-deletes-data-only-when-a-person-names-it.md): `deploy` takes an optional `answerQuestions`, a callback that answers for each database or bucket the deploy would delete. Without it, such a deploy fails with `CLI.CONSENT_REQUIRED`. The verbs it can answer with are an open set, so a later release can add one.
+
 Amended by [ADR-0068](ADR-0068-destroy-runs-alchemy-in-process.md): `destroy` runs Alchemy in the calling process. Its `onEvent` receives the step and message events `deploy` emits, it takes a `signal`, and it prints nothing. `DEPLOY.ENGINE_FAILED` carries no `meta.diagnostics`, `executionDiagnostics` is removed, and no command uses `PRISMA_COMPOSER_DEPLOYMENT_RESULT_FILE`.
 
 Amended by [ADR-0066](ADR-0066-deploy-runs-alchemy-in-process.md): `deploy` runs Alchemy in the calling process, so the report hook returns the `DeploymentSummary` as a value; `deploy` sets no `PRISMA_COMPOSER_DEPLOYMENT_RESULT_FILE`. `deploy` also takes an optional `signal` that interrupts the plan or apply.
