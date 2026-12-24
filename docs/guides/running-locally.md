@@ -19,7 +19,7 @@ call from a short script; there is no `prisma` command for them.
 
 ## Bring it up
 
-Local Postgres runs on `@prisma/dev`. `@prisma/composer-prisma-cloud` declares it as a dependency (`^0.27.1`) and resolves it from its own package, so nothing needs adding to your app and your app's own copy, if any, is not used. Older releases mix up the queries of simultaneous requests, which is why Composer owns the version. Nothing about the emulator is needed for cloud deployment or a local app without Postgres resources.
+Local Postgres runs on `@prisma/dev`. `@prisma/composer-prisma-cloud` declares it as a dependency and resolves it from its own package, so nothing needs adding to your app and your app's own copy, if any, is not used. Nothing about the emulator is needed for cloud deployment or a local app without Postgres resources.
 
 ```sh
 prisma dev
@@ -406,7 +406,7 @@ can start and stop it freely alongside a running `dev`.
 Everything above the cloud boundary is real: your actual service code, real
 databases you can migrate and query, real object storage. What's swapped are
 the *providers* underneath — local emulators stand in for Prisma Cloud, so no
-token, workspace, or network is involved. Five consequences worth knowing:
+token, workspace, or network is involved. What follows from that:
 
 - **Secrets come from the `secrets` adapters.** `prisma dev` reads each secret from what the `secrets` adapters in `prisma.config.ts` return, never makes one up, and never reuses a value from an earlier run. List `dotenv()` in `config` and `secrets`, with `environmentVariables()` after it to keep the shell:
 
@@ -446,7 +446,7 @@ token, workspace, or network is involved. Five consequences worth knowing:
 - **Changing which platform variables the app reads restarts `prisma dev`.** `prisma dev` works out each platform variable's value when it starts. If a rebuild's graph adds a read, removes one, moves one to another field, or changes a node (such as renaming its variable or making it a secret), `prisma dev` does not apply it in the running session. It says `The platform variables the app reads changed since dev started: reads of "shop.smtpPort" were added. Restarting dev.` and restarts itself, which works the values out again. The check runs against your app as it is on disk, so it sees an edit to `module.ts` and to the modules it imports.
 - **The emulators outlive a session.** They're shared, machine-wide daemons,
   so your data survives `Ctrl-C` and even a reboot until you `--fresh`. That's
-  what makes restarts warm.
+  what makes restarts warm. The one exception is a Composer upgrade that brings a newer PostgreSQL (see below).
 - **`PRISMA_COMPOSER_EMULATORS_DIR` gives a checkout or a CI job its own
   emulators.** By default every `dev` on the machine shares one set of
   emulator daemons, registered under `~/.prisma-composer/emulators`; each
@@ -462,20 +462,25 @@ token, workspace, or network is involved. Five consequences worth knowing:
   `$XDG_DATA_HOME/prisma-dev-nodejs/` on Linux), under a name unique to the
   database, whatever the variable says.
 - **Simultaneous requests work, but only one transaction is open at a time.** Each connection to a local database has its own prepared statements, settings and transactions, as on Prisma Postgres. Queries and transactions take turns, though: the next one starts when the current one has ended. Two things follow:
-  - If code inside a transaction waits for a query on another connection, that query fails with `55P03` after 4 seconds. Run it on the transaction's own connection.
-  - A test that passes locally doesn't show that your code is free of race conditions, because two transactions never overlap. Test that in a deployed environment, such as a preview.
+  - If code inside a transaction waits for a query on another connection, that query fails with `55P03` after 4 seconds. Run it on the transaction's own connection. A deployed database gives no such error, but there the query runs outside the transaction: it doesn't see the transaction's changes, and a rollback doesn't undo it.
+  - A test that passes locally doesn't show that your code is free of race conditions, because two transactions never overlap. Test that in a deployed environment: `prisma deploy --environment race-test`. If your `targetRef` follows the environment's name, [commit a ref for it first](deploying.md#ci), and [remove the environment](deploying.md#removing-an-app-or-an-environment) when you are done.
 
   The [README of `@prisma/dev`](https://www.npmjs.com/package/@prisma/dev) lists every difference from a hosted database, under "Connections and transactions".
-- **The local Postgres is PostgreSQL 19, and Prisma Postgres runs PostgreSQL 17.** SQL that is new in PostgreSQL 18 or 19 works locally and fails after a deploy.
-- **Upgrading Composer can start your local databases empty, once.** This happens when the new version brings a newer PostgreSQL, which can't read the data of the old one. It does so when you upgrade from Composer 0.47 or older. The next `prisma dev` then creates the tables of your `postgres()` databases again from their migrations, keeps the old data, and says where:
+- **The local Postgres is PostgreSQL 19, and Prisma Postgres runs PostgreSQL 17.** SQL that is new in PostgreSQL 18 or 19, such as `uuidv7()`, works locally only. In a migration it stops the deploy, and in a query it fails when the deployed app runs it.
+- **Upgrading Composer can start your local databases empty, once.** This happens when the new version brings a newer PostgreSQL, which can't read the data of the old one. It does so when you upgrade from Composer 0.47 or older. The next `prisma dev` then creates the tables of your `postgres()` databases again from their migrations, keeps the old data, and says where. A `rawPostgres()` database stays empty until your app creates its tables. Deployed databases are not affected.
 
   ```
-  [dev] database "shop.catalog" starts empty: the local Postgres has a new version, which can't read data from PostgreSQL 17. The old data is in /home/me/.local/share/prisma-dev-nodejs/pcdev-db_02c4…/.pglite.pg17.bak
+  [dev] the local database "shop.catalog" starts empty: the local Postgres has a new version, which can't read data from PostgreSQL 17. The old data is in /home/me/.local/share/prisma-dev-nodejs/pcdev-db_02c4…/.pglite.pg17.bak
   ```
 
-  Only a PostgreSQL of the old version can read that folder. `prisma dev --fresh` deletes it together with the database. Objects in buckets are not affected.
+  Seed or enter your local data again. The folder is only there in case you need something from it, and only a PostgreSQL of the old version can read it. `prisma dev --fresh` deletes it together with the database. Objects in buckets stay.
 
-  An older Composer can't open the new database, so if you go back to one, for example by switching to an older branch, `prisma dev` fails with `PGlite failed to initialize properly`. Run `prisma dev --fresh` there, which deletes the local copy of the app, the old data included.
+  An older Composer can't open the new database. If you switch to a branch that has one, `prisma dev` fails with `PGlite failed to initialize properly`. To keep the local data of both:
+
+  - Check the older branch out in a directory of its own, for example with `git worktree`. It has [its own databases](#each-directory-runs-its-own-services-databases-and-buckets).
+  - Or run it as another environment, `prisma dev --environment old-branch`. If your `targetRef` follows the environment's name, first create the ref with `prisma migration ref set old-branch <newest migration directory>`; you don't have to commit it.
+
+  If you don't need the data, `prisma dev --fresh` on the older branch starts again with an empty copy.
 
 Windows isn't supported yet.
 

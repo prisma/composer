@@ -21,7 +21,7 @@ The services, databases and buckets are run by *emulators*, which the next secti
 | App | a place for one service in the Compute emulator, with a port of its own |
 | Deployment | the process that runs there, started with the variables the deployment carries |
 | EnvironmentVariable | a value in the app's local `env.json`. Only a service that runs a dev server uses one, because it has no Deployment to carry its variables |
-| Database, Connection | a Postgres server from `@prisma/dev`, run by the Postgres emulator. Each connection has its own session, but only one transaction is open at a time, unlike on Prisma Cloud. It runs PostgreSQL 19, and Prisma Cloud runs 17 |
+| Database, Connection | a Postgres server from `@prisma/dev`, run by the Postgres emulator. Each connection has its own prepared statements, settings and transactions, but only one transaction is open at a time, unlike on Prisma Cloud. It runs PostgreSQL 19, and Prisma Cloud runs 17 |
 | Bucket, BucketAccessKey | a folder of files, served over the S3 protocol by the bucket emulator |
 | CustomDomain | nothing: each service is reached at its `localhost` URL |
 
@@ -62,7 +62,7 @@ Restarting an app needs one step that a deploy does not. When `prisma dev` ends,
 | What | How long it lasts |
 | --- | --- |
 | Services and database servers | until `prisma dev` ends. With `--detach`, until `prisma dev stop`, or the end of a later `prisma dev` that takes the app over |
-| Data, ports and the record of instances | until `prisma dev --fresh`, which deletes one app's copy in one environment. Removing a service from the app also deletes that service's port and record |
+| Data, ports and the record of instances | until `prisma dev --fresh`, which deletes one app's copy in one environment. A database also starts empty when `@prisma/dev` moves to a PostgreSQL version that can't read its data; the old data is kept beside it until `--fresh`. Removing a service from the app also deletes that service's port and record |
 | Emulators | across sessions and apps. One is replaced when a different Composer version needs it |
 
 If two checkouts use different Composer versions, each replaces the emulators the other started. `PRISMA_COMPOSER_EMULATORS_DIR` gives a checkout its own set.

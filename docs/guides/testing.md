@@ -109,7 +109,7 @@ The complete working version is
 
 ## Tests of simultaneous requests
 
-You can send requests at the same moment to an app running under `prisma dev`, and each gets the right result. But the local Postgres has only one transaction open at a time, so such a test can't show that your code is free of race conditions. Run it against a deployed environment, such as a preview. [Running locally](running-locally.md#whats-local-vs-whats-real) lists what else differs.
+You can send requests at the same moment to an app running under `prisma dev`, and each gets the right result. But the local Postgres has only one transaction open at a time, so such a test can't show that your code is free of race conditions. Run it against a [deployed environment](deploying.md#environments): `prisma deploy --environment <name>`. [Running locally](running-locally.md#whats-local-vs-whats-real) lists what else differs.
 
 ## Writing good fakes
 

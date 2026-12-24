@@ -615,9 +615,9 @@ Error: Dynamic require of "assert" is not supported
 
 ## prisma dev shares one Postgres session across all connections — a restarted Bun.SQL client crash-loops on 42P05
 
-**Filed upstream:** not yet
+**Filed upstream:** no separate report; fixed in `@prisma/dev` 0.27.1
 **Product:** Prisma Postgres local (`prisma dev` / `@prisma/dev` 0.25.2, PGlite)
-**Version:** Bun 1.3.11 (`Bun.SQL`, prepared statements on by default); `@prisma/composer-prisma-cloud` ≤ 0.20.0
+**Version:** Bun 1.3.11 (`Bun.SQL`, prepared statements on by default); `@prisma/composer-prisma-cloud` ≤ 0.47.0
 **First hit:** a consumer app wiring `email()` + `auth()` under `prisma dev`; reproduced in `examples/email`
 
 **Symptom.** The first `prisma dev` run is fine. The next one (or any restart of the service against the same database) crash-loops until the emulator holds it:

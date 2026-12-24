@@ -680,17 +680,19 @@ that surprise:
 7. Windows isn't supported yet.
 
 Local Postgres runs on `@prisma/dev`, which `@prisma/composer-prisma-cloud`
-declares as its own dependency (`^0.27.1`) and resolves from its own package.
-Nothing needs adding to the app, and an app's own `@prisma/dev` is ignored. If the emulator reports that `@prisma/dev` did not resolve, the install
-is broken: reinstall dependencies rather than adding `@prisma/dev` or `prisma`.
+declares as its own dependency and resolves from its own package.
+Nothing needs adding to the app, and an app's own `@prisma/dev` is ignored. If
+the emulator reports that `@prisma/dev` did not resolve, the install is broken: reinstall dependencies rather than adding `@prisma/dev` or `prisma`.
 Cloud deployment and local apps without Postgres never load this runtime.
 
 Where the local Postgres differs from a deployed database:
 
-1. **Simultaneous requests work, but only one transaction is open at a time.** Each connection has its own session; queries and transactions take turns. If code inside a transaction waits for a query on another connection, that query fails with `55P03` after 4 seconds: run it on the transaction's own connection.
-2. **A passing local test does not prove a race is absent**, because two transactions never overlap. Test races, `SKIP LOCKED` and `NOWAIT` in a deployed environment.
-3. **It runs PostgreSQL 19; Prisma Postgres runs 17.** SQL new in 18 or 19 works locally and fails after a deploy.
-4. **A Composer upgrade that brings a newer PostgreSQL starts local databases empty, once** (from 0.47 or older, for example). `dev` prints `[dev] database "<address>" starts empty: …` with the folder that keeps the old data, and runs a `postgres()` database's migrations again. It is not a failure. `--fresh` deletes that folder too. After going back to an older Composer, `dev` fails with `PGlite failed to initialize properly`; `dev --fresh` recovers, deleting the local copy and the old data.
+1. **Only one transaction is open at a time.** Simultaneous requests work: each connection has its own prepared statements, settings and transactions, which take turns. Temporary tables, session advisory locks and `LISTEN` are shared by all connections.
+2. **`55P03` after 4 seconds** means code inside a transaction waited for a query on another connection. It is usually a bug that a deployed database hides: there the query runs outside the transaction, without an error. Run it on the transaction's own connection.
+3. **A passing local test does not prove a race is absent.** Test races, `SKIP LOCKED` and `NOWAIT` with `prisma deploy --environment <name>` (a `targetRef` that follows the environment's name needs a committed ref first).
+4. **It runs PostgreSQL 19; Prisma Postgres runs 17.** SQL new in 18 or 19, such as `uuidv7()`, works locally, then stops the deploy (in a migration) or fails in the deployed app (in a query).
+5. **`[dev] the local database "<address>" starts empty`** after a Composer upgrade (from 0.47 or older, for example) is expected, once: the old data can't be read by the newer PostgreSQL. `postgres()` tables are created again, a `rawPostgres()` database stays empty, deployed databases are not affected. Seed the data again.
+6. **`PGlite failed to initialize properly`** after switching to a branch with an older Composer: it can't open the newer database. Check that branch out in its own directory (`git worktree`), or run `prisma dev --environment <other name>`, to keep both copies' data. `prisma dev --fresh` deletes the local copy.
 
 The README of `@prisma/dev` lists every difference, under "Connections and transactions".
 
