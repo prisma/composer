@@ -896,14 +896,15 @@ footguns with diagnoses, kept current as we hit them.
 
 ## Upgrading to deploys that apply changed variables
 
-In versions newer than 0.47.0, a deploy of an app of template Services applies every variable you added, changed or removed on Prisma Cloud. Earlier versions noticed only the ones the config declares, so any other change could leave the old value running after a deploy that said it succeeded. In every app, a variable you set on one service in the Console now survives the next deploys.
+In versions newer than 0.47.0, a deploy applies more of the variables you changed on Prisma Cloud. Earlier versions could leave an old value running after a deploy that said it succeeded. What you get depends on your app:
+
+- **An app of template Services, or a folder with no `deploy` section:** every variable you added, changed or removed.
+- **An app written in code:** as before, the variables it declares and passes to a service. A service that only reads a variable from `process.env` still keeps the old value after a deploy that says `Deployed`, until something else redeploys it: [pass it through the service's input](#changing-a-variable). Apps made from the starter are written in code.
+- **Every app:** a variable you set on one service in the Console now survives the next deploys.
 
 The first deploy to each environment gives services one new deployment, also when nothing changed, because Composer has no record of the variables the running one received. Each service that gets one also gets the current values of its variables. In an app written in code, a service is left alone when its code did not change, it gets no platform variable through its input and none is set on it.
 
-Two things to check in an app written in code:
-
-- **A service that reads a variable only from `process.env`** does not get a changed value by itself: [pass it through the service's input](#changing-a-variable).
-- **You removed a variable from one service in the Console since your last `prisma deploy`.** If the service is left alone, this deploy puts its earlier deployment, which still has the variable, back into service. To prevent that, set the variable on the service again with any value, deploy, remove it, and deploy again.
+Did you remove a variable from one service in the Console since your last `prisma deploy`? If that service is left alone, this deploy puts its earlier deployment, which still has the variable, back into service. To prevent that, set the variable on the service again with any value, deploy, remove it, and deploy again.
 
 ## Upgrading to deploys without `.env` files
 
