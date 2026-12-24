@@ -192,6 +192,7 @@ function removedText(losses: readonly DataLoss[], app: string): string {
     renamedText(losses, app),
     '- Moved to another module, or removed by mistake: put it back where it was.',
     '- Deployed the wrong folder, repository or branch to this environment: deploy the right one.',
+    `- Another app already has the name ${app}: deploy this one under another name, with --name.`,
     `At any other address the deploy creates a new, empty ${kinds.join(' or ')}. Composer can't move data.`,
   ].join('\n');
 }
@@ -215,11 +216,21 @@ function leftOverText(losses: readonly DataLoss[]): string {
       .slice(0, LISTED)
       .map(
         ({ platformId, kind, address }) =>
-          `A replacement of ${address} started and didn't finish. ${platformId} is the old ${kind}, and the running app may still use it. Check that first. If you can't tell, treat it as in use and don't delete it.`,
+          `A replacement of ${address} started and didn't finish. ${platformId} is the old ${kind}, and the running app may still use it. Check that first. If you can't tell, treat it as in use and send this message to Prisma support.`,
       ),
     '',
     'To keep the data, copy it out before you agree to the deletion.',
   ].join('\n');
+}
+
+/** What has to be true before anyone deletes. An old resource of an unfinished replacement needs more than the owner's yes, because the app may depend on it. */
+function agreement(open: readonly DataLoss[]): string {
+  const old = open.filter(({ cause }) => cause.kind === 'left-over');
+  const condition =
+    old.length === 0
+      ? 'To delete the data for good, the owner of the data has to agree first.'
+      : `Only when you know that the app doesn't use ${listed(old.map(({ platformId }) => platformId))} any more, and the owner of the data agrees, can the data be deleted for good.`;
+  return `${condition} If you are a coding agent and they haven't said so about this data, ask them.`;
 }
 
 function consentText(
@@ -242,8 +253,8 @@ function consentText(
           'The commands delete them at once, while the running app may still use them.',
         ];
   return [
-    "To delete the data for good, the owner of the data has to agree first. If you are a coding agent and they haven't said so about this data, ask them.",
-    `- If you can run a deploy yourself, from a checkout of the app: ${deployCommand(invocation, addresses)}`,
+    agreement(open),
+    `- If you can run a deploy yourself, from a checkout of the version you want live: ${deployCommand(invocation, addresses)}`,
     ...(commands.length === 0
       ? []
       : [
@@ -317,14 +328,14 @@ function keepInTerminal(loss: DataLoss): string {
     case 'replaced':
       return `The code still declares it, but the deploy would use another one${cause.changes.length === 0 ? '' : `, because ${changesText(cause.changes)}`}. To keep the data, press Ctrl-C and undo the change.`;
     case 'left-over':
-      return "A replacement of it started and didn't finish, and the running app may still use it. Check that first. To keep the data, press Ctrl-C and copy it out.";
+      return "A replacement of it started and didn't finish, and the running app may still use it. If you can't tell, treat it as in use. To keep the data, press Ctrl-C and copy it out.";
   }
 }
 
-function toQuestion({ address, losses }: AddressLoss): DeployQuestion {
+function toQuestion({ address, losses }: AddressLoss, environment: string): DeployQuestion {
   const causes = [...new Set(losses.map(keepInTerminal))].join(' ');
   return {
-    question: `This deploy would delete ${losses.map(named).join(' and ')} with all data. ${causes}`,
+    question: `This deploy would delete ${losses.map(named).join(' and ')} with all data (environment: ${environment}). ${causes} Only the owner of the data can agree to this.`,
     subject: address,
     verbs: ['delete'],
     forms: {},
@@ -343,7 +354,7 @@ export function approveDataLossWith(
 ): (losses: readonly DataLoss[]) => Promise<void> {
   return async (losses) => {
     const groups = byAddress(losses);
-    const questions = groups.map(toQuestion);
+    const questions = groups.map((group) => toQuestion(group, invocation.environment));
     const answers = answer === undefined ? [] : await answer(questions);
     const unanswered = groups.filter((_, index) => {
       const given = answers[index];

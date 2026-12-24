@@ -8,6 +8,7 @@
 | Deploy another environment | `prisma deploy --environment <name>` |
 | Deploy under a different app name | `prisma deploy --name demo-42` |
 | See what is deployed in an environment | `prisma deploy list --environment <name>` (see [Listing what is deployed](#listing-what-is-deployed)) |
+| Rename or remove a database or bucket | Keep its old `id`, or name it with `--delete` (see [When a deploy would delete data](#when-a-deploy-would-delete-data)) |
 | Remove the app and every environment | `prisma project delete <id> --confirm <id>` (see [Removing an app or an environment](#removing-an-app-or-an-environment)) |
 | Remove one environment | the `destroy` operation (see [Removing an app or an environment](#removing-an-app-or-an-environment)) |
 
@@ -427,7 +428,7 @@ A deploy never deletes a database or a bucket unless you name it. When the plan 
 The code of this deploy has no entry at the address shop.catalog. …
 ```
 
-This happens when you rename a database or bucket in the code, move it into another module or take it out, and when you deploy the wrong folder, repository or branch to the environment. At any other address the deploy creates a new, empty database. Composer can't move data.
+This happens when you rename a database or bucket in the code, move it into another module or take it out, when you deploy the wrong folder, repository or branch to the environment, and when another app in the workspace already has the app's name. At any other address the deploy creates a new, empty database. Composer can't move data.
 
 **To keep the data** when you renamed an entry, keep the new name and give the entry its old id. An address joins the app's name, any modules, and the entry's id, or its name or key if it has no id:
 
@@ -439,20 +440,22 @@ products: prismaPostgres({ id: 'catalog' }),
 provision(rawPostgres({ name: 'products' }), { id: 'catalog' });
 ```
 
-If you renamed a module, give the module its old id, not the database in it. `storage()` and `email()` are modules with a database of their own, so a renamed `storage()` keeps its database `shop.storage.db` with `provision(storage(), { id: 'storage' })`. An entry that you moved to another module, or removed by mistake, goes back where it was. If you deployed the wrong folder, repository or branch to this environment, deploy the right one.
+If you renamed a module, give the module its old id, not the database in it. `storage()` and `email()` are modules with a database of their own, so a renamed `storage()` keeps its database `shop.storage.db` with `provision(storage(), { id: 'storage' })`. An entry that you moved to another module, or removed by mistake, goes back where it was. If you deployed the wrong folder, repository or branch to this environment, deploy the right one. If another app already has the name, deploy this one under another name: pass `--name`, or change the name in its code.
 
-**To delete the data for good**, name each address the message lists. Repeat the flag for more than one:
+**To delete the data for good**, the owner of the data has to agree first; a coding agent asks them. Then run the `prisma deploy … --delete …` command that the message prints, unchanged. Without `--environment` it would deploy to production, where the same address holds other data. For example:
 
 ```bash
-prisma deploy --delete shop.catalog
+prisma deploy --environment staging --delete shop.catalog
 ```
 
-In a terminal, `prisma deploy` asks instead, one question per address, and you answer `delete`. Enter and `--yes` don't answer it. A coding agent should ask you before it uses `--delete`.
+This is a full deploy: it deploys everything in your checkout, so use the version you want live, with the settings your CI gives it.
 
-- **A flag that names something the deploy would not delete** fails with `CLI.CONSENT_UNUSED`, before anything is deployed. So don't leave `--delete` in a CI workflow: the run after the deletion fails. In CI, a deploy that needs it fails with `CLI.CONSENT_REQUIRED`; run the command it prints once, from your own computer.
+In a terminal, `prisma deploy` asks instead, one question per address, and you answer `delete`. Enter and `--yes` don't answer it.
+
+- **A flag that names something the deploy would not delete** fails with `CLI.CONSENT_UNUSED`, before anything is deployed. So don't leave `--delete` in a CI workflow: the run after the deletion fails. In CI, a deploy that needs it fails with `CLI.CONSENT_REQUIRED`; run the command it prints once, from a checkout on your own computer.
 - **If a deploy deleted the database and then failed**, repeat it without the flag.
-- **A hosted build can't be given a flag.** Put the address back and push, or run the printed command from a checkout. Without a checkout, delete the database with the printed `prisma postgres delete` command and start the build again. The command deletes the database at once, while the running app may still use it.
-- **A replacement asks too.** The message says which setting changed. If a replacement started and didn't finish, it names the old database. The running app may still use that one, so check it before you agree. If you can't tell, treat it as in use.
+- **A hosted build can't be given a flag.** Put the address back and push, or run the printed command from a checkout. Without a checkout, and when the owner agrees, run the printed delete command and start the build again. It deletes the database or bucket at once, while the running app may still use it.
+- **A replacement asks too.** The message says which setting changed. If a replacement started and didn't finish, it names the old database. The running app may still use that one, so agree only when you know that it doesn't. If you can't tell, treat it as in use and send the message to Prisma support.
 - **Event streams** are stored in the bucket or database you give `streams()`. Losing that asks.
 - **Services, variables and access keys** hold no data, so a deploy deletes them without asking. That includes the secrets Composer generates: when you move or rename the `auth()` module, its service gets new ones, so everybody is signed out and stored signing keys can't be read any more.
 - **`destroy` and `prisma dev` don't ask.** `destroy` deletes everything in the environment you name.
@@ -900,9 +903,9 @@ footguns with diagnoses, kept current as we hit them.
 
 A deploy that would delete a database or a bucket now stops before it changes any resource, and goes on only when you name it with `--delete <address>` ([When a deploy would delete data](#when-a-deploy-would-delete-data)). It used to delete it with its data.
 
-- **Upgrade `prisma` and `@prisma/composer` together.** With one from before this release and one from after it, `prisma deploy`, `prisma dev` and `destroy` stop with `DEPS.CONVERGE_CONTRACT_MISMATCH`, which says which one to upgrade.
-- **A workflow or script that removes a database on purpose** now fails with `CLI.CONSENT_REQUIRED`. Run that one deploy from your own computer with `--delete`. A script that calls `deploy` from `@prisma/composer/control` passes `answerQuestions` ([Driving deploys from code](#driving-deploys-from-code)). `destroy` works as before.
-- **An extension you wrote yourself** that has `providers` must also declare `dataResources`, the resource types that hold data. `dataResources: {}` says there are none. Without it, a deploy stops with `DEPS.EXTENSION_INCOMPATIBLE`.
+- **Upgrade `prisma` and `@prisma/composer` together.** Composer 0.47.0 and earlier delete without asking. With one from 0.47.0 or earlier and the other from a later release, `prisma deploy`, `prisma dev` and `destroy` stop with `DEPS.CONVERGE_CONTRACT_MISMATCH`, which says which one to upgrade.
+- **A workflow or script that removes a database on purpose** now fails with `CLI.CONSENT_REQUIRED`. Run the command it prints once, from a checkout of the version you want live. A script that calls `deploy` from `@prisma/composer/control` passes `answerQuestions` ([Driving deploys from code](#driving-deploys-from-code)). `destroy` works as before.
+- **An extension you wrote yourself** that has `providers` must also declare `dataResources`, the resource types that hold data. Each key is the Alchemy resource type, and each value is a `DataResourceDescriptor` from `@prisma/composer/config`, which needs `kind` (your word for it, such as `database`) and `identify` (its address and its ID on the platform). `dataResources: {}` says that none hold data. Don't use it to silence the error when one does, because a deploy then deletes it without asking. Without it, a deploy stops with `DEPS.EXTENSION_INCOMPATIBLE`.
 
 ## Upgrading to jobs that follow the clock
 
@@ -1267,7 +1270,15 @@ What to know before embedding it:
   deploy engine ran and failed (`DEPLOY.ENGINE_FAILED`), the message ends with
   the engine's own errors, whole, with every secret Composer knows redacted. An error that was structured, such as the ORM's, is shown in the layout the CLI prints errors in: its code and summary, its `why`, one `→` line per next action and its docs link, with the structured error it was caused by indented under it. `failure.meta.reasons` holds each of those errors as data, with the same fields, its next actions as `{ kind, label, command?, commands?, url?, reason? }` objects, and its `cause`; the `--report` file carries them as `failure.meta.reasons` too, and `prisma dev`'s `converge-failed` events as `reasons`. A deploy reporting to Prisma Cloud also records the message on the build, which holds at most 5000 characters: when it is longer, the middle of the longest `why` is cut out, so the next actions at the end survive. A `deploy` stopped by its `signal` fails with `DEPLOY.INTERRUPTED`, after it has released the environment's lease. A `destroy` stopped by its `signal` fails the same way. Importing the module executes nothing until you call an operation.
 - Composer replaces every secret it knows with `[redacted]` in the deploy engine's output: the value under the name of each platform secret your app declares, in your `config` and `secrets` lists, however short. Other values in those lists, such as the shell's, are printed as they are, apart from values that look like credentials, such as a long value under a name containing `TOKEN` or `KEY`. `deploy` and `destroy` redact each engine event and log line before `onEvent` receives it.
-- **`answerQuestions` allows a deletion.** When the deploy would delete a database or bucket, it calls `answerQuestions` with one question per address: its `subject` is the address, and `resources` lists what is there. Return one answer per question, in order: `{ verb: 'delete', text: question.subject }`, or `undefined` to refuse. Without the callback, or with an answer missing, the deploy fails with `CLI.CONSENT_REQUIRED` before it changes any resource. It is called once per deploy, with an empty list when nothing would be deleted. Don't answer every question with `delete`: compare the subject with what you meant to remove.
+- **`answerQuestions` allows a deletion.** When the deploy would delete a database or bucket, it calls `answerQuestions` with one question per address: its `subject` is the address, and `resources` lists what is there. Return one answer per question, in order: `{ verb: 'delete', text: question.subject }`, or `undefined` to refuse. Without the callback, or with an answer missing, the deploy fails with `CLI.CONSENT_REQUIRED` before it changes any resource. It is called once per deploy, with an empty list when nothing would be deleted. Answer only for the address you mean to delete:
+
+  ```ts
+  answerQuestions: async (questions) =>
+    questions.map(({ subject }) =>
+      subject === 'shop.catalog' ? { verb: 'delete', text: subject } : undefined,
+    ),
+  ```
+
 - **`onEvent` reports each step.** Pass `onEvent` to `deploy` to receive a `step-started` and a `step-finished` event per step (`prepare`, `assemble`, one `assemble-service` per service, `connect`, `preflight`, `apply`, one `apply-resource` per resource the engine touches, with its `resourceId` and the engine's `status` word, which is for people to read, `record`), as they happen, and a `message` event for each line the engine logs. A finished step has `outcome`, `durationMs` and the `data` described in [What a deploy prints](#what-a-deploy-prints). Right after `preflight`, a `preflight-findings` event lists the platform variables with no value that no service needs, when there are any. When a step fails, it and the steps around it finish as `failed`; `record` still runs. An `onEvent` that throws does not fail the deploy. A successful result's `durationMs` is the whole deploy's total. `destroy` takes `onEvent` too and reports the same steps without `preflight`, and one `no-local-deploy-state` event as `prepare` starts when the working directory has no `.alchemy` directory.
 - **`deploy` and `destroy` run the engine in your process.** `deploy` returns `summary` as a value and reports the engine's progress through `onEvent`; it prints nothing. When a run report was asked for and cannot be written, a deploy that succeeded returns `DEPLOY.REPORT_UNWRITABLE` as its success's `reportFailure`, and a deploy that failed keeps its own failure, with `DEPLOY.REPORT_UNWRITABLE` as its `reportFailure`. While it plans and applies it sets each deploy reporter's variables in `process.env` and changes to `cwd` when your process is elsewhere, then restores both, so a process runs one deploy or destroy at a time (`DEPLOY.CONVERGE_RUNNING`), and from a worker thread `cwd` must be the process's working directory (`DEPLOY.WORKER_THREAD`). Both use the lowering and the converge from the app's own install of `@prisma/composer`, found beside its `prisma.config.ts`, which must speak the same converge contract as the Composer running the operation (`DEPS.CONVERGE_CONTRACT_MISMATCH` otherwise); the package versions may differ. Pass `signal` to interrupt either.
 - **`dev` resolves to `{ ok: true, value: session }` or a failure** —

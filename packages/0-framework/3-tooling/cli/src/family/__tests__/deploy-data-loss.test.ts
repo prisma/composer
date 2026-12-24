@@ -178,10 +178,11 @@ To keep the data, choose the line that fits, then deploy again:
 - Renamed: keep the new name and give the entry the id 'catalog'. With provision(): provision(<the renamed entry>, { id: 'catalog' }). In a config() object: <new key>: prismaPostgres({ id: 'catalog' }).
 - Moved to another module, or removed by mistake: put it back where it was.
 - Deployed the wrong folder, repository or branch to this environment: deploy the right one.
+- Another app already has the name shop: deploy this one under another name, with --name.
 At any other address the deploy creates a new, empty database. Composer can't move data.
 
 To delete the data for good, the owner of the data has to agree first. If you are a coding agent and they haven't said so about this data, ask them.
-- If you can run a deploy yourself, from a checkout of the app: prisma deploy --environment production --entry ${entry} --delete shop.catalog
+- If you can run a deploy yourself, from a checkout of the version you want live: prisma deploy --environment production --entry ${entry} --delete shop.catalog
 - If you can't, for example because a push starts the deploy: run the command below, then start the deploy again. It won't ask about this database any more. The command deletes the database at once, while the running app may still use it.
   prisma postgres delete db_123 --project proj_1 --confirm db_123`;
 
@@ -374,7 +375,10 @@ describe('a terminal', () => {
 
     expect(result.exitCode).toBe(3);
     expect(plain(result.stderr)).toContain('CLI.PROMPT_CANCELLED');
-    expect(plain(result.stderr)).toContain('would delete database shop.catalog (db_123)');
+    expect(plain(result.stderr)).toContain(
+      'would delete database shop.catalog (db_123) with all data (environment: production).',
+    );
+    expect(plain(result.stderr)).toContain('Only the owner of the data can agree to this.');
     expect(applied()).toBe(0);
     expect(outcomes[0]?.cancelled).toBe(true);
   });
@@ -463,13 +467,16 @@ describe('the text', () => {
     const message = await messageFor([leftOver]);
 
     expect(message).toContain(
-      "A replacement of shop.catalog started and didn't finish. db_100 is the old database, and the running app may still use it. Check that first. If you can't tell, treat it as in use and don't delete it.",
+      "A replacement of shop.catalog started and didn't finish. db_100 is the old database, and the running app may still use it. Check that first. If you can't tell, treat it as in use and send this message to Prisma support.",
     );
     expect(message).toContain('copy it out before you agree');
     expect(message).toContain(
       'The command deletes the database at once, while the running app may still use it.',
     );
     expect(message).not.toContain('undo the change');
+    expect(message).toContain(
+      "Only when you know that the app doesn't use db_100 any more, and the owner of the data agrees, can the data be deleted for good.",
+    );
 
     const questions: string[] = [];
     await harness({ losses: [leftOver] }).operate({

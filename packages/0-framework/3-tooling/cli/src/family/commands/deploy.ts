@@ -241,7 +241,7 @@ export const createDeployCommand = (operations: ComposerOperations) =>
         '{bin} deploy',
         '{bin} deploy --environment staging',
         '{bin} deploy --entry other-module.ts',
-        '{bin} deploy --delete shop.catalog',
+        '{bin} deploy --environment staging --delete shop.catalog',
       ],
     },
     statements: {
@@ -249,8 +249,9 @@ export const createDeployCommand = (operations: ComposerOperations) =>
         arity: 1,
         brief:
           'Allow this deploy to delete the database or bucket at address <subject>, with all its ' +
-          'data (repeatable). A deploy that would delete one you did not name stops before it ' +
-          'changes any resource. If a deploy deleted it and then failed, repeat it without the flag.',
+          "data (repeatable). Only with the agreement of the data's owner: it can't be undone. A " +
+          'deploy that would delete one you did not name stops before it changes any resource. If ' +
+          'a deploy deleted it and then failed, repeat it without the flag.',
       },
     },
     args: {
