@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { type as arkType2, Type } from 'arktype';
-import type * as helpers from './arktype.ts';
-import { isPlainPointer, POINTER } from './pointer.ts';
-import { issuesText } from './schema-issues.ts';
-import { isSecretString, SecretBox } from './secret.ts';
+import type * as helpers from '../arktype.ts';
+import { isPlainPointer, POINTER } from '../pointer.ts';
+import { issuesText } from '../schema-issues.ts';
+import { isSecretString, SecretBox } from '../secret.ts';
 
 const plain = Object.freeze({ [POINTER]: 'plain' as const });
 const secret = Object.freeze({ [POINTER]: 'secret' as const });
@@ -18,6 +18,11 @@ interface Copies {
 
 /** What `field()` and `secretString()` do with every ArkType, whatever its messages say. */
 export function describeHelpers({ type, helpers: { field, secretString }, major }: Copies): void {
+  const accepted = <T>(out: T): Exclude<T, ArkErrors> => {
+    if (out instanceof type.errors) throw new Error(out.summary);
+    return out as Exclude<T, ArkErrors>;
+  };
+
   /** What Composer prints when `schema` refuses `value`. */
   const printed = (schema: StandardSchemaV1, value: unknown): string => {
     const result = schema['~standard'].validate(value);
@@ -38,8 +43,7 @@ export function describeHelpers({ type, helpers: { field, secretString }, major 
     const schema = type({ signingKey: secretString() });
 
     test('accepts a secret box, and the validated field is a box that exposes its value', () => {
-      const out = schema({ signingKey: new SecretBox('sk_live_abc') });
-      if (out instanceof type.errors) throw new Error(out.summary);
+      const out = accepted(schema({ signingKey: new SecretBox('sk_live_abc') }));
       const { signingKey } = out;
       if (!isSecretString(signingKey)) throw new Error('expected a SecretString box');
       expect(signingKey.expose()).toBe('sk_live_abc');
@@ -64,8 +68,7 @@ export function describeHelpers({ type, helpers: { field, secretString }, major 
     });
 
     test('accepts a secret pointer', () => {
-      const out = schema({ signingKey: secret });
-      if (out instanceof type.errors) throw new Error(out.summary);
+      const out = accepted(schema({ signingKey: secret }));
       expect<unknown>(out.signingKey).toBe(secret);
     });
 
@@ -78,8 +81,7 @@ export function describeHelpers({ type, helpers: { field, secretString }, major 
 
   describe('field', () => {
     test('a wrapped field accepts a plain pointer and returns it as itself', () => {
-      const out = type({ from: field(type('string')) })({ from: plain });
-      if (out instanceof type.errors) throw new Error(out.summary);
+      const out = accepted(type({ from: field(type('string')) })({ from: plain }));
       expect<unknown>(out.from).toBe(plain);
     });
 
@@ -150,11 +152,12 @@ export function describeHelpers({ type, helpers: { field, secretString }, major 
     });
 
     test('a pointer keeps its kind beside a transform, though ArkType 2 copies it', () => {
-      const out = type({ from: field(type('string')), n: 'string.integer.parse' })({
-        from: plain,
-        n: '1',
-      });
-      if (out instanceof type.errors) throw new Error(out.summary);
+      const out = accepted(
+        type({ from: field(type('string')), n: 'string.integer.parse' })({
+          from: plain,
+          n: '1',
+        }),
+      );
       expect(Object.is(out.from, plain)).toBe(major === 3);
       expect(isPlainPointer(out.from)).toBe(true);
     });

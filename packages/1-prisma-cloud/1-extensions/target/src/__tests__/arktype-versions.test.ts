@@ -85,15 +85,18 @@ describe.each(versions)('$version', ({ type, major }) => {
   });
 
   test("a refused input names each field, and never holds a secret's text", () => {
-    const node = mailer(type({ from: field(type('string')), host: 'string', key: secretString() }));
-    const refused = () => serializeInput(node, 'shop.mailer', { from: 3, host: 4, key: 'sk_live' });
-    const messages =
-      major === 2
-        ? ['from must be a string (was a number)', 'host must be a string (was a number)']
-        : ['from: must be a string', 'host: must be a string'];
-    for (const message of messages) expect(refused).toThrow(message);
+    const node = mailer(
+      type({ mode: field(type("'a' | 'b'")), host: 'string', key: secretString() }),
+    );
+    const refused = () =>
+      serializeInput(node, 'shop.mailer', { mode: 'c', host: 4, key: 'sk_live' });
     expect(refused).toThrow(
-      `key${major === 2 ? '' : ':'} must be a SecretString box — bind this field to a secret (was a string)`,
+      major === 2
+        ? 'mode must be "a" or "b" (was "c"); host must be a string (was a number); key must be a SecretString box'
+        : 'mode: must be "a" or "b"; host: must be a string; key',
+    );
+    expect(refused).toThrow(
+      'must be a SecretString box — bind this field to a secret (was a string)',
     );
     expect(refused).not.toThrow('sk_live');
   });

@@ -1,7 +1,7 @@
 import { mock } from 'bun:test';
 import type { type as arkType2 } from 'arktype';
 import * as arktype from 'arktype-3';
-import { describeHelpers } from './arktype-suite.ts';
+import { describeHelpers } from './test/arktype-suite.ts';
 
 mock.module('arktype', () => arktype);
 
