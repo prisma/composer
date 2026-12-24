@@ -26,7 +26,7 @@ describe('resolvePrismaDevModulePath', () => {
       .dependencies['@prisma/dev'];
 
     expect(manifest.name).toBe('@prisma/dev');
-    expect(declared).toBe('^0.25.2');
+    expect(declared).toBe('^0.27.1');
     expect(Bun.semver.satisfies(manifest.version, declared)).toBe(true);
   });
 

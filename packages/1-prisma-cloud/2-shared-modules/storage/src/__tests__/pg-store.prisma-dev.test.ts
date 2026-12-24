@@ -1,10 +1,7 @@
 /**
- * `pg-store` against local `prisma dev`'s Postgres, which (PGlite behind a
- * socket) shares ONE backend session across every client connection. A
- * restarted storage service then re-prepares Bun's per-connection statement
- * names (`P<sql>$0`, …) into a session that already holds them — 42P05 at
- * boot, crash loop. A real Postgres gives each connection its own session,
- * so only this emulator reproduces it.
+ * `pg-store` against the local Postgres that `prisma dev` runs, which keeps
+ * running while a storage service restarts: the restarted service must be able to
+ * run its first queries again.
  */
 import { afterAll, beforeAll, test } from 'bun:test';
 import { startPrismaDevServer } from '@prisma/dev';
@@ -23,8 +20,8 @@ afterAll(async () => {
   await server?.close();
 });
 
-test('a restarted process boots the store again on the shared session', async () => {
+test('a restarted process boots the store again', async () => {
   const url = server.database.connectionString;
   await createPgStore(url); // first boot
-  await createPgStore(url); // throws 42P05 with prepared statements on
+  await createPgStore(url); // restart
 });

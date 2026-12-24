@@ -170,9 +170,9 @@ async function addLastModifiedColumn(sql: SQL): Promise<void> {
 /**
  * Connect (FT-5219 posture: `max: 1`, short `idleTimeout`), apply the schema
  * idempotently behind the cold-start retry, and return the store. `prepare:
- * false`: local `prisma dev` shares one Postgres session across connections,
- * so a restarted process re-preparing Bun's per-connection statement names
- * collides with 42P05 and crash-loops (gotchas.md).
+ * false` dates from a local Postgres that shared one session across
+ * connections (42P05, gotchas.md). Hosted databases have been used without
+ * prepared statements ever since, so it stays.
  */
 export async function createPgStore(url: string): Promise<ObjectStore> {
   const sql = new SQL({ url, max: 1, idleTimeout: 10, prepare: false });

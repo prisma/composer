@@ -39,6 +39,30 @@ export interface RegistryScanHost {
   readonly ServerState?: unknown;
 }
 
+interface ServerDumpReader {
+  fromServerDump(options: { readonly name: string }): Promise<unknown>;
+}
+
+function isServerDumpReader(value: unknown): value is ServerDumpReader {
+  return (
+    ((typeof value === 'object' && value !== null) || typeof value === 'function') &&
+    'fromServerDump' in value &&
+    typeof value.fromServerDump === 'function'
+  );
+}
+
+/** Where `@prisma/dev` keeps the Postgres data of the server named `name`; undefined when it has no readable record of it. */
+export async function serverDataDir(
+  internalState: RegistryScanHost,
+  name: string,
+): Promise<string | undefined> {
+  const reader = internalState.ServerState;
+  if (!isServerDumpReader(reader)) return undefined;
+  const server = await reader.fromServerDump({ name }).catch(() => undefined);
+  const dataDir = isStringKeyedRecord(server) ? server['pgliteDataDirPath'] : undefined;
+  return typeof dataDir === 'string' ? dataDir : undefined;
+}
+
 let scanUnavailableLogged = false;
 
 /**
@@ -72,7 +96,7 @@ export async function registryClaimedPorts(
     for (const record of records) {
       if (!isStringKeyedRecord(record)) continue;
       if (record['name'] === ownInstanceName) continue;
-      for (const key of ['databasePort', 'port', 'shadowDatabasePort']) {
+      for (const key of ['databasePort', 'shadowDatabasePort']) {
         const port = record[key];
         if (typeof port === 'number' && Number.isInteger(port) && port > 0) ports.add(port);
       }

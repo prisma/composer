@@ -373,7 +373,7 @@ mock.module('@internal/local-target', () => ({
     RealLocalTarget.ensureAppInstances,
     async (_scope: unknown, nodes: readonly { address: string; kind: string }[]) => {
       ensuredNodes.push(...nodes);
-      return [];
+      return { portChanges: [], databasesStartedEmpty: [] };
     },
   ),
 }));
