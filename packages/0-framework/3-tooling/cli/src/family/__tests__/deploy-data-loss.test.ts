@@ -244,7 +244,7 @@ describe('a deploy that would delete a database, with nobody to ask', () => {
     expect(applied()).toBe(0);
   });
 
-  test.each(['feature/a&b', "pr's"])(
+  test.each(['feature/a,b', "pr's"])(
     'a printed command repeats --name and quotes the environment %p',
     async (environment) => {
       const { operate } = harness({ losses: [{ ...catalog, address: 'my-shop.catalog' }] });
@@ -255,7 +255,7 @@ describe('a deploy that would delete a database, with nobody to ask', () => {
     },
   );
 
-  test.each(['x$(calc)', 'x"&calc&"', 'pr$team'])(
+  test.each(['x$(calc)', 'x"&calc&"', 'x&calc', 'pr$team'])(
     'a printed command leaves the environment %p for the reader to fill in',
     async (environment) => {
       const { operate } = harness({ losses: [catalog] });

@@ -11,9 +11,8 @@ describe('shellWord', () => {
 
   test.each([
     'my shop',
-    'feature/a&b',
+    'feature/a,b',
     "pr's",
-    'a,b',
     '@scope',
     '~/app',
     'größe',
@@ -25,6 +24,11 @@ describe('shellWord', () => {
 
   test.each([
     'x$(calc)',
+    'x&calc',
+    'x|calc',
+    'a<b',
+    'a>b',
+    'a^b',
     'x"&calc&"',
     'x\u201d&calc&\u201d',
     'pr$team',
