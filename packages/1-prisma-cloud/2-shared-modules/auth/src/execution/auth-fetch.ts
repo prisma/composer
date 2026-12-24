@@ -1,5 +1,5 @@
+import { isHttpConnectionKey } from '@internal/http/connection-key';
 import { composeServiceFetch } from '@internal/service-rpc/compose-fetch';
-import { checkServiceKey } from '@internal/service-rpc/service-key';
 import { CLIENT_ADDRESS_HEADER, CONNECTING_IP_HEADER, SERVICE_KEY_HEADER } from '../proxy.ts';
 
 type FetchHandler = (request: Request) => Promise<Response>;
@@ -11,7 +11,7 @@ function withProvenAddress(request: Request): Request {
   const address = headers.get(CLIENT_ADDRESS_HEADER);
   headers.delete(SERVICE_KEY_HEADER);
   headers.delete(CLIENT_ADDRESS_HEADER);
-  if (address !== null && checkServiceKey(key) === 'accepted') {
+  if (address !== null && isHttpConnectionKey(key)) {
     headers.set(CONNECTING_IP_HEADER, address);
   }
   return new Request(request, { headers });

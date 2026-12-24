@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { RPC_ACCEPTED_KEYS_ENV } from '@internal/service-rpc';
+import { HTTP_ACCEPTED_KEYS_ENV } from '@internal/http/connection-key';
 import { authFetchHandler } from '../execution/auth-fetch.ts';
 
 describe('authFetchHandler()', () => {
   afterEach(() => {
-    delete process.env[RPC_ACCEPTED_KEYS_ENV];
+    delete process.env[HTTP_ACCEPTED_KEYS_ENV];
   });
 
   async function seenByBetterAuth(headers: Record<string, string>) {
@@ -42,7 +42,7 @@ describe('authFetchHandler()', () => {
     expect(Object.keys(headers).filter((name) => name.startsWith('x-composer-'))).toEqual([]);
 
   test('a proven address replaces the one that connected; the rest of the request stays', async () => {
-    process.env[RPC_ACCEPTED_KEYS_ENV] = '["good-key"]';
+    process.env[HTTP_ACCEPTED_KEYS_ENV] = '["good-key"]';
     const { method, body, headers } = await seenByBetterAuth(FROM_PROXY);
     expect(headers['prisma-connecting-ip']).toBe(VISITOR);
     expectNoneOfOurs(headers);
@@ -56,7 +56,7 @@ describe('authFetchHandler()', () => {
     ['an unreadable set', 'not-json{'],
     ['no set', undefined],
   ])('the address that connected stays when the deploy provisioned %s', async (_, acceptedKeys) => {
-    if (acceptedKeys !== undefined) process.env[RPC_ACCEPTED_KEYS_ENV] = acceptedKeys;
+    if (acceptedKeys !== undefined) process.env[HTTP_ACCEPTED_KEYS_ENV] = acceptedKeys;
     const { headers } = await seenByBetterAuth(FROM_PROXY);
     expect(headers['prisma-connecting-ip']).toBe(APP);
     expectNoneOfOurs(headers);
@@ -66,7 +66,7 @@ describe('authFetchHandler()', () => {
     ['an address without a key', { 'x-composer-client-address': VISITOR }],
     ['an accepted key without an address', { 'x-composer-service-key': 'good-key' }],
   ])('the address that connected stays with %s', async (_, ours) => {
-    process.env[RPC_ACCEPTED_KEYS_ENV] = '["good-key"]';
+    process.env[HTTP_ACCEPTED_KEYS_ENV] = '["good-key"]';
     const { headers } = await seenByBetterAuth({
       'prisma-connecting-ip': APP,
       ...ours,

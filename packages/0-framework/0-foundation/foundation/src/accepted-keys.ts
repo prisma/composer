@@ -1,20 +1,12 @@
-// The ambient environment of whatever runtime hosts the bundle. Declared
-// structurally so this entry imports no runtime's types.
-declare const process: { env: Record<string, string | undefined> };
-
-/** The reserved env var the target writes the accepted key set to. */
-export const RPC_ACCEPTED_KEYS_ENV = 'COMPOSER_RPC_ACCEPTED_KEYS';
-
-/** The provisioned accepted key set, or undefined when the deploy never provisioned one (local/test). */
-function acceptedKeys(): readonly string[] | undefined {
-  const raw = process.env[RPC_ACCEPTED_KEYS_ENV];
-  if (raw === undefined || raw === '') return undefined;
+/** The keys a deploy stored as a JSON list, or undefined when it stored none. */
+function acceptedKeys(stored: string | undefined): readonly string[] | undefined {
+  if (stored === undefined || stored === '') return undefined;
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(stored);
   } catch {
-    return []; // provisioned but unreadable → accept nothing
+    return []; // stored but unreadable: accept nothing
   }
   return Array.isArray(parsed) && parsed.every((key): key is string => typeof key === 'string')
     ? parsed
@@ -46,12 +38,15 @@ function isAcceptedKey(presented: string, accepted: readonly string[]): boolean 
 }
 
 /**
- * Checks a presented service key against the keys the deploy issued to this
- * service's callers. `unprovisioned` means that no deploy wrote a set (local
- * runs and tests), so the key proves nothing.
+ * Checks a presented key against the set of accepted keys that a deploy
+ * stored. `unprovisioned` means that there is no set, so the key proves
+ * nothing: a caller that grants something must require `accepted`.
  */
-export function checkServiceKey(presented: string): 'accepted' | 'refused' | 'unprovisioned' {
-  const accepted = acceptedKeys();
+export function checkAcceptedKey(
+  presented: string,
+  stored: string | undefined,
+): 'accepted' | 'refused' | 'unprovisioned' {
+  const accepted = acceptedKeys(stored);
   if (accepted === undefined) return 'unprovisioned';
   return isAcceptedKey(presented, accepted) ? 'accepted' : 'refused';
 }

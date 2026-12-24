@@ -11,7 +11,7 @@ instance secret is platform-minted.
 Three ports, one service behind them — least privilege is a WIRING choice:
 
 - **`api`** (a raw HTTP port, `rawHttpContract` from `@prisma/composer/http`) — the public Better Auth surface (`/api/auth/*`): signup, login, logout, self-service account deletion, JWKS, token minting. Publicly reachable, and it needs no service key (unlike the rpc ports) — it IS the authentication: Better Auth authenticates each request itself (account deletion needs a signed-in session) and rate limits it (see Rate limits below). Three consumer dependencies bind to it:
-  - `authProxy()` → `(request: Request) => Promise<Response>` — the handler for your app's `/api/auth/*` route. The deploy issues it a service key, with which it tells the auth service each visitor's address. **That key also opens the rpc ports, `admin` included,** as the key of a `session` connection does. Composer doesn't hand it to your code, but it is in your service's environment, and the auth service has a public URL. Whoever can read that environment, for example through an error page or a log that prints it, can call every `session` and `admin` method: list, ban and remove users, end sessions, create users and mark an email address as verified. So keep the environment out of error pages and logs.
+  - `authProxy()` → `(request: Request) => Promise<Response>` — the handler for your app's `/api/auth/*` route. The deploy issues it a service key, with which it tells the auth service each visitor's address. The key is a credential in your service's environment: whoever has it can choose the address they are counted by, and so get past the rate limits. It opens none of the rpc ports.
   - `rawHttp()` from `@prisma/composer/http` → `{ url, fetch }` — for calls your server makes itself, such as [reading who is signed in](#who-is-signed-in-in-a-page-rendered-on-the-server). Any raw HTTP slot accepts this port, so a test double or another auth server can fill the same slot.
   - `jwtVerifier()` → `verify(token)` — stateless JWT verification over the instance's JWKS (jose remote JWKS, 30 s clock tolerance). Resolves `null` for ANY invalid token content; throws only on operational errors (JWKS unreachable). No DB access — that is its whole value.
 - **`session`** (rpc) — consumer-facing online checks: `getSession(token)`
@@ -291,7 +291,7 @@ A version whose section below says otherwise needs those steps instead.
 
 ### Upgrading from `authProxy(api)`
 
-**Run your type check (`tsc`) before you deploy.** It reports the old call. A bundler such as `bun build` doesn't check types, so without it your app builds and deploys, and the service then fails when it starts, with an error that shows the lines to change.
+**Run your type check (`tsc`) before you deploy.** It reports the old call. A bundler such as `bun build` doesn't check types, so without it your app builds and deploys, and the service then fails when it starts, or at the first request to `/api/auth/*`, depending on where your code makes the call. The error shows the lines to change.
 
 `authProxy()` is now a dependency. The earlier form took the hydrated `api` port, and all visitors shared each rate limit, so one person could keep everybody else from signing in. Change these lines; the migrations and the database stay as they are:
 
@@ -311,8 +311,6 @@ const { authProxy } = service.load();      // was: const proxy = authProxy(authA
 In tests that boot the service with `bootstrapService`, rename the input too: `authProxy: { url: auth.url }`. Tests that mock its dependencies pass a handler, `(request) => Promise<Response>`. Without a deploy there is no key, so all requests in a test share the limits: a fourth sign-in within ten seconds gets `429`.
 
 If the service also calls `authApi.fetch(…)`, keep `authApi: rawHttp()` and its wiring beside the new dependency. Otherwise remove them, with the import of `rawHttp`. If your code names the type `AuthProxyTarget`, remove that too: it is gone.
-
-Your service's environment now holds a key that also opens the auth service's rpc ports, `admin` included, even if you wire neither. Keep the environment out of error pages and logs ([what the key opens](#contract-scope)).
 
 `session.ipAddress` changes with this version. It held an address of the platform, and now, for sign-ins through `authProxy()`, holds the visitor's address or IPv6 network, which is personal data ([what exactly is stored](#rate-limits)). Sessions that already exist keep what they have.
 

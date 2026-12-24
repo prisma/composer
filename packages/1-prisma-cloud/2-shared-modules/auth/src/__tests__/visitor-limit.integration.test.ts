@@ -1,5 +1,6 @@
 /** Each visitor of an app has their own rate limits, and nobody can choose the address they are counted by. */
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { HTTP_ACCEPTED_KEYS_ENV } from '@internal/http/connection-key';
 import { makeClient, RPC_ACCEPTED_KEYS_ENV } from '@internal/service-rpc';
 import { authAdminContract } from '../contract.ts';
 import type { LocalAuthServer } from '../execution/testing.ts';
@@ -24,6 +25,7 @@ if (pgServer === undefined) {
 
 const SERVICE_KEY = 'the-key-the-deploy-issued';
 const ACCEPTED_KEYS = JSON.stringify([SERVICE_KEY]);
+const RPC_KEY = 'the-key-of-an-rpc-connection';
 const EMAIL = 'ada@example.com';
 const PASSWORD = 'correct-horse-battery';
 
@@ -34,11 +36,12 @@ describe.skipIf(pgServer === undefined)('rate limits for the visitors of an app'
   let proxy: (request: Request) => Promise<Response>;
   let userId: string;
   let addresses = 0;
-  const realAcceptedKeys = process.env[RPC_ACCEPTED_KEYS_ENV];
+  const realAcceptedKeys = process.env[HTTP_ACCEPTED_KEYS_ENV];
+  const realRpcKeys = process.env[RPC_ACCEPTED_KEYS_ENV];
 
   const provision = (acceptedKeys: string | undefined) => {
-    if (acceptedKeys === undefined) delete process.env[RPC_ACCEPTED_KEYS_ENV];
-    else process.env[RPC_ACCEPTED_KEYS_ENV] = acceptedKeys;
+    if (acceptedKeys === undefined) delete process.env[HTTP_ACCEPTED_KEYS_ENV];
+    else process.env[HTTP_ACCEPTED_KEYS_ENV] = acceptedKeys;
   };
   // Better Auth's counters live as long as the process, so every test counts by addresses of its own.
   const newAddress = () => `10.30.0.${++addresses}`;
@@ -66,7 +69,7 @@ describe.skipIf(pgServer === undefined)('rate limits for the visitors of an app'
     return statuses;
   };
   const sessionAddresses = async () => {
-    const admin = makeClient(authAdminContract, server.url, { serviceKey: SERVICE_KEY });
+    const admin = makeClient(authAdminContract, server.url, { serviceKey: RPC_KEY });
     const { sessions } = await admin.listSessions({ userId });
     return sessions.map((session) => session.ipAddress);
   };
@@ -75,8 +78,9 @@ describe.skipIf(pgServer === undefined)('rate limits for the visitors of an app'
     db = await createTestDatabase(pgServer.url);
     server = await startLocalAuthServer({ databaseUrl: db.url });
     provision(ACCEPTED_KEYS);
+    process.env[RPC_ACCEPTED_KEYS_ENV] = JSON.stringify([RPC_KEY]);
     proxy = await authProxy().connection.hydrate({ url: server.url, serviceKey: SERVICE_KEY });
-    const admin = makeClient(authAdminContract, server.url, { serviceKey: SERVICE_KEY });
+    const admin = makeClient(authAdminContract, server.url, { serviceKey: RPC_KEY });
     const created = await admin.createUser({
       email: EMAIL,
       name: 'Ada',
@@ -88,6 +92,8 @@ describe.skipIf(pgServer === undefined)('rate limits for the visitors of an app'
   beforeEach(() => provision(ACCEPTED_KEYS));
   afterAll(async () => {
     provision(realAcceptedKeys);
+    if (realRpcKeys === undefined) delete process.env[RPC_ACCEPTED_KEYS_ENV];
+    else process.env[RPC_ACCEPTED_KEYS_ENV] = realRpcKeys;
     await server?.stop();
     await db?.drop().catch(() => {});
     pgServer.stop();
@@ -131,6 +137,7 @@ describe.skipIf(pgServer === undefined)('rate limits for the visitors of an app'
   test.each([
     ['no key', undefined],
     ['a wrong key', 'a-guessed-key'],
+    ['the key of an rpc connection', RPC_KEY],
   ])(
     'a direct caller with a new address for each guess and %s is still counted',
     async (_, key) => {
@@ -166,6 +173,22 @@ describe.skipIf(pgServer === undefined)('rate limits for the visitors of an app'
     );
     expect(statuses).toEqual([401, 401, 401, 429]);
   });
+
+  test.each(['getSession', 'listUsers'])(
+    "the proxy's key does not open the rpc method %s",
+    async (method) => {
+      const statusWith = async (key: string) =>
+        (
+          await fetch(`${server.url}/rpc/${method}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+            body: JSON.stringify(method === 'getSession' ? { token: 'none' } : {}),
+          })
+        ).status;
+      expect(await statusWith(SERVICE_KEY)).toBe(401);
+      expect(await statusWith(RPC_KEY)).toBe(200);
+    },
+  );
 
   test('an address that is not valid gets no counter of its own', async () => {
     let attempts = 0;

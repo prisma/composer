@@ -8,7 +8,7 @@
 import type { DependencyEnd } from '@internal/core';
 import { dependency, string } from '@internal/core';
 import { rawHttpContract } from '@internal/http';
-import { perBindingToken } from '@internal/service-rpc';
+import { httpConnectionKey } from '@internal/http/connection-key';
 
 /** Our own headers from the proxy to the auth service. A name that starts with `Prisma-` would be deleted by the platform's edge. */
 export const CLIENT_ADDRESS_HEADER = 'x-composer-client-address';
@@ -115,7 +115,7 @@ export function authProxy(
     connection: {
       params: {
         url: string(),
-        serviceKey: string({ optional: true, provision: perBindingToken() }),
+        serviceKey: string({ optional: true, provision: httpConnectionKey() }),
       },
       hydrate: ({ url, serviceKey }): Forward => forwardTo(url, serviceKey),
     },

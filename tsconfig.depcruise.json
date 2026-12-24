@@ -3,6 +3,9 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
+      "@internal/foundation/accepted-keys": [
+        "./packages/0-framework/0-foundation/foundation/src/exports/accepted-keys.ts"
+      ],
       "@internal/foundation/casts": [
         "./packages/0-framework/0-foundation/foundation/src/exports/casts.ts"
       ],
@@ -41,11 +44,11 @@
       "@internal/service-rpc/compose-fetch": [
         "./packages/0-framework/2-authoring/service-rpc/src/exports/compose-fetch.ts"
       ],
-      "@internal/service-rpc/service-key": [
-        "./packages/0-framework/2-authoring/service-rpc/src/exports/service-key.ts"
-      ],
       "@internal/service-rpc": [
         "./packages/0-framework/2-authoring/service-rpc/src/exports/index.ts"
+      ],
+      "@internal/http/connection-key": [
+        "./packages/0-framework/2-authoring/http/src/exports/connection-key.ts"
       ],
       "@internal/http": ["./packages/0-framework/2-authoring/http/src/exports/index.ts"],
       "@internal/node/control": ["./packages/0-framework/2-authoring/node/src/exports/control.ts"],

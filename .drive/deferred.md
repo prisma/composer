@@ -98,7 +98,7 @@ registry). What we deliberately didn't do:
     at `provision()`, like a platform secret. A surface with no binding, public or
     in-graph, is not served. For auth, the recommended wiring gives the auth
     service no public surface at all; the storefront proxies to it.
-  - `authProxy()` needs two changes with it. The check that proves a visitor's address (`authFetchHandler` in the auth module) moves to the router, which then holds each port's keys. And the proxy overwrites the whole path of `url` with the visitor's, so it would drop a path prefix minted into `url`.
+  - `authProxy()` needs two changes with it. Its key is a kind of its own already (`httpConnectionKey()`, stored in `HTTP_ACCEPTED_KEYS`), so it opens no rpc method; when each port has its own keys, that set becomes the `api` port's, and the check that proves a visitor's address (`authFetchHandler` in the auth module) moves to the router. And the proxy overwrites the whole path of `url` with the visitor's, so it would drop a path prefix minted into `url`.
   Rationale in `docs/design/10-domains/auth-module.md`. The full design
   record (spec, rejected alternatives) is on branch
   `claude/wired-egress-project` under `.drive/projects/wired-egress/`.

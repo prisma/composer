@@ -389,7 +389,7 @@ reference and a port of another kind. That is all the framework checks: the
 consumer takes on knowing which paths, methods and headers the provider accepts.
 A `rawHttp()` dependency has no service key, retry or idempotency key, because the provider is the app's own server and the framework cannot enforce anything on its side.
 
-A module that ships both ends can do more. Its own dependency on a raw HTTP port may declare the same key parameter as service RPC, and the deploy then issues a key for that connection, which the module's server checks. The auth module's `authProxy()` does this to prove the visitor's address it reports. The port stays an ordinary `rawHttpContract` port that also answers callers without a key.
+A module that ships both ends can do more. Its own dependency on a raw HTTP port may ask for a key with `httpConnectionKey()`, and the deploy then issues one for that connection, which the module's server checks. These keys are a kind of their own, stored apart from service RPC's, so neither kind is accepted in place of the other. The auth module's `authProxy()` does this to prove the visitor's address it reports. The port stays an ordinary `rawHttpContract` port that also answers callers without a key.
 
 The provider declares the port, rather than every service offering one
 automatically, because the declaration states intent: a service that does not mean

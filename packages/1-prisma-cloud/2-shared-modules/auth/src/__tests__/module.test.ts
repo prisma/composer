@@ -11,6 +11,7 @@ import { describe, expect, test } from 'bun:test';
 import { appRoot, Load, module, type Pointer, type Value } from '@internal/core';
 import { emailSendContract } from '@internal/email';
 import { rawHttp } from '@internal/http';
+import { HTTP_CONNECTION_KEY } from '@internal/http/connection-key';
 import node from '@internal/node';
 import {
   compute,
@@ -20,7 +21,7 @@ import {
   serviceOrigin,
 } from '@internal/prisma-cloud';
 import { dataContract, postgres } from '@internal/prisma-cloud/orm';
-import { RPC_PEER_KEY, rpc } from '@internal/service-rpc';
+import { rpc } from '@internal/service-rpc';
 import { type } from 'arktype';
 import { auth } from '../auth-module.ts';
 import { authAdminContract, authSessionContract, jwtVerifier } from '../contract.ts';
@@ -213,7 +214,7 @@ describe('auth()', () => {
         consumerAddress: 'root.app',
         input: 'authProxy',
         providerAddress: 'root.auth.service',
-        brand: RPC_PEER_KEY,
+        brand: HTTP_CONNECTION_KEY,
       },
     ]);
   });

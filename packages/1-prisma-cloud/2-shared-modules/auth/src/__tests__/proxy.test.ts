@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { rawHttpContract } from '@internal/http';
-import { RPC_PEER_KEY } from '@internal/service-rpc';
+import { HTTP_CONNECTION_KEY } from '@internal/http/connection-key';
 import { authProxy } from '../proxy.ts';
 
 interface Seen {
@@ -123,7 +123,7 @@ describe('authProxy()', () => {
     expect(dep.kind).toBe('dependency');
     expect(dep.required).toBe(rawHttpContract);
     expect(Object.keys(dep.connection.params)).toEqual(['url', 'serviceKey']);
-    expect(dep.connection.params['serviceKey']?.provision?.brand).toBe(RPC_PEER_KEY);
+    expect(dep.connection.params['serviceKey']?.provision?.brand).toBe(HTTP_CONNECTION_KEY);
   });
 
   test('forwards method, body, and path+search verbatim — no path rewriting', async () => {

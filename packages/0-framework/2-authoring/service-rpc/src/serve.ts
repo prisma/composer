@@ -16,11 +16,18 @@
  */
 
 import type { Contract, Expose, RunnableServiceNode } from '@internal/core';
+import { checkAcceptedKey } from '@internal/foundation/accepted-keys';
 import { blindCast } from '@internal/foundation/casts';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { isRpcContract } from './rpc.ts';
-import { checkServiceKey } from './service-key.ts';
 import { standardValidate } from './standard-schema.ts';
+
+// The ambient environment of whatever runtime hosts the bundle. Declared
+// structurally so this entry imports no runtime's types.
+declare const process: { env: Record<string, string | undefined> };
+
+/** The reserved env var the target (slice 2) writes the accepted key set to. */
+export const RPC_ACCEPTED_KEYS_ENV = 'COMPOSER_RPC_ACCEPTED_KEYS';
 
 // biome-ignore lint/suspicious/noExplicitAny: accepts any concrete runnable service node — generics are invariant, so `any` is required (mirrors ModuleBuilder.provision in @prisma/composer).
 type AnyRunnable = RunnableServiceNode<any, any, any>;
@@ -278,7 +285,7 @@ export function serve<S extends AnyRunnable, H extends Handlers<S>>(
   const idempotency = new IdempotencyStore();
 
   return async (req: Request): Promise<Response> => {
-    if (checkServiceKey(bearerToken(req)) === 'refused') {
+    if (checkAcceptedKey(bearerToken(req), process.env[RPC_ACCEPTED_KEYS_ENV]) === 'refused') {
       return toResponse(outcome({ error: 'Unauthorized: missing or invalid service key' }, 401));
     }
 

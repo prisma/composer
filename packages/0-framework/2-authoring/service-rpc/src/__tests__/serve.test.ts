@@ -5,8 +5,12 @@ import { type } from 'arktype';
 import { makeClient } from '../client.ts';
 import { contract } from '../contract.ts';
 import { rpc } from '../rpc.ts';
-import { MAX_BODY_BYTES, REPLAY_CACHE_MAX_ENTRIES, serve } from '../serve.ts';
-import { RPC_ACCEPTED_KEYS_ENV } from '../service-key.ts';
+import {
+  MAX_BODY_BYTES,
+  REPLAY_CACHE_MAX_ENTRIES,
+  RPC_ACCEPTED_KEYS_ENV,
+  serve,
+} from '../serve.ts';
 
 const authContract = contract({
   verify: rpc({ input: type({ token: 'string' }), output: type({ ok: 'boolean' }) }),
