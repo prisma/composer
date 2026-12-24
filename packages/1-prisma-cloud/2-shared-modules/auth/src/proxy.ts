@@ -7,7 +7,6 @@
 
 import type { DependencyEnd } from '@internal/core';
 import { dependency, string } from '@internal/core';
-import { CliStructuredError } from '@internal/foundation/errors';
 import { rawHttpContract } from '@internal/http';
 import { perBindingToken } from '@internal/service-rpc';
 
@@ -88,20 +87,15 @@ function forwardTo(url: string, serviceKey: string | undefined): Forward {
   };
 }
 
-function calledWithArgument(): CliStructuredError {
-  return new CliStructuredError(
-    'COMPOSE.CALL_RETIRED',
-    'authProxy() no longer takes an argument.',
-    {
-      why: 'authProxy(api) made all visitors share each rate limit, so one of them could keep everybody else from signing in. authProxy() is now a dependency, for which the deploy issues a key.',
-      fix: [
-        'Declare the dependency, wire it, and use what load() returns as the handler:',
-        '  service.ts: deps: { authProxy: authProxy() }',
-        '  module.ts:  deps: { authProxy: identity.api }',
-        '  server.ts:  const { authProxy } = service.load();',
-        'Remove the rawHttp() dependency if only authProxy(api) used it.',
-      ].join('\n'),
-    },
+function calledWithArgument(): Error {
+  return new Error(
+    [
+      'authProxy() no longer takes an argument. authProxy(api) made all visitors share each rate limit, so one of them could keep everybody else from signing in. Declare authProxy() as a dependency, wire it, and use what load() returns as the handler:',
+      '  service.ts: deps: { authProxy: authProxy() }',
+      '  module.ts:  deps: { authProxy: identity.api }',
+      '  server.ts:  const { authProxy } = service.load();',
+      'Remove the rawHttp() dependency if only authProxy(api) used it.',
+    ].join('\n'),
   );
 }
 

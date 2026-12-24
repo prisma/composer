@@ -150,7 +150,7 @@ The four paths without a limit are the ones apps call routinely for every visito
 Some visitors still share a counter, and one of them can use up the limit for the others:
 
 - People behind one address, such as an office. IPv6 addresses count per `/64` network.
-- Everybody, when a CDN or a gateway stands between the visitors and your app. Your app then sees only the address of the CDN or the gateway.
+- Everybody, when a CDN or a gateway stands between the visitors and your app. Your app then sees only the address of the CDN or the gateway. There is no setting for this yet, so don't put the CDN in front of `/api/auth/*`. For example, serve only your static files through it, from a hostname of their own.
 - Everybody your server signs in itself, for example with `authApi.fetch('/api/auth/sign-in/email', …)`. Those requests carry your app's address. Send sign-ins through `authProxy()` instead.
 - Everybody under `prisma dev`, where nothing reports a visitor's address.
 
@@ -291,7 +291,7 @@ A version whose section below says otherwise needs those steps instead.
 
 ### Upgrading from `authProxy(api)`
 
-`authProxy()` is now a dependency. The earlier form took the hydrated `api` port, and all visitors shared each rate limit, so one person could keep everybody else from signing in. It no longer compiles, and a call with an argument throws `COMPOSE.CALL_RETIRED`. Change these lines; the migrations and the database stay as they are:
+`authProxy()` is now a dependency. The earlier form took the hydrated `api` port, and all visitors shared each rate limit, so one person could keep everybody else from signing in. It no longer compiles, and a call with an argument throws an error that shows the lines to change. Change these lines; the migrations and the database stay as they are:
 
 ```ts
 // service.ts, the service that forwards /api/auth/*
@@ -306,9 +306,11 @@ const { authProxy } = service.load();      // was: const proxy = authProxy(authA
 // route /api/auth/* → authProxy(request)  // was: proxy(request)
 ```
 
-In tests that boot the service with `bootstrapService`, rename the input too: `authProxy: { url: auth.url }`. Tests that mock its dependencies pass a handler, `(request) => Promise<Response>`.
+In tests that boot the service with `bootstrapService`, rename the input too: `authProxy: { url: auth.url }`. Tests that mock its dependencies pass a handler, `(request) => Promise<Response>`. Without a deploy there is no key, so all requests in a test share the limits: a fourth sign-in within ten seconds gets `429`.
 
 If the service also calls `authApi.fetch(…)`, keep `authApi: rawHttp()` and its wiring beside the new dependency. Otherwise remove them, with the import of `rawHttp`. If your code names the type `AuthProxyTarget`, remove that too: it is gone.
+
+Your app now holds a key that would also open the auth service's rpc ports, `admin` included, even if you wire neither ([the ports](#contract-scope)).
 
 `session.ipAddress` changes with this version. It held an address of the platform, and now, for sign-ins through `authProxy()`, holds the visitor's address or IPv6 network, which is personal data ([what exactly is stored](#rate-limits)). Sessions that already exist keep what they have.
 

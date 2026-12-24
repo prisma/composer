@@ -165,6 +165,8 @@ These are changes to our own copy, `packages/1-prisma-cloud/0-lowering/prisma-pr
 - **`composeServiceFetch` matches the public prefix as a plain string.**
   `/api/auth` also matches `/api/authorize`. Match on a path-segment boundary
   (`packages/0-framework/2-authoring/service-rpc/src/compose-fetch.ts`).
+- **Behind a CDN or a gateway, all visitors still share every auth rate limit, so one person can keep everybody from signing in.** `authProxy()` reports whoever connected to the app, which is then the CDN or the gateway (ADR-0054's own example of a gateway included). The intended form is an option that names the visitor's address, `authProxy({ clientAddress })`. It has to settle how the app knows that a request came through the CDN: the app's own public URL stays reachable, and a header such as `CF-Connecting-IP` can be forged there.
+- **There is no sign-in limit per account.** Somebody who guesses one account's password from many addresses gets a counter for each. A limit per account would be an addition, not a replacement for the one per address: alone, it would let one visitor try many accounts, and lock a chosen person out.
 - **The four auth paths without a rate limit could have one again.** `/get-session`, `/token`, `/jwks` and `/sign-out` are open to direct callers without limit, and most cost a database query. They lost their limit when all visitors who came through an app shared one counter. Each visitor now has their own, except behind a CDN or a gateway and for calls the app's server makes itself, such as reading a session for a page; a new limit must not refuse those.
 
 # Forcing-function apps — deferred at shelving (2026-07)

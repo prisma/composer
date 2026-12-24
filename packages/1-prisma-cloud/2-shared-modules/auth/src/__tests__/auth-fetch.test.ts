@@ -31,16 +31,21 @@ describe('authFetchHandler()', () => {
     return seen;
   }
 
+  const APP = '198.51.100.9';
+  const VISITOR = '203.0.113.7';
   const FROM_PROXY = {
-    'x-composer-client-address': '203.0.113.7',
+    'prisma-connecting-ip': APP,
+    'x-composer-client-address': VISITOR,
     'x-composer-service-key': 'good-key',
   };
+  const expectNoneOfOurs = (headers: Record<string, string>) =>
+    expect(Object.keys(headers).filter((name) => name.startsWith('x-composer-'))).toEqual([]);
 
-  test('passes on a proven address, and the rest of the request, without the key', async () => {
+  test('a proven address replaces the one that connected; the rest of the request stays', async () => {
     process.env[RPC_ACCEPTED_KEYS_ENV] = '["good-key"]';
     const { method, body, headers } = await seenByBetterAuth(FROM_PROXY);
-    expect(headers['x-composer-client-address']).toBe('203.0.113.7');
-    expect(headers).not.toHaveProperty('x-composer-service-key');
+    expect(headers['prisma-connecting-ip']).toBe(VISITOR);
+    expectNoneOfOurs(headers);
     expect(headers['authorization']).toBe('Bearer of-the-browser');
     expect({ method, body }).toEqual({ method: 'POST', body: 'the body' });
   });
@@ -50,16 +55,23 @@ describe('authFetchHandler()', () => {
     ['an empty set', '[]'],
     ['an unreadable set', 'not-json{'],
     ['no set', undefined],
-  ])('removes the address and the key when the deploy provisioned %s', async (_, acceptedKeys) => {
+  ])('the address that connected stays when the deploy provisioned %s', async (_, acceptedKeys) => {
     if (acceptedKeys !== undefined) process.env[RPC_ACCEPTED_KEYS_ENV] = acceptedKeys;
     const { headers } = await seenByBetterAuth(FROM_PROXY);
-    expect(headers).not.toHaveProperty('x-composer-client-address');
-    expect(headers).not.toHaveProperty('x-composer-service-key');
+    expect(headers['prisma-connecting-ip']).toBe(APP);
+    expectNoneOfOurs(headers);
   });
 
-  test('removes an address that came without a key', async () => {
+  test.each([
+    ['an address without a key', { 'x-composer-client-address': VISITOR }],
+    ['an accepted key without an address', { 'x-composer-service-key': 'good-key' }],
+  ])('the address that connected stays with %s', async (_, ours) => {
     process.env[RPC_ACCEPTED_KEYS_ENV] = '["good-key"]';
-    const { headers } = await seenByBetterAuth({ 'x-composer-client-address': '203.0.113.7' });
-    expect(headers).not.toHaveProperty('x-composer-client-address');
+    const { headers } = await seenByBetterAuth({
+      'prisma-connecting-ip': APP,
+      ...ours,
+    } as Record<string, string>);
+    expect(headers['prisma-connecting-ip']).toBe(APP);
+    expectNoneOfOurs(headers);
   });
 });

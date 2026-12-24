@@ -167,6 +167,20 @@ describe.skipIf(pgServer === undefined)('rate limits for the visitors of an app'
     expect(statuses).toEqual([401, 401, 401, 429]);
   });
 
+  test('an address that is not valid gets no counter of its own', async () => {
+    let attempts = 0;
+    const statuses = await statusesOf(4, () =>
+      proxy(
+        post(
+          '/request-password-reset',
+          { email: EMAIL },
+          throughApp(`not-an-address-${++attempts}`),
+        ),
+      ),
+    );
+    expect(statuses).toEqual([200, 200, 200, 429]);
+  });
+
   test('sign-in works without a visitor address, as under prisma dev', async () => {
     expect((await proxy(signIn(PASSWORD, {}))).status).toBe(200);
   });

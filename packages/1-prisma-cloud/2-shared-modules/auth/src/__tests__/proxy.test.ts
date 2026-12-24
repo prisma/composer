@@ -1,12 +1,4 @@
-/**
- * `authProxy()` against a stub upstream (spec § Proxy helper, every pinned
- * behavior): forwarded method/body/headers minus `host`, the two
- * x-forwarded-* headers, path+search preserved with NO rewriting, redirect
- * passthrough (`redirect: 'manual'`), set-cookie passthrough, and the 502
- * text on an unreachable upstream.
- */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { CliStructuredError } from '@internal/foundation/errors';
 import { rawHttpContract } from '@internal/http';
 import { RPC_PEER_KEY } from '@internal/service-rpc';
 import { authProxy } from '../proxy.ts';
@@ -112,21 +104,14 @@ describe('the retired authProxy(api)', () => {
   test.each([[{ url: 'https://auth.example' }], [undefined]])(
     'called with %p throws an error that shows the lines to change',
     (argument) => {
-      let thrown: unknown;
-      try {
-        untyped(argument);
-      } catch (error) {
-        thrown = error;
-      }
-      if (!CliStructuredError.is(thrown)) throw new Error('expected a structured error');
-      expect(thrown.code).toBe('COMPOSE.CALL_RETIRED');
-      expect(thrown.why).toContain('share each rate limit');
-      for (const line of [
+      const call = () => untyped(argument);
+      for (const part of [
+        'share each rate limit',
         'deps: { authProxy: authProxy() }',
         'deps: { authProxy: identity.api }',
         'const { authProxy } = service.load();',
       ]) {
-        expect(thrown.fix).toContain(line);
+        expect(call).toThrow(part);
       }
     },
   );
