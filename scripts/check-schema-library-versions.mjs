@@ -102,8 +102,9 @@ const SHAPES = [
   { name: 'pnpm-two-composer-versions', manager: PNPM, gateway: ARKTYPE_LOWEST, mixed: true },
 ];
 
-const OUR_DECLARATION_ERROR =
-  /node_modules\/@prisma\/composer(?:-prisma-cloud)?\/dist\/[^(]+\(\d+,\d+\): error/;
+/** An error in our declaration files, in the app itself, or in how `tsc` was called. */
+const OUR_ERROR =
+  /^(?:.*node_modules\/@prisma\/composer(?:-prisma-cloud)?\/dist\/[^(]+\(\d+,\d+\): |packages\/.*|)error TS/;
 
 const MODULES = ['auth', 'cron', 'email', 'storage', 'streams'];
 
@@ -397,8 +398,9 @@ async function checkShape(shape, tarballs) {
   if (checkLibraries) {
     const libraries = await typecheck(app, '--project', 'tsconfig.entries.json');
     if (!libraries.ended) fail(`[${name}] tsc did not end:\n${libraries.output}`);
-    const ours = libraries.output.split('\n').filter((line) => OUR_DECLARATION_ERROR.test(line));
-    if (ours.length > 0) fail(`[${name}] our declaration files have errors:\n${ours.join('\n')}`);
+    const ours = libraries.output.split('\n').filter((line) => OUR_ERROR.test(line));
+    if (ours.length > 0)
+      fail(`[${name}] the type check of our declaration files failed:\n${ours.join('\n')}`);
   }
   process.stderr.write(`[${name}] OK\n`);
 }
