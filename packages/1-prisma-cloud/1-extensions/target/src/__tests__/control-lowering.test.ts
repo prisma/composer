@@ -397,7 +397,7 @@ const { appRoot, dependency, Load, module, provisionNeed, resolve, string } = aw
   '@internal/core'
 );
 const { rawPostgresNode } = await import('../raw-postgres.ts');
-const { rawHttpContract } = await import('@internal/http');
+const { rawHttp, rawHttpContract } = await import('@internal/http');
 const { default: node } = await import('@internal/node');
 const { composeApplicationTopology } = await import('@internal/lowering/builds');
 const { lowering } = await import('@internal/core/deploy');
@@ -2340,6 +2340,59 @@ describe('ADR-0030: per-binding RPC service keys — mint (control.ts) + wire (d
       'COMPOSER_SHOP_AUTH_RPC_ACCEPTED_KEYS',
       '["key-for-shop.web.servicekey.auth"]',
     );
+  });
+
+  test("a connection to a raw HTTP port that asks for a key gets one, in the provider's accepted set; one that doesn't ask gets none", async () => {
+    const target = prismaCloud({ workspaceId: 'ws_1' });
+    const keyedHttpDep = () =>
+      dependency({
+        type: 'http',
+        connection: {
+          params: {
+            url: string(),
+            serviceKey: string({ optional: true, provision: provisionNeed(RPC_PEER_KEY) }),
+          },
+          hydrate: (v) => v,
+        },
+        required: rawHttpContract,
+      });
+    const root = module('shop', {}, ({ provision }) => {
+      const identity = provision(
+        compute({ name: 'identity', deps: {}, build, expose: { api: rawHttpContract } }),
+        { id: 'identity' },
+      );
+      provision(compute({ name: 'app', deps: { proxy: keyedHttpDep(), raw: rawHttp() }, build }), {
+        id: 'app',
+        deps: { proxy: identity.api, raw: identity.api },
+      });
+      return {};
+    });
+    const before = { deploy: recorded.deploy.length, serviceKey: recorded.serviceKey.length };
+
+    run<undefined>(
+      lowering(root, configFor(target), {
+        ...lowerInputs('shop-project#cloud-id'),
+        name: 'shop',
+        bundles: {
+          'shop.identity': { dir: 'modules/identity/dist/bundle', entry: 'server.js' },
+          'shop.app': { dir: 'modules/app/dist/bundle', entry: 'server.js' },
+        },
+      }),
+    );
+
+    expect(recorded.serviceKey.slice(before.serviceKey).map(([id]) => id)).toEqual([
+      'shop.app.servicekey.proxy',
+    ]);
+    const writes = deployedVariables(before.deploy);
+    expect(writes).toHaveProperty(
+      'COMPOSER_SHOP_APP_PROXY_SERVICEKEY',
+      'key-for-shop.app.servicekey.proxy',
+    );
+    expect(writes).toHaveProperty(
+      'COMPOSER_SHOP_IDENTITY_RPC_ACCEPTED_KEYS',
+      '["key-for-shop.app.servicekey.proxy"]',
+    );
+    expect(writes).not.toHaveProperty('COMPOSER_SHOP_APP_RAW_SERVICEKEY');
   });
 
   test('two consumers of one provider mint two distinct edge keys; the accepted set carries both', async () => {

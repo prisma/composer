@@ -41,6 +41,9 @@
       "@internal/service-rpc/compose-fetch": [
         "./packages/0-framework/2-authoring/service-rpc/src/exports/compose-fetch.ts"
       ],
+      "@internal/service-rpc/service-key": [
+        "./packages/0-framework/2-authoring/service-rpc/src/exports/service-key.ts"
+      ],
       "@internal/service-rpc": [
         "./packages/0-framework/2-authoring/service-rpc/src/exports/index.ts"
       ],

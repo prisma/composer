@@ -23,19 +23,20 @@ function shippedSources(): { file: string; text: string }[] {
 }
 
 describe('entry map: @prisma/composer/service-rpc publishes the root barrel only', () => {
-  test("package.json exports '.' plus the first-party-only ./compose-fetch", () => {
+  test("package.json exports '.' plus the first-party-only ./compose-fetch and ./service-key", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
     // `./package.json` is a conventional manifest export, not a code entry.
     const codeEntries = Object.keys(pkg.exports).filter((k) => k !== './package.json');
-    expect(codeEntries).toEqual(['.', './compose-fetch']);
+    expect(codeEntries).toEqual(['.', './compose-fetch', './service-key']);
   });
 
-  test('the root barrel does not re-export compose-fetch, so it stays off the published API', () => {
+  test('the root barrel re-exports neither compose-fetch nor the key check, so they stay off the published API', () => {
     // `@prisma/composer/service-rpc` is `export * from '@internal/service-rpc'`
-    // — the root barrel and nothing else. Keeping compose-fetch out of the
-    // barrel is what keeps it off the published surface.
+    // — the root barrel and nothing else. Keeping them out of the
+    // barrel is what keeps them off the published surface.
     const barrel = fs.readFileSync(path.join(srcDir, 'exports', 'index.ts'), 'utf8');
     expect(barrel).not.toContain('compose-fetch');
+    expect(barrel).not.toContain('checkServiceKey');
   });
 });
 

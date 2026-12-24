@@ -5,6 +5,7 @@
   "exports": {
     ".": "./dist/index.mjs",
     "./compose-fetch": "./dist/compose-fetch.mjs",
+    "./service-key": "./dist/service-key.mjs",
     "./package.json": "./package.json"
   },
   "scripts": {

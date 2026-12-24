@@ -18,4 +18,5 @@ export { contract } from '../contract.ts';
 export type { Client } from '../rpc.ts';
 export { isRpcContract, perBindingToken, RPC_PEER_KEY, rpc } from '../rpc.ts';
 export type { Handlers, RpcHandlerContext } from '../serve.ts';
-export { RPC_ACCEPTED_KEYS_ENV, serve } from '../serve.ts';
+export { serve } from '../serve.ts';
+export { RPC_ACCEPTED_KEYS_ENV } from '../service-key.ts';
