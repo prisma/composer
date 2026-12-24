@@ -38,7 +38,7 @@ const newApp = (id: string, request: Record<string, string>) => ({
   logicalId: String(request['logicalId']),
 });
 
-test('an App moved to another project is replaced', async () => {
+function platform() {
   const apps = new Map<string, ReturnType<typeof newApp>>();
   const writes: string[] = [];
   const api = fakeManagementApi(({ method, path, body }) =>
@@ -60,15 +60,24 @@ test('an App moved to another project is replaced', async () => {
         apps.delete(id);
         return new Response(null, { status: 204 });
       }
-      return data(apps.get(id));
+      const app = apps.get(id);
+      return app
+        ? data(app)
+        : Response.json({ error: { code: 'not_found', message: 'gone' } }, { status: 404 });
     }),
   );
   const providers = Layer.effect(Prisma.Providers, Provider.collection([Prisma.App])).pipe(
     Layer.provideMerge(Prisma.AppProvider()),
     Layer.provideMerge(api),
   );
+  return { apps, writes, providers };
+}
+
+const web = (project: string) => Prisma.App('web', { project, displayName: 'web' });
+
+test('an App moved to another project is replaced', async () => {
+  const { apps, writes, providers } = platform();
   const stack = scratchStack({ providers }, 'app-project');
-  const web = (project: string) => Prisma.App('web', { project, displayName: 'web' });
 
   const first = await runScratch(stack.deploy(web('proj_1')));
   const second = await runScratch(stack.deploy(web('proj_2')));
@@ -81,4 +90,20 @@ test('an App moved to another project is replaced', async () => {
     'POST /v1/services',
     `DELETE /v1/services/${first.appId}`,
   ]);
+});
+
+test('an App deleted outside the deploy stays gone on the next deploy, and destroy still succeeds', async () => {
+  const { apps, writes, providers } = platform();
+  const stack = scratchStack({ providers }, 'app-deleted-outside');
+  const created = await runScratch(stack.deploy(web('proj_1')));
+
+  apps.clear();
+  writes.length = 0;
+  const redeployed = await runScratch(stack.deploy(web('proj_1')));
+
+  expect(redeployed.appId).toBe(created.appId);
+  expect(writes).toEqual([]);
+  expect(apps.size).toBe(0);
+
+  await runScratch(stack.destroy());
 });

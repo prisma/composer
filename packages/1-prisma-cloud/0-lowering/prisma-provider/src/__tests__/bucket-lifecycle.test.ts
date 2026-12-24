@@ -243,3 +243,19 @@ test('an access key keeps its secret across deploys, and a role change replaces 
   await runScratch(stack.destroy());
   expect(cloud.keys.size).toBe(0);
 });
+
+test('a bucket deleted outside the deploy stays gone on the next deploy, and destroy still succeeds', async () => {
+  const cloud = platform();
+  const stack = scratchStack(cloud, 'bucket-deleted-outside');
+  const created = await runScratch(stack.deploy(uploads()));
+
+  cloud.buckets.clear();
+  cloud.writes.length = 0;
+  const redeployed = await runScratch(stack.deploy(uploads()));
+
+  expect(redeployed.bucketId).toBe(created.bucketId);
+  expect(cloud.writes).toEqual([]);
+  expect(cloud.buckets.size).toBe(0);
+
+  await runScratch(stack.destroy());
+});
