@@ -123,6 +123,7 @@ describe.skipIf(pgServer === undefined)('rate limits for the visitors of an app'
     }
     const refused = await guess();
     expect(refused.status).toBe(429);
+    expect(refused.headers.get('content-type')).toBe('text/plain;charset=utf-8');
     expect(refused.headers.get('retry-after')).toMatch(/^[1-9][0-9]*$/);
     expect(refused.headers.get('retry-after')).toBe(refused.headers.get('x-retry-after'));
   });

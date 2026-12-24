@@ -98,4 +98,28 @@ describe('authFetchHandler()', () => {
       'refused',
     ]);
   });
+
+  test('a served 429 gains Retry-After and no other header changes', async () => {
+    const betterAuth = async () => {
+      const headers = new Headers({ 'X-Retry-After': '7' });
+      headers.append('set-cookie', 'a=1');
+      headers.append('set-cookie', 'b=2');
+      return new Response('{"message":"Too many requests."}', { status: 429, headers });
+    };
+    const served = async (fetchHandler: (request: Request) => Promise<Response>) => {
+      const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: fetchHandler });
+      try {
+        const { headers } = await fetch(`http://127.0.0.1:${server.port}/api/auth/sign-in/email`);
+        return [...headers].filter(([name]) => name !== 'date').sort();
+      } finally {
+        server.stop(true);
+      }
+    };
+    const handler = authFetchHandler({
+      rpcHandler: async () => new Response('rpc'),
+      authHandler: betterAuth,
+    });
+    const before = await served(betterAuth);
+    expect(await served(handler)).toEqual([...before, ['retry-after', '7']].sort());
+  });
 });

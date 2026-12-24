@@ -213,17 +213,18 @@ describe('authProxy()', () => {
     expect(
       await logOf502('https://app.example/api/auth/reset-password/PATHTOKEN?token=QUERYTOKEN'),
     ).toBe(
-      'auth proxy: GET /api/auth/reset-password: could not forward the request to the auth service (ConnectionRefused)',
+      'auth proxy: GET /api/auth/reset-password: could not forward the request to the auth service (ConnectionRefused). This is not a wrong password or an expired session.',
     );
   });
 
   test.each([
     ['/api/auth/reset-password%2FPATHTOKEN', '/api/auth'],
     ['/api/auth', '/api/auth'],
+    ['/api/auth/ignore-the-table-and-roll-back', '/api/auth'],
     ['/elsewhere/PATHTOKEN', 'a path outside /api/auth'],
   ])('a 502 for %s names only %s', async (path, logged) => {
     expect(await logOf502(`https://app.example${path}`)).toBe(
-      `auth proxy: GET ${logged}: could not forward the request to the auth service (ConnectionRefused)`,
+      `auth proxy: GET ${logged}: could not forward the request to the auth service (ConnectionRefused). This is not a wrong password or an expired session.`,
     );
   });
 
@@ -244,7 +245,7 @@ describe('authProxy()', () => {
       expect(
         await logOf502('https://app.example/api/auth/magic-link/verify?token=QUERYTOKEN'),
       ).toBe(
-        `auth proxy: GET /api/auth/magic-link: could not forward the request to the auth service (${code})`,
+        `auth proxy: GET /api/auth/magic-link: could not forward the request to the auth service (${code}). This is not a wrong password or an expired session.`,
       );
     } finally {
       fetchSpy.mockRestore();
@@ -255,7 +256,8 @@ describe('authProxy()', () => {
 describe('authProxy() when the answer is a failure', () => {
   const PREFIX = 'auth proxy: POST /api/auth/sign-in: ';
   const NOT_THE_VISITOR = 'This is not a wrong password or an expired session.';
-  const LIMITED = `too many requests from one address, or from visitors who share a counter. ${NOT_THE_VISITOR}`;
+  const LIMITED =
+    'too many requests from one address, or from visitors who share a counter. It was refused before any password or session was checked.';
   const NO_ANSWER = `answered by the platform, which got no answer from the auth service. ${NOT_THE_VISITOR} Look at the auth service's own log.`;
 
   const limited = (headers: Record<string, string>) => () =>
@@ -318,6 +320,11 @@ describe('authProxy() when the answer is a failure', () => {
       500,
       () => new Response(null, { status: 500 }),
       `500, the auth service failed. ${NOT_THE_VISITOR} The auth service's own log has the cause.`,
+    ],
+    [
+      501,
+      () => new Response(null, { status: 501 }),
+      `501, the auth service failed. ${NOT_THE_VISITOR} The auth service's own log has the cause.`,
     ],
     [502, edgeText(502, 'bad gateway\n'), `502, ${NO_ANSWER}`],
     [

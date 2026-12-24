@@ -164,24 +164,24 @@ The auth service believes a visitor's address only from a caller with a service 
 
 If people can't sign in to a deployed app although their password is right:
 
-1. **Look at what the last deploy changed.** The app's pages and handlers can't stop the auth service. The wiring or input of `auth()`, a package upgrade or a change to its database can.
+1. **Look at what the last deploy changed.** The app's pages can't stop the auth service. The wiring or input of `auth()`, a package upgrade or a change to its database can. A change to the app's route for `/api/auth/*` can also break sign-in.
 2. **Read the log of the app service that has `authProxy()`,** and find the line for the failed request in the table below: `prisma service logs @<app>.<service>`.
 3. **Read the auth service's log:** `prisma service logs @<app>.<auth module's id>.service`, for example `@shop.auth.service`.
 
 For an environment other than production, the address is `@<environment>:<app>.<service>`. An address needs [a recent `prisma` CLI](../../../../docs/guides/deploying.md#using-an-address-with-platform-commands). The command prints the last 100 lines; `--tail 1000` prints more, which you need when many requests were refused with `429` since the failure.
 
-`authProxy()` writes one line for each request that was answered `429` or `5xx`, or got no answer. None of these is a wrong password or an expired session. The line starts with `auth proxy:` and shows only the start of the path, such as `/api/auth/sign-in` for `/api/auth/sign-in/email`, because the rest can hold a token.
+`authProxy()` writes one line for each request that was answered `429` or `5xx`, or got no answer. None of them says that a password was wrong or a session expired. The line starts with `auth proxy:` and shows only the start of the path, such as `/api/auth/sign-in` for `/api/auth/sign-in/email`, because the rest can hold a token. For a path that Better Auth doesn't have, it shows `/api/auth`.
 
 | The line says | What it means | What to do |
 | --- | --- | --- |
-| `429` | Too many requests from one address, or from visitors who share a counter. The password was not checked. | Wait the seconds that the line and `Retry-After` name. In a test script, sign in once and reuse the session. If many visitors get it, they probably [share a counter](#rate-limits), and waiting doesn't solve that. |
+| `429` | Too many requests from one address, or from visitors who share a counter. The request was refused before any password or session was checked. | Wait the seconds that the line and `Retry-After` name. In a test script, sign in once and reuse the session. If many visitors get it, they probably [share a counter](#rate-limits), and waiting doesn't solve that. |
 | `502`, `503` or `504` | The platform answered, because it got no answer from the auth service. | See below. |
-| `could not forward the request` | Your app could not connect to the auth service, or the connection broke. The visitor gets `502`. | See below. |
+| `could not forward the request` | Your app could not connect to the auth service, or the connection broke. The visitor gets `502`. | If the line has `(TypeError)`, the app's route probably read the request's body before it called `authProxy()`. Pass the request on unread, or read a `request.clone()`. Otherwise see below. |
 | another `5xx`, such as `500` | The auth service failed. | Read the auth service's log. It has the error. |
 
-When the auth service gave no answer, the code of the app service that logged the line is not the cause, so rolling that back doesn't help. What the auth service's log shows decides what to do:
+For `502`, `503` and `504`, the code of the app service that logged the line is not the cause, so rolling that back doesn't help. What the auth service's log shows decides what to do:
 
-- **An error when the service starts:** the last deploy may have caused it, through the wiring or input of `auth()`, a package upgrade or the database. Fix or undo that. A deploy succeeds even when a service fails at its start.
+- **An error:** fix what it names. If it comes when the service starts, the last deploy may have caused it, through the wiring or input of `auth()`, a package upgrade or the database: fix or undo that. A deploy succeeds even when a service fails at its start.
 - **No error:** try to sign in again. If it still fails, try deploying the same code again. If that doesn't help either, report it to Prisma.
 
 If there is no line for a failed sign-in, one of these happened:

@@ -17,16 +17,13 @@ function withProvenAddress(request: Request): Request {
   return new Request(request, { headers });
 }
 
+// Set on the response itself: a rebuilt one loses the content type that the server works out from the body.
 function withRetryAfter(response: Response): Response {
   const wait = response.headers.get('x-retry-after');
-  if (wait === null || response.headers.has('retry-after')) return response;
-  const headers = new Headers(response.headers);
-  headers.set('retry-after', wait);
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
+  if (wait !== null && !response.headers.has('retry-after')) {
+    response.headers.set('retry-after', wait);
+  }
+  return response;
 }
 
 /** The auth service's whole fetch surface: the deployed entrypoint and `startLocalAuthServer` both serve it. */
