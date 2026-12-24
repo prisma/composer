@@ -143,6 +143,27 @@ describe('assemble a Service built by its own commands', () => {
     ).rejects.toThrow(/"shop\.api"[\s\S]*did not build \(build_failed\)[\s\S]*broken-build/);
   });
 
+  test('warns about a package.json that cannot be read also when the build fails', async () => {
+    const { configDirectory, module } = makeApp();
+    fs.writeFileSync(path.join(configDirectory, 'api', 'package.json'), '{ "name": ');
+    const warnings: string[] = [];
+
+    await expect(
+      assemble(
+        {
+          configDirectory,
+          build: commandsBuild({ build: 'exit 3' }),
+          address: 'shop.api',
+          cwd: makeDir('prisma-composer-commands-build-cwd-'),
+          warn: (text) => warnings.push(text),
+        },
+        module,
+      ),
+    ).rejects.toThrow('did not build (build_failed)');
+
+    expect(warnings).toEqual(['package.json cannot be read as a JSON object.']);
+  });
+
   test('refuses a build with no install command, so the Compute SDK never chooses one', async () => {
     const { configDirectory, module } = makeApp();
     const cwd = makeDir('prisma-composer-commands-build-cwd-');

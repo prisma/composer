@@ -385,7 +385,7 @@ Assembling is one step per service. A Node service with
 `dependencies: 'external'` can take minutes here, because its runtime
 dependencies are traced and copied into the deploy artifact (see
 [Building an app § Builds](building-an-app.md#builds)).
-A template Service prints a line here for each problem its build found that did not stop the deploy. Three kinds exist: the start command uses shell syntax that does not work on Compute, the `package.json` cannot be read, and the whole Service folder is uploaded because the deploy could not find out which files the server loads. Compute unpacks the upload at every start of the Service, so a whole folder makes each start slower. The line names the cause to repair.
+A template Service prints a line here for each problem its build found that did not stop the deploy. Three kinds exist: the start command uses shell syntax that does not work on Compute, the `package.json` cannot be read, and the whole Service folder is uploaded because the deploy could not find out which files the server loads. Compute unpacks the upload at every start of the Service, so a whole folder makes each start slower. The line names the cause to repair. When the build fails, these lines are printed too, because one of them can be the reason.
 Inside `plan and apply`, each resource the deploy engine creates, updates or deletes is a step of its own, such as `▸ creating storefront-auth.web` and `✔ created storefront-auth.web (12.0s)`, and the engine's log lines print between them.
 The last line is the whole deploy, from start to finish.
 

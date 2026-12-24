@@ -115,9 +115,11 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
     }
   }
   const built = await buildService({ dir: serviceDir, config });
+  // A note can name the cause of a failed build, such as a package.json that cannot be read.
+  const { notes } = (built.isErr() ? built.error : built.value).settings;
+  for (const note of notes) input.warn?.(note);
   if (built.isErr()) throw new Error(buildFailedMessage(input.address, serviceDir, built.error));
-  const { output, settings } = built.value;
-  for (const note of settings.notes) input.warn?.(note);
+  const { output } = built.value;
 
   await fs.promises.mkdir(input.cwd, { recursive: true });
   const cwd = await fs.promises.realpath(input.cwd);
