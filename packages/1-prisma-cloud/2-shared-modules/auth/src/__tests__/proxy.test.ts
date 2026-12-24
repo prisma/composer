@@ -5,7 +5,7 @@
  * passthrough (`redirect: 'manual'`), set-cookie passthrough, and the 502
  * text on an unreachable upstream.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { authProxy } from '../proxy.ts';
 
 interface Seen {
@@ -90,6 +90,18 @@ describe('authProxy', () => {
     expect(headers['x-custom']).toBe('kept');
   });
 
+  test('a path that starts with // still goes to the auth service', async () => {
+    seen = [];
+    const res = await proxy()(
+      new Request('https://app.example//other.example/steal?a=1', {
+        headers: { cookie: 'better-auth.session_token=abc' },
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.path).toEndWith('/other.example/steal?a=1');
+  });
+
   test('passes a redirect through untouched instead of following it', async () => {
     const res = await proxy()(new Request('https://app.example/api/auth/redirect'));
     expect(res.status).toBe(302);
@@ -107,5 +119,62 @@ describe('authProxy', () => {
     );
     expect(res.status).toBe(502);
     expect(await res.text()).toBe('auth proxy: upstream unreachable');
+  });
+
+  async function logOf502(url: string): Promise<string> {
+    const logged: unknown[][] = [];
+    const realError = console.error;
+    console.error = (...args: unknown[]) => void logged.push(args);
+    try {
+      const res = await authProxy({ url: 'http://127.0.0.1:1' })(new Request(url));
+      expect(res.status).toBe(502);
+    } finally {
+      console.error = realError;
+    }
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toHaveLength(1);
+    return String(logged[0]?.[0]);
+  }
+
+  test('a 502 logs the action and the error code, and no token from the path or the query', async () => {
+    expect(
+      await logOf502('https://app.example/api/auth/reset-password/PATHTOKEN?token=QUERYTOKEN'),
+    ).toBe(
+      'auth proxy: GET /api/auth/reset-password: could not forward the request to the auth service (ConnectionRefused)',
+    );
+  });
+
+  test.each([
+    ['/api/auth/reset-password%2FPATHTOKEN', '/api/auth'],
+    ['/api/auth', '/api/auth'],
+    ['/elsewhere/PATHTOKEN', 'a path outside /api/auth'],
+  ])('a 502 for %s names only %s', async (path, logged) => {
+    expect(await logOf502(`https://app.example${path}`)).toBe(
+      `auth proxy: GET ${logged}: could not forward the request to the auth service (ConnectionRefused)`,
+    );
+  });
+
+  test.each([
+    ['its own name', (message: string) => new TypeError(message), 'TypeError'],
+    [
+      "its cause's code",
+      (message: string) =>
+        new TypeError(message, {
+          cause: Object.assign(new Error(message), { code: 'ECONNREFUSED' }),
+        }),
+      'ECONNREFUSED',
+    ],
+  ])('an error whose message holds the URL is logged by %s only', async (_, errorOf, code) => {
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(((target: URL) =>
+      Promise.reject(errorOf(`cannot fetch ${target.href}`))) as unknown as typeof fetch);
+    try {
+      expect(
+        await logOf502('https://app.example/api/auth/magic-link/verify?token=QUERYTOKEN'),
+      ).toBe(
+        `auth proxy: GET /api/auth/magic-link: could not forward the request to the auth service (${code})`,
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

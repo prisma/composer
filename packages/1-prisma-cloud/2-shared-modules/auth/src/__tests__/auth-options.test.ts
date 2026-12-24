@@ -127,7 +127,10 @@ describe('buildAuthOptions — pinned values', () => {
   test('session TTLs and rate limiting', () => {
     expect(options.session?.expiresIn).toBe(604_800);
     expect(options.session?.updateAge).toBe(86_400);
-    expect(options.rateLimit?.enabled).toBe(true);
+    expect(options.rateLimit).toEqual({
+      enabled: true,
+      customRules: { '/get-session': false, '/token': false, '/jwks': false, '/sign-out': false },
+    });
   });
 
   test('NO generateId override (spec erratum): Better Auth generates the text ids', () => {
