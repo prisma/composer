@@ -1,15 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import { type CronTime, defineSchedule } from '../schedule.ts';
 import { cronScheduler, runScheduler } from '../scheduler.ts';
-
-interface FakeTimer {
-  readonly fn: () => void;
-  readonly ms: number;
-}
-
-function fakeSetTimer(): { setTimer: (fn: () => void, ms: number) => void; timers: FakeTimer[] } {
-  const timers: FakeTimer[] = [];
-  return { setTimer: (fn, ms) => timers.push({ fn, ms }), timers };
-}
+import { FakeClock } from './fake-clock.ts';
 
 describe('cronScheduler()', () => {
   test('declares that it does not listen on its port', () => {
@@ -17,97 +9,238 @@ describe('cronScheduler()', () => {
   });
 });
 
+type Run = Parameters<Parameters<typeof runScheduler>[0]['call']>[0];
+
+const at = (iso: string) => Date.parse(iso);
+
+// Each simulated minute converts time zones; a week of them takes over 10 s on a slow CI machine.
+const SIMULATION_TIMEOUT_MS = 60_000;
+
+function start(clock: FakeClock, jobs: Record<string, string | CronTime>, runs: Run[]) {
+  const process = clock.startProcess();
+  runScheduler({
+    ...process,
+    jobs: defineSchedule(jobs).jobs,
+    call: async (run) => {
+      runs.push(run);
+    },
+  });
+  return process;
+}
+
 describe('runScheduler()', () => {
-  test("registers one timer per job, at each job's parsed interval", () => {
-    const { setTimer, timers } = fakeSetTimer();
+  test('runs each job at its slots on the clock, not at intervals from its start', () => {
+    const clock = new FakeClock(at('2026-12-23T10:03:20Z'));
+    const runs: Run[] = [];
+    start(
+      clock,
+      { refresh: '5m', report: { cron: '7 4 * * *', timeZone: 'America/Chicago' } },
+      runs,
+    );
 
-    runScheduler({
-      jobs: [
-        { jobId: 'tick', every: '2s' },
-        { jobId: 'mrr', every: '5s' },
-      ],
-      call: async () => undefined,
-      setTimer,
-    });
+    clock.advanceTo(at('2026-12-23T10:12:00Z'));
 
-    expect(timers).toHaveLength(2);
-    expect(timers[0]?.ms).toBe(2_000);
-    expect(timers[1]?.ms).toBe(5_000);
+    expect(runs).toEqual([
+      { jobId: 'refresh', scheduledAt: '2026-12-23T10:05:00.000Z' },
+      { jobId: 'report', scheduledAt: '2026-12-23T10:07:00.000Z' },
+      { jobId: 'refresh', scheduledAt: '2026-12-23T10:10:00.000Z' },
+    ]);
   });
 
-  test("invoking a registered timer calls call() with that job's id", () => {
-    const { setTimer, timers } = fakeSetTimer();
-    const calls: string[] = [];
+  test(
+    'nightly jobs run exactly once a day when the scheduler is replaced every few hours',
+    () => {
+      const clock = new FakeClock(at('2026-03-05T15:10:00Z'));
+      const runs: Run[] = [];
+      const jobs = {
+        cleanup: '24h',
+        sendReminders: { cron: '0 2 * * *', timeZone: 'America/Chicago' },
+      };
 
-    runScheduler({
-      jobs: [{ jobId: 'tick', every: '1s' }],
-      call: async (jobId) => {
-        calls.push(jobId);
-      },
-      setTimer,
-    });
+      // Seven days, across the clock change on 2026-03-08, with a new scheduler every 5 hours.
+      let running = start(clock, jobs, runs);
+      while (clock.now < at('2026-03-12T15:10:00Z')) {
+        clock.advanceTo(clock.now + 5 * 3_600_000);
+        running.stop();
+        running = start(clock, jobs, runs);
+      }
 
-    const timer = timers[0];
-    if (timer === undefined) throw new Error('expected a timer to be registered');
-    timer.fn();
+      const instantsOf = (jobId: string) =>
+        runs.filter((run) => run.jobId === jobId).map((run) => run.scheduledAt.slice(0, 16));
+      expect(instantsOf('cleanup')).toEqual([
+        '2026-03-06T00:00',
+        '2026-03-07T00:00',
+        '2026-03-08T00:00',
+        '2026-03-09T00:00',
+        '2026-03-10T00:00',
+        '2026-03-11T00:00',
+        '2026-03-12T00:00',
+      ]);
+      expect(instantsOf('sendReminders')).toEqual([
+        '2026-03-06T08:00',
+        '2026-03-07T08:00',
+        '2026-03-08T08:00',
+        '2026-03-09T07:00',
+        '2026-03-10T07:00',
+        '2026-03-11T07:00',
+        '2026-03-12T07:00',
+      ]);
+    },
+    SIMULATION_TIMEOUT_MS,
+  );
 
-    expect(calls).toEqual(['tick']);
+  test('a scheduler that starts exactly on a slot, or just after it, does not make that run', () => {
+    for (const startedAt of ['2026-12-23T00:00:00.000Z', '2026-12-23T00:00:00.500Z']) {
+      const clock = new FakeClock(at(startedAt));
+      const runs: Run[] = [];
+      start(clock, { cleanup: '24h' }, runs);
+
+      clock.advanceTo(at('2026-12-24T00:00:00Z'));
+
+      expect(runs).toEqual([{ jobId: 'cleanup', scheduledAt: '2026-12-24T00:00:00.000Z' }]);
+    }
   });
 
-  test('a rejected call is logged, not thrown, and later ticks still fire', async () => {
+  test('a run that fell due while the process was booting is made at once', () => {
+    const clock = new FakeClock(at('2026-12-24T00:00:07Z'));
+    const runs: Run[] = [];
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      runScheduler({
+        ...clock.startProcess(),
+        startedAt: at('2026-12-23T23:59:58Z'),
+        jobs: defineSchedule({
+          cleanup: '24h',
+          archive: '2h',
+          later: { cron: '1 0 * * *', timeZone: 'UTC' },
+        }).jobs,
+        call: async (run) => {
+          runs.push(run);
+        },
+      });
+      expect(log.mock.calls).toEqual([
+        ['cron: scheduling cleanup, archive, later from 2026-12-23T23:59:58.000Z'],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+
+    expect(runs).toEqual([
+      { jobId: 'cleanup', scheduledAt: '2026-12-24T00:00:00.000Z' },
+      { jobId: 'archive', scheduledAt: '2026-12-24T00:00:00.000Z' },
+    ]);
+  });
+
+  test('a timer that fires early does not run the job early, or twice', () => {
+    const clock = new FakeClock(at('2026-12-23T10:04:30Z'));
+    const runs: Run[] = [];
+    start(clock, { refresh: '5m' }, runs);
+
+    clock.advanceTo(at('2026-12-23T10:04:59.990Z'));
+    clock.fireTimersEarly();
+    expect(runs).toEqual([]);
+
+    clock.advanceTo(at('2026-12-23T10:06:00Z'));
+    expect(runs).toEqual([{ jobId: 'refresh', scheduledAt: '2026-12-23T10:05:00.000Z' }]);
+  });
+
+  test('after a pause it makes the latest due run once and skips the older ones', () => {
+    const clock = new FakeClock(at('2026-12-23T10:03:00Z'));
+    const runs: Run[] = [];
+    start(clock, { refresh: '5m' }, runs);
+
+    clock.pauseUntil(at('2026-12-23T13:21:00Z'));
+    expect(runs).toEqual([{ jobId: 'refresh', scheduledAt: '2026-12-23T13:20:00.000Z' }]);
+
+    clock.advanceTo(at('2026-12-23T13:25:00Z'));
+    expect(runs.slice(1)).toEqual([{ jobId: 'refresh', scheduledAt: '2026-12-23T13:25:00.000Z' }]);
+  });
+
+  test("an interval longer than setTimeout's limit runs once, at its slot", () => {
+    const interval = 30 * 86_400_000;
+    const slot = Math.ceil(at('2026-12-23T00:00:00Z') / interval) * interval;
+    const clock = new FakeClock(slot - interval + 1);
+    const runs: Run[] = [];
+    start(clock, { archive: '30d' }, runs);
+
+    clock.advanceTo(slot - 1);
+    expect(runs).toEqual([]);
+    clock.advanceTo(slot + 1);
+
+    expect(runs).toEqual([{ jobId: 'archive', scheduledAt: new Date(slot).toISOString() }]);
+    expect(Math.max(...clock.waits)).toBeLessThanOrEqual(60_000);
+  });
+
+  test('a clock that is set forward while waiting is noticed within a minute', () => {
+    const clock = new FakeClock(at('2026-12-23T10:00:00Z'));
+    const runs: Run[] = [];
+    start(clock, { cleanup: '24h' }, runs);
+
+    clock.setWallClock(at('2026-12-23T23:59:30Z'));
+    clock.elapse(60_000);
+
+    expect(runs).toEqual([{ jobId: 'cleanup', scheduledAt: '2026-12-24T00:00:00.000Z' }]);
+  });
+
+  test('a clock that was ahead at the start and is set back does not lose the next run', () => {
+    const clock = new FakeClock(at('2026-12-24T00:10:00Z'));
+    const runs: Run[] = [];
+    start(clock, { cleanup: '24h' }, runs);
+
+    clock.setWallClock(at('2026-12-23T23:50:00Z'));
+    clock.advanceTo(at('2026-12-24T00:20:00Z'));
+
+    expect(runs).toEqual([{ jobId: 'cleanup', scheduledAt: '2026-12-24T00:00:00.000Z' }]);
+  });
+
+  test('a clock that is set back just after a run does not repeat the run', () => {
+    const clock = new FakeClock(at('2026-12-23T23:59:50Z'));
+    const runs: Run[] = [];
+    start(clock, { cleanup: '24h' }, runs);
+    clock.advanceTo(at('2026-12-24T00:00:00Z'));
+
+    clock.setWallClock(at('2026-12-23T23:58:00Z'));
+    clock.advanceTo(at('2026-12-24T00:05:00Z'));
+
+    expect(runs).toHaveLength(1);
+  });
+
+  test('a failed call is logged, and later slots still run', async () => {
     const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const { setTimer, timers } = fakeSetTimer();
+      const clock = new FakeClock(at('2026-12-23T10:00:00Z'));
       const calls: string[] = [];
-      let failNextCall = true;
-
       runScheduler({
+        ...clock.startProcess(),
         jobs: [{ jobId: 'tick', every: '1s' }],
-        call: async (jobId) => {
-          calls.push(jobId);
-          if (failNextCall) {
-            failNextCall = false;
-            throw new Error('boom');
-          }
+        call: async ({ scheduledAt }) => {
+          calls.push(scheduledAt);
+          if (calls.length === 1) throw new Error('boom');
         },
-        setTimer,
       });
 
-      const timer = timers[0];
-      if (timer === undefined) throw new Error('expected a timer to be registered');
-
-      expect(() => timer.fn()).not.toThrow();
-      await Promise.resolve();
+      clock.advanceTo(at('2026-12-23T10:00:02Z'));
       await Promise.resolve();
 
-      timer.fn();
-      await Promise.resolve();
-      await Promise.resolve();
-
-      expect(calls).toEqual(['tick', 'tick']);
-      expect(errorSpy.mock.calls.length).toBeGreaterThan(0);
+      expect(calls).toHaveLength(2);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0]?.[0]).toBe(
+        'cron: the run of job "tick" due at 2026-12-23T10:00:01.000Z failed',
+      );
     } finally {
       errorSpy.mockRestore();
     }
   });
 
-  test('omitting setTimer defaults to setInterval, at the parsed ms', () => {
-    // spyOn calls through to the real setInterval; the pending timer is
-    // harmless — bun test tears down the whole process per file, the same
-    // no-close() teardown bootstrapService's own doc comment relies on.
-    const intervalSpy = spyOn(globalThis, 'setInterval');
-    try {
-      runScheduler({
-        jobs: [{ jobId: 'tick', every: '3s' }],
-        call: async () => undefined,
-      });
+  test('uses the real clock and timers by default', async () => {
+    const run = await new Promise<Run>((resolve) => {
+      runScheduler({ jobs: [{ jobId: 'tick', every: '1s' }], call: async (r) => resolve(r) });
+    });
 
-      expect(intervalSpy).toHaveBeenCalledTimes(1);
-      const [, ms] = intervalSpy.mock.calls[0] ?? [];
-      expect(ms).toBe(3_000);
-    } finally {
-      intervalSpy.mockRestore();
-    }
+    const late = Date.now() - Date.parse(run.scheduledAt);
+    expect(run.scheduledAt).toEndWith('.000Z');
+    expect(late).toBeGreaterThanOrEqual(0);
+    expect(late).toBeLessThan(1_000);
   });
 });
 
@@ -130,9 +263,11 @@ describe('cronScheduler() deploy wrapper', () => {
     const nodeDef = cronScheduler();
     expect(nodeDef.inputSchema).toBeDefined();
     const validate = nodeDef.inputSchema['~standard'].validate;
-    expect(validate({ jobs: [{ jobId: 'tick', every: '2s' }] })).toEqual({
-      value: { jobs: [{ jobId: 'tick', every: '2s' }] },
-    });
+    const jobs = [
+      { jobId: 'tick', every: '2s' },
+      { jobId: 'report', cron: '0 2 * * *', timeZone: 'America/Chicago' },
+    ];
+    expect(validate({ jobs })).toEqual({ value: { jobs } });
     const rejected = validate({ jobs: [{ jobId: 'tick' }] });
     expect(
       'issues' in (rejected as object) && (rejected as { issues: unknown }).issues,
