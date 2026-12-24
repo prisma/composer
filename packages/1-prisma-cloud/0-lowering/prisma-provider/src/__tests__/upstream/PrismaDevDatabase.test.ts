@@ -1,4 +1,4 @@
-// Modified by Prisma: imports resolve in this copy, and queries run on Bun's `SQL` in place of `@effect/sql-pg`.
+// Modified by Prisma: imports resolve in this copy, and queries run on Bun's `SQL` in place of `@effect/sql-pg`; `@prisma/dev` 0.27 has no HTTP server, so the pooled URL is the direct one.
 import { describe, expect, it } from "../alchemy-test.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { SQL } from "bun";
@@ -50,7 +50,6 @@ describe(
         const attrs = yield* ensurePrismaDevDatabase(databaseId, {
           provider: "@prisma/dev",
           persistenceMode: "stateless",
-          port: basePort,
           databasePort: basePort + 1,
           shadowDatabasePort: basePort + 2,
         });
@@ -60,7 +59,7 @@ describe(
         const pooled = Redacted.value(attrs!.pooledConnectionString);
 
         expect(direct).toContain("127.0.0.1");
-        expect(pooled).toMatch(/^prisma\+postgres:\/\//);
+        expect(pooled).toBe(direct);
         expect(attrs!.host).toBe("127.0.0.1");
 
         const answer = yield* queryAnswer(direct);
@@ -83,7 +82,6 @@ describe(
       const options = {
         provider: "@prisma/dev" as const,
         persistenceMode: "stateless" as const,
-        port: basePort,
         databasePort: basePort + 1,
         shadowDatabasePort: basePort + 2,
       };
@@ -92,13 +90,12 @@ describe(
         const attrs = yield* ensurePrismaDevDatabase(databaseId, options);
         expect(attrs).toBeDefined();
         const direct = Redacted.value(attrs!.directConnectionString);
-        const pooled = Redacted.value(attrs!.pooledConnectionString);
-        const apiKey = new URL(pooled).searchParams.get("api_key");
-        expect(apiKey).toBeTruthy();
+        const password = Redacted.value(attrs!.password!);
+        expect(password).toBeTruthy();
 
         const failed = yield* ensurePrismaDevDatabase(databaseId, {
           ...options,
-          migrate: `exec ${node} -e 'const url = new URL(process.env.DATABASE_URL); console.error(process.env.DATABASE_URL); console.error(url.searchParams.get("api_key")); process.exit(7)'`,
+          migrate: `exec ${node} -e 'const url = new URL(process.env.DATABASE_URL); console.error(process.env.DATABASE_URL); console.error(url.password); process.exit(7)'`,
           migrateTimeoutSeconds: 5,
         }).pipe(Effect.result);
         expect(Result.isFailure(failed)).toBe(true);
@@ -107,9 +104,8 @@ describe(
           expect(message).toContain("exit code 7");
           expect(message).toContain("[REDACTED]");
           expect(message).not.toContain(direct);
-          expect(message).not.toContain(pooled);
-          expect(message).not.toContain(apiKey!);
-          expect(JSON.stringify(failed.failure)).not.toContain(apiKey!);
+          expect(message).not.toContain(password);
+          expect(JSON.stringify(failed.failure)).not.toContain(password);
         }
 
         const overflow = yield* ensurePrismaDevDatabase(databaseId, {

@@ -1,10 +1,7 @@
 /**
- * `pg-auth-store` against local `prisma dev`'s Postgres, which (PGlite behind
- * a socket) shares ONE backend session across every client connection. A
- * restarted auth service then re-prepares Bun's per-connection statement
- * names (`P<sql>$0`, …) into a session that already holds them — 42P05 on
- * its first query. A real Postgres gives each connection its own session,
- * so only this emulator reproduces it.
+ * `pg-auth-store` against the local Postgres that `prisma dev` runs, which keeps
+ * running while an auth service restarts: the restarted service must be able to
+ * run its first queries again.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { startPrismaDevServer } from '@prisma/dev';
@@ -25,9 +22,8 @@ afterAll(async () => {
   await server?.close();
 });
 
-test('a restarted process runs its first query again on the shared session', async () => {
+test('a restarted process runs its first query again', async () => {
   const url = server.database.connectionString;
   expect(await createPgAuthStore(url).getSession('none')).toBeNull(); // first boot
-  // throws 42P05 with prepared statements on
   expect(await createPgAuthStore(url).getSession('none')).toBeNull();
 });

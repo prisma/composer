@@ -14,12 +14,17 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import * as internalState from '@prisma/dev/internal/state';
 import { deleteServer, getServerStatus } from '@prisma/dev/internal/state';
 import getPort, { portNumbers } from 'get-port';
-import { Client as PgClient } from 'pg';
+import { type Connection, Client as PgClient } from 'pg';
 import { type PostgresClient, postgresClient } from '../client.ts';
 import { daemonStateDir, ensureDaemon, stopDaemon } from '../daemon.ts';
-import { type RegistryScanHost, registryClaimedPorts } from '../prisma-dev-registry.ts';
+import {
+  type RegistryScanHost,
+  registryClaimedPorts,
+  serverDataDir,
+} from '../prisma-dev-registry.ts';
 import { ensureFreshDaemon, entryFor, prismaDevModulePath, tempDir, waitFor } from './helpers.ts';
 
 let registryRoot: string;
@@ -208,6 +213,36 @@ describe('stop and start', () => {
     expect(await query(db.url, 'select id from restart_check')).toEqual([{ id: 1 }]);
   }, 90_000);
 
+  test('a database whose data is from an older PostgreSQL version starts empty on its port and names where the old data is', async () => {
+    const client = await startedClient();
+    const db = await createDatabase(client);
+    expect(db.setAsideData).toBeUndefined();
+    await query(db.url, 'create table kept (v text)');
+    await client.stopInstances([db.id]);
+    const dataDir = await serverDataDir(internalState, `pcdev-${db.id}`);
+    if (dataDir === undefined) throw new Error('the server has no data directory');
+    fs.writeFileSync(path.join(dataDir, 'PG_VERSION'), '17\n');
+
+    await client.startInstances([db.id], prismaDevModulePath());
+
+    const started = await client.getInstance(db.id);
+    expect(started).toMatchObject({ status: 'running', port: db.port, url: db.url });
+    expect(await query(db.url, "select to_regclass('kept') as reg")).toEqual([{ reg: null }]);
+    expect(started?.setAsideData).toEqual([
+      { path: expect.stringContaining(`${dataDir}.`), postgresVersion: '17' },
+    ]);
+    const oldData = started?.setAsideData?.[0]?.path ?? '';
+    fs.cpSync(dataDir, `${dataDir}.my-copy`, { recursive: true });
+    expect(fs.existsSync(path.join(oldData, 'base'))).toBe(true);
+
+    await client.stopInstances([db.id]);
+    await client.startInstances([db.id], prismaDevModulePath());
+    expect((await client.getInstance(db.id))?.setAsideData).toEqual(started?.setAsideData);
+
+    await client.deleteInstance(db.id);
+    expect(fs.existsSync(oldData)).toBe(false);
+  }, 90_000);
+
   test('deleting a stopped database removes its data', async () => {
     const client = await startedClient();
     const db = await createDatabase(client);
@@ -253,6 +288,158 @@ describe('Postgres messages larger than one loopback TCP read', () => {
       { len: payload.length },
     ]);
     expect(await query(url, 'select 1 as one')).toEqual([{ one: 1 }]);
+  }, 60_000);
+});
+
+describe('several connections to one database', () => {
+  async function withConnections(
+    url: string,
+    count: number,
+    run: (connections: readonly PgClient[]) => Promise<void>,
+  ): Promise<void> {
+    const connections = Array.from(
+      { length: count },
+      () => new PgClient({ connectionString: url }),
+    );
+    try {
+      await Promise.all(connections.map((pg) => pg.connect()));
+      await run(connections);
+    } finally {
+      await Promise.all(connections.map((pg) => pg.end().catch(() => undefined)));
+    }
+  }
+
+  /** A query with an unnamed statement that sends Parse on its own and Bind, Execute and Sync once `parsed` resolves, as drivers that describe a statement first do. */
+  class QueryInTwoWrites {
+    readonly rows: string[][] = [];
+    readonly result: Promise<string[][]>;
+    #settle!: { resolve(rows: string[][]): void; reject(error: Error): void };
+
+    constructor(
+      readonly text: string,
+      readonly values: string[],
+      readonly parsed: () => Promise<unknown>,
+    ) {
+      this.result = new Promise((resolve, reject) => {
+        this.#settle = { resolve, reject };
+      });
+    }
+
+    submit(connection: Connection): void {
+      connection.once('parseComplete', () => {
+        void this.parsed().then(() => {
+          connection.bind({ values: this.values }, true);
+          connection.execute({}, true);
+          connection.sync();
+        });
+      });
+      connection.parse({ name: '', text: this.text, types: [] }, true);
+      connection.flush();
+    }
+
+    handleDataRow(message: { fields: Buffer[] }): void {
+      this.rows.push(message.fields.map(String));
+    }
+    handleError(error: Error): void {
+      this.#settle.reject(error);
+    }
+    handleReadyForQuery(): void {
+      this.#settle.resolve(this.rows);
+    }
+    handleRowDescription(): void {}
+    handleCommandComplete(): void {}
+  }
+
+  test("a statement without a name is not replaced by another connection's before it runs", async () => {
+    const client = await startedClient();
+    const { url } = await createDatabase(client);
+
+    await withConnections(url, 2, async ([a, b]) => {
+      const two = new QueryInTwoWrites('select $1::text, $2::text', ['b1', 'b2'], async () => {});
+      const one = new QueryInTwoWrites('select $1::text', ['a1'], async () => {
+        b?.query(two);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      });
+      a?.query(one);
+
+      expect(await one.result).toEqual([['a1']]);
+      expect(await two.result).toEqual([['b1', 'b2']]);
+    });
+  }, 60_000);
+
+  test('connections can give different statements the same name', async () => {
+    const client = await startedClient();
+    const { url } = await createDatabase(client);
+
+    await withConnections(url, 6, async (connections) => {
+      for (let round = 0; round < 20; round++) {
+        const results = await Promise.all(
+          connections.map(async (pg, n) => {
+            const values = Array.from({ length: n + 1 }, (_, i) => `${round}-${n}-${i}`);
+            const columns = values.map((_, i) => `$${i + 1}::text as v${i}`).join(', ');
+            const { rows } = await pg.query({
+              name: 'statement',
+              text: `select ${columns}`,
+              values,
+            });
+            return { values, got: Object.values(rows[0]) };
+          }),
+        );
+        for (const { values, got } of results) expect(got).toEqual(values);
+      }
+    });
+  }, 60_000);
+
+  test('simultaneous transactions that lock, read and write a row lose no update', async () => {
+    const client = await startedClient();
+    const { url } = await createDatabase(client);
+    await query(url, 'create table counter (id int primary key, n int not null)');
+    await query(url, 'insert into counter values ($1, $2)', [1, 0]);
+
+    await withConnections(url, 6, async (connections) => {
+      const increment = async (pg: PgClient) => {
+        await pg.query('begin');
+        const { rows } = await pg.query('select n from counter where id = $1 for update', [1]);
+        await pg.query('update counter set n = $1 where id = $2', [rows[0].n + 1, 1]);
+        await pg.query('commit');
+      };
+      for (let round = 0; round < 10; round++) await Promise.all(connections.map(increment));
+    });
+
+    expect(await query(url, 'select n from counter')).toEqual([{ n: 60 }]);
+  }, 60_000);
+
+  test('a rollback on one connection keeps what another wrote meanwhile', async () => {
+    const client = await startedClient();
+    const { url } = await createDatabase(client);
+    await query(url, 'create table written (v text)');
+
+    await withConnections(url, 2, async ([a, b]) => {
+      await a?.query('begin');
+      await a?.query('insert into written values ($1)', ['rolled back']);
+      const meanwhile = b?.query('insert into written values ($1)', ['kept']);
+      await a?.query('rollback');
+      await meanwhile;
+    });
+
+    expect(await query(url, 'select v from written')).toEqual([{ v: 'kept' }]);
+  }, 60_000);
+
+  test("one connection's settings do not reach another", async () => {
+    const client = await startedClient();
+    const { url } = await createDatabase(client);
+
+    await withConnections(url, 2, async ([a, b]) => {
+      const searchPath = async (pg: PgClient | undefined) =>
+        (await pg?.query('show search_path'))?.rows[0].search_path;
+      const before = await searchPath(b);
+
+      await a?.query('set search_path to elsewhere');
+
+      expect(await searchPath(a)).toBe('elsewhere');
+      expect(await searchPath(b)).toBe(before);
+      expect(await searchPath(a)).toBe('elsewhere');
+    });
   }, 60_000);
 });
 

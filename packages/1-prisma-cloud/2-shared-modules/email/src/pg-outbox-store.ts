@@ -182,9 +182,9 @@ class PgOutboxStore implements OutboxStore {
 /**
  * Connect (`max: 1`, matching storage's cold-start posture), apply the
  * schema idempotently behind the retry, and return the store. `prepare:
- * false`: local `prisma dev` shares one Postgres session across connections,
- * so a restarted process re-preparing Bun's per-connection statement names
- * collides with 42P05 and crash-loops (gotchas.md).
+ * false` dates from a local Postgres that shared one session across
+ * connections (42P05, gotchas.md). Hosted databases have been used without
+ * prepared statements ever since, so it stays.
  */
 export async function createPgOutboxStore(url: string): Promise<OutboxStore> {
   const sql = new SQL({ url, max: 1, idleTimeout: 10, prepare: false });

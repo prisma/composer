@@ -210,13 +210,13 @@ describe.skipIf(process.platform === 'win32')('the first run after the upgrade',
     const before = await writePreviousRelease();
 
     movePreEnvironmentDevState(directory);
-    const changes = await ensureAppInstances(scope, [
+    const { portChanges } = await ensureAppInstances(scope, [
       { address: `${APP}.api`, kind: 'service' },
       { address: `${APP}.catalog`, kind: 'database' },
       { address: `${APP}.uploads`, kind: 'bucket' },
     ]);
 
-    expect(changes).toEqual([]);
+    expect(portChanges).toEqual([]);
     const nodes = (await readEmulatorInstances(scope.devDir))?.apps[APP]?.nodes ?? {};
     expect(nodes[`${APP}.api`]).toEqual({
       kind: 'service',
