@@ -54,3 +54,22 @@ export const listLiveResources = (
     });
     return [...apps.map(as('app')), ...databases.map(as('database')), ...buckets.map(as('bucket'))];
   });
+
+/** The region of a Project, with its databases and services on every Branch. Only the region is read when the Project has one. */
+export const readProjectRegions = (client: ManagementApiClient, projectId: string) =>
+  Effect.gen(function* () {
+    const project = yield* call(() =>
+      client.GET('/v1/projects/{id}', { params: { path: { id: projectId } } }),
+    );
+    const { defaultRegion } = project.data;
+    if (defaultRegion !== null) return { defaultRegion, databases: [], services: [] };
+    const query = (cursor: string | undefined) =>
+      cursor === undefined ? { projectId } : { projectId, cursor };
+    const databases = yield* collectPages(`databases of project ${projectId}`, (cursor) =>
+      call(() => client.GET('/v1/databases', { params: { query: query(cursor) } })),
+    );
+    const services = yield* collectPages(`services of project ${projectId}`, (cursor) =>
+      call(() => client.GET('/v1/services', { params: { query: query(cursor) } })),
+    );
+    return { defaultRegion, databases, services };
+  });

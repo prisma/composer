@@ -49,6 +49,7 @@ import { OrmMigrationProvider } from '../orm-migration-resource.ts';
 import { PgWarmProvider } from '../pg-warm-resource.ts';
 import { type PrismaCloudPreflightInput, runPreflight } from '../preflight.ts';
 import { RESERVED_PROVIDER_PARAMS } from '../provider-params.ts';
+import { runRegionPreflight } from '../region-preflight.ts';
 import { prismaCloudReporter } from '../reporting/reporter.ts';
 import { resourceId } from '../resource-ids.ts';
 import { routingUrlTakeoverCheck } from '../routing-url-takeover.ts';
@@ -371,8 +372,11 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
       ),
 
     // The annotation recovers this extension's client type from the framework's erased one.
-    preflight: (input: PrismaCloudPreflightInput) =>
-      runPreflight(input).then(serializeDeployPreflightPayload),
+    preflight: async (input: PrismaCloudPreflightInput) => {
+      const payload = await runPreflight(input);
+      if (o().region === undefined) await runRegionPreflight(input);
+      return serializeDeployPreflightPayload(payload);
+    },
 
     // Records the deploy as a Build so it appears in the Console, and passes
     // the build's id into the apply so the state store can report what the

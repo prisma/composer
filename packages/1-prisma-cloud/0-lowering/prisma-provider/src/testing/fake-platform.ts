@@ -8,6 +8,7 @@ interface FakeDatabase {
   readonly name: string;
   readonly projectId: string;
   readonly region: string;
+  readonly isDefault?: boolean;
   readonly branchId: string;
   readonly logicalId: string | null;
 }
@@ -55,14 +56,14 @@ const connectionOf = (id: string, name: string, databaseId: string) => ({
 
 const databaseWith = (
   region: string | null,
-  { id, name, projectId, branchId, logicalId }: FakeDatabase,
+  { id, name, projectId, isDefault = false, branchId, logicalId }: FakeDatabase,
 ) => ({
   ...ref('databases', id),
   type: 'database',
   name,
   status: 'ready',
   createdAt: CREATED_AT,
-  isDefault: false,
+  isDefault,
   defaultConnectionId: `${id}_default`,
   connections: [connectionOf(`${id}_default`, 'default', id)],
   project: ref('projects', projectId),
@@ -87,7 +88,7 @@ const branchOf = (projectId: string, id: string) => ({
  * A fake platform with databases, connections, services and buckets, for the tests of what a
  * deploy does to them. Like the real one, it holds a logical ID once per branch.
  */
-export const fakePlatform = (options: { readonly projectRegion: string }) => {
+export const fakePlatform = (options: { readonly projectRegion: string | null }) => {
   const databases = new Map<string, FakeDatabase>();
   const connections = new Map<string, ReturnType<typeof connectionOf>>();
   const services = new Map<string, Row>();

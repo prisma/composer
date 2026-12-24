@@ -5,6 +5,7 @@ import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
+import * as Logger from 'effect/Logger';
 import * as Prisma from '../exports/index.ts';
 import { fakePlatform } from '../testing/fake-platform.ts';
 import { runScratch, scratchStack } from '../testing/scratch-stack.ts';
@@ -14,7 +15,7 @@ const PRISMA_REGION = {
   withoutIt: 'Run the same command again without PRISMA_REGION.',
 };
 
-const setUp = (projectRegion = 'us-east-1') => {
+const setUp = (projectRegion: string | null = 'us-east-1') => {
   const platform = fakePlatform({ projectRegion });
   const providers = Layer.effect(
     Prisma.Providers,
@@ -97,6 +98,101 @@ describe.each([
     expect(await runScratch(stack.deploy(database('inherit', branch)))).toMatchObject({
       region: 'eu-west-3',
     });
+  });
+
+  test('is created in us-east-1, and says so, when none is set and the project has none', async () => {
+    const { platform, stack } = setUp(null);
+    const warnings: unknown[] = [];
+    const recorder = Logger.make(({ logLevel, message }) => {
+      if (logLevel === 'Warn') warnings.push(message);
+    });
+    const deploy = () =>
+      runScratch(
+        stack.deploy(database('inherit', branch)).pipe(Effect.provide(Logger.layer([recorder]))),
+      );
+
+    expect(await deploy()).toMatchObject({ databaseId: 'db_1', region: 'us-east-1' });
+    expect(String(warnings)).toContain(
+      "The project has no region, so the database 'shop.db' is created in us-east-1 and can't move later. To use another region, deploy to a new project: prisma project create <name> --region <region>.",
+    );
+
+    platform.writes.length = 0;
+    warnings.length = 0;
+    expect(await deploy()).toMatchObject({ databaseId: 'db_1', region: 'us-east-1' });
+    expect(platform.writes).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  test.each([
+    ['database', "its database 'shop.old' is in region 'eu-central-1'"],
+    ['service', "its service 'shop.web' is in region 'eu-central-1'"],
+  ])(
+    'is not created without a region when a %s of the project is in another region',
+    async (kind, reason) => {
+      const { platform, stack, failure } = setUp(null);
+      const existing = Effect.gen(function* () {
+        if (kind === 'service') {
+          yield* Prisma.App('shop.web', {
+            project: 'proj_1',
+            regionId: 'eu-central-1',
+            logicalId: 'shop.web',
+            displayName: 'shop.web',
+          });
+          return;
+        }
+        yield* Prisma.Database('shop.old', {
+          project: 'proj_1',
+          name: 'shop.old',
+          logicalId: 'shop.old',
+          region: 'eu-central-1',
+        });
+      });
+      const both = Effect.gen(function* () {
+        yield* existing;
+        yield* database('inherit', branch);
+      });
+      await runScratch(stack.deploy(existing));
+      platform.writes.length = 0;
+
+      const text = await failure(both);
+
+      expect(text).toContain(reason);
+      expect(text).toContain('Set PRISMA_REGION where you deploy, or prismaCloud({ region })');
+      expect(platform.writes).toEqual([]);
+    },
+  );
+
+  test.each([null, 'us-east-1'])(
+    'is created again in the region it had when it was deleted, none is set, and the project has region %s',
+    async (projectRegion) => {
+      const { platform, stack } = setUp(projectRegion);
+      await runScratch(stack.deploy(database('eu-west-3', branch)));
+      platform.databases.clear();
+
+      expect(await runScratch(stack.deploy(database('inherit', branch)))).toMatchObject({
+        databaseId: 'db_2',
+        region: 'eu-west-3',
+      });
+    },
+  );
+
+  test("is not created when the region of the project's default database is unknown", async () => {
+    const { platform, failure } = setUp(null);
+    platform.databases.set('db_default', {
+      id: 'db_default',
+      name: 'default',
+      projectId: 'proj_1',
+      region: 'eu-west-3',
+      isDefault: true,
+      branchId: 'br_main',
+      logicalId: null,
+    });
+    platform.unknown.region = true;
+
+    expect(await failure(database('inherit', branch))).toContain(
+      "the region of its default database 'db_default' is unknown",
+    );
+    expect(platform.writes).toEqual([]);
   });
 
   test.each([

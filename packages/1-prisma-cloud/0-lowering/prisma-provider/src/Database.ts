@@ -28,6 +28,7 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import type { Scope } from "effect/Scope";
+import { listApps } from "./App.ts";
 import { extractConnectionSecrets } from "./Client.ts";
 import { desiredBranchId } from "./internal/Branches.ts";
 import {
@@ -155,8 +156,9 @@ export interface DatabaseProps {
   name?: string;
   /**
    * Region for the database. `"inherit"` uses the project's default region,
-   * or the default database's region when the project has none, and applies
-   * only when the database is created. A live database never moves: another
+   * or the default database's region when the project has none. With neither it
+   * uses us-east-1, unless something of the project is in another region, and
+   * then fails. A lost database is created again in the region it had. It applies only when the database is created. A live database never moves: another
    * explicit region is refused while planning.
    *
    * @default "us-east-1"
@@ -484,6 +486,7 @@ const findDefaultDatabase = (projectId: string) =>
 const resolveDatabaseRegion = Effect.fn(function* (
   projectId: string,
   region: PrismaDatabaseRegionId | undefined,
+  logicalId: string,
 ) {
   if (region !== "inherit") {
     return (region ?? "us-east-1") as PrismaRegionId;
@@ -493,10 +496,28 @@ const resolveDatabaseRegion = Effect.fn(function* (
     return project.data.defaultRegion as PrismaRegionId;
   }
   const database = yield* findDefaultDatabase(projectId);
-  const inherited = database?.region?.id;
+  if (!database) {
+    // Nothing to inherit: the platform creates an App of such a project in us-east-1 too.
+    const fallback: PrismaRegionId = "us-east-1";
+    const existing = [
+      ...(yield* listProjectDatabases(projectId)).map((row) => ({ kind: "database", ...row })),
+      ...(yield* listApps({ projectId })).map((row) => ({ kind: "service", ...row })),
+    ];
+    const elsewhere = existing.find((row) => row.region?.id !== fallback);
+    if (elsewhere) {
+      return yield* new DatabaseOperationFailed({
+        message: `The project has no region, and its ${elsewhere.kind} '${elsewhere.name}' is in ${elsewhere.region ? `region '${elsewhere.region.id}'` : "an unknown region"}, so the deploy can't tell where to create the database '${logicalId}'. A database can't move later. Set PRISMA_REGION where you deploy, or prismaCloud({ region }) under extensions in prisma.config.ts.`,
+      });
+    }
+    yield* Effect.logWarning(
+      `The project has no region, so the database '${logicalId}' is created in ${fallback} and can't move later. To use another region, deploy to a new project: prisma project create <name> --region <region>.`,
+    );
+    return fallback;
+  }
+  const inherited = database.region?.id;
   if (inherited === undefined) {
     return yield* new DatabaseOperationFailed({
-      message: `Cannot resolve Prisma database region 'inherit' because project '${projectId}' has no default region and no default database region. Create or promote a default database first, or specify an explicit region.`,
+      message: `Cannot resolve Prisma database region 'inherit' because project '${projectId}' has no default region and the region of its default database '${database.id}' is unknown. Try again, or specify an explicit region.`,
     });
   }
   return inherited as PrismaRegionId;
@@ -882,7 +903,12 @@ const ProviderLive = () =>
                 createAttach = { branchId, branchGitName: undefined };
               }
             }
-            const region = yield* resolveDatabaseRegion(projectId, news.region);
+            const lostRegion =
+              lostDatabaseId !== undefined && news.region === "inherit"
+                ? ((output?.region ?? undefined) as PrismaRegionId | undefined)
+                : undefined;
+            const region =
+              lostRegion ?? (yield* resolveDatabaseRegion(projectId, news.region, logicalId));
             const result = yield* createDatabase({
               projectId,
               name,
