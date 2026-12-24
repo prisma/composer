@@ -376,14 +376,15 @@ process.on('SIGINT', () => stop.abort());
 
 const result = await log({
   config: {
-    value: prismaConfig.composer,
+    value: prismaConfig.deploy,
     file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
   },
   tail: 20,
   signal: stop.signal,
 });
 if (!result.ok) {
-  console.error(result.failure.message);
+  const { message, why, fix } = result.failure;
+  for (const text of [message, why, fix]) if (text !== undefined) console.error(text);
   process.exit(1);
 }
 for await (const { service, line } of result.value.lines) {

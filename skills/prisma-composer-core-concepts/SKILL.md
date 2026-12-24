@@ -529,7 +529,7 @@ property, `CONFIG.FILE_RETIRED`, `CONFIG.FILE_MISSING`); the deploy re-imports
 `file`, so `value` must be its `deploy` property. Failures come back as
 `{ ok: false, failure }` with a dotted `failure.code` from a closed registry
 (e.g. `ASSEMBLE.BUILD_FAILED`, `DEPLOY.ENGINE_FAILED`,
-`DEPS.EXECUTOR_UNLOADABLE`); branch on the code, not the message. A
+`DEPS.EXECUTOR_UNLOADABLE`); branch on the code, not the message. `failure.message` leaves out `failure.why` and `failure.fix`: print those too, when they are set. A
 non-structured rejection out of an operation is a bug in composer, not an
 expected failure.
 

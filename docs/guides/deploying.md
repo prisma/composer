@@ -666,12 +666,13 @@ import prismaConfig from './prisma.config.ts';
 const result = await destroy({
   environment: 'staging', // or 'production'
   config: {
-    value: prismaConfig.deploy ?? prismaConfig.composer,
+    value: prismaConfig.deploy,
     file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
   },
 });
 if (!result.ok) {
-  console.error(result.failure.message);
+  const { message, why, fix } = result.failure;
+  for (const text of [message, why, fix]) if (text !== undefined) console.error(text);
   process.exitCode = 1;
 }
 ```
@@ -1184,7 +1185,7 @@ import prismaConfig from './prisma.config.ts';
 const result = await deploy({
   environment: 'pr-42',
   config: {
-    value: prismaConfig.composer,
+    value: prismaConfig.deploy,
     file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
   },
 });
@@ -1193,7 +1194,9 @@ if (result.ok) {
   // address and entities) and the platform variables with no value
   // (`findings`).
 } else {
-  console.error(result.failure.message); // same fix-naming text the CLI prints
+  const { message, why, fix } = result.failure;
+  for (const text of [message, why, fix]) if (text !== undefined) console.error(text);
+  process.exitCode = 1;
 }
 ```
 
@@ -1221,8 +1224,8 @@ What to know before embedding it:
   `{ ok: true, value }` or `{ ok: false, failure }`. `failure` is a structured
   error with a dotted `code` from a closed registry — for example
   `CONFIG.FIELD_INVALID`, `ASSEMBLE.BUILD_FAILED`, `DEPLOY.ENGINE_FAILED`, or
-  `DEPS.EXECUTOR_UNLOADABLE` when the deploy engine cannot be imported — and
-  the same fix-naming `message` the CLI prints; branch on `code`. When the
+  `DEPS.EXECUTOR_UNLOADABLE` when the deploy engine cannot be imported; branch on `code`.
+  `message` says what went wrong. `why`, the reason, and `fix`, what to do about it, are separate fields that a failure may leave out. `message` does not repeat them, so print all three, as the example does. When the
   deploy engine ran and failed (`DEPLOY.ENGINE_FAILED`), the message ends with
   the engine's own errors, whole, with every secret Composer knows redacted. An error that was structured, such as the ORM's, is shown in the layout the CLI prints errors in: its code and summary, its `why`, one `→` line per next action and its docs link, with the structured error it was caused by indented under it. `failure.meta.reasons` holds each of those errors as data, with the same fields, its next actions as `{ kind, label, command?, commands?, url?, reason? }` objects, and its `cause`; the `--report` file carries them as `failure.meta.reasons` too, and `prisma dev`'s `converge-failed` events as `reasons`. A deploy reporting to Prisma Cloud also records the message on the build, which holds at most 5000 characters: when it is longer, the middle of the longest `why` is cut out, so the next actions at the end survive. A `deploy` stopped by its `signal` fails with `DEPLOY.INTERRUPTED`, after it has released the environment's lease. A `destroy` stopped by its `signal` fails the same way. Importing the module executes nothing until you call an operation.
 - Composer replaces every secret it knows with `[redacted]` in the deploy engine's output: the value under the name of each platform secret your app declares, in your `config` and `secrets` lists, however short. Other values in those lists, such as the shell's, are printed as they are, apart from values that look like credentials, such as a long value under a name containing `TOKEN` or `KEY`. `deploy` and `destroy` redact each engine event and log line before `onEvent` receives it.
