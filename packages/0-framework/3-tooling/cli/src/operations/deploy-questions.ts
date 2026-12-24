@@ -5,6 +5,7 @@
  */
 import { CliStructuredError } from '@internal/foundation/errors';
 import type { ChangedSetting, DataAtRisk, DataLoss, DataLossCause } from '../data-loss.ts';
+import { shellWord } from './shell-word.ts';
 
 /** A verb that answers a deploy question. A later release may add one, so handle any other string. */
 export type DeployQuestionVerb = 'delete' | (string & Record<never, never>);
@@ -96,10 +97,6 @@ function counted(losses: readonly DataLoss[]): string {
   return [...counts]
     .map(([kind, count]) => (count === 1 ? `a ${kind}` : `${count} ${kind}s`))
     .join(' and ');
-}
-
-function shellWord(text: string): string {
-  return /^[\w.:@%+/,-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
 }
 
 function flag(name: string, value: string): string {
