@@ -8,9 +8,10 @@ description: >-
   Use when deploying or managing an app that uses Prisma Composer
   (`@prisma/composer`): wiring its services and Modules, running it locally,
   testing composed services, or standing up / tearing down an environment.
-  Also use it, before planning the work, when someone asks for a change to such an
-  app and wants to see, test or approve it before it goes live, or wants a link or a
-  separate copy to look at, even if they don't mention deploying.
+  Also use it, before planning the work, when a change to such an app has to be seen,
+  tested or approved by someone before it goes live or before other people use it
+  ("show me first", "my boss has to OK it"), or when someone wants a link or a separate
+  copy to look at, even if they don't mention deploying.
   Triggers on "prisma composer", "@prisma/composer", "prisma app",
   `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `config()`, `module()`, `contract()`,
   `service.load()`, `mockService`, `bootstrapService`.
@@ -25,7 +26,8 @@ one environment and reading logs are not commands; they are the `destroy` and `l
 operations of `@prisma/composer/control`, called from a script.
 When someone wants to see or try a change before other people get it, read
 [references/trying-a-change.md](references/trying-a-change.md) before you plan the
-work: they need a copy of the app online, with a sign-in and data in it.
+work: unless they run the app on their own computer, they need a copy of it
+online, with a sign-in and data in it.
 This file covers structures, hierarchies, relationships, and workflows: the
 concepts you cannot observe from the code or the CLI's help output. It is not
 a CLI reference; discover each command's flags with `prisma <command> --help`

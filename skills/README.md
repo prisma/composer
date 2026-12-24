@@ -1,7 +1,7 @@
 # Prisma Composer skills
 
 Agent skills for [Prisma Composer](https://github.com/prisma/composer) — one
-`SKILL.md` that teaches an LLM agent how to write, test, and deploy a Prisma
+skill that teaches an LLM agent how to write, test, and deploy a Prisma
 App without re-deriving the API from documentation each time.
 
 ## What's in the box
@@ -11,7 +11,9 @@ One skill, `prisma-composer-core-concepts`, covering the whole story: the mental
 modules (cron/storage/streams), config params, secrets, testing
 (`mockService`/`bootstrapService`), deploying (`prisma deploy`,
 environments, removing an app or an environment), and the production pitfalls. Composer's surface is small
-enough for one skill; there is no router or per-topic cluster.
+enough for one skill. `SKILL.md` holds the concepts; a topic that only some tasks
+need gets its own file in `references/`, which `SKILL.md` says when to read, such
+as `references/trying-a-change.md` (letting someone try a change before release).
 
 ## Install
 
