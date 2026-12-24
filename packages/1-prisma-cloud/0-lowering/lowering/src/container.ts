@@ -163,6 +163,32 @@ const resolveProject = (
   });
 
 /**
+ * The other Projects in the workspace of `projectId` that a deploy of `appName`
+ * could go to. `undefined` when the listing cannot tell: a token limited to
+ * one Project sees no other.
+ */
+export const otherProjectsNamed = (
+  client: ManagementApiClient,
+  projectId: string,
+  appName: string,
+): Effect.Effect<
+  readonly { readonly id: string; readonly name: string }[] | undefined,
+  PrismaApiError
+> =>
+  listAllProjects(client).pipe(
+    Effect.map((projects) => {
+      const own = projects.find((p) => p.id === projectId);
+      const others = projects.filter((p) => p.id !== projectId);
+      if (own === undefined || others.length === 0) return undefined;
+      return others.filter(
+        (p) =>
+          bareWorkspaceId(p.workspace.id) === bareWorkspaceId(own.workspace.id) &&
+          (p.logicalId === appName || p.name === appName),
+      );
+    }),
+  );
+
+/**
  * The project's implicit default Branch — every live Project owns exactly
  * one (a platform invariant). The list endpoint has no `isDefault` filter,
  * so this pages through the Branches (bounded — drivePages) and returns as

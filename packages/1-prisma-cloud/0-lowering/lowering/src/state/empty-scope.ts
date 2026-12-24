@@ -1,6 +1,7 @@
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import { type ManagementApiClient, ManagementClient } from '../client.ts';
+import { otherProjectsNamed } from '../container.ts';
 import { call, PrismaApiError } from '../http.ts';
 import { type LiveResource, listLiveResources } from '../live-resources.ts';
 import type { DeployLease, LeaseScope } from './lease.ts';
@@ -70,17 +71,44 @@ const byAddress = (rows: readonly RowOfAnApp[]): string =>
   rows.map((row) => `${row.kind} "${row.logicalId}"`).join(', ');
 
 /** A Project without a `logicalId` is found by its display name, so renaming it leads here with healthy resources: never advise deleting them. */
-function otherAppMessage(projectId: string, rows: readonly RowOfAnApp[]): string {
-  const name = probableAppName(rows);
-  return (
-    `holds ${String(rows.length)} resource(s) deployed under another app name: ${byAddress(rows)}. ` +
-    'Nothing was changed. If the app or its Project was renamed, go back to the old name' +
-    (name === undefined ? '' : `, probably "${name}"`) +
-    `: first run \`prisma project rename <old name> --project ${projectId}\`, then deploy again, under that name if your code or command states one. ` +
-    'Deploying under it before the Project has it would create a second Project. ' +
-    'If this is a different app, deploy it under a name that no other Project has.'
-  );
-}
+const otherAppMessage = (
+  client: ManagementApiClient,
+  projectId: string,
+  rows: readonly RowOfAnApp[],
+): Effect.Effect<string> =>
+  Effect.gen(function* () {
+    const name = probableAppName(rows);
+    const holds = `holds ${String(rows.length)} resource(s) deployed under another app name: ${byAddress(rows)}. `;
+    const namesakes =
+      name === undefined
+        ? undefined
+        : yield* otherProjectsNamed(client, projectId, name).pipe(
+            Effect.catch(() => Effect.undefined),
+          );
+
+    if (name !== undefined && namesakes !== undefined && namesakes.length > 0) {
+      const others = namesakes.map((p) => `"${p.name}" (${p.id})`).join(', ');
+      return (
+        holds +
+        'Nothing was changed, and what was deployed is still live. ' +
+        `The old name is probably "${name}", but a deploy under it could now go to another Project: ${others}. ` +
+        'Do not rename this Project back, and do not deploy under the old name: that could replace the other app and delete its data. ' +
+        'Ask the owner of the app before you do anything.'
+      );
+    }
+
+    const condition =
+      namesakes === undefined
+        ? ', but only if no other Project has that name (`prisma project list` shows them), because a deploy could replace the app in it'
+        : '';
+    return (
+      `${holds}Nothing was changed. If the app or its Project was renamed, go back to the old name` +
+      (name === undefined ? '' : `, probably "${name}"`) +
+      `${condition}: first run \`prisma project rename <old name> --project ${projectId}\`, then deploy again, under that name if your code or command states one. ` +
+      'Deploying under it before the Project has it would create a second Project. ' +
+      'If this is a different app, deploy it under a name that no other Project has.'
+    );
+  });
 
 /** No old state store explains these: no Composer version that used one wrote a `logicalId`. */
 function ownRowsMessage(rows: readonly RowOfAnApp[]): string {
@@ -88,7 +116,8 @@ function ownRowsMessage(rows: readonly RowOfAnApp[]): string {
     `holds ${String(rows.length)} resource(s) with its name: ${byAddress(rows)}. ` +
     'Nothing was changed, and Composer cannot tell why the state is missing. ' +
     'Do not delete resources you need: their data goes with them. ' +
-    'If the app or its Project was renamed, go back to the old name: rename the Project first, then deploy again, under that name if your code or command states one. ' +
+    'If the app or its Project was renamed, go back to the old name, but only if no other Project has that name (`prisma project list` shows them), because a deploy could replace the app in it: ' +
+    'rename the Project first, then deploy again, under that name if your code or command states one. ' +
     'One known cause is that production was destroyed after an interrupted deploy, which can leave a resource behind. ' +
     'Only if that is what happened, delete what is left and deploy again.'
   );
@@ -98,16 +127,21 @@ const LEGACY_STATE_MESSAGE =
   `holds the database "${LEGACY_STATE_DATABASE_NAME}", in which older Composer versions kept that state. ` +
   'Destroy the environment with the version that deployed it, then deploy again. ' +
   'If you cannot, delete the environment (its branch, or the project for production) in the Prisma Console, ' +
-  'then deploy again. Either way, the data in its databases and buckets is deleted.';
+  'then deploy again. Either way, the data in its databases and buckets is deleted. ' +
+  'Deleting the project deletes every environment in it, not only production, with all their data and all variables.';
 
 /**
  * The empty-scope-with-live-resources case: the platform state API holds no
  * resources for (stack, Alchemy stage) while the target Branch already has
- * resources that belong to a deploy ({@link belongsToADeploy}) — the
- * environment was deployed by an older Composer version whose state store is
- * never read, or under another app name. The rows could be
- * identified by logicalId, but the rest of the state could not be rebuilt from
- * them (ADR-0057), so fail once, up front.
+ * resources that belong to a deploy ({@link belongsToADeploy}). The rest of
+ * the state could not be rebuilt from their logicalIds (ADR-0057), so fail
+ * once, up front, with the advice for the first case that applies:
+ *
+ * 1. Resources under another app name: go back to that name, unless another
+ *    Project has it, because the deploy would then replace that Project's app.
+ * 2. Resources under this app's name: the state is missing for an unknown reason.
+ * 3. Only the legacy state database: an older Composer version deployed the
+ *    environment, and its state store is never read.
  *
  * A fresh deploy passes: its Branch is empty, or holds only resources that
  * do not belong to a deploy. It prints their names, because Composer will
@@ -137,7 +171,7 @@ export const failOnEmptyScopeWithLiveResources = (
     const underAnotherName = rows.filter((row) => firstPart(row) !== stack);
     const found =
       underAnotherName.length > 0
-        ? otherAppMessage(projectId, underAnotherName)
+        ? yield* otherAppMessage(client, projectId, underAnotherName)
         : rows.length > 0
           ? ownRowsMessage(rows)
           : LEGACY_STATE_MESSAGE;

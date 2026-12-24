@@ -196,6 +196,8 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     branchId,
     logicalId,
   });
+  const own = { id: PROJECT_ID, name: 'storefront', workspace: { id: 'wksp_w1' } };
+  const unrelated = { id: 'proj-2', name: 'blog', workspace: { id: 'wksp_w1' } };
   const legacyDatabase = {
     id: 'db-1',
     name: 'prisma-composer-state',
@@ -217,6 +219,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     expect(destroy).toBeGreaterThan(0);
     expect(message.indexOf('delete the environment')).toBeGreaterThan(destroy);
     expect(message).toContain('the data in its databases and buckets is deleted');
+    expect(message).toContain('deletes every environment in it');
     expect(message).not.toContain('project rename');
   });
 
@@ -232,6 +235,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
         '1 resource(s) with its name: app "storefront.web". Nothing was changed',
       );
       expect(message).toContain('cannot tell why the state is missing');
+      expect(message).toContain('only if no other Project has that name');
       expect(message).toContain('rename the Project first, then deploy again');
       expect(message).toContain('Do not delete resources you need');
       expect(message).not.toMatch(ADVISES_DELETING);
@@ -240,7 +244,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
   );
 
   test('resources of an app with another name: the way back, Project first, and nothing about deleting', async () => {
-    const message = await refusal({ apps: [app('zeus-before.web')] });
+    const message = await refusal({ apps: [app('zeus-before.web')], projects: [own, unrelated] });
 
     expect(message).toBe(
       `the Branch ${branchId} has no deploy state for the app "storefront", but holds 1 resource(s) deployed ` +
@@ -248,6 +252,52 @@ describe('failOnEmptyScopeWithLiveResources', () => {
         `renamed, go back to the old name, probably "zeus-before": first run \`prisma project rename <old name> --project ${PROJECT_ID}\`, ` +
         'then deploy again, under that name if your code or command states one. Deploying under it before ' +
         'the Project has it would create a second Project. If this is a different app, deploy it under a name that no other Project has.',
+    );
+  });
+
+  test.each([
+    ['as its logicalId', { name: 'Daisy', logicalId: 'zeus-before' }],
+    ['as its display name', { name: 'zeus-before' }],
+    ['in the other spelling of the workspace id', { name: 'zeus-before', workspace: { id: 'w1' } }],
+  ])('another Project has the old name %s: no way back is offered', async (_, other) => {
+    const message = await refusal({
+      apps: [app('zeus-before.web')],
+      projects: [own, unrelated, { id: 'proj-other', workspace: own.workspace, ...other }],
+    });
+
+    expect(message).toContain(`could now go to another Project: "${other.name}" (proj-other)`);
+    expect(message).toContain(
+      'Do not rename this Project back, and do not deploy under the old name',
+    );
+    expect(message).toContain('Ask the owner of the app');
+    expect(message).not.toContain('project rename');
+  });
+
+  test('a Project with the old name in another workspace is no obstacle', async () => {
+    const message = await refusal({
+      apps: [app('zeus-before.web')],
+      projects: [
+        own,
+        unrelated,
+        { id: 'proj-other', name: 'zeus-before', workspace: { id: 'wksp_w2' } },
+      ],
+    });
+
+    expect(message).toContain('probably "zeus-before": first run');
+  });
+
+  test.each([
+    ['the lookup fails', undefined],
+    ['the token sees only this Project', [own]],
+    ['this Project is not in the listing', [unrelated]],
+  ])('%s: the refusal still comes, and the way back has a condition', async (_, projects) => {
+    const message = await refusal({
+      apps: [app('zeus-before.web')],
+      ...(projects === undefined ? {} : { projects }),
+    });
+
+    expect(message).toMatch(
+      /probably "zeus-before", but only if no other Project has that name .*: first run `prisma project rename/,
     );
   });
 
@@ -274,9 +324,11 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     ['resources of two other apps', ['first.web', 'second.web']],
     ['a name that no app can have', ['$(id).web']],
   ])('%s: guesses no old name', async (_, ids) => {
-    const message = await refusal({ apps: ids.map(app) });
+    const message = await refusal({ apps: ids.map(app), projects: [own, unrelated] });
 
-    expect(message).toContain('go back to the old name: first run');
+    expect(message).toContain(
+      'go back to the old name, but only if no other Project has that name',
+    );
     expect(message).not.toContain('probably');
   });
 
