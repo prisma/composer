@@ -15,6 +15,7 @@ let portChanges: {
   given: number;
 }[] = [];
 let ensureFails = false;
+let setAsideDatabases: RealLocalTarget.SetAsideDatabase[] = [];
 
 const fake = scopedFakes();
 
@@ -39,7 +40,18 @@ mock.module('@internal/local-target', () => ({
         `ensure ${app} in ${environment} at ${devDir}: ${nodes.map((n) => `${n.kind} ${n.address}`).join(', ')}`,
       );
       if (ensureFails) throw new Error('the second database could not start');
-      return portChanges;
+      return { portChanges, setAsideDatabases };
+    },
+  ),
+  recordSetAsideDataAnnounced: fake(
+    RealLocalTarget.recordSetAsideDataAnnounced,
+    async (_scope: unknown, databases: readonly RealLocalTarget.SetAsideDatabase[]) => {
+      const told = databases.every(({ data }) =>
+        data.every(({ path }) => logged.some((line) => line.includes(path))),
+      );
+      events.push(
+        `announced ${databases.map((d) => d.address).join(', ')}${told ? '' : ' too early'}`,
+      );
     },
   ),
   stopAppInstances: fake(RealLocalTarget.stopAppInstances, async ({ app }: { app: string }) => {
@@ -84,6 +96,7 @@ beforeEach(() => {
   logged.length = 0;
   portChanges = [];
   ensureFails = false;
+  setAsideDatabases = [];
 });
 
 afterEach(() => {
@@ -145,6 +158,24 @@ test('prints one line for each service that could not get its remembered port ba
     '[dev] service "gateway" now uses port 3004: its previous port 3001 is in use',
     '[dev] database "db" now uses port 51301: its previous port 51300 is in use',
   ]);
+});
+
+test('says which database starts empty after a PostgreSQL upgrade and where its old data is, then records that it did', async () => {
+  setAsideDatabases = [
+    { address: 'my-app.db', data: [{ path: '/data/db.pg17.bak', postgresVersion: '17' }] },
+  ];
+  const graph = Load(
+    module('my-app', ({ provision }) => {
+      provision(rawPostgres({ name: 'db' }), { id: 'db' });
+    }),
+  );
+
+  await runDevEmulators({ graph, container, devDir: '/dev/null/unused' });
+
+  expect(logged.at(-1)).toBe(
+    '[dev] database "my-app.db" starts empty: the local Postgres has a new version, which can\'t read data from PostgreSQL 17. The old data is in /data/db.pg17.bak',
+  );
+  expect(events.at(-1)).toBe('announced my-app.db');
 });
 
 test("ensures the instances in the container's environment and stops nothing else", async () => {

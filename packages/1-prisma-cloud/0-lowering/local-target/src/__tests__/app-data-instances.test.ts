@@ -20,6 +20,7 @@ import {
   postgresClient,
   stopDaemon,
 } from '@internal/dev-emulators';
+import { ServerState } from '@prisma/dev/internal/state';
 import { Client as PgClient } from 'pg';
 import { type AppNode, ensureAppInstances } from '../app-instances.ts';
 import {
@@ -27,6 +28,7 @@ import {
   deleteAppInstances,
   type NodeInstance,
   readEmulatorInstances,
+  recordSetAsideDataAnnounced,
   stopAppInstances,
 } from '../emulator-instances.ts';
 
@@ -236,13 +238,49 @@ describe.skipIf(process.platform === 'win32')('databases and buckets through the
     const before = await databaseOf(scope);
     await postgresClient().deleteInstance(before.id);
 
-    const changes = await ensureAppInstances(scope, NODES);
+    const { portChanges } = await ensureAppInstances(scope, NODES);
 
     const after = await databaseOf(scope);
-    expect(changes).toEqual([]);
+    expect(portChanges).toEqual([]);
     expect(after.id).not.toBe(before.id);
     expect(after.port).toBe(before.port);
     expect(await query(after.url, "select to_regclass('kept') as reg")).toEqual([{ reg: null }]);
+  }, 120_000);
+
+  test('a database that starts empty after a PostgreSQL upgrade is reported until the user has been told, and buckets keep their objects', async () => {
+    const scope = scopeIn('upgraded');
+    const first = await ensureAppInstances(scope, NODES);
+    expect(first.setAsideDatabases).toEqual([]);
+    const { s3, bucket } = await s3For(scope, 'AKIAUPGRADE');
+    await s3.send(new PutObjectCommand({ Bucket: bucket, Key: 'kept', Body: 'k' }));
+    const { id } = await databaseOf(scope);
+    await stopAppInstances(scope);
+    const server = await ServerState.fromServerDump({ name: `pcdev-${id}` });
+    if (!server) throw new Error('the database has no server record');
+    fs.writeFileSync(path.join(server.pgliteDataDirPath, 'PG_VERSION'), '17\n');
+
+    const { setAsideDatabases } = await ensureAppInstances(scope, NODES);
+
+    expect(setAsideDatabases).toEqual([
+      {
+        address: `${APP}.catalog`,
+        data: [
+          {
+            path: expect.stringContaining(`${server.pgliteDataDirPath}.`),
+            postgresVersion: '17',
+          },
+        ],
+      },
+    ]);
+    expect((await databaseOf(scope)).id).toBe(id);
+    const listed = await s3.send(new ListObjectsV2Command({ Bucket: bucket }));
+    expect(listed.Contents?.map((o) => o.Key)).toEqual(['kept']);
+
+    expect((await ensureAppInstances(scope, NODES)).setAsideDatabases).toEqual(setAsideDatabases);
+    await recordSetAsideDataAnnounced(scope, setAsideDatabases);
+    expect((await ensureAppInstances(scope, NODES)).setAsideDatabases).toEqual([]);
+    await stopAppInstances(scope);
+    expect((await ensureAppInstances(scope, NODES)).setAsideDatabases).toEqual([]);
   }, 120_000);
 
   test("--fresh deletes the app's database, bucket and service, and its entry", async () => {
