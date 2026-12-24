@@ -224,7 +224,11 @@ function checkBrandsAreDeclared(tarball, name) {
   if (used === 0) fail(`${name} uses no brand, so this check looks for the wrong text`);
 }
 
-/** A file that names the types of every public entry, so that the type check reads all our declaration files. */
+/**
+ * A file that names the types of every public entry, so that a type check reads all our
+ * declaration files. It is not part of the app's own type check: one entry can declare a brand
+ * that another has lost, and the app has to notice the loss.
+ */
 function typesOfEveryEntry() {
   const entries = ['composer', 'cloud'].flatMap((unpacked) => {
     const directory = join(work, 'unpacked', unpacked, 'package');
@@ -245,7 +249,8 @@ async function install(shape, tarballs) {
   cpSync(join(fixture, 'gateway'), join(app, 'packages/gateway'), { recursive: true });
   cpSync(join(fixture, 'quotes'), join(app, 'packages/quotes'), { recursive: true });
 
-  writeFileSync(join(app, 'packages/gateway/entries.ts'), typesOfEveryEntry());
+  mkdirSync(join(app, 'packages/gateway/entries'));
+  writeFileSync(join(app, 'packages/gateway/entries/all.ts'), typesOfEveryEntry());
 
   const file = (path) => `file:${path}`;
   const composer = {
@@ -318,6 +323,11 @@ async function install(shape, tarballs) {
       ...TSCONFIG.compilerOptions,
       ...(workspace ? {} : { paths: { 'quotes/*': ['./packages/quotes/*'] } }),
     },
+  });
+  writeJson(join(app, 'tsconfig.entries.json'), {
+    extends: './tsconfig.json',
+    compilerOptions: { skipLibCheck: false },
+    include: [...TSCONFIG.include, 'packages/gateway/entries/all.ts'],
   });
 
   const { ok, output } = await run([...manager, 'install'], app);
@@ -395,7 +405,7 @@ async function checkShape(shape, tarballs) {
   const { ok, output } = await typecheck(app, ...(oneCopy ? ['--declaration'] : []));
   if (!ok) fail(`[${name}] tsc failed:\n${output}`);
   if (checkLibraries) {
-    const libraries = await typecheck(app, '--skipLibCheck', 'false');
+    const libraries = await typecheck(app, '--project', 'tsconfig.entries.json');
     if (!libraries.ended) fail(`[${name}] tsc did not end:\n${libraries.output}`);
     const ours = libraries.output.split('\n').filter((line) => OUR_DECLARATION_ERROR.test(line));
     if (ours.length > 0) fail(`[${name}] our declaration files have errors:\n${ours.join('\n')}`);

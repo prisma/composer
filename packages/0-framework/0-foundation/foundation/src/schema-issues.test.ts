@@ -54,6 +54,25 @@ describe('issuesText', () => {
     expect(issuesText([{ message: 'is required' }])).toBe('is required');
   });
 
+  test('an ArkType 2 union of objects reports a field inside the one its path names', () => {
+    const schema = type2({ smtp: type2({ host: 'string' }).or({ 'x-port': 'number' }) });
+    const text = printed(schema, { smtp: { host: 1, 'x-port': 'a' } });
+    expect(text).toStartWith('smtp.host must be a string');
+    expect(issuesText([{ message: 'smtp["x-port"] must be a number', path: ['smtp'] }])).toBe(
+      'smtp["x-port"] must be a number',
+    );
+  });
+
+  test("a message that begins with the field's name by chance does not name the field", () => {
+    expect(printed(z.object({ Invalid: z.string() }), { Invalid: 1 })).toBe(
+      'Invalid: Invalid input: expected string, received number',
+    );
+  });
+
+  test('a field named "must" is still named', () => {
+    expect(printed(type3({ must: 'string' }), { must: 1 })).toBe('must: must be a string');
+  });
+
   test('a message that begins with a longer word than the field does not name it', () => {
     expect(issuesText([{ message: 'fromage is not allowed', path: ['from'] }])).toBe(
       'from: fromage is not allowed',
