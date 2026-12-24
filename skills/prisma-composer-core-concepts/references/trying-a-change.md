@@ -6,7 +6,9 @@ If they work on the code and run the app themselves, `prisma dev` is enough, unl
 
 Make the copy with `prisma deploy --environment <new name>`. In a project where Prisma builds every push, a pushed branch is better, because deleting it later removes the copy. Take that way when `prisma build list` (with `--project <id or name>` unless the directory is linked) shows recent builds with the source `webhook`, and the user has agreed to a push. Push a new branch, never the default one, which deploys production. The environment gets the branch's name. Wait until `prisma build list` shows that the branch's build succeeded; if none appears within a few minutes, use `prisma deploy`. The push is the first deploy, so do what has to come before it first.
 
-Either way, `prisma deploy list --environment <name>` shows the URL, and neither way gives the person a sign-in or data. That part is yours.
+Either way, `prisma deploy list --environment <name>` shows the URL. If the project has another name than the app's root, add `--name <project name>` to both commands; without it, `prisma deploy` creates a second project.
+
+Neither way gives the person a sign-in or data. That part is yours.
 
 If the ORM's `targetRef` uses the environment's name, commit a ref for the new name first (see "Databases and migrations" in `SKILL.md`).
 
