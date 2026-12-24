@@ -22,15 +22,19 @@ export function pathText(path: readonly PropertyKey[]): string {
   }, '');
 }
 
+/** What follows a field's name when a message names it: the rest of a longer path, then `must` or a colon. */
+const AFTER_FIELD = /^(?:\.[\w$]+|\[(?:"(?:[^"\\]|\\.)*"|[^\]"]*)\])*(?: must |: )/;
+
 function beginsWithField(message: string, field: string): boolean {
   const text = message.replace(/^value at /, '');
-  return text.startsWith(`${field} must `);
+  return text.startsWith(field) && AFTER_FIELD.test(text.slice(field.length));
 }
 
 /**
  * The issues as one line. ArkType 2 begins a message with the field it is
- * about, as in `port must be a number`; ArkType 3 and Zod give the field only in the issue's path, so it is
- * put in front of theirs.
+ * about, as in `port must be a number`, or with a field inside that one.
+ * ArkType 3 and Zod give the field only in the issue's path, so it is put in
+ * front of theirs.
  */
 export function issuesText(issues: readonly SchemaIssue[]): string {
   return issues
