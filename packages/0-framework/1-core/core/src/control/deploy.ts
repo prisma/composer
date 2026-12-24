@@ -284,6 +284,8 @@ export interface AssembleInput {
   readonly configDirectory: string;
   /** Counts and labels this assemble measured, for the deploy's progress output. Core never reads them. */
   readonly report?: ((data: Readonly<Record<string, string | number>>) => void) | undefined;
+  /** Something about this build that the person who deploys should know, although it succeeded. The deploy prints it as a warning. */
+  readonly warn?: ((text: string) => void) | undefined;
 }
 
 /** Input to a build descriptor's `serve` step (ADR-0056). */

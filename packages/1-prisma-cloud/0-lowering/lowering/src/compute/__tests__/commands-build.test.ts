@@ -83,6 +83,26 @@ describe('assemble a Service built by its own commands', () => {
     expect(JSON.stringify(plan)).toContain('node server.js');
   });
 
+  test('warns when the whole Service folder ships because the server cannot be traced', async () => {
+    const { configDirectory, module } = makeApp();
+    const warnings: string[] = [];
+
+    await assemble(
+      {
+        configDirectory,
+        build: commandsBuild({ start: './run.sh' }),
+        address: 'shop.api',
+        cwd: makeDir('prisma-composer-commands-build-cwd-'),
+        warn: (text) => warnings.push(text),
+      },
+      module,
+    );
+
+    expect(warnings).toEqual([
+      expect.stringContaining('The build output is the whole Service folder'),
+    ]);
+  });
+
   test('ships the server and the packages it loads, not the whole node_modules', async () => {
     const { configDirectory, module } = makeApp();
     const cwd = makeDir('prisma-composer-commands-build-cwd-');

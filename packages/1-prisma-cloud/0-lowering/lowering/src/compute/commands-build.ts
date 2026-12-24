@@ -116,7 +116,8 @@ export async function assemble(input: AssembleInput, wrapperModule: string): Pro
   }
   const built = await buildService({ dir: serviceDir, config });
   if (built.isErr()) throw new Error(buildFailedMessage(input.address, serviceDir, built.error));
-  const { output } = built.value;
+  const { output, settings } = built.value;
+  for (const note of settings.notes) input.warn?.(note);
 
   await fs.promises.mkdir(input.cwd, { recursive: true });
   const cwd = await fs.promises.realpath(input.cwd);

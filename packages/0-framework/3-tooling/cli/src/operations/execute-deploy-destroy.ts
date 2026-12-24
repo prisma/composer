@@ -452,6 +452,9 @@ async function runStackPipelineInner(
           case 'service-started':
             steps.start({ name: 'assemble-service', address: event.address });
             return;
+          case 'service-warning':
+            steps.message('warn', opts.redaction.redact(`${event.address}: ${event.text}`));
+            return;
           case 'service-assembled':
             steps.finish({ name: 'assemble-service', address: event.address }, event.data);
             return;

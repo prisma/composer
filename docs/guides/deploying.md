@@ -385,6 +385,7 @@ Assembling is one step per service. A Node service with
 `dependencies: 'external'` can take minutes here, because its runtime
 dependencies are traced and copied into the deploy artifact (see
 [Building an app § Builds](building-an-app.md#builds)).
+A template Service prints a warning here when its build has something you should know, such as why the whole Service folder is uploaded in place of only the files the server loads.
 Inside `plan and apply`, each resource the deploy engine creates, updates or deletes is a step of its own, such as `▸ creating storefront-auth.web` and `✔ created storefront-auth.web (12.0s)`, and the engine's log lines print between them.
 The last line is the whole deploy, from start to finish.
 

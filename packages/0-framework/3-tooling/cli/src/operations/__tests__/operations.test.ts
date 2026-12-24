@@ -1458,8 +1458,9 @@ describe('deploy() step events', () => {
           onEvent: (event) => events.push(event),
         },
         {
-          runAssembler: async (node, _address, _cwd, report) => {
+          runAssembler: async (node, _address, _cwd, report, warn) => {
             report?.({ strategy: 'traced', filesTraced: 975 });
+            warn?.('the whole Service folder ships');
             report?.({ bytes: 4096 });
             return fakeAssembler(node);
           },
@@ -1474,6 +1475,7 @@ describe('deploy() step events', () => {
       'finished prepare ok',
       'started assemble',
       'started assemble-service:hello-steps.app',
+      'message hello-steps.app: the whole Service folder ships',
       'finished assemble-service:hello-steps.app ok',
       'finished assemble ok',
       'started connect',
