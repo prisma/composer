@@ -561,9 +561,24 @@ Jobs follow the clock, so a deploy or a restart does not move them.
 
 `defineSchedule` throws when an interval, expression or time zone is not valid.
 
-To see whether a job ran and when it is due next, read the scheduler's log: `prisma service logs @my-app.cron.scheduler`, with your app's name. It gives each job's next due time when the scheduler starts, and again after each run.
-
 To try a nightly job without waiting for the night, give it a short interval such as `'30s'` while you run the app with `prisma dev`.
+
+#### Did a job run, and when is it due next?
+
+The scheduler logs each job's next due time when it starts, and again after each run:
+
+```bash
+prisma service logs @my-app.cron.scheduler --from-start | grep '"deleteOldSessions"'
+```
+
+```text
+cron: job "deleteOldSessions" is next due at 2026-12-24T08:00:00.000Z (2026-12-24 02:00 in America/Chicago)
+cron: job "deleteOldSessions" due at 2026-12-24T08:00:00.000Z (2026-12-24 02:00 in America/Chicago) ran, next due at 2026-12-25T08:00:00.000Z (2026-12-25 02:00 in America/Chicago)
+```
+
+`ran` means that the handler returned. `failed` means that the scheduler gave up after its last attempt; a handler that takes too long may still finish its work. The log starts when the scheduler was last replaced; `--version-id` reads an earlier version's.
+
+The address is the app's name, the cron Module's id (`cron` unless you give it another) and `scheduler`; `prisma deploy` prints it. For another environment, put its name in front: `@pr-42:my-app.cron.scheduler`. Under `prisma dev`, read the log with the [`log` operation](running-locally.md#logs).
 
 #### Missed and repeated runs
 
