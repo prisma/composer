@@ -17,7 +17,6 @@ function withProvenAddress(request: Request): Request {
   return new Request(request, { headers });
 }
 
-/** Adds the standard header for the wait that Better Auth's rate limiter names only in a header of its own. */
 function withRetryAfter(response: Response): Response {
   const wait = response.headers.get('x-retry-after');
   if (wait === null || response.headers.has('retry-after')) return response;

@@ -41,13 +41,13 @@ const NOT_THE_VISITOR = 'This is not a wrong password or an expired session.';
 function logFailure(call: string, { status, headers }: Response): void {
   if (status === 429) {
     const wait = headers.get('x-retry-after');
-    const retry = wait === null ? '' : ` That address can try again in ${wait} s.`;
+    const retry = wait === null ? '' : ` The next one is accepted in ${wait} s.`;
     console.warn(
-      `auth proxy: ${call}: 429, too many requests from one address. ${NOT_THE_VISITOR}${retry}`,
+      `auth proxy: ${call}: 429, too many requests from one address, or from visitors who share a counter. ${NOT_THE_VISITOR}${retry}`,
     );
   } else if (status === 502 || status === 503 || status === 504) {
     console.error(
-      `auth proxy: ${call}: ${status}, answered by the platform, which got no answer from the auth service. ${NOT_THE_VISITOR}`,
+      `auth proxy: ${call}: ${status}, answered by the platform, which got no answer from the auth service. ${NOT_THE_VISITOR} Look at the auth service's own log.`,
     );
   } else if (status >= 500) {
     console.error(

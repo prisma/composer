@@ -75,7 +75,7 @@ describe('authFetchHandler()', () => {
     expectNoneOfOurs(headers);
   });
 
-  test.each([
+  test.each<[string, Record<string, string>, string | null]>([
     ['the wait of X-Retry-After', { 'X-Retry-After': '7' }, '7'],
     ['its own value when it has one', { 'X-Retry-After': '7', 'Retry-After': '9' }, '9'],
     ['nothing without X-Retry-After', {}, null],
@@ -86,14 +86,12 @@ describe('authFetchHandler()', () => {
         new Response('refused', {
           status: 429,
           statusText: 'Too Many Requests',
-          headers: headers as Record<string, string>,
+          headers,
         }),
     });
     const answer = await handler(new Request('http://auth.internal/api/auth/sign-in/email'));
     expect(answer.headers.get('retry-after')).toBe(retryAfter);
-    expect(answer.headers.get('x-retry-after')).toBe(
-      (headers as Record<string, string>)['X-Retry-After'] ?? null,
-    );
+    expect(answer.headers.get('x-retry-after')).toBe(headers['X-Retry-After'] ?? null);
     expect([answer.status, answer.statusText, await answer.text()]).toEqual([
       429,
       'Too Many Requests',

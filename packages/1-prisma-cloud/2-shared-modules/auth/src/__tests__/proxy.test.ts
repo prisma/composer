@@ -255,7 +255,8 @@ describe('authProxy()', () => {
 describe('authProxy() when the answer is a failure', () => {
   const PREFIX = 'auth proxy: POST /api/auth/sign-in: ';
   const NOT_THE_VISITOR = 'This is not a wrong password or an expired session.';
-  const NO_ANSWER = 'answered by the platform, which got no answer from the auth service';
+  const LIMITED = `too many requests from one address, or from visitors who share a counter. ${NOT_THE_VISITOR}`;
+  const NO_ANSWER = `answered by the platform, which got no answer from the auth service. ${NOT_THE_VISITOR} Look at the auth service's own log.`;
 
   const limited = (headers: Record<string, string>) => () =>
     new Response('{"message":"Too many requests. Please try again later."}', {
@@ -301,13 +302,9 @@ describe('authProxy() when the answer is a failure', () => {
     [
       '429 with the time to wait',
       limited({ 'X-Retry-After': '7', 'Retry-After': '7' }),
-      `429, too many requests from one address. ${NOT_THE_VISITOR} That address can try again in 7 s.`,
+      `429, ${LIMITED} The next one is accepted in 7 s.`,
     ],
-    [
-      '429 without the time to wait',
-      limited({}),
-      `429, too many requests from one address. ${NOT_THE_VISITOR}`,
-    ],
+    ['429 without the time to wait', limited({}), `429, ${LIMITED}`],
   ])('%s is one warning, and the answer is unchanged', async (_, answer, line) => {
     const { proxied, direct, warnings, errors } = await passOn(answer);
     expect(warnings).toEqual([PREFIX + line]);
@@ -322,7 +319,7 @@ describe('authProxy() when the answer is a failure', () => {
       () => new Response(null, { status: 500 }),
       `500, the auth service failed. ${NOT_THE_VISITOR} The auth service's own log has the cause.`,
     ],
-    [502, edgeText(502, 'bad gateway\n'), `502, ${NO_ANSWER}. ${NOT_THE_VISITOR}`],
+    [502, edgeText(502, 'bad gateway\n'), `502, ${NO_ANSWER}`],
     [
       503,
       () =>
@@ -330,9 +327,9 @@ describe('authProxy() when the answer is a failure', () => {
           status: 503,
           headers: { 'content-type': 'text/html; charset=utf-8' },
         }),
-      `503, ${NO_ANSWER}. ${NOT_THE_VISITOR}`,
+      `503, ${NO_ANSWER}`,
     ],
-    [504, edgeText(504, 'gateway timeout\n'), `504, ${NO_ANSWER}. ${NOT_THE_VISITOR}`],
+    [504, edgeText(504, 'gateway timeout\n'), `504, ${NO_ANSWER}`],
   ])('%i is one error, and the answer is unchanged', async (status, answer, line) => {
     const { proxied, direct, warnings, errors } = await passOn(answer);
     expect(errors).toEqual([PREFIX + line]);

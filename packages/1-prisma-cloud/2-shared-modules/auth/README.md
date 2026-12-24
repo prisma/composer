@@ -162,18 +162,33 @@ The auth service believes a visitor's address only from a caller with a service 
 
 ## When signing in fails
 
-If people can't sign in although their password is right, read the log of the app service that has `authProxy()`, not only the auth service's: `prisma service logs @<app>.<service>`, or `@<environment>:<app>.<service>` for an environment other than production. `authProxy()` writes one line there for each request that was answered `429` or `5xx`, or got no answer. None of these is a wrong password or an expired session. The line starts with `auth proxy:` and names the status:
+If people can't sign in to a deployed app although their password is right:
+
+1. **Look at what the last deploy changed.** The app's pages and handlers can't stop the auth service. The wiring or input of `auth()`, a package upgrade or a change to its database can.
+2. **Read the log of the app service that has `authProxy()`,** and find the line for the failed request in the table below: `prisma service logs @<app>.<service>`.
+3. **Read the auth service's log:** `prisma service logs @<app>.<auth module's id>.service`, for example `@shop.auth.service`.
+
+For an environment other than production, the address is `@<environment>:<app>.<service>`. An address needs [a recent `prisma` CLI](../../../../docs/guides/deploying.md#using-an-address-with-platform-commands). The command prints the last 100 lines; `--tail 1000` prints more, which you need when many requests were refused with `429` since the failure.
+
+`authProxy()` writes one line for each request that was answered `429` or `5xx`, or got no answer. None of these is a wrong password or an expired session. The line starts with `auth proxy:` and shows only the start of the path, such as `/api/auth/sign-in` for `/api/auth/sign-in/email`, because the rest can hold a token.
 
 | The line says | What it means | What to do |
 | --- | --- | --- |
-| `429` | One address sent too many requests ([Rate limits](#rate-limits)). The password was not checked. | Wait the seconds that the line and `Retry-After` name. In a test script, sign in once and reuse the session. |
-| `502`, `503` or `504` | The platform answered, because it got no answer from the auth service. | Your app's code is not the cause, so don't roll it back. Read the auth service's log and try again. |
+| `429` | Too many requests from one address, or from visitors who share a counter. The password was not checked. | Wait the seconds that the line and `Retry-After` name. In a test script, sign in once and reuse the session. If many visitors get it, they probably [share a counter](#rate-limits), and waiting doesn't solve that. |
+| `502`, `503` or `504` | The platform answered, because it got no answer from the auth service. | See below. |
+| `could not forward the request` | Your app could not connect to the auth service, or the connection broke. The visitor gets `502`. | See below. |
 | another `5xx`, such as `500` | The auth service failed. | Read the auth service's log. It has the error. |
-| `could not forward the request` | Your app could not connect to the auth service, or the connection broke. The visitor gets `502`. | Read the auth service's log and try again. |
 
-The auth service's log is `prisma service logs @<app>.<auth module's id>.service`, for example `@shop.auth.service`.
+When the auth service gave no answer, the code of the app service that logged the line is not the cause, so rolling that back doesn't help. What the auth service's log shows decides what to do:
 
-No line for a failed sign-in means that the auth service answered it, for example `401` for a wrong password or `403` for an email address that isn't verified, or that the request never reached `authProxy()`.
+- **An error when the service starts:** the last deploy may have caused it, through the wiring or input of `auth()`, a package upgrade or the database. Fix or undo that. A deploy succeeds even when a service fails at its start.
+- **No error:** try to sign in again. If it still fails, try deploying the same code again. If that doesn't help either, report it to Prisma.
+
+If there is no line for a failed sign-in, one of these happened:
+
+- The auth service refused it, for example with `401` for a wrong password or `403` for an email address that isn't verified.
+- Everybody gets `404`, because nothing is deployed at the auth service's address. `prisma deploy list` shows what is deployed.
+- The request never reached `authProxy()`, for example because the app's route for `/api/auth/*` is broken.
 
 ## Provisioning accounts
 
