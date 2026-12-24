@@ -673,16 +673,16 @@ const ProviderLive = () =>
           if (yield* variablesChanged(news.variables, output?.variablesHash)) {
             return { action: "replace" } as const;
           }
+          // Unresolved `variables` were replaced above.
+          const { variables, removableVariables, receivedVariables } = news as Pick<
+            DeploymentProps,
+            "variables" | "removableVariables" | "receivedVariables"
+          >;
           if (
-            news.receivedVariables !== undefined &&
+            receivedVariables !== undefined &&
             (yield* receivedVariablesChanged(
               received,
-              {
-                // Unresolved `variables` were replaced above.
-                variables: news.variables as DeploymentProps["variables"],
-                removableVariables: news.removableVariables,
-                names: news.receivedVariables.names,
-              },
+              { variables, removableVariables, names: receivedVariables.names },
               output?.receivedVariablesHash,
             ))
           ) {
