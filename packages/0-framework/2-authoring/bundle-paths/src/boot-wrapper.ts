@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { build } from 'esbuild';
+import { build, version } from 'esbuild';
 
 /**
  * Bundles a service module into the boot wrapper, `main.mjs` in `workDir` (ADR-0008). It inlines
@@ -26,7 +26,7 @@ export async function bundleBootWrapper(serviceModule: string, workDir: string):
 }
 
 /**
- * The error for a program of esbuild that is missing or has another version (ADR-0077). esbuild's own
+ * The error for a program of esbuild that is missing, or that stops, as one of another version does (ADR-0077). esbuild's own
  * errors are about the package `esbuild`, which the app does not have. Any other error is returned as it is.
  */
 export function explainProgramFailure(error: unknown): unknown {
@@ -34,11 +34,10 @@ export function explainProgramFailure(error: unknown): unknown {
   const message = fieldOf(error, 'message');
   const platform = `${process.platform}-${process.arch}`;
 
-  const versions = /Host version "(.+?)" does not match binary version "(.+?)"/.exec(message);
-  if (versions !== null) {
+  if (message.startsWith('The service was stopped')) {
     return new Error(
-      `The assembly needs esbuild's program in version ${versions[1]}, and found ${versions[2]}. ` +
-        'If ESBUILD_BINARY_PATH is set, unset it. ' +
+      "esbuild's program stopped, so the service was not bundled. If the program said why, its message is printed above. " +
+        `The program must have version ${version}. If ESBUILD_BINARY_PATH is set, unset it. ` +
         `If an override in the app names a version of @esbuild/${platform}, remove it. Then install the dependencies again.`,
       { cause: error },
     );
