@@ -139,6 +139,7 @@ function run([program, ...args], cwd) {
       const timedOut = error?.killed ? `\nstopped after ${COMMAND_TIMEOUT_MS / 1000}s` : '';
       settle({
         ok: error === null,
+        ended: error === null || typeof error.code === 'number',
         output: `${stdout}${stderr}${timedOut || (error?.message ?? '')}`,
       });
     });
@@ -342,6 +343,7 @@ async function checkShape(shape, tarballs) {
     if (!ok) fail(`[${name}] tsc failed:\n${output}`);
     if (checkLibraries) {
       const libraries = await typecheck(app, '--skipLibCheck', 'false');
+      if (!libraries.ended) fail(`[${name}] tsc did not end:\n${libraries.output}`);
       const ours = libraries.output.split('\n').filter((line) => OUR_DECLARATION_ERROR.test(line));
       if (ours.length > 0) fail(`[${name}] our declaration files have errors:\n${ours.join('\n')}`);
     }

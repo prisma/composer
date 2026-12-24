@@ -473,7 +473,7 @@ never creates anything:
 destroying a
 never-deployed environment fails rather than standing one up.
 
-**Keep every Composer package at one exact version.** A type error on `[COMPOSER_VERSION]` ends with two versions: `@prisma/composer` and `@prisma/composer-prisma-cloud` differ. List both at the version the installed `prisma` includes, then install again.
+**Keep every Composer package at one exact version.** A type error on `[COMPOSER_VERSION]` ends with two versions: `@prisma/composer` and `@prisma/composer-prisma-cloud` differ. If one of them is 0.47.0 or older, the error says that `[NODE]` is missing instead. List both at the version the installed `prisma` includes, then install again.
 
 **Upgrading to deploys without `.env` files.** After 0.47.0 the deploy no longer uploads `.env` and `.env.*` files from the build output of `nextjs()` and `node()` services. Before upgrading, declare each variable the service read from one, pass it to the service's input and set it on the platform; for `DATABASE_URL`, declare the database. Upgrade `prisma` with the Composer packages: with an older `prisma`, `prisma deploy` stops with `CLI.SECOND_PACKAGE_COPY`. Deploy first to an environment other than production, and check that the app works. If a value is missing, do the same for it and deploy again: setting it alone does not reach the service while the build output is the same. If an uploaded file held secrets, replace them: earlier deployments still contain it.
 
