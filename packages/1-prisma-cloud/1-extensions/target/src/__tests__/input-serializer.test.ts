@@ -32,6 +32,11 @@ const copyOf = <T>(value: T): T => {
   return out.value as T;
 };
 
+/** What another installed copy of Composer makes: another class, whose instances carry the same registered brand. */
+class SecondCopysSecretBox {
+  readonly [Symbol.for('prisma:secret-box')] = true;
+}
+
 const build = {
   extension: '@prisma/composer/node',
   type: 'node',
@@ -238,6 +243,16 @@ describe('serializeInput — validate with pointers in place, serialize the vali
     }));
     expect(() => serializeInput(svc(schema), 'web', { greeting: 'hi' })).toThrow(
       'input key "injected" of service "web" validated to a SecretString that the binding did not supply. A schema\'s default or transform cannot create a secret, because no platform variable holds it. Provision variable.secret({ name: \'NAME\' }) in the app root and bind its value to the field.',
+    );
+  });
+
+  test('a secret box made by a second installed copy of Composer is refused in the same words', () => {
+    const minting = type({ greeting: 'string' }).pipe((v) => ({
+      ...v,
+      injected: new SecondCopysSecretBox(),
+    }));
+    expect(() => serializeInput(svc(minting), 'web', { greeting: 'hi' })).toThrow(
+      'input key "injected" of service "web" validated to a SecretString that the binding did not supply.',
     );
   });
 
@@ -868,6 +883,13 @@ describe('schemas see pointers at deploy', () => {
       }),
     ).toThrow(
       'input key "other" of service "web" validated to a value known only at boot that its binding did not put there: the schema moved it. A schema may check such a field, never move or transform it.',
+    );
+  });
+
+  test("a second copy's box in place of a secret is refused, because it does not hold the secret", () => {
+    const replacing = svc(returning((value) => ({ ...value, key: new SecondCopysSecretBox() })));
+    expect(() => serializeInput(replacing, 'web', { key: secretVariable('STRIPE_KEY') })).toThrow(
+      'input key "key" of service "web" validated to a copy of its secret',
     );
   });
 

@@ -39,7 +39,12 @@
     "typescript": "^6.0.3",
     "tsdown": "^0.22.7",
     "@internal/tsdown-config": "workspace:0.47.0",
+    "@standard-schema/spec": "^1.1.0",
     "arktype": "^2.2.3",
+    "arktype-2": "npm:arktype@^2.2.10",
+    "arktype-2-lowest": "npm:arktype@2.2.3",
+    "arktype-3": "npm:arktype@^3.0.11",
+    "arktype-3-lowest": "npm:arktype@3.0.0",
     "zod": "^4.4.3"
   }
 }

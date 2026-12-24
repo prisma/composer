@@ -45,8 +45,11 @@ declare global {
 // TYPE only, for an extension that implements a node interface as a class.
 const NODE: PrismaComposerBrands['prisma:node'] = brand('prisma:node');
 
-// Type-only, never assigned: makes a node from another version of Composer a
-// different type, in an error that names both versions (ADR-0076).
+/**
+ * If a type error names this, `@prisma/composer` and
+ * `@prisma/composer-prisma-cloud` have different versions. List both at the
+ * version under `dependencies` in `node_modules/prisma/package.json`.
+ */
 declare const COMPOSER_VERSION: PrismaComposerBrands['prisma:composer-version'];
 
 export type { COMPOSER_VERSION, NODE };
@@ -299,7 +302,8 @@ export type InputBindingOf<I extends StandardSchemaV1 | undefined> = InputBindin
 >;
 
 /**
- * `T` with every pointer removed, at any depth: what a service reads at boot,
+ * `T` with every pointer removed, at any depth, and a secret box named again,
+ * which ArkType infers as an object with the members of one: what a service reads at boot,
  * when each pointer has been replaced by the value of the variable it names.
  * Only arrays and plain object types are walked; a class instance such as a
  * `Date` or a `SecretString` is kept as it is.
@@ -307,13 +311,15 @@ export type InputBindingOf<I extends StandardSchemaV1 | undefined> = InputBindin
 type WithoutPointers<T> =
   T extends Pointer<unknown>
     ? never
-    : T extends SecretBox<unknown>
-      ? T
-      : T extends readonly unknown[]
-        ? { [K in keyof T]: WithoutPointers<T[K]> }
-        : T extends Record<PropertyKey, unknown>
+    : T extends SecretString
+      ? SecretString
+      : T extends SecretBox<infer V>
+        ? SecretBox<V>
+        : T extends readonly unknown[]
           ? { [K in keyof T]: WithoutPointers<T[K]> }
-          : T;
+          : T extends Record<PropertyKey, unknown>
+            ? { [K in keyof T]: WithoutPointers<T[K]> }
+            : T;
 
 /** What `input()` returns: the schema's validated output type with every pointer removed; `never` on a service that declares no input schema. */
 export type InputValueOf<I> = I extends StandardSchemaV1
