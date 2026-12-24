@@ -53,7 +53,7 @@ describe.skipIf(pgServer === undefined)('startLocalAuthServer — the full local
 
   // Better Auth's default rate limiter keys its (module-global, in-process)
   // memory store on `${ip}|${path}`, and every local test server resolves
-  // to the SAME ip (127.0.0.1) absent a forwarded-for header — so, within
+  // to the SAME ip (127.0.0.1) absent a connecting-ip header — so, within
   // one `bun test` process, this file's sign-in bucket would otherwise be
   // shared with every OTHER integration test file's local server. A
   // synthetic per-file client ip isolates the bucket; it changes nothing
@@ -62,7 +62,7 @@ describe.skipIf(pgServer === undefined)('startLocalAuthServer — the full local
   const api = (path: string, init: RequestInit = {}) =>
     fetch(`${server.url}${path}`, {
       ...init,
-      headers: { 'x-forwarded-for': CLIENT_IP, ...(init.headers as Record<string, string>) },
+      headers: { 'prisma-connecting-ip': CLIENT_IP, ...(init.headers as Record<string, string>) },
     });
   const json = (body: unknown, headers: Record<string, string> = {}) => ({
     method: 'POST',
@@ -320,9 +320,9 @@ describe.skipIf(pgServer === undefined)('startLocalAuthServer — the full local
     expect(server.capturedEmails).toHaveLength(emailsBefore);
 
     // The proof that the rows and the hash match what Better Auth expects:
-    // its real sign-in endpoint accepts them. Own forwarded-for ip: the
+    // its real sign-in endpoint accepts them. Own connecting ip: the
     // earlier sign-ins above have used up this file's sign-in bucket.
-    const fromGrace = { 'x-forwarded-for': '10.10.0.2' };
+    const fromGrace = { 'prisma-connecting-ip': '10.10.0.2' };
     const res = await api(
       '/api/auth/sign-in/email',
       json({ email: 'grace@example.com', password: 'hopper-cobol-1959' }, fromGrace),
@@ -388,7 +388,7 @@ describe.skipIf(pgServer === undefined)('startLocalAuthServer — the full local
       emailVerified: true,
     });
 
-    const fromEraser = { 'x-forwarded-for': '10.10.0.3' };
+    const fromEraser = { 'prisma-connecting-ip': '10.10.0.3' };
     const signIn = () => api('/api/auth/sign-in/email', json({ email, password }, fromEraser));
     const res = await signIn();
     expect(res.status).toBe(200);
@@ -417,7 +417,7 @@ describe.skipIf(pgServer === undefined)('startLocalAuthServer — the full local
     });
     const { user: other } = await admin.createUser({ email: 'bystander@example.com', name: 'B' });
 
-    const fromSelf = { 'x-forwarded-for': '10.10.0.4' };
+    const fromSelf = { 'prisma-connecting-ip': '10.10.0.4' };
     const signIn = await api(
       '/api/auth/sign-in/email',
       json({ email: me.email, password }, fromSelf),

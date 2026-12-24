@@ -35,6 +35,8 @@ pnpm add -D -E prisma
 pnpm prisma skills sync
 ```
 
+With pnpm 11 or later, first create the `pnpm-workspace.yaml` from [step 1 of Getting started](docs/guides/getting-started.md#1-project-setup), or the install fails.
+
 That's the whole setup — and because the skill travelled in the tarball, it describes the exact version you installed. Add `"postinstall": "prisma skills sync || exit 0"` to your `package.json` and every upgrade brings the matching skill with it. In a monorepo, the hook goes in the workspace root's `package.json`; see [Getting started](docs/guides/getting-started.md#1-project-setup).
 
 Your agent now knows the entire API and arrives
@@ -62,12 +64,8 @@ The same material, written for humans, is in the [guides](#getting-started).
 
 ## Two rules shape everything
 
-- **Your code never reaches for its environment.** No `process.env`, no URLs.
-  Every dependency arrives typed, through one call — which is also why any
-  environment (production, a staging copy, a test) is just different injected
-  values.
-- **The framework never bundles or transforms your code.** You build; the
-  deploy assembles what you built.
+- **Your code never reaches for its environment.** No `process.env`, no URLs. Every dependency arrives typed, through one call — which is also why any environment (production, a staging copy, a test) is just different injected values. A [listed service](docs/guides/getting-started.md#4-list-the-services) is the exception: it reads environment variables until you move it to Composer code.
+- **The framework never bundles or transforms your code.** You build, or a listed service's own commands do; the deploy assembles the result.
 
 ## What it looks like
 
@@ -140,16 +138,14 @@ compiler-checked edge.
 
 ```sh
 pnpm add -E @prisma/composer @prisma/composer-prisma-cloud
-pnpm add arktype@2
 ```
 
-Start with **[Getting started](docs/guides/getting-started.md)** — an empty
-directory to a deployed two-service app, plus how to port an app you already
-have.
+Start with **[Getting started](docs/guides/getting-started.md)** — an empty directory to a deployed two-service app, plus how to port an app you already have.
 
 | Guide | Covers |
 | --- | --- |
 | [Getting started](docs/guides/getting-started.md) | Your first app end to end; porting an existing Node or Next.js app |
+| [Add a typed contract](docs/guides/add-a-contract.md) | Connecting the two services of that app, so that only one can call the other and TypeScript checks the calls |
 | [Building an app](docs/guides/building-an-app.md) | Contracts, databases (plain + Prisma-ORM-typed with migrations), reusable Modules, cron/storage/streams, config, secrets |
 | [Testing](docs/guides/testing.md) | Unit tests with `mockService`, integration tests with `bootstrapService` |
 | [Deploying and operating](docs/guides/deploying.md) | Environments, removing an app, CI, how apps behave in production |

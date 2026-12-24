@@ -11,11 +11,13 @@ import { describe, expect, test } from 'bun:test';
 import { appRoot, Load, module, type Pointer, type Value } from '@internal/core';
 import { emailSendContract } from '@internal/email';
 import { rawHttp } from '@internal/http';
+import { HTTP_CONNECTION_KEY } from '@internal/http/connection-key';
 import node from '@internal/node';
 import {
   compute,
   isGeneratedParamSource,
   isOriginParamSource,
+  provisionedEdges,
   serviceOrigin,
 } from '@internal/prisma-cloud';
 import { dataContract, postgres } from '@internal/prisma-cloud/orm';
@@ -24,6 +26,7 @@ import { type } from 'arktype';
 import { auth } from '../auth-module.ts';
 import { authAdminContract, authSessionContract, jwtVerifier } from '../contract.ts';
 import packContractJson from '../pack/contract.json' with { type: 'json' };
+import { authProxy } from '../proxy.ts';
 
 const build = node({ module: import.meta.url, entry: '../dist/x.mjs' });
 
@@ -180,6 +183,40 @@ describe('auth()', () => {
       input: 'admin',
       kind: 'dependency',
     });
+  });
+
+  test('the deploy issues a key for an authProxy() connection, and none for jwtVerifier() on the same port', () => {
+    const graph = Load(
+      module('root', {}, ({ provision }) => {
+        const db = provision(database(), { id: 'database' });
+        const mail = provision(mailProvider(), { id: 'mail' });
+        const identity = provision(auth(), {
+          id: 'auth',
+          deps: { db, email: mail.send },
+          input: { baseUrl: serviceOrigin('root.app') },
+        });
+        provision(
+          compute({
+            name: 'app',
+            deps: { authProxy: authProxy(), verifier: jwtVerifier() },
+            build,
+          }),
+          { id: 'app', deps: { authProxy: identity.api, verifier: identity.api } },
+        );
+        return {};
+      }),
+    );
+    expect(
+      provisionedEdges(graph).filter((edge) => edge.providerAddress === 'root.auth.service'),
+    ).toEqual([
+      {
+        edgeId: 'root.app.authProxy',
+        consumerAddress: 'root.app',
+        input: 'authProxy',
+        providerAddress: 'root.auth.service',
+        brand: HTTP_CONNECTION_KEY,
+      },
+    ]);
   });
 
   test('a custom name scopes the internal ids', () => {

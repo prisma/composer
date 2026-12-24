@@ -20,6 +20,7 @@ import { admin, bearer, jwt, magicLink } from 'better-auth/plugins';
 import pg from 'pg';
 import type { SignUpMode } from './contract.ts';
 import { AUTH_SCHEMA } from './pack/constants.ts';
+import { CONNECTING_IP_HEADER } from './proxy.ts';
 import type { AuthTemplates } from './templates.ts';
 import { safeLink } from './templates.ts';
 
@@ -144,6 +145,7 @@ export function buildAuthOptions(inputs: AuthOptionsInputs): BetterAuthOptions {
     // Better Auth's own defaults, stated explicitly so they are pinned.
     session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
     rateLimit: { enabled: true, customRules: unlimitedSessionPaths },
+    advanced: { ipAddress: { ipAddressHeaders: [CONNECTING_IP_HEADER] } },
     // NO advanced.database.generateId override (spec erratum, verified at
     // better-auth 1.6.24): `generateId: false` DISABLES generation and
     // expects a database default the pack schema deliberately lacks —

@@ -15,7 +15,7 @@ call from a short script; there is no `prisma` command for them.
 | Run a second, clean copy, for tests | `prisma dev --environment test --fresh` (see [Environments](#each-environment-is-a-separate-local-copy)) |
 | Watch the running app's logs | the `log` operation (see [Logs](#logs)) |
 
-`module.ts` is your entry file — the one whose default export is the app's root, built with `appRoot()`, the same file you pass to `prisma deploy`. No `PRISMA_*` variables and no `prisma auth login` are needed; local dev never talks to the platform. It runs as the environment `dev` unless you pass `--environment`, and each environment is a separate local copy of the app.
+`module.ts` is your entry file — the one whose default export is the app's root, built with `appRoot()`, the same file `prisma deploy` loads. An app that lists its services with `config()` has no entry file: both commands read the list. No `PRISMA_*` variables and no `prisma auth login` are needed; local dev never talks to the platform. It runs as the environment `dev` unless you pass `--environment`, and each environment is a separate local copy of the app.
 
 ## Bring it up
 
@@ -25,11 +25,7 @@ Local Postgres runs on `@prisma/dev`. `@prisma/composer-prisma-cloud` declares i
 prisma dev
 ```
 
-It builds nothing for you (bring your own built output, same as deploy) —
-except that a service whose build adapter declares a **dev server**, such as
-every Next.js service, runs that dev server instead and needs no build at all
-(see [Dev servers](#dev-servers)). It then stands the app up and prints the
-**front door** — every service's local URL:
+It builds nothing for you (bring your own built output, same as deploy), with two exceptions. For services listed with `config()`, it runs the `build` command you wrote ([Template Services](deploying.md#template-services)). And a service whose build adapter declares a **dev server**, such as every Next.js service, runs that dev server instead and needs no build at all (see [Dev servers](#dev-servers)). It then stands the app up and prints the **front door** — every service's local URL:
 
 ```
 dev: ready

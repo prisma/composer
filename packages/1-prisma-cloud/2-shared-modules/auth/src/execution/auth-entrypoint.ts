@@ -7,12 +7,12 @@
 // deploy migrated and signed the auth space before this process exists.
 
 import { serve } from '@internal/service-rpc';
-import { composeServiceFetch } from '@internal/service-rpc/compose-fetch';
 import { betterAuth } from 'better-auth';
 import { buildAuthOptions } from '../auth-options.ts';
 import { authService } from '../auth-service.ts';
 import { createAuthHandlers } from '../handlers.ts';
 import { createPgAuthStore } from '../pg-auth-store.ts';
+import { authFetchHandler } from './auth-fetch.ts';
 
 const service = authService();
 
@@ -32,9 +32,6 @@ const rpcHandler = serve(service, { session: handlers.session, admin: handlers.a
 
 // The public Better Auth surface rides under /api/auth (it IS the
 // authentication, so no bearer); /rpc/* stays key-checked inside serve().
-const fetchHandler = composeServiceFetch({
-  rpcHandler,
-  publicHandler: { pathPrefix: '/api/auth', handler: auth.handler },
-});
+const fetchHandler = authFetchHandler({ rpcHandler, authHandler: auth.handler });
 
 Bun.serve({ port, hostname: '0.0.0.0', fetch: fetchHandler });

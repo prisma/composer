@@ -578,11 +578,6 @@ async function runStackPipelineInner(
           ),
         );
       };
-      const leftOutVariables = Object.fromEntries(
-        Object.entries(pipeline.assembled.bundles).flatMap(([address, bundle]) =>
-          bundle.leftOutVariables === undefined ? [] : [[address, bundle.leftOutVariables]],
-        ),
-      );
       for (const extension of config.extensions) {
         if (extension.preflight === undefined) continue;
         try {
@@ -593,7 +588,6 @@ async function runStackPipelineInner(
             configuration: pipeline.configuration,
             secrets: pipeline.secrets,
             credentials: platformCredentials,
-            leftOutVariables,
             report,
           });
           if (payload !== undefined) preflightPayloads.set(extension.id, payload);

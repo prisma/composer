@@ -1,5 +1,7 @@
 # ADR-0030: RPC callers are verified with an auto-provisioned per-binding service key
 
+Amended 2026-12-24: a service key is no longer only for rpc. A module that ships both ends of a raw HTTP connection can ask for one with `httpConnectionKey()`, a kind of its own ([ADR-0031](ADR-0031-provisioned-param-values-are-a-need-resolved-through-a-target-registry.md)) that `@internal/http` owns. The deploy issues it per connection, as it does rpc's, and stores the provider's accepted keys in a variable of their own, `HTTP_ACCEPTED_KEYS`, only when a connection asks for one. So `serve()` refuses such a key, and an rpc key proves nothing on a raw HTTP connection. Both sets are read and compared by one function, which answers `accepted`, `refused` or `unprovisioned`. `serve()` turns a caller away only on `refused`; a check that grants something must require `accepted`. The first user is the auth module's `authProxy()`, whose key lets the app report a visitor's address ([design](../10-domains/auth-module.md#each-proxied-visitor-has-their-own-rate-limits)). The rest of this record is about rpc's keys.
+
 ## Decision
 
 Every RPC binding carries a distinct **service key** — an unguessable value the

@@ -4,7 +4,7 @@ import type { CallerCredentials } from '../caller-credentials.ts';
 import type { ContainerDescriptor, ContainerInstance } from '../container.ts';
 import type { Graph } from '../graph.ts';
 import type { AppRootNode, ServiceNode } from '../node.ts';
-import type { LeftOutVariable, PreflightFindings, PreflightPayload } from '../preflight.ts';
+import type { PreflightFindings, PreflightPayload } from '../preflight.ts';
 import type {
   AlchemyStateLayer,
   ApplicationDescriptor,
@@ -25,7 +25,6 @@ export type {
   LocateContainerInput,
 } from '../container.ts';
 export type {
-  LeftOutVariable,
   PlatformVariableReader,
   PreflightFindings,
   PreflightPayload,
@@ -146,8 +145,6 @@ export interface PreflightInput<C = unknown> {
   readonly secrets: AppSecrets;
   /** What the caller has already authenticated, for the platform calls preflight makes. Absent means the extension falls back to its own credential protocol. */
   readonly credentials?: CallerCredentials<C> | undefined;
-  /** The variables assembly left out of each service's bundle, by service address. Only deploy passes them. */
-  readonly leftOutVariables?: Readonly<Record<string, readonly LeftOutVariable[]>> | undefined;
   /** Hands the deploy how many platform variables the check read and which have no value. */
   readonly report?: ((check: PlatformVariableCheck) => void) | undefined;
   /** Shows the user a warning that does not stop the run. Only `prisma dev` passes it and shows the warnings; deploy passes none. */
