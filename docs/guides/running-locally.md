@@ -447,21 +447,8 @@ token, workspace, or network is involved. What follows from that:
 - **The emulators outlive a session.** They're shared, machine-wide daemons,
   so your data survives `Ctrl-C` and even a reboot until you `--fresh`. That's
   what makes restarts warm. The one exception is a Composer upgrade that brings a newer PostgreSQL (see below).
-- **`PRISMA_COMPOSER_EMULATORS_DIR` gives a checkout or a CI job its own
-  emulators.** By default every `dev` on the machine shares one set of
-  emulator daemons, registered under `~/.prisma-composer/emulators`; each
-  directory still gets its own services, databases and buckets on them. Set
-  the variable to an absolute directory and `dev` starts and finds its
-  compute, Postgres and buckets daemons, their registry and their state there
-  instead. Each picks free ports, so several can run side by side. A relative
-  path is refused with `DEV.EMULATORS_DIR_INVALID`; `~` is not expanded.
-  `emulatorRegistryRoot()` from `@prisma/composer-prisma-cloud/local-target`
-  returns the directory in effect. A local database's data is kept by
-  `@prisma/dev` in its own data directory
-  (`~/Library/Application Support/prisma-dev-nodejs/` on macOS,
-  `$XDG_DATA_HOME/prisma-dev-nodejs/` on Linux), under a name unique to the
-  database, whatever the variable says.
-- **Simultaneous requests work, but only one transaction is open at a time.** Each connection to a local database has its own prepared statements, settings and transactions, as on Prisma Postgres. Queries and transactions take turns, though: the next one starts when the current one has ended. Two things follow:
+- **`PRISMA_COMPOSER_EMULATORS_DIR` gives a checkout or a CI job its own emulators.** By default every `dev` on the machine shares one set of emulator daemons, registered under `~/.prisma-composer/emulators`; each directory still gets its own services, databases and buckets on them. Set the variable to an absolute directory and `dev` starts and finds its compute, Postgres and buckets daemons, their registry and their state there instead. Each picks free ports, so several can run side by side. A relative path is refused with `DEV.EMULATORS_DIR_INVALID`; `~` is not expanded. If Composer versions before and after 0.48 use different directories on one machine, a database can fail to start with `belongs to another Prisma Dev server`: `prisma dev --fresh` recovers, and deletes the app's local data. `emulatorRegistryRoot()` from `@prisma/composer-prisma-cloud/local-target` returns the directory in effect. A local database's data is kept by `@prisma/dev` in its own data directory (`~/Library/Application Support/prisma-dev-nodejs/` on macOS, `$XDG_DATA_HOME/prisma-dev-nodejs/` on Linux), under a name unique to the database, whatever the variable says.
+- **Simultaneous requests work, but only one transaction is open at a time.** Each connection to a local database has its own prepared statements, settings and transactions, as on Prisma Postgres. Queries and transactions take turns, though: the next one starts when the current one has ended. Session advisory locks (`pg_advisory_lock`) are shared by all connections, so locally they keep no one out. Two things follow:
   - If code inside a transaction waits for a query on another connection, that query fails with `55P03` after 4 seconds. Run it on the transaction's own connection. A deployed database gives no such error, but there the query runs outside the transaction: it doesn't see the transaction's changes, and a rollback doesn't undo it.
   - A test that passes locally doesn't show that your code is free of race conditions, because two transactions never overlap. Test that in a deployed environment: `prisma deploy --environment race-test`. If your `targetRef` follows the environment's name, [commit a ref for it first](deploying.md#ci), and [remove the environment](deploying.md#removing-an-app-or-an-environment) when you are done.
 
@@ -475,12 +462,12 @@ token, workspace, or network is involved. What follows from that:
 
   Seed or enter your local data again. The folder is only there in case you need something from it, and only a PostgreSQL of the old version can read it. `prisma dev --fresh` deletes it together with the database. Objects in buckets stay.
 
-  An older Composer can't open the new database. If you switch to a branch that has one, `prisma dev` fails with `PGlite failed to initialize properly`. To keep the local data of both:
+  An older Composer can't open the new database. If you switch to a branch that has one, `prisma dev` fails with `PGlite failed to initialize properly`. The data that branch had before is in the folder that was moved aside. To keep the new database, give the older branch one of its own, which starts empty, in one of two ways:
 
   - Check the older branch out in a directory of its own, for example with `git worktree`. It has [its own databases](#each-directory-runs-its-own-services-databases-and-buckets).
   - Or run it as another environment, `prisma dev --environment old-branch`. If your `targetRef` follows the environment's name, first create the ref with `prisma migration ref set old-branch <newest migration directory>`; you don't have to commit it.
 
-  If you don't need the data, `prisma dev --fresh` on the older branch starts again with an empty copy.
+  If you need neither, `prisma dev --fresh` on the older branch starts again with an empty copy, and deletes both the new database and the old data.
 
 Windows isn't supported yet.
 
