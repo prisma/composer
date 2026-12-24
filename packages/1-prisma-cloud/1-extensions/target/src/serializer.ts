@@ -183,11 +183,9 @@ export const configRows = (node: ServiceNode, config: Config): Record<string, st
 export function stashRows(node: ServiceNode, address: string, env: Env): Record<string, string> {
   const config = deserialize(node, address, env);
   const rows = configRows(node, config);
-  // ADR-0031's provider-side sibling of the param rows above — the readers
-  // are serve()'s accepted keys, the streams entrypoint's API_KEY, and
-  // origin() (the framework-resolved ORIGIN row rides the same list). An
-  // absent row stays absent (never provisioned); a present one is
-  // schema-checked exactly like a declared param before it moves.
+  // ADR-0031's provider-side sibling of the param rows above. An absent row
+  // stays absent (never provisioned); a present one is schema-checked exactly
+  // like a declared param before it moves.
   for (const entry of RESERVED_PROVIDER_PARAMS) {
     const d: ParamEntry = {
       owner: 'service',
@@ -698,9 +696,8 @@ export function readInput(node: ServiceNode, address: string): unknown {
   }
 }
 
-// ——— Reserved provider params (ADR-0031): a provider-side minted value —
-// the rpc accepted-key set, the streams API key — is a named, schema-carrying
-// declaration owned by the target, exactly like a service's own param, but
+// ——— Reserved provider params (ADR-0031): a provider-side value is
+// a named, schema-carrying declaration owned by the target, exactly like a service's own param, but
 // never part of `node.params`: nothing here reaches `config()`. Deploy writes
 // its row the same way a service-own literal param does (JSON, through
 // `encode`); boot validates and re-stashes it the same way `stash` does for a
@@ -713,8 +710,7 @@ export function readInput(node: ServiceNode, address: string): unknown {
  * schema) of a `ProviderParam` — the half the target's runtime side needs,
  * without the deploy-only `value(refs)` function control.ts adds on top.
  *
- * `brand` is the ADR-0031 need brand this param answers for (e.g.
- * `RPC_PEER_KEY`, `STREAMS_API_KEY`). control.ts's `PROVIDER_PARAMS` is built
+ * `brand` is the ADR-0031 need brand this param answers for. control.ts's `PROVIDER_PARAMS` is built
  * by mapping over the boot-side list of these entries (`provider-params.ts`'s
  * `RESERVED_PROVIDER_PARAMS`) and looking up each brand's `value(refs)` by
  * this field — so a param can exist on the deploy side only if it already

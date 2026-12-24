@@ -49,9 +49,7 @@ Rejected:
 
 ## Browsers go through a proxy on the app's origin
 
-The consumer app forwards `/api/auth/*` to the auth service with the shipped
-one-line `authProxy()` helper. Browsers get first-party httpOnly cookies,
-there is no CORS setup, and magic-link URLs land on the app's own origin.
+The consumer app forwards `/api/auth/*` to the auth service with the handler that the shipped `authProxy()` dependency hydrates to. Browsers get first-party httpOnly cookies, there is no CORS setup, and magic-link URLs land on the app's own origin.
 
 Rejected as the default: browsers talking to the auth service's origin
 directly. Cross-origin cookies are what browsers keep breaking. The workable
@@ -63,15 +61,37 @@ plugin is enabled either way.
 
 Better Auth's own examples assume it runs inside the app. With the proxy, the browser-facing side is unchanged: same paths, same `createAuthClient`, and any UI kit works. What changes is in-process `auth.api.*` calls; their replacement is JWKS verification plus rpc, which is Better Auth's own documented multi-service pattern. One read goes over the raw `api` port instead: a server that renders a page passes the visitor's cookie to `/api/auth/get-session`. The `session` port can't serve it, because `getSession` takes the raw token, and the app holds only a signed cookie it can't check.
 
-## Rate limits count all proxied visitors together
+## Each proxied visitor has their own rate limits
 
-Better Auth limits requests per path and client address. Prisma Compute's proxy replaces `x-forwarded-for` with the address of whoever connected, so for traffic through `authProxy()` that address is the app's, and all its visitors share one counter per path. The blanket limit (100 requests, restarting only after 10 seconds without an allowed one) would therefore refuse steady session checks from signed-in people.
+Better Auth limits requests per path and client address, to slow down password guessing and abuse of the routes that send mail. On Prisma Compute the edge tells a service who connected in `Prisma-Connecting-IP`. For a request that the app forwards, that is the app's address. If the auth service counted by it, all visitors would share one counter per path, and one person who keeps attempting sign-ins would keep everybody else from signing in.
 
-`auth-options.ts` removes the limit from `/get-session`, `/token`, `/jwks` and `/sign-out`, for two reasons that must both hold. Apps call these routinely for every visitor, so their number grows with traffic. And the only secret any of them accepts is a random 32-character session token, which can't practically be guessed. Paths such as `/list-sessions` and `/revoke-sessions` stay limited because people call them rarely. `/verify-password` and `/delete-user` take a password and have only the blanket limit, so they must keep it. Sign-in, sign-up, magic links and requests for a password reset have stricter limits of their own.
+So `authProxy()` tells the auth service the visitor's address, and proves that it may:
 
-The cost: the auth service is public, and it can't tell direct callers from the app, so they can send these four without limit too, and most cost a database query. That was accepted because limiting the shared address is the bug being fixed.
+- It reads the address from `Prisma-Connecting-IP` on the visitor's own request to the app. The whole protection rests on visitors not being able to choose that value, and the platform promises that: [its changelog entry of 2026-10-09](https://github.com/prisma/web/blob/62ca57fa3/apps/site/content/changelog/2026-10-09.mdx) says that the header holds the address of the client that made the request, and that any `Prisma-*` header a client sends is dropped before the request reaches the app. The link is to a fixed commit, because the current page no longer includes this text. Our own deploy on 2026-12-24 confirmed that a made-up value is replaced. The proxy sends the address as `x-composer-client-address`. Its name can't start with `Prisma-`, because the edge would drop it.
+- It sends its service key as `x-composer-service-key`. `Authorization` belongs to the browser, whose bearer token Better Auth reads. `authProxy()` is a dependency because that is how a value the deploy generates reaches the proxy without being handed to application code: the key is issued for the connection, as an rpc caller's is, but it is a separate kind of key that opens no rpc method ([ADR-0030](../90-decisions/ADR-0030-rpc-callers-verified-with-an-auto-provisioned-service-key.md)).
+- The auth service is public, so it believes the address only when the key is in the set the deploy provisioned. `serve()` lets every caller through where no set was provisioned (local runs, tests); this check does the opposite and believes nobody. The two have separate sets, so `serve()` refuses the proxy's key on `session` and `admin`, and an rpc key proves no address. One function reads and compares both. The deployed service and `startLocalAuthServer` serve the same handler. It always removes both of our headers, and puts a proven address into `Prisma-Connecting-IP`, the one header Better Auth reads. So the Better Auth options trust nothing that only this handler makes safe, and an embedded Better Auth can share them. An address that isn't valid counts in one counter that all such requests share.
 
-Not solved: every remaining limit is shared by all visitors who come through the app, so one person who keeps attempting sign-ins can keep everybody else from signing in. The obvious fix, `authProxy()` forwarding the visitor's address, was rejected because the auth service is public and a raw HTTP port has no service key ([ADR-0054](../90-decisions/ADR-0054-raw-http-is-the-untyped-tier-of-service-connections.md)): anyone could call it directly with a forged address and get around the limits. If the auth service could know that a request came from the app, each visitor could have their own counter, and the four paths could have a limit again. See [`.drive/deferred.md`](../../../.drive/deferred.md).
+Without an address or an accepted key (`prisma dev`, or an app that is still older than the auth service during a deploy), the request is counted by the `Prisma-Connecting-IP` the auth service itself receives, if any. That is how direct callers are counted too: by their own address. An auth service that is still older than the app ignores both headers and counts as it did before. Sign-in keeps working in every case.
+
+Better Auth's default, `X-Forwarded-For`, is not used. Measured on a real deploy on 2026-12-24, it names an address of the platform, neither the visitor's nor the app's, and it changes between calls.
+
+What this accepts:
+
+- People behind one address share a counter. So do all visitors when a CDN or a gateway stands in front of the app, and everybody whom server code signs in with `authApi.fetch`.
+- Guesses through the app are limited per address, no longer over all addresses together. The public auth service already allowed that to direct callers.
+- Better Auth stores the same address in `session.ipAddress`, which `getSession` and `listSessions` return, so it now holds the visitor's address, or their `/64` network for IPv6, which is personal data.
+- The proxy's key is a credential in the environment of the app's service. Whoever has it can choose the address they are counted by, and so get past the rate limits, use up another visitor's, or put a false address into `session.ipAddress` of a session they start. `session` and `admin` refuse it.
+
+Rejected:
+
+- **Believing a forwarded address without proof.** Anyone could call the auth service directly with a new address for each guess.
+- **`authProxy(api, { session })`, with an rpc method that hands out a key.** It would show a credential to application code, and add a call to the sign-in path.
+- **Keeping `authProxy(api)` beside the dependency.** One name would have two protections, and every existing app would keep the weaker one until its owner read about it.
+- **A limit per account instead.** One visitor could still try many accounts, and could lock a chosen person out.
+
+`auth-options.ts` removes the limit from `/get-session`, `/token`, `/jwks` and `/sign-out`, for two reasons that must both hold. Apps call these routinely for every visitor, so where visitors share an address their number grows with traffic. And the only secret any of them accepts is a random 32-character session token, which can't practically be guessed. Paths such as `/list-sessions` and `/revoke-sessions` stay limited because people call them rarely. `/verify-password` and `/delete-user` take a password and have only the blanket limit (100 requests, restarting only after 10 seconds without an allowed one), so they must keep it. Sign-in, sign-up, magic links and requests for a password reset have stricter limits of their own.
+
+The cost: direct callers can send these four without limit too, and most cost a database query. Counting per visitor would allow a limit there again; see [`.drive/deferred.md`](../../../.drive/deferred.md).
 
 ## Embedded use is a plain library export, not a module
 
