@@ -52,9 +52,11 @@ const BUN = ['bun'];
 /**
  * `gateway` is the app and `quotes` the service it imports; each gets the
  * ArkType it names, or none. Without `workspace`, both are in one package.
- * `checkLibraries` turns `skipLibCheck` off, which two releases of ArkType 2 do
- * not pass by themselves. `onlyLoad` is for the package managers that install
- * one copy of @prisma/composer, and `mixed` installs two versions of it.
+ * `checkLibraries` also checks our own declaration files, which `skipLibCheck`
+ * leaves out. Those of other libraries may conflict with each other, as two
+ * releases of ArkType 2 or of @types/node do. `onlyLoad` is for the package
+ * managers that install one copy of @prisma/composer, and `mixed` installs two
+ * versions of it.
  */
 const SHAPES = [
   { name: 'pnpm-arktype-3', manager: PNPM, gateway: ARKTYPE_3, checkLibraries: true },
@@ -85,6 +87,9 @@ const SHAPES = [
   { name: 'bun-arktype-3', manager: BUN, gateway: ARKTYPE_3, onlyLoad: true },
   { name: 'pnpm-two-composer-versions', manager: PNPM, gateway: ARKTYPE_LOWEST, mixed: true },
 ];
+
+const OUR_DECLARATION_ERROR =
+  /node_modules\/@prisma\/composer(?:-prisma-cloud)?\/dist\/[^(]+\(\d+,\d+\): error/;
 
 const MODULES = ['auth', 'cron', 'email', 'storage', 'streams'];
 
@@ -333,9 +338,12 @@ async function checkShape(shape, tarballs) {
     if (composerCopies(app, workspace) === 1) {
       fail(`[${name}] has one copy of @prisma/composer, so it proves nothing about two`);
     }
-    for (const options of checkLibraries ? [[], ['--skipLibCheck', 'false']] : [[]]) {
-      const { ok, output } = await typecheck(app, ...options);
-      if (!ok) fail(`[${name}] tsc ${options.join(' ')} failed:\n${output}`);
+    const { ok, output } = await typecheck(app);
+    if (!ok) fail(`[${name}] tsc failed:\n${output}`);
+    if (checkLibraries) {
+      const libraries = await typecheck(app, '--skipLibCheck', 'false');
+      const ours = libraries.output.split('\n').filter((line) => OUR_DECLARATION_ERROR.test(line));
+      if (ours.length > 0) fail(`[${name}] our declaration files have errors:\n${ours.join('\n')}`);
     }
   }
   process.stderr.write(`[${name}] OK\n`);
