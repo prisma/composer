@@ -9,7 +9,9 @@
  */
 import type { DependencyEnd, Hydrated } from '@internal/core';
 import { type } from 'arktype';
+import { type as type3 } from 'arktype-3';
 import { expectTypeOf, test } from 'vitest';
+import { z } from 'zod';
 import type { EmailSender } from '../contract.ts';
 import { defineTemplates, type emailSendContract, emailSender } from '../contract.ts';
 
@@ -109,4 +111,20 @@ test('emailSender accepts a directly-built template map with no defineTemplates(
       render: ({ link }: { link: string }) => ({ subject: 'x', html: link }),
     },
   });
+});
+
+test('a template schema may be ArkType 3 or Zod, and render gets its output', () => {
+  const mixed = defineTemplates({
+    welcome: {
+      data: type3({ name: 'string' }),
+      render: ({ name }: { name: string }) => ({ subject: name, html: name }),
+    },
+    receipt: {
+      data: z.object({ total: z.string().transform(Number) }),
+      render: ({ total }: { total: number }) => ({ subject: 'Receipt', html: total.toFixed(2) }),
+    },
+  });
+  type Sender = EmailSender<typeof mixed>;
+  expectTypeOf<Parameters<Sender['welcome']>[0]['data']>().toEqualTypeOf<{ name: string }>();
+  expectTypeOf<Parameters<Sender['receipt']>[0]['data']>().toEqualTypeOf<{ total: string }>();
 });
