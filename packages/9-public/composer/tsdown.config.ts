@@ -1,5 +1,21 @@
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { baseConfig } from '@internal/tsdown-config';
 import { defineConfig } from 'tsdown';
+
+async function copyEsbuild(): Promise<void> {
+  const manifestPath = createRequire(import.meta.url).resolve('esbuild/package.json');
+  const source = path.dirname(manifestPath);
+  const { name, version, license } = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const target = path.join(import.meta.dirname, 'dist', 'esbuild');
+  await mkdir(path.join(target, 'lib'), { recursive: true });
+  await copyFile(path.join(source, 'lib', 'main.js'), path.join(target, 'lib', 'main.js'));
+  await copyFile(path.join(source, 'LICENSE.md'), path.join(target, 'LICENSE.md'));
+  // `name` and `version` let a vulnerability scanner recognize the copy.
+  const manifest = { name, version, license, type: 'commonjs', main: 'lib/main.js' };
+  await writeFile(path.join(target, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+}
 
 // Thin re-export entries over the @internal/* packages' built dist; the
 // @internal scope is inlined so the published tarball is self-contained
@@ -35,10 +51,12 @@ export default defineConfig({
   exports: false,
   clean: true,
   skipNodeModulesBundle: false,
-  // esbuild's JS API refuses to run once bundled into another file (it
-  // checks __filename/__dirname against its own package layout and throws
-  // "The esbuild JavaScript API cannot be bundled" otherwise) — it must stay
-  // a real import, not inlined like the rest of node_modules.
+  // esbuild refuses to run bundled into another file, so its `lib/main.js` ships as it is, in
+  // `dist/esbuild`, and the chunks beside it import it by path. The `esbuild` package itself is
+  // no dependency: it runs a script on install, which pnpm stops at. The packages with its
+  // program (`@esbuild/*`) run none, and `lib/main.js` finds them by itself.
+  hooks: { 'build:done': copyEsbuild },
+  outputOptions: { paths: { esbuild: './esbuild/lib/main.js' } },
   // `@prisma/cli-engine` is external even though this library declares no
   // engine relationship: the workspace has the engine installed (for
   // @prisma/composer-cli), so without this entry an accidental engine import

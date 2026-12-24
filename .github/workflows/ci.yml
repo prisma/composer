@@ -158,6 +158,8 @@ jobs:
       - name: Link built workspace binaries on Windows
         if: runner.os == 'Windows'
         run: pnpm install --frozen-lockfile --offline --ignore-scripts
+      - name: Assemble services with the packed @prisma/composer
+        run: pnpm check:packed-assembly
       - name: Test
         if: runner.os != 'Windows'
         env:
@@ -286,6 +288,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build the public packages
         run: pnpm turbo run build --filter=@prisma/composer --filter=@prisma/composer-cli --filter=@prisma/composer-prisma-cloud
+      - name: Assemble services with the packed @prisma/composer
+        run: pnpm check:packed-assembly
       # Regression check for TML-3158: packs the public packages and installs
       # the tarballs with real npm against the real registry; fails if more
       # than one `effect` resolves or alchemy's position resolves a copy
