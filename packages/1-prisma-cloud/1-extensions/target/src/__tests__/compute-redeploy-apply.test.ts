@@ -453,6 +453,12 @@ function fakePlatform() {
       return Cause.pretty(exit.cause);
     },
     destroy: () => runScratch(stack.destroy()),
+    /** Deploy state as a release without the fingerprint left it. */
+    forgetReceivedVariables: () => {
+      for (const row of Object.values(stack.stored[stack.name]?.[stack.stage] ?? {})) {
+        if (row.attr !== undefined) delete row.attr['receivedVariablesHash'];
+      }
+    },
     savedNames: (address: string) =>
       stack.stored[stack.name]?.[stack.stage]?.[resourceId(address, 'service-variable-names')]
         ?.attr?.['names'],
@@ -825,19 +831,54 @@ describe('a variable the user sets on Prisma Cloud', () => {
     expect(sentTo('shop.auth')).toHaveLength(1);
   });
 
-  test('stops the deploy before it changes anything when the platform refuses to list the variables', async () => {
-    const { platform, deploy, failToDeploy } = fakePlatform();
+  for (const [kind, changed, forget] of [
+    ['a service that did not change', {}, false],
+    ['a service whose own variables also changed', { reads: ['billing'] }, false],
+    ['a service with no recorded fingerprint, as after an upgrade', {}, true],
+  ] as const) {
+    test(`stops the deploy before it changes anything when the platform refuses to list the variables of ${kind}`, async () => {
+      const { platform, deploy, failToDeploy, forgetReceivedVariables } = fakePlatform();
+      await deploy(program());
+      if (forget) forgetReceivedVariables();
+      platform.refuseListOf = 'shop.web';
+      const requests = platform.requests.length;
+
+      expect(await failToDeploy(program({ authArtifact: changedArtifact, ...changed }))).toContain(
+        "Composer could not check which variables the service 'svc_2' receives: GET /v1/services/svc_2/variables answered HTTP 400",
+      );
+
+      expect(
+        platform.requests.slice(requests).filter((request) => !request.startsWith('GET ')),
+      ).toEqual([]);
+    });
+  }
+
+  test('reaches the service whose deployment failed to start on the next deploy, which replaces no other', async () => {
+    const { platform, deploy, failToDeploy, sentTo, setOnBranch } = fakePlatform();
     await deploy(program());
-    platform.refuseListOf = 'shop.web';
-    const requests = platform.requests.length;
+    setOnBranch('GREETING');
+    platform.failStartOf = 'shop.web';
+    expect(await failToDeploy(program())).toContain('start refused');
+    expect([sentTo('shop.auth').length, sentTo('shop.web').length]).toEqual([2, 2]);
+    platform.failStartOf = undefined;
 
-    expect(await failToDeploy(program({ authArtifact: changedArtifact }))).toContain(
-      "Composer could not check which variables the service 'svc_2' receives: GET /v1/services/svc_2/variables answered HTTP 400",
-    );
+    await deploy(program());
+    expect([sentTo('shop.auth').length, sentTo('shop.web').length]).toEqual([2, 3]);
 
-    expect(
-      platform.requests.slice(requests).filter((request) => !request.startsWith('GET ')),
-    ).toEqual([]);
+    await deploy(program());
+    expect([sentTo('shop.auth').length, sentTo('shop.web').length]).toEqual([2, 3]);
+  });
+
+  test('replaces every Service once more after the app drops an entry whose variable had hidden it, and then nothing', async () => {
+    const { deploy, sentTo, setOnBranch } = fakePlatform();
+    setOnBranch('DATABASE_URL');
+    await deploy(program({ template: [authUrl, ...database] }));
+
+    for (const deployments of [2, 3, 3]) {
+      await deploy(templateApp());
+      expect(sentTo('shop.auth')).toHaveLength(deployments);
+      expect(sentTo('shop.web')).toHaveLength(deployments);
+    }
   });
 
   test('is not looked for under `prisma dev`, which stores no variables on a service', async () => {

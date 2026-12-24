@@ -50,7 +50,7 @@ Which services a change replaces depends on who is known to read the variable:
 
 Two kinds of variable are left out of the fingerprint. The ones Composer sets or is about to remove are covered above, and the platform gives them a new time at every deployment. The ones Prisma Cloud manages itself are not set by any user, and rewriting one with the same value would replace the deployment for nothing.
 
-Composer reads the list just before it creates a deployment. If the user changes a variable between the two, the next deploy replaces the deployment once more, and no change is missed. A deploy that keeps the deployment keeps its fingerprint. When none is recorded, Composer cannot know what the deployment received, so it replaces it. When the list cannot be read, the deploy stops before it changes anything.
+Composer reads the list just before it creates a deployment. If the user changes a variable between the two, the next deploy replaces the deployment once more, and no change is missed. A deploy that keeps the deployment keeps its fingerprint. When none is recorded, Composer cannot know what the deployment received, so it replaces it. When the list of a service cannot be read, the deploy stops before it changes anything. The exception is a service for which Composer has no deployment on record, such as a new one: its list is first read when its deployment is created, and other resources may have changed by then.
 
 `prisma dev` stores nothing on a platform, so it compares a keyed hash of each value a service declares ([ADR-0058](ADR-0058-prisma-dev-reads-secrets-from-the-app-secrets-and-never-invents-them.md)).
 
@@ -71,7 +71,7 @@ After several failed deploys in a row the list holds the names of all of them, a
 
 The list is a resource of its own, `PrismaCloud.ServiceVariableNames`, one for each service. That is what stops an older Composer from deploying the environment, as described below. Deploy state keeps the type's name, so it cannot be renamed after a release. `prisma dev` has no list, because nothing outlives a local deployment.
 
-A removal alone does not replace a deployment. The names that may be removed are not part of the fingerprint, so dropping a value replaces the deployment once, and the next deploy replaces nothing.
+A removal alone does not replace a deployment. The names that may be removed are not part of the fingerprint, so dropping a value replaces the deployment once. The next deploy replaces nothing, unless the dropped value had hidden a variable of the user, as described under Consequences.
 
 ### The platform stores at most 50 variables on a service
 
@@ -104,7 +104,8 @@ An older Composer must not deploy the environment afterwards. It would store its
 - When service A declares a variable and service B reads it from `process.env` without declaring it, a change replaces A only, and B keeps the old value. B has to declare it too.
 - Setting a variable again to the value it had counts as a change, because Composer sees only the time.
 - When the app starts or stops declaring a variable that the platform already has, the services that do not declare it are replaced once too, because the names they leave out changed.
-- Planning a deploy makes a request for each service.
+- A service can be replaced once more on the deploy after one that dropped a value. The user has `DATABASE_URL` in the group, and the app drops the database entry whose value hid it. The list is read before the create removes Composer's value, so the fingerprint does not hold the user's `DATABASE_URL`, and the next deploy sees it as new. The same happens when an environment last deployed by 0.44.0 or earlier drops an entry in the deploy that upgrades Composer, because the old value is still on the branch when the list is read. After that one extra deployment nothing is replaced, and no service keeps an old value.
+- Planning a deploy makes a request for each service that has a deployment on record.
 
 ## Alternatives considered
 

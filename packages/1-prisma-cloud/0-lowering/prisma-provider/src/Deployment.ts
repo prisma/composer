@@ -176,6 +176,7 @@ export interface DeploymentProps {
    * deployment for which nothing was recorded is replaced.
    *
    * Planning a deploy then lists the App's variables, and fails when it can't.
+   * For an App with no recorded deployment, the create does.
    */
   replaceWhenReceivedVariablesChange?: { ignoredNames: readonly string[] };
 }
@@ -624,13 +625,10 @@ const ProviderLive = () =>
       const receivedVariablesChanged = Effect.fn(function* (
         { variables, removableVariables }: Pick<DeploymentProps, "variables" | "removableVariables">,
         ignoredNames: readonly string[],
-        { appId, receivedVariablesHash }: Deployment["Attributes"],
+        received: readonly ReceivedVariable[] | undefined,
+        receivedVariablesHash: string | undefined,
       ) {
-        if (receivedVariablesHash === undefined) return true;
-        const received = yield* listReceivedVariables(appId).pipe(
-          Effect.catchIf(isNotFound, () => Effect.undefined),
-        );
-        if (received === undefined) return true;
+        if (received === undefined || receivedVariablesHash === undefined) return true;
         const hash = yield* receivedVariablesHashOf(received, {
           variables,
           ignoredNames,
@@ -655,6 +653,14 @@ const ProviderLive = () =>
           if (isPrismaDevId(output?.deploymentId)) {
             return { action: "update" } as const;
           }
+          // Listed before every return below, so that a refused list fails the
+          // plan and not the apply.
+          const received =
+            news.replaceWhenReceivedVariablesChange === undefined || output === undefined
+              ? undefined
+              : yield* listReceivedVariables(output.appId).pipe(
+                  Effect.catchIf(isNotFound, () => Effect.undefined),
+                );
           // `deploymentId` is stable and Foundry's failed status is terminal.
           // Route drift recovery through the engine's create-before-delete
           // replacement lifecycle instead of trying to restart the failed
@@ -675,12 +681,12 @@ const ProviderLive = () =>
           const { replaceWhenReceivedVariablesChange, ...rest } = news as DeploymentProps;
           if (
             replaceWhenReceivedVariablesChange !== undefined &&
-            (output === undefined ||
-              (yield* receivedVariablesChanged(
-                rest,
-                replaceWhenReceivedVariablesChange.ignoredNames,
-                output,
-              )))
+            (yield* receivedVariablesChanged(
+              rest,
+              replaceWhenReceivedVariablesChange.ignoredNames,
+              received,
+              output?.receivedVariablesHash,
+            ))
           ) {
             return { action: "replace" } as const;
           }

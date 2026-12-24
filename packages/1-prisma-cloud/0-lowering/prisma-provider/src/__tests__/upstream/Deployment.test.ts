@@ -2393,6 +2393,15 @@ describe(
             expect((yield* diffWith(output, props).pipe(Effect.flip, refusing)).message).toBe(
               message,
             );
+            for (const replacedAnyway of [
+              { ...output, receivedVariablesHash: undefined },
+              { ...output, variablesHash: undefined },
+              { ...output, status: "failed" as const },
+            ]) {
+              expect(
+                (yield* diffWith(replacedAnyway, props).pipe(Effect.flip, refusing)).message,
+              ).toBe(message);
+            }
             expect((yield* createWith(props).pipe(Effect.flip, refusing)).message).toBe(message);
             expect(creates).toHaveLength(1);
           });

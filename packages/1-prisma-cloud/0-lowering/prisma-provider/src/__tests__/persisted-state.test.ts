@@ -184,6 +184,15 @@ const VARIABLES_HASH = '9fc09353fb5ec8fbe5c7f4e569d46680afcea61531eb6b2de1cb6d23
 const RECEIVED_VARIABLES_HASH = 'e670013a8d8d4fd40d58a12b506389c8070d6f03f8b4c8d994738aba306074f4';
 
 const API = 'https://api.prisma.test';
+
+/** One received variable of each kind that the fingerprint must not count: managed, ignored, sent by Composer, with the removable prefix, and removed by the create. */
+const LEFT_OUT_OF_THE_FINGERPRINT = [
+  { key: 'MANAGED', isManagedBySystem: true, source: { type: 'group', group: 'production' } },
+  { key: 'IGNORED', isManagedBySystem: false, source: { type: 'group', group: 'production' } },
+  { key: 'FLAG', isManagedBySystem: false, source: { type: 'service', serviceId: 'app_1' } },
+  { key: 'COMPOSER_OLD', isManagedBySystem: false, source: { type: 'override' } },
+  { key: 'OLD_URL', isManagedBySystem: false, source: { type: 'service', serviceId: 'app_1' } },
+].map((variable) => ({ ...variable, updatedAt: '2026-12-01T00:00:00.000Z' }));
 const CREATED_AT = '2026-12-01T00:00:00.000Z';
 const ref = (collection: string, id: string) => ({
   id,
@@ -283,6 +292,7 @@ const responses: Record<string, () => Response> = {
         updatedAt: CREATED_AT,
         source: { type: 'group', group: 'production' },
       },
+      ...LEFT_OUT_OF_THE_FINGERPRINT,
     ]),
   'POST /v1/services/app_1/deployments': () =>
     data({ ...deployment, uploadUrl: `${API}/upload/dep_1` }),
@@ -429,7 +439,8 @@ test('the type ids, attribute names and fingerprints in deploy state stay the sa
           artifactPath: import.meta.path,
           triggers: { FLAG: 'on' },
           variables: { FLAG: Redacted.make('on') },
-          replaceWhenReceivedVariablesChange: { ignoredNames: [] },
+          removableVariables: { prefix: 'COMPOSER_', names: ['OLD_URL'] },
+          replaceWhenReceivedVariablesChange: { ignoredNames: ['IGNORED'] },
         });
         yield* Prisma.EnvironmentVariable('variable', {
           project,
