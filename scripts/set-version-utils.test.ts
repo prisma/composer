@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
-import { type MutablePackageJson, rewriteWorkspaceDeps } from './set-version-utils.ts';
+import {
+  type MutablePackageJson,
+  rewriteWorkspaceDeps,
+  stampComposerVersion,
+} from './set-version-utils.ts';
 
 describe('rewriteWorkspaceDeps', () => {
   it('leaves a package with no workspace: deps unchanged (fixture A)', () => {
@@ -110,5 +115,23 @@ describe('rewriteWorkspaceDeps', () => {
     rewriteWorkspaceDeps(pkg, '0.8.0');
     assert.equal(pkg.version, '0.7.0'); // version is the caller's job, not the helper's
     assert.equal(pkg.dependencies, undefined);
+  });
+});
+
+describe('stampComposerVersion', () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf-8');
+
+  it('is what composer-version.ts already holds for the version of its package', () => {
+    const source = read('../packages/0-framework/1-core/core/src/composer-version.ts');
+    const { version } = JSON.parse(read('../packages/0-framework/1-core/core/package.json'));
+    assert.equal(stampComposerVersion(source, version), source);
+    assert.match(
+      stampComposerVersion(source, '9.9.9-dev.1'),
+      /^export type ComposerVersion = '9\.9\.9-dev\.1';$/m,
+    );
+  });
+
+  it('refuses a source without the version type', () => {
+    assert.throws(() => stampComposerVersion('export {};', '1.0.0'), /ComposerVersion/);
   });
 });

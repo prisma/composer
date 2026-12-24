@@ -7,6 +7,7 @@
   "exports": {
     "./arktype": "./dist/arktype.mjs",
     "./assertions": "./dist/assertions.mjs",
+    "./brand": "./dist/brand.mjs",
     "./casts": "./dist/casts.mjs",
     "./errors": "./dist/errors.mjs",
     "./pointer": "./dist/pointer.mjs",

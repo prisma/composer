@@ -9,6 +9,7 @@ export type { PlainPointer, Pointer } from '@internal/foundation/pointer';
 export { isPlainPointer, isSecretPointer } from '@internal/foundation/pointer';
 export type { SecretString } from '@internal/foundation/secret';
 export { isSecretString, SecretBox } from '@internal/foundation/secret';
+export type { ComposerVersion } from '../composer-version.ts';
 export type {
   Config,
   ConfigDeclaration,
@@ -54,6 +55,7 @@ export type {
   AppRootContext,
   AppRootNode,
   BuildAdapter,
+  COMPOSER_VERSION,
   DepBindings,
   DependencyEnd,
   Deps,

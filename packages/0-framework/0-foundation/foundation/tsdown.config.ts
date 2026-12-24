@@ -2,6 +2,7 @@ import { defineConfig } from '@internal/tsdown-config';
 
 export default defineConfig({
   entry: {
+    brand: 'src/exports/brand.ts',
     casts: 'src/exports/casts.ts',
     errors: 'src/exports/errors.ts',
     result: 'src/exports/result.ts',

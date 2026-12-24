@@ -1,5 +1,7 @@
 import type {
   BuildAdapter,
+  COMPOSER_VERSION,
+  ComposerVersion,
   Config,
   Deps,
   Expose,
@@ -56,6 +58,7 @@ export class ComputeService<
   // afterward. Member types copied verbatim from core's ServiceNode/
   // RunnableServiceNode so this class is an honest `implements`, not a cast.
   declare readonly [NODE]: true;
+  declare readonly [COMPOSER_VERSION]?: ComposerVersion;
   declare readonly kind: 'service';
   declare readonly name: string;
   declare readonly extension: string;

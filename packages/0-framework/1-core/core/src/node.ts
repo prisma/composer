@@ -2,6 +2,7 @@
  * Core model: node types and the factories that construct them, plain frozen
  * data objects. A node's `extension` + `type` form its deploy-time registry key (ADR-0017).
  */
+import { brand } from '@internal/foundation/brand';
 import { blindCast } from '@internal/foundation/casts';
 import {
   isSecretPointer,
@@ -11,6 +12,7 @@ import {
 } from '@internal/foundation/pointer';
 import type { SecretString } from '@internal/foundation/secret';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
+import type { ComposerVersion } from './composer-version.ts';
 import type { ConfigParam, Connection, Params } from './config.ts';
 import type { Contract } from './contract.ts';
 import { LoadError, type NodeId } from './graph-types.ts';
@@ -29,20 +31,27 @@ import {
   type Value,
 } from './value.ts';
 
-// Brand — set by the factories below; how Load tells a node from junk.
-// Symbol.for so the check survives duplicated module instances in a workspace.
-// Exported as a TYPE only: an extension pack that implements a node interface
-// as a concrete class (rather than building a plain object via these
-// factories) needs the brand nameable to `implements` it honestly (its
-// `declare readonly [NODE]: true` member) — and nothing more. The value is
-// already globally reachable via Symbol.for, so a value export adds nothing.
-const NODE = Symbol.for('prisma:node');
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:node': unique symbol;
+    readonly 'prisma:composer-version': unique symbol;
+    readonly 'prisma:secret-source': unique symbol;
+    readonly 'prisma:provision-need': unique symbol;
+    readonly 'prisma:param-source': unique symbol;
+  }
+}
 
-export type { NODE };
+// Set by the factories below; how Load tells a node from junk. Exported as a
+// TYPE only, for an extension that implements a node interface as a class.
+const NODE: PrismaComposerBrands['prisma:node'] = brand('prisma:node');
 
-const SECRET_SOURCE: unique symbol = blindCast<never, 'unique-symbol brand for a secret source'>(
-  Symbol.for('prisma:secret-source'),
-);
+// Type-only, never assigned: makes a node from another version of Composer a
+// different type, in an error that names both versions (ADR-0076).
+declare const COMPOSER_VERSION: PrismaComposerBrands['prisma:composer-version'];
+
+export type { COMPOSER_VERSION, NODE };
+
+const SECRET_SOURCE: PrismaComposerBrands['prisma:secret-source'] = brand('prisma:secret-source');
 
 /** A secret's source: a target-defined payload core forwards but never inspects. It is a value too, known only at boot; its real value at deploy is the source itself, a secret pointer. A target builds one with `secretSource()`. */
 export interface SecretSource<T = unknown> extends Value<unknown> {
@@ -107,9 +116,8 @@ export function isSecretSource(value: unknown): value is SecretSource {
 // A provisioning NEED rides its own brand, symmetric with SECRET_SOURCE
 // (ADR-0031): opaque to core, forwarded to whichever provisioner the
 // CONSUMER extension registers under `need.brand`, and never read here.
-const PROVISION_NEED: unique symbol = blindCast<never, 'unique-symbol brand for a provision need'>(
-  Symbol.for('prisma:provision-need'),
-);
+const PROVISION_NEED: PrismaComposerBrands['prisma:provision-need'] =
+  brand('prisma:provision-need');
 
 /** A param value the framework mints. Opaque to core: it forwards the payload to the resolved provisioner and never reads it (ADR-0031). */
 export interface ProvisionNeed<T = unknown> {
@@ -140,9 +148,7 @@ export function isProvisionNeed(value: unknown): value is ProvisionNeed {
   );
 }
 
-const PARAM_SOURCE: unique symbol = blindCast<never, 'unique-symbol brand for a param source'>(
-  Symbol.for('prisma:param-source'),
-);
+const PARAM_SOURCE: PrismaComposerBrands['prisma:param-source'] = brand('prisma:param-source');
 
 /** A param's source: a target-defined payload core forwards but never inspects. It is a value too, known only at boot, with the source itself as its real value: a secret pointer when it is redacted, a plain pointer otherwise. A target builds one with `paramSource()`. */
 export interface ParamSource<T = unknown> extends Value<unknown> {
@@ -345,6 +351,7 @@ export interface ResourceNode<
   P extends ResourceProps = ResourceProps,
 > {
   readonly [NODE]: true;
+  readonly [COMPOSER_VERSION]?: ComposerVersion;
   readonly kind: 'resource';
   /** Human-readable, given at authoring — logs/diagnostics only; identity remains the deploy address (ADR-0006). */
   readonly name: string;
@@ -384,6 +391,7 @@ export interface ServiceNode<
   I extends StandardSchemaV1 | undefined = StandardSchemaV1 | undefined,
 > {
   readonly [NODE]: true;
+  readonly [COMPOSER_VERSION]?: ComposerVersion;
   readonly kind: 'service';
   /** Human-readable, given at authoring — logs/diagnostics only; identity remains the deploy address (ADR-0006). */
   readonly name: string;
@@ -425,6 +433,7 @@ export interface RunnableServiceNode<
  */
 export interface DependencyEnd<C = unknown, Req = unknown> {
   readonly [NODE]: true;
+  readonly [COMPOSER_VERSION]?: ComposerVersion;
   readonly kind: 'dependency';
   /** Human-readable, given at authoring — logs/diagnostics only. */
   readonly name: string;
@@ -441,6 +450,7 @@ export interface ModuleNode<
   I extends StandardSchemaV1 | undefined = StandardSchemaV1 | undefined,
 > {
   readonly [NODE]: true;
+  readonly [COMPOSER_VERSION]?: ComposerVersion;
   readonly kind: 'module';
   /** Human-readable, given at authoring — logs/diagnostics only. */
   readonly name: string;
@@ -459,6 +469,7 @@ export interface AppRootNode<
   I extends StandardSchemaV1 | undefined = StandardSchemaV1 | undefined,
 > {
   readonly [NODE]: true;
+  readonly [COMPOSER_VERSION]?: ComposerVersion;
   readonly kind: 'module';
   /** The app's name. */
   readonly name: string;
@@ -867,6 +878,7 @@ export abstract class ResourceNodeBase<
 > implements ResourceNode<C, D, P>
 {
   readonly [NODE] = true as const;
+  declare readonly [COMPOSER_VERSION]?: ComposerVersion;
   readonly kind = 'resource' as const;
   readonly name: string;
   readonly extension: string;

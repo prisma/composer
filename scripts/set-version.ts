@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { rewriteWorkspaceDeps } from './set-version-utils.ts';
+import { rewriteWorkspaceDeps, stampComposerVersion } from './set-version-utils.ts';
 import { stampSkillVersion } from './skill-frontmatter.ts';
 
 const rootDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -59,6 +59,16 @@ for (const pkg of workspacePackages) {
   console.log(`Updated ${pkg.name} to ${version}`);
   updatedCount++;
 }
+
+const composerVersionPath = path.join(
+  rootDir,
+  'packages/0-framework/1-core/core/src/composer-version.ts',
+);
+await fs.writeFile(
+  composerVersionPath,
+  stampComposerVersion(await fs.readFile(composerVersionPath, 'utf-8'), version),
+);
+console.log(`Stamped ${path.relative(rootDir, composerVersionPath)} with ${version}`);
 
 // The `prisma-composer-core-concepts` skill ships inside the `@prisma/composer` tarball, so
 // its `library_version` is part of the same lockstep stamp as the manifests:

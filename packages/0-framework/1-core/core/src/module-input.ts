@@ -5,8 +5,14 @@ import { type InputOrigin, VALUE, VALUE_ORIGIN, type Value } from './value.ts';
 
 const INSPECT = Symbol.for('nodejs.util.inspect.custom');
 
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:module-input': unique symbol;
+  }
+}
+
 // Type-only, never assigned: brands a module body's input.
-declare const MODULE_INPUT: unique symbol;
+declare const MODULE_INPUT: PrismaComposerBrands['prisma:module-input'];
 
 export type { MODULE_INPUT };
 

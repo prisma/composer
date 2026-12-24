@@ -3,6 +3,9 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
+      "@internal/foundation/brand": [
+        "./packages/0-framework/0-foundation/foundation/src/exports/brand.ts"
+      ],
       "@internal/foundation/casts": [
         "./packages/0-framework/0-foundation/foundation/src/exports/casts.ts"
       ],
