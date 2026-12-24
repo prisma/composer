@@ -36,7 +36,7 @@ import {
 } from './composer-config.ts';
 import { type LoadedApp, loadEntry, loadSectionApp } from './load-entry.ts';
 import { credentialLookingValues, SecretRedaction, valuesUnderSecretsKeys } from './redaction.ts';
-import { validateRegistryCoverage } from './validate-coverage.ts';
+import { validateDataResources, validateRegistryCoverage } from './validate-coverage.ts';
 
 /** The app is loaded and checked, and assemble is about to start; then one assemble event per service. */
 export type PipelineEvent = { readonly kind: 'loaded' } | AssembleEvent;
@@ -50,6 +50,8 @@ export interface PipelineDeps {
   readonly devServers?: boolean | undefined;
   /** Read the app secrets too: `deploy` and `dev` do; `destroy` does not, and its `secrets` is empty. */
   readonly readSecrets?: boolean | undefined;
+  /** Refuse an extension that does not say which of its resources hold data: `deploy` does, because it asks before it deletes them. */
+  readonly requireDataResources?: boolean | undefined;
   /** Collects the known secrets and the credential-looking values, for redaction. A new one when not given. */
   readonly redaction?: SecretRedaction | undefined;
 }
@@ -235,6 +237,7 @@ export async function runPipeline(
 
   // 5. Registry coverage: every node/build in the graph has a matching descriptor in the config.
   validateRegistryCoverage(graph, config);
+  if (deps.requireDataResources === true) validateDataResources(config.extensions);
 
   // 6. Assemble each service through the config's registries.
   deps.onEvent?.({ kind: 'loaded' });

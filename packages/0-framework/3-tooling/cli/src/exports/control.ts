@@ -34,6 +34,12 @@ export type {
 } from '../operations/deploy.ts';
 export { deploy } from '../operations/deploy.ts';
 export type {
+  AnswerDeployQuestions,
+  DeployAnswer,
+  DeployQuestion,
+  DeployQuestionVerb,
+} from '../operations/deploy-questions.ts';
+export type {
   DestroyEvent,
   DestroyInput,
   DestroyStep,

@@ -19,8 +19,22 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Logger from 'effect/Logger';
 import { convergeRunning, holdingConvergeProcess } from './converge-process.ts';
+import {
+  approveDataLoss,
+  DataLossDeclined,
+  type DataLossPolicy,
+  DataLossRefused,
+  type ProtectedData,
+} from './data-loss.ts';
 import { type ConvergeNextAction, nextActionOf } from './next-action.ts';
 
+export type {
+  ChangedSetting,
+  DataLoss,
+  DataLossCause,
+  DataLossPolicy,
+  ProtectedData,
+} from './data-loss.ts';
 export type { ConvergeNextAction } from './next-action.ts';
 
 /** What `lower()` returns: the stack value `Alchemist.plan` takes. */
@@ -53,6 +67,8 @@ export interface ConvergeRequest {
   readonly cwd: string;
   /** Set in `process.env` while Alchemy plans and applies, and restored after; `undefined` removes the variable for that time. Alchemy reads its configuration only from there. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** Whether the apply may delete resources that hold data. */
+  readonly dataLoss: DataLossPolicy;
   readonly signal?: AbortSignal | undefined;
   readonly onEvent?: ((event: ConvergeEvent) => void) | undefined;
   /** Receives what Alchemy writes to the terminal itself. A throw from it is ignored. Absent means stderr. */
@@ -81,6 +97,10 @@ export type ConvergeOutcome =
   | { readonly kind: 'applied' }
   | { readonly kind: 'interrupted' }
   | { readonly kind: 'failed'; readonly reasons: readonly ConvergeFailureReason[] }
+  /** `dataLoss.approve` threw `error`, so nothing was applied. */
+  | { readonly kind: 'declined'; readonly error: unknown }
+  /** Nothing was applied: the plan would delete data that no deploy may delete, whoever asks. */
+  | { readonly kind: 'data-at-risk'; readonly resources: readonly ProtectedData[] }
   /** Nothing ran: another converge holds this process's environment and working directory, or this is a worker thread that cannot change directory. */
   | { readonly kind: 'refused'; readonly reason: 'already-running' | 'worker-thread' };
 
@@ -277,6 +297,7 @@ function program(request: ConvergeRequest, emit: (event: ConvergeEvent) => void)
       stage: request.stage,
       updateStateStore: true,
     });
+    yield* approveDataLoss(plan, request.dataLoss);
     yield* Alchemist.apply(plan);
   }).pipe(
     Alchemist.onEvent((event) =>
@@ -290,6 +311,21 @@ function program(request: ConvergeRequest, emit: (event: ConvergeEvent) => void)
     Effect.provide(Interaction.layerNonInteractive({ stdout: terminal, stderr: terminal })),
     Effect.provide(Alchemist.layer()),
   );
+}
+
+function outcomeOf(exit: Exit.Exit<unknown, unknown>): ConvergeOutcome {
+  if (Exit.isSuccess(exit)) return { kind: 'applied' };
+  if (Cause.hasInterruptsOnly(exit.cause)) return { kind: 'interrupted' };
+  for (const reason of exit.cause.reasons) {
+    if (!Cause.isFailReason(reason)) continue;
+    if (reason.error instanceof DataLossDeclined) {
+      return { kind: 'declined', error: reason.error.error };
+    }
+    if (reason.error instanceof DataLossRefused) {
+      return { kind: 'data-at-risk', resources: reason.error.resources };
+    }
+  }
+  return { kind: 'failed', reasons: failureReasons(exit.cause) };
 }
 
 /**
@@ -318,9 +354,7 @@ export const convergeInProcess: Converge = async (request) => {
         effect,
         request.signal === undefined ? undefined : { signal: request.signal },
       );
-      if (Exit.isSuccess(exit)) return { kind: 'applied' } as const;
-      if (Cause.hasInterruptsOnly(exit.cause)) return { kind: 'interrupted' } as const;
-      return { kind: 'failed', reasons: failureReasons(exit.cause) } as const;
+      return outcomeOf(exit);
     });
     return held.held ? held.value : { kind: 'refused', reason: 'already-running' };
   } catch (error) {

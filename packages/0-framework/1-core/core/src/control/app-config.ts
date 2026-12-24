@@ -53,6 +53,12 @@ export interface ExtensionDescriptor {
    * METHOD SYNTAX REQUIRED, like `preflight`: an extension types `input` against its own client, which assigns here only through method bivariance.
    */
   providers?(input: ProvidersInput): Layer.Layer<never>;
+  /**
+   * The resource types `providers()` manages that hold what users stored, by Alchemy resource
+   * type. A deploy deletes one only when a person names it. `{}` says there are none. Required
+   * when `providers` is set.
+   */
+  readonly dataResources?: Readonly<Record<string, DataResourceDescriptor>>;
   /** Refuses a loaded graph this extension cannot deploy by throwing `GraphCheckError`. The CLI calls it right after Load in every command that runs Load. Any other throw is a bug. */
   readonly checkGraph?: (graph: Graph) => void;
   /**
@@ -109,6 +115,27 @@ export interface ExtensionDescriptor {
    * deploy path.
    */
   readonly localTarget?: () => Promise<LocalTargetDescriptor>;
+}
+
+/** How a deploy names one type of resource that holds data, and what it tells the user about it. */
+export interface DataResourceDescriptor {
+  /** The target's word for it, shown to the user, such as `database`. */
+  readonly kind: string;
+  /** The node the resource belongs to and its ID on the platform. The address is what `--delete` takes. */
+  identify(resource: StoredResource): { readonly address: string; readonly platformId: string };
+  /** The shell command that deletes it outside a deploy, runnable from any directory. Absent when there is none. */
+  deleteCommand?(resource: StoredResource): string | undefined;
+  /** Sentences that show how the code gives a renamed node its old `id`, so it keeps its address and its data. */
+  keepAddress?(resource: StoredResource): string | undefined;
+  /** A deploy never deletes this type, even when a person names it. */
+  readonly neverDeleted?: true;
+}
+
+/** A resource in the deploy state, as the provider last read it from the platform. */
+export interface StoredResource {
+  /** Its Alchemy resource ID. */
+  readonly id: string;
+  readonly attributes: Readonly<Record<string, unknown>>;
 }
 
 /**

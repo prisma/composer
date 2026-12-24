@@ -33,7 +33,7 @@ import {
 } from '@internal/foundation/errors';
 import { notOk, ok, type Result } from '@internal/foundation/result';
 import { loadAppConvergeEntry } from '../app-converge.ts';
-import type { ConvergeFailureReason, ConvergeOutcome } from '../converge-in-process.ts';
+import type { ConvergeFailureReason } from '../converge-in-process.ts';
 import { reportedReasons } from '../deployment-summary.ts';
 import { valueReadsSnapshot } from '../dev/value-reads-change.ts';
 import { valueReadsChangeText } from '../dev/value-reads-change-text.ts';
@@ -52,7 +52,12 @@ import {
 } from '../secret-as-plain-value.ts';
 import { validateEnvironmentName } from '../validate-environment.ts';
 import type { DevEvent, DevInput, DevSession, DevStep } from './dev.ts';
-import { buildsSnapshot, contentHash, type DevConvergeResult } from './dev-converge.ts';
+import {
+  buildsSnapshot,
+  contentHash,
+  type DevConvergeOutcome,
+  type DevConvergeResult,
+} from './dev-converge.ts';
 import { runDevConvergeInWorker } from './dev-converge-in-worker.ts';
 import { claimDevEnvironmentName, requireDevEnvironmentName } from './dev-environment-name.ts';
 import { withEmulatorRetry } from './emulator-retry.ts';
@@ -191,7 +196,7 @@ function namedSecrets(current: PipelineResult): NamedSecrets {
   return named;
 }
 
-type FailedConverge = Exclude<ConvergeOutcome, { readonly kind: 'applied' | 'interrupted' }>;
+type FailedConverge = Exclude<DevConvergeOutcome, { readonly kind: 'applied' | 'interrupted' }>;
 
 /** A structured error's text with its why and fix after it, as dev reports a rebuild that failed on one. */
 function withHelp(error: CliErrorEnvelope): string {

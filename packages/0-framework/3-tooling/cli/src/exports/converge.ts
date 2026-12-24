@@ -2,12 +2,17 @@
 export { lower } from '@internal/core/deploy';
 export { devState, localTargetProviders } from '@internal/core/local-target';
 export type {
+  ChangedSetting,
   Converge,
   ConvergeEvent,
   ConvergeFailureReason,
   ConvergeNextAction,
   ConvergeOutcome,
   ConvergeRequest,
+  DataLoss,
+  DataLossCause,
+  DataLossPolicy,
   LoweredStack,
+  ProtectedData,
 } from '../converge-in-process.ts';
 export { convergeInProcess } from '../converge-in-process.ts';

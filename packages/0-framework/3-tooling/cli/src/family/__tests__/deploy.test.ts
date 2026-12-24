@@ -187,6 +187,7 @@ describe('argument validation', () => {
         environment: 'feat-auth',
         cwd: CWD,
         onEvent: expect.any(Function),
+        answerQuestions: expect.any(Function),
         signal: expect.any(AbortSignal),
       },
     ]);
@@ -369,6 +370,7 @@ describe('a stored session', () => {
             if (credentials !== undefined) seen.credentials.push(credentials);
             return Layer.empty;
           },
+          dataResources: {},
         },
         { id: 'fixture-build', nodes: { node: { kind: 'build', assemble: unused } } },
       ],

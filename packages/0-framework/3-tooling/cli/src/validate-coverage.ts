@@ -71,3 +71,19 @@ export function validateRegistryCoverage(graph: Graph, config: PrismaAppConfig):
     );
   }
 }
+
+/** Refuses an extension that manages resources but does not say which of them hold data, because a deploy could then delete some without asking. */
+export function validateDataResources(extensions: readonly ExtensionDescriptor[]): void {
+  for (const { id, providers, dataResources } of extensions) {
+    if (providers === undefined || dataResources !== undefined) continue;
+    throw new CliStructuredError(
+      'DEPS.EXTENSION_INCOMPATIBLE',
+      `The extension ${id} does not say which of its resources hold data, so a deploy could delete a database without asking.`,
+      {
+        why: 'Every extension with `providers` declares `dataResources`. An extension made for an older Composer has none.',
+        fix: `Install the same Composer version of ${id} as the Composer that runs the deploy. If the extension is your own, add \`dataResources\` to its descriptor; \`{}\` says that none of its resources hold data.`,
+        meta: { extension: id },
+      },
+    );
+  }
+}

@@ -56,6 +56,7 @@ import { S3CredentialsProvider } from '../s3-credentials-resource.ts';
 import type { ProviderParamEntry } from '../serializer.ts';
 import { ServiceVariableNamesProvider } from '../service-variable-names.ts';
 import { STREAMS_API_KEY } from '../streams-keys.ts';
+import { DATA_RESOURCES } from './data-resources.ts';
 import { serializeDeployPreflightPayload } from './preflight-payload.ts';
 
 /**
@@ -355,6 +356,8 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
           routingUrlTakeoverCheck,
         ),
       ),
+
+    dataResources: DATA_RESOURCES,
 
     // The annotation recovers this extension's client type from the framework's erased one.
     preflight: (input: PrismaCloudPreflightInput) =>

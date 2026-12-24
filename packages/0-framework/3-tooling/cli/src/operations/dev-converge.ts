@@ -17,7 +17,11 @@ import {
 import type { ContainerInstance, PrismaAppConfig } from '@internal/core/config';
 import { comparableProps, nodeAddresses } from '@internal/core/deploy';
 import { resolveLocalTargets } from '@internal/core/local-target';
-import { type CliErrorEnvelope, CliStructuredError } from '@internal/foundation/errors';
+import {
+  type CliErrorEnvelope,
+  CliStructuredError,
+  InternalError,
+} from '@internal/foundation/errors';
 import type { AppConvergeEntry } from '../app-converge.ts';
 import {
   type ConvergeEvent,
@@ -88,10 +92,16 @@ export function contentHash(file: string): string | undefined {
   }
 }
 
+/** How a dev converge ends. It may delete local data, so it never stops to protect any. */
+export type DevConvergeOutcome = Exclude<
+  ConvergeOutcome,
+  { readonly kind: 'declined' | 'data-at-risk' }
+>;
+
 export type DevConvergeResult =
   | {
       readonly kind: 'outcome';
-      readonly outcome: ConvergeOutcome;
+      readonly outcome: DevConvergeOutcome;
       readonly appFiles: readonly string[];
       /** The fingerprint of the section this converge imported. */
       readonly sectionFingerprint?: string;
@@ -238,10 +248,14 @@ export async function convergeDevJob(
       stage: job.environment,
       cwd: job.cwd,
       env: {},
+      dataLoss: 'permitted',
       signal,
       onEvent: report.onEvent,
       output: report.output,
     });
+    if (outcome.kind === 'declined' || outcome.kind === 'data-at-risk') {
+      throw new InternalError('a converge that may delete data stopped to protect it');
+    }
     return {
       kind: 'outcome',
       outcome,

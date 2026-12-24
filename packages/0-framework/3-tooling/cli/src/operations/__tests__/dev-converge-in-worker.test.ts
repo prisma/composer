@@ -199,6 +199,7 @@ describe.skipIf(process.platform === 'win32')('a dev converge in a worker thread
       stage: 'dev',
       cwd: app.dir,
       env: {},
+      dataLoss: 'permitted' as const,
     });
 
     const devRunning = converge(jobFor(app), quiet, controller.signal);
