@@ -496,7 +496,7 @@ To give `staging` other values than your other preview environments, add a custo
 
    `--starts-with pr-` in place of `--equals` matches every branch name that starts with `pr-`, which gives all those environments this one group.
 
-4. Run `prisma deploy --environment staging`. It replaces the services that read a changed variable. It stops if a variable a service needs is not in the group. If an optional one is missing, it only warns. It says nothing about a variable that the code reads from `process.env` and the app does not declare, unless a [`.env` file in your build output](#env-files-are-not-uploaded) sets it.
+4. Run `prisma deploy --environment staging`. It replaces the services that read a changed variable. It stops if a variable a service needs is not in the group. If an optional one is missing, it only warns. It says nothing about a variable that the code reads from `process.env` and the app does not declare.
 
 You can do the same on the project's Variables page in the Prisma Console.
 
@@ -534,7 +534,7 @@ The `check environment variables` step asks Prisma Cloud which variables the env
       prisma project variable add 'STRIPE_WEBHOOK_SECRET=<value>' --project 'proj_…' --group 'production'
   ```
 
-  The deploy ends with one warning for each, `DEPLOY.PLATFORM_VARIABLE_UNSET`, which says who reads it and gives the command that sets it (for `DATABASE_URL`, [advice instead](#env-files-are-not-uploaded)):
+  The deploy ends with one warning for each, `DEPLOY.PLATFORM_VARIABLE_UNSET`, which says who reads it and gives the command that sets it:
 
   ```text
   ⚠ [DEPLOY.PLATFORM_VARIABLE_UNSET] The platform variable STRIPE_WEBHOOK_SECRET has no value.
@@ -543,7 +543,6 @@ The `check environment variables` step asks Prisma Cloud which variables the env
   ```
 
   The service starts without that field, and its schema decides what that means. A platform variable node that no service reads is listed the same way, once, named by its node: `named by resource "shop.emailFrom", read by no service`. That includes a secret that a module receives and passes to no service.
-- **A variable that only a `.env` file in your build output sets** is listed the same way, and never fails the deploy. See [`.env` files are not uploaded](#env-files-are-not-uploaded).
 - **A variable Prisma Cloud manages itself** (`isManagedBySystem`) fails the deploy, naming it. Rename it in your app.
 
 A new app's first deploy creates its project, then stops at this step if a service needs a variable, and says how to set each one, with the new project's id. Set the variables and deploy again.
@@ -554,29 +553,11 @@ Every deployment on Prisma Cloud receives every platform variable its environmen
 
 ### `.env` files are not uploaded
 
-For services built with `nextjs()` or `node()`, and for template Services, the deploy leaves every file named `.env`, or whose name starts with `.env.`, out of what it uploads, wherever it sits in your build output, `node_modules` included. So `.env.production` is left out too, also when it is committed. `next build` copies `.env` and `.env.production` into its standalone output, and without this your local values would reach the live service. Your build output itself is not changed, and neither are values the build has already written into it, such as `NEXT_PUBLIC_*`.
+`.env` files hold the values for your own computer, so the deploy does not upload them. The live app gets its settings from your root's input and from the variables set on Prisma Cloud. If you list `dotenv()` in `config`, the deploy still reads `.env` for the root's input ([Values from outside the code](building-an-app.md#values-from-outside-the-code)).
 
-If one of those files sets a variable that the environment does not receive, the deploy names it, right after the `check environment variables` step and again at the end:
+Every file named `.env`, or whose name starts with `.env.`, stays out of the upload, wherever it is in your build output. That includes a committed `.env.production`, the copies that `next build` puts in its standalone output, and files in `node_modules`. It holds for `nextjs()`, `node()` and template Services. Values the build has already written into its output, such as `NEXT_PUBLIC_*`, ship with it.
 
-```text
-Platform variables with no value:
-  - STRIPE_KEY  (set in ".env" of service "shop.web", which the deploy does not upload)
-    prisma project variable add 'STRIPE_KEY=<value>' --project 'proj_…' --group 'production'
-```
-
-If the service needs the variable, run the command and deploy again. The service then gets a new deployment with the value, also when your build output did not change, and again whenever you change the value and deploy. If only your computer needs the variable, ignore the line.
-
-The deploy prints names, never values. For `nextjs()`, it lists what Next.js would have read when the server started: the variables in `.env.production.local`, `.env.local`, `.env.production` and `.env` beside `server.js`. For `node()`, it looks at the same files at the root of the directory you ship. `node()` does not load these files itself, so your service may never have read them. Empty values are skipped. For a template Service, the files are left out but nothing is listed, so set the variables its code reads yourself. The deploy lists only names in upper case, such as `STRIPE_KEY`. If your code reads `stripe_key` from a `.env` file, you get no warning: rename it, because Prisma Cloud stores only upper-case names.
-
-Deploy an environment from one place. If your computer has a `.env` and CI does not, a variable that the file sets and the environment receives counts as a change each time you switch between them, and the service is deployed again.
-
-Put quotes around a value that spans several lines, such as a private key. Without them, each later line that holds a `=` can be read as a variable of its own, and a piece of the value could be listed as a name.
-
-**`DATABASE_URL` and `DATABASE_URL_POOLED` are listed with advice and no command.** Do not copy the value from `.env` if it is your development database. If your app declares its database, for example with `postgres()`, the service gets the URL from that, and you can ignore the line. If your code reads `process.env.DATABASE_URL` itself, set the URL of the database this environment should use, in the group the environment receives (`production`, `preview` or a custom one). For example, for production:
-
-```sh
-prisma project variable add 'DATABASE_URL=<value>' --project '<project id>' --group production
-```
+Declare the variables a service needs ([Building an app § Platform variables](building-an-app.md#platform-variables)), and the deploy checks that the environment has them. For a database, declare the database: `DATABASE_URL` is a reserved name. The deploy cannot check a variable that your code reads from `process.env` and the app does not declare.
 
 ### Names
 
@@ -855,6 +836,7 @@ What deployed apps actually run into, and what to do about it:
   keep-awake guard for its whole lifetime, so it never scales to zero: one warm
   instance per app is the cost of the clock. Every other service, the runner
   included, sleeps as usual.
+- **A `cron` run can be lost or happen twice.** A run that keeps failing is lost until the job's next time, and a job that takes more than about a minute needs care. [Missed and repeated runs](building-an-app.md#missed-and-repeated-runs) says when, and what to do.
 - **Streaming responses don't stream.** The platform's HTTP front door (the
   ingress) buffers a response until it completes, so an open SSE tail
   delivers nothing and times out at 60s. Don't build on streamed HTTP
@@ -873,15 +855,25 @@ When something misbehaves in ways these don't explain, check
 [`gotchas.md`](../../gotchas.md) at the repo root — the catalogue of platform
 footguns with diagnoses, kept current as we hit them.
 
+## Upgrading to jobs that follow the clock
+
+`cron` jobs used to count their interval from the moment the scheduler last started. A `'24h'` job ran at whatever time of day that was, and each change of the schedule, Composer upgrade or restart moved it and could skip a day. Jobs now run at fixed times ([When jobs run](building-an-app.md#when-jobs-run)), and a job can take a cron expression with a time zone.
+
+- **Your existing jobs run at different times.** `'24h'` now runs at midnight UTC, `'7d'` on Thursdays at midnight UTC, `'1h'` on the hour, `'5m'` at :00, :05, :10. If a job must run at another time of day, change it, for example to `{ cron: '0 2 * * *', timeZone: 'America/Chicago' }`, or for weekly work `{ cron: '0 9 * * MON', timeZone: 'America/Chicago' }`.
+- **The first run after the upgrade can come almost two intervals after the last one.** Say a `'24h'` job last ran on Monday at 00:05 UTC and was due again on Tuesday at 00:05. If you upgrade on Tuesday at 00:04, it runs next on Wednesday at 00:00. Where a missed day matters, deploy the upgrade soon after the job has run, which keeps the gap to about one interval, or run the work once by hand.
+- **`defineSchedule` rejects an interval that is not valid**, such as `'24 hours'`. It used to fail only when the deployed scheduler started.
+- **During the first deploy with this version a job can run twice**, because the old scheduler does not say which run it is triggering.
+- **Handlers get a second argument**, `{ scheduledAt }`. Handlers that take only `deps` need no change.
+- **If you call `runScheduler` in a test**, `call` now receives `{ jobId, scheduledAt }` instead of the job id, and `setTimer` is a one-shot timer such as `setTimeout`, with `now` beside it for the clock.
+- **If you read `schedule.jobs`**, an entry has either `every`, or `cron` and `timeZone`.
+
 ## Upgrading to deploys without `.env` files
 
-The deploy used to upload the `.env` and `.env.production` that `next build` copies into its output, and any `.env` file in a directory that `node()` ships. The live service could read them. It no longer uploads them ([`.env` files are not uploaded](#env-files-are-not-uploaded)).
+For services built with `nextjs()` or `node()`, the deploy used to upload the `.env` files in your build output, and the live service could read them. It no longer does ([`.env` files are not uploaded](#env-files-are-not-uploaded)). If your app relied on one, for example a committed `.env.production`, the first deploy with this version succeeds and the live service no longer has those values.
 
-If your app relied on such a file, for example a committed `.env.production`, the first deploy with this version succeeds and the live service no longer has those values.
-
-1. Before you upgrade, open the `.env` files your build output holds, and set each value the service reads at run time in the variable group its environment receives: `prisma project variable add 'NAME=<value>' --project '<project id>' --group production`, and the same with `--group preview` for your previews. Do not copy a development `DATABASE_URL`: set the URL of the database that environment should use, or nothing if your app declares its database. A value that is not secret can go in `env` in `next.config` instead.
-2. Upgrade `prisma` together with the Composer packages. An older `prisma` leaves the files out too, but does not list the variables.
-3. Deploy, first to an environment other than production, and read the variables listed under `Platform variables with no value:`. Each one that a `.env` file sets is one the environment does not have.
+1. Before you upgrade, open the `.env` files your build output holds. Declare each variable the service reads at run time and pass it to the service's input ([Platform variables](building-an-app.md#platform-variables)), then set its value in the variable group the environment receives: `prisma project variable add 'NAME=<value>' --project '<project id>' --group production`, and the same with `--group preview` for your previews. For `DATABASE_URL`, declare the database instead. If you keep reading it from `process.env`, set the URL of the database that environment should use, not your development one. A value that is not secret can go in `env` in `next.config` instead.
+2. Upgrade `prisma` together with the Composer packages. With an older `prisma`, `prisma deploy` stops with `CLI.SECOND_PACKAGE_COPY`.
+3. Deploy, first to an environment other than production, and check that the app works. If a value is missing, declare the variable, pass it to the service and set it, then deploy again. Setting it alone is not enough: with the same build output, the deploy keeps the running deployment, which does not have the value.
 4. If a file you uploaded held secrets, replace those secrets: earlier deployments still contain the file.
 
 ## Upgrading to the new `--json` results and run report

@@ -158,18 +158,16 @@ describe('assemble()', () => {
     expect(Object.keys(result).sort()).toEqual(['dir', 'entry', 'watch']);
   }, 20_000);
 
-  test('leaves out every env file, keeps the build output as it is, and names the variables the server would have read', async () => {
+  test('leaves out every env file, keeps the build output as it is, and says nothing about them', async () => {
     const root = makeAppRoot();
     const { appRel } = writeNextBuild(root);
     const standalone = path.join(root, '.next', 'standalone');
-    const planted = 'never-described-91c2';
     const envFiles = {
-      [path.join(standalone, appRel, '.env')]:
-        `STRIPE_KEY=${planted}\nNEXT_PUBLIC_SITE=${planted}\nNODE_ENV=${planted}\nEMPTY=`,
-      [path.join(standalone, appRel, '.env.production')]: `MAIL_KEY=${planted}`,
-      [path.join(standalone, '.env')]: `ROOT_ONLY=${planted}`,
-      [path.join(standalone, 'node_modules', 'next', '.env')]: `PACKAGE_ONLY=${planted}`,
-      [path.join(root, 'public', '.env.example')]: `EXAMPLE=${planted}`,
+      [path.join(standalone, appRel, '.env')]: 'STRIPE_KEY=fake',
+      [path.join(standalone, appRel, '.env.production')]: 'MAIL_KEY=fake',
+      [path.join(standalone, '.env')]: 'ROOT_ONLY=fake',
+      [path.join(standalone, 'node_modules', 'next', '.env')]: 'PACKAGE_ONLY=fake',
+      [path.join(root, 'public', '.env.example')]: 'EXAMPLE=fake',
     };
     for (const [file, text] of Object.entries(envFiles)) fs.writeFileSync(file, text);
 
@@ -188,11 +186,7 @@ describe('assemble()', () => {
     for (const [file, text] of Object.entries(envFiles)) {
       expect(fs.readFileSync(file, 'utf8')).toBe(text);
     }
-    expect(result.leftOutVariables).toEqual([
-      { name: 'MAIL_KEY', file: '.env.production' },
-      { name: 'STRIPE_KEY', file: '.env' },
-    ]);
-    expect(JSON.stringify(result)).not.toContain(planted);
+    expect(Object.keys(result).sort()).toEqual(['dir', 'entry', 'watch']);
   }, 20_000);
 
   test('does not stage the missing target of a symlink named .env', async () => {

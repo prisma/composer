@@ -499,20 +499,20 @@ is a couple of lines:
 
 | Import | What you get | Exposes |
 | --- | --- | --- |
-| `cron` from `@prisma/composer-prisma-cloud/cron` | A scheduler that fires your jobs at your service on an interval | nothing |
+| `cron` from `@prisma/composer-prisma-cloud/cron` | A scheduler that runs your jobs on your service, on a cron expression or an interval | nothing |
 | `storage` from `@prisma/composer-prisma-cloud/storage` | An S3-backed blob store, credentials included | `store` |
 | `streams` from `@prisma/composer-prisma-cloud/streams` | Durable append-only event streams, backed by a `store` | `streams` |
 
-Cron is the one most apps want first. You supply two things — a schedule and
-a runner service that exposes the `trigger` contract — and the module does
-the rest:
+Cron is the one most apps want first. You supply a schedule and a runner service that exposes the `trigger` contract:
 
 ```ts
-// service.ts — the runner. The schedule is the single source of truth
-// for job ids and intervals.
+// service.ts — the runner, and the one list of job ids and when they run.
 import { defineSchedule, triggerContract } from '@prisma/composer-prisma-cloud/cron';
 
-export const schedule = defineSchedule({ rotateSpecial: '30s' });
+export const schedule = defineSchedule({
+  rotateSpecial: '30s',
+  deleteOldSessions: { cron: '0 2 * * *', timeZone: 'America/Chicago' },
+});
 
 export default compute({
   name: 'promotions',
@@ -523,38 +523,79 @@ export default compute({
 ```
 
 ```ts
-// server.ts — map each job id to work. serveSchedule checks the map
-// against the schedule, so an unhandled job doesn't compile.
+// server.ts — an unhandled job doesn't compile.
 import { serveSchedule } from '@prisma/composer-prisma-cloud/cron';
+import service, { schedule } from './service.ts';
 
 const handler = serveSchedule(service, schedule, {
   rotateSpecial: (deps) => deps.catalog.rotateSpecial({}),
+  deleteOldSessions: (deps) => deps.catalog.deleteOldSessions({}),
 });
+
+Bun.serve({ port: service.port(), hostname: '0.0.0.0', fetch: handler });
 ```
 
 ```ts
-// module.ts — the cron module needs whatever your runner needs, so the
-// root wires it like any other edge.
+// module.ts — wire whatever your runner needs.
 provision(cron({ schedule, runner: promotionsService }), {
   deps: { catalog: catalog.rpc },
 });
 ```
 
-A runner that declares an `input` schema ([below](#service-input)) takes its binding on `cron()` itself, with a platform secret's value where the schema expects a secret. It is required exactly when the runner declares a schema, the same rule `provision()` applies:
+A runner that declares an `input` schema ([below](#service-input)) takes its binding on `cron()` itself, with a platform secret's value where the schema expects a secret:
 
 ```ts
 const token = provision(variable.secret({ name: 'INGEST_TOKEN' }));
-provision(
-  cron({ schedule, runner: ingestService, input: { token } }),
-  { deps: { catalog: catalog.rpc } },
-);
+provision(cron({ schedule, runner: ingestService, input: { token } }), {
+  deps: { catalog: catalog.rpc },
+});
 ```
 
-**The scheduler is the one service in your app that never sleeps.** Compute
-scales an idle service to zero, and the scheduler receives no requests of its
-own, so it holds the platform's keep-awake guard for its whole lifetime. One
-warm instance per app is the cost of the clock; the runner sleeps like any
-other service and wakes when the scheduler calls it.
+#### When jobs run
+
+Jobs follow the clock, so a deploy or a restart does not move them.
+
+- **A cron expression** runs at the times it names in `timeZone`: `'0 2 * * *'` is 02:00 every day, `'0 9 * * MON-FRI'` is 09:00 on weekdays, `'0 8 1 * *'` is 08:00 on the first of each month. Its five fields are minute, hour, day of month, month and day of week (0 or 7 is Sunday). They take `*`, lists, ranges, month and weekday names, and steps on `*` or a range (`5-59/15`, not `5/15`). Seconds, `@daily`, `L`, `W` and `#` are refused. If both day fields are restricted, a day that matches either one counts. For the last day of a month, use `28-31` and return unless tomorrow is the 1st in the job's time zone. `timeZone` is required: an `Area/City` name such as `'America/Chicago'`, or `'UTC'`.
+- **An interval** is a whole number and `s`, `m`, `h` or `d`. It lines up with UTC: `'5m'` runs at :00, :05, :10, and `'24h'` at midnight UTC. `'7d'` runs on Thursdays at midnight UTC, because intervals count from 1 January 1970, a Thursday. For weekly work, use an expression such as `'0 9 * * MON'`.
+- **When the clocks change**, an expression still runs once at each time it names. A time that is skipped runs later by the length of the gap (02:30 becomes 03:30), and one that happens twice runs at the first. An expression that allows every hour, such as `'*/15 * * * *'`, keeps its rhythm instead, like an interval.
+
+`defineSchedule` throws when an interval, expression or time zone is not valid.
+
+To try a nightly job without waiting for the night, give it a short interval such as `'30s'` while you run the app with `prisma dev`.
+
+#### Missed and repeated runs
+
+- **A run that keeps failing is lost.** The scheduler tries it up to six times, within seconds if each attempt fails quickly, logs an error with the job and the time it was due, and moves on: a nightly job waits for the next night.
+- **A run that is due while no scheduler is running is missed.** A deploy that replaces the scheduler starts the new one before it stops the old one, so it does not normally cause this.
+- **A handler can run twice.** The runner makes each run once, even when an old and a new scheduler both trigger it, but it remembers this in memory, which a restart or another instance does not have. A retry repeats whatever the failed attempt had already done.
+- **A job that takes more than about a minute should record its work and return**, for an interval job to do in short steps. The platform ends a request after about 60 seconds, and each new attempt waits that long again. If it fails after the last attempt has ended, nothing runs it again.
+
+#### Work that must not be lost or repeated
+
+Make the job due more often than needed, and claim the day in the same transaction as the work. The first run to succeed does the work, and the others find it claimed. This job works once a night, at 02:00 in Chicago, and tries again every 15 minutes until 05:45:
+
+```ts
+defineSchedule({ sendReminders: { cron: '*/15 2-5 * * *', timeZone: 'America/Chicago' } });
+
+// create table job_claims (job_id text, period date, primary key (job_id, period));
+sendReminders: (_deps, { scheduledAt }) =>
+  sql.begin(async (tx) => {
+    const claimed = await tx`
+      insert into job_claims values ('sendReminders',
+        (${scheduledAt}::timestamptz at time zone 'America/Chicago')::date)
+      on conflict do nothing returning job_id`;
+    if (claimed.length === 0) return;
+    await tx`insert into outgoing_email (user_id) select id from users where reminder_due`;
+  }),
+```
+
+Keep the hours within one date, because the date is what is claimed: `22-23`, not `22-23,0-2`.
+
+For monthly work, use `'*/15 9-21 1-3 * *'` and claim `date_trunc('month', … at time zone …)::date`: it works at 09:00 on the 1st, tries again until the 3rd, and does nothing when you first deploy in the middle of a month. Sending email can't be part of a transaction, so write the messages in it and let an interval job send them, with an idempotency key for the provider, because the job can stop between sending a message and marking it as sent. `scheduledAt` is a `Date`, the time the run was due.
+
+#### What it costs
+
+**The scheduler is the one service in your app that never sleeps.** Compute scales an idle service to zero, and the scheduler receives no requests, so it holds the platform's keep-awake guard. One warm instance per app is the cost of the clock; the runner sleeps like any other service and wakes when the scheduler calls it.
 
 [`examples/storage`](../../examples/storage/) and
 [`examples/streams`](../../examples/streams/) show the other two, including
@@ -569,8 +610,8 @@ how you and your agent find one; an extension is installed like any
 dependency and enters the deploy through the `extensions` array in the
 `composer` section of `prisma.config.ts`.
 
-The ecosystem is new. Today the three Modules above plus the ones you write
-are the whole set, so treat `prisma-composer-*` as the place to look rather
+The ecosystem is new. Today the Modules that ship with Composer plus the ones you
+write are the whole set, so treat `prisma-composer-*` as the place to look rather
 than a catalogue that already has what you need.
 
 ## Service input
@@ -1152,19 +1193,19 @@ directory with `dir` and the file that boots inside it with `entry`:
 build: node({ module: import.meta.url, dir: '../dist/server', entry: 'server.js' })
 ```
 
-`dir` resolves relative to your service module, like `entry` does; `entry` then resolves inside `dir`, and may be nested (`server/start.js`). Deploy copies the whole tree verbatim, except its `.env` files, and boots the file you named, so the server finds its siblings exactly where the build left them — resolve them against `import.meta.url`, not the working directory.
+`dir` resolves relative to your service module, like `entry` does; `entry` then resolves inside `dir`, and may be nested (`server/start.js`). Deploy copies the whole tree verbatim, except `.env` files, and boots the file you named, so the server finds its siblings exactly where the build left them — resolve them against `import.meta.url`, not the working directory.
 
 Nothing is guessed: you name the directory and the entry, and that is what ships. Three things to know:
 
 - Symlinks are kept as symlinks, never followed and copied. A link whose target resolves inside the built output ships as-is, unless the target is a `.env` file: those are left out, so the deploy fails and names the link. A link that points outside it, or at something that isn't there, fails the deploy with an error naming the link, rather than shipping a broken artifact or packaging files from your machine.
 - `entry` must be a file inside `dir`. Pointing it outside with `../` is an error, not an escape hatch. Only `dir` is copied.
-- `.env` files are left out: every entry in `dir` named `.env` or starting with `.env.`, at any depth. Set the variables your server reads on the platform. The deploy lists the ones the environment lacks.
+- `.env` files are left out: every entry in `dir` named `.env` or starting with `.env.`, at any depth. Declare the [platform variables](#platform-variables) your server reads and set them on the platform.
 
 **Packages your build leaves external.** Both forms take `dependencies`, which
 says what your build did with installed packages, in the words bundlers use
 (esbuild's and Rollup's `external`, Vite's `ssr.external`):
 
-- `'bundled'`, the default: the build inlined its packages. Deploy copies what you built, without its `.env` files.
+- `'bundled'`, the default: the build inlined its packages. Deploy copies what you built.
 - `'external'`: the build left packages as imports. Deploy traces `entry` and
   stages the installed packages it imports beside the output, keeping their
   `node_modules` layout. This works for the single-file form too: deploy then
@@ -1202,7 +1243,7 @@ whole build; the adapter just needs to know where the app lives:
 build: nextjs({ module: import.meta.url, appDir: '..' })
 ```
 
-`next build` copies `.env` and `.env.production` into its standalone output, and the deploy leaves them out. Values the build has already used, such as `NEXT_PUBLIC_*`, are in the output and ship. A variable your server reads while it runs has to be set on the platform; the deploy lists the ones that are missing ([Deploying § `.env` files are not uploaded](deploying.md#env-files-are-not-uploaded)).
+`next build` copies `.env` and `.env.production` into its standalone output, and the deploy leaves them out. Values the build has already used, such as `NEXT_PUBLIC_*`, are in the output and ship. Declare each variable your server reads while it runs, pass it to the service, and set it on the platform ([Deploying § `.env` files are not uploaded](deploying.md#env-files-are-not-uploaded)).
 
 Add `nextjsBuild()` from `@prisma/composer/nextjs/control` to the deploy
 config's `extensions`. And remember: any page or action that calls
