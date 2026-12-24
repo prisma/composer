@@ -659,6 +659,7 @@ Where the local Postgres differs from a deployed database:
    - Code inside that transaction runs a query on another connection: run it on the transaction's own connection, unless it is meant to survive a rollback; then run it after the transaction ends.
    - The transaction is only slow, such as during a call to a slow service: the code is correct and works deployed. Change nothing; a local test can use a faster stand-in.
    - The transaction was never ended: a bug when deployed too. Every path, errors included, must commit or roll back.
+   - A cursor or stream is read with pauses: read all its rows first, or run the other query after it ends.
 3. **A passing local test does not prove a race is absent.** Test races, `SKIP LOCKED` and `NOWAIT` with `prisma deploy --environment <name>` (a `targetRef` that follows the environment's name needs a committed ref first), then remove the environment with the `destroy` operation.
 4. **It runs PostgreSQL 19; Prisma Postgres runs 17.** SQL new in 18 or 19, such as `uuidv7()`, works locally, then stops the deploy (in a migration) or fails in the deployed app (in a query).
 5. **`[dev] the local database "<address>" starts empty`** after a Composer upgrade is expected, once: the local Postgres went from version 17 to 19, which can't read the old data. `postgres()` tables are created again, a `rawPostgres()` database stays empty, deployed databases are not affected. Seed the data again. The message names the folder that keeps the old data; `--fresh` deletes it.
