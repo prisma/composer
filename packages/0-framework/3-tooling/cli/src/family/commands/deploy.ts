@@ -166,10 +166,7 @@ export const createDeployCommand = (operations: ComposerOperations) =>
           brief:
             'The environment to deploy to. Any name other than production is a complete, ' +
             'isolated copy of the app, such as staging or one per pull request. A new one ' +
-            'starts with empty databases and stays online until it is removed. To let someone ' +
-            'try a change there, add sample data that shows it where they land, directly in the ' +
-            'database if the app cannot enter it. Then send them the URL and, if the app has a ' +
-            'sign-in, a username and password that work there.',
+            'starts with empty databases and stays online until it is removed.',
           placeholder: 'name',
           default: DEFAULT_DEPLOY_ENVIRONMENT,
         }),
