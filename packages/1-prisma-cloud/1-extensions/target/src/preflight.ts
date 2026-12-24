@@ -28,7 +28,6 @@ import { inputVariableNames, unreadVariables } from './preflight-names.ts';
 import { checkPublicUrls } from './public-url.ts';
 import { checkRequirements, type MissingVariables } from './required-variables.ts';
 import { templateVariableMarkerKey } from './template-variables.ts';
-import { isDatabaseName, isSetAtBoot } from './variable-name.ts';
 
 interface BranchResponse<T> {
   readonly data?: T;
@@ -103,10 +102,6 @@ const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")
 
 const setCommand = (name: string, projectId: string, group: VariableGroup): string =>
   `prisma project variable add ${shellQuote(`${name}=<value>`)} --project ${shellQuote(projectId)} --group ${shellQuote(group.name)}`;
-
-/** Given instead of a command: the value at hand is often a development database's URL, and a command invites pasting it. */
-const DATABASE_URL_ADVICE =
-  'If your app declares its database, the service gets the URL from that, and you can ignore this. Otherwise set it to the URL of the database this environment should use, not a development one.';
 
 function howToSet(names: readonly string[], projectId: string, group: VariableGroup): string {
   return [
@@ -190,28 +185,6 @@ function serviceNodeAt(graph: Graph, address: string): ServiceNode {
   return found;
 }
 
-interface LeftOut {
-  readonly name: string;
-  readonly reader: { readonly service: string };
-}
-
-/** By service address, when each left-out variable that the operator set for the branch last changed. Undefined when there is none. */
-function leftOutSetByOperator(
-  leftOut: readonly LeftOut[],
-  received: ReadonlyMap<
-    string,
-    { readonly updatedAt: string; readonly isManagedBySystem: boolean }
-  >,
-): DeployPreflightPayload['leftOut'] {
-  const versions: Record<string, Record<string, string>> = {};
-  for (const { name, reader } of leftOut) {
-    const variable = received.get(name);
-    if (variable === undefined || variable.isManagedBySystem) continue;
-    versions[reader.service] = { ...versions[reader.service], [name]: variable.updatedAt };
-  }
-  return Object.keys(versions).length === 0 ? undefined : versions;
-}
-
 export async function runPreflight(
   input: PrismaCloudPreflightInput,
   deps?: { readonly client?: ManagementApiClient },
@@ -231,17 +204,8 @@ export async function runPreflight(
   const names = [
     ...new Set([...services.flatMap((service) => service.names), ...unread.map((use) => use.name)]),
   ];
-  const leftOut = Object.entries(input.leftOutVariables ?? {}).flatMap(([service, variables]) =>
-    variables
-      .filter(({ name }) => !isSetAtBoot(name))
-      .map(({ name, file }) => ({
-        name,
-        reader: { kind: 'left-out-file', service, file } as const,
-      })),
-  );
-  const checked = new Set([...names, ...leftOut.map((variable) => variable.name)]).size;
-  if (checked === 0) {
-    input.report?.({ checked, unset: [] });
+  if (names.length === 0) {
+    input.report?.({ checked: 0, unset: [] });
     return { updatedAt: new Map() };
   }
 
@@ -270,15 +234,9 @@ export async function runPreflight(
   if (leftByTemplate.length > 0) {
     throw composerWroteVariableError(leftByTemplate, projectId, branchId, input.environment);
   }
-  const leftOutVersions = leftOutSetByOperator(leftOut, received);
-  const payload = {
-    updatedAt,
-    ...(leftOutVersions === undefined ? {} : { leftOut: leftOutVersions }),
-  };
-  const missingLeftOut = leftOut.filter((variable) => !received.has(variable.name));
-  if (unset.size === 0 && missingLeftOut.length === 0) {
-    input.report?.({ checked, unset: [] });
-    return payload;
+  if (unset.size === 0) {
+    input.report?.({ checked: names.length, unset: [] });
+    return { updatedAt };
   }
 
   const readers = new Map<string, PlatformVariableReader[]>();
@@ -302,22 +260,18 @@ export async function runPreflight(
   for (const use of unread) {
     if (unset.has(use.name)) addReader(readers, use.name, use.reader);
   }
-  for (const { name, reader } of missingLeftOut) addReader(readers, name, reader);
-  const missing = new Set([...unset, ...missingLeftOut.map((variable) => variable.name)]);
 
   const group = await readVariableGroup(client, deployBranchId);
   if (required.length > 0) {
-    throw requiredError(required, missing, readers, projectId, group);
+    throw requiredError(required, unset, readers, projectId, group);
   }
-  const findings: UnsetPlatformVariable[] = [...missing].sort().map((name) => ({
+  const findings: UnsetPlatformVariable[] = [...unset].sort().map((name) => ({
     name,
     readers: readers.get(name) ?? [],
-    ...(isDatabaseName(name)
-      ? { commands: [], advice: DATABASE_URL_ADVICE }
-      : { commands: [setCommand(name, projectId, group)] }),
+    commands: [setCommand(name, projectId, group)],
   }));
-  input.report?.({ checked, unset: findings });
-  return payload;
+  input.report?.({ checked: names.length, unset: findings });
+  return { updatedAt };
 }
 
 /**
