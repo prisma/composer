@@ -27,9 +27,10 @@ const STAGE = 'test';
 
 export const scratchStack = <ROut>(options: ScratchStackOptions<ROut>, name: string) => {
   const stored: Parameters<typeof InMemoryService>[0] = {};
-  const stateLayer: Layer.Layer<State.State> = Layer.succeed(
+  const stateLayer: Layer.Layer<State.State> = Layer.effect(
     State.State,
-    Effect.flatMap(InMemoryService(stored), options.wrapState ?? Effect.succeed),
+    // One service per run, as in a hosted deploy.
+    Effect.cached(Effect.flatMap(InMemoryService(stored), options.wrapState ?? Effect.succeed)),
   );
 
   const providers = blindCast<
