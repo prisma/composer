@@ -27,7 +27,7 @@ export type {
 } from './graph-types.ts';
 export { GraphCheckError, LoadError, RESOURCE_OUT_PORT } from './graph-types.ts';
 
-const APP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const APP_NAME = /^[A-Za-z0-9][A-Za-z0-9 _-]*$/;
 
 /**
  * Throws unless `name` can be an app name: the root's address and the first segment of every
@@ -37,7 +37,7 @@ export function assertAppName(name: string): void {
   if (!APP_NAME.test(name)) {
     throw new LoadError(
       `The app name "${name}" is not valid. An app name (the root module's name, or --name) must ` +
-        'start with a letter or digit and contain only letters, digits, "-" and "_".',
+        'start with a letter or digit and contain only letters, digits, spaces, "-" and "_".',
     );
   }
 }

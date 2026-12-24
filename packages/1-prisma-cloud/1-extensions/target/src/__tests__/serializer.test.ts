@@ -159,6 +159,15 @@ describe('COMPOSER_ keys are built from the full address', () => {
     );
   });
 
+  test('a space in the app name turns into `_`', () => {
+    expect(configKey('My first project.api', { owner: 'service', name: 'port' })).toBe(
+      'COMPOSER_MY_FIRST_PROJECT_API_PORT',
+    );
+    expect(generatedParamVarName('My first project.api', 'secret')).toBe(
+      'COMPOSER_MY_FIRST_PROJECT_API_SECRET_GENERATED',
+    );
+  });
+
   test('configKey scopes an input-owned param by every address segment', () => {
     expect(configKey('my-shop.auth.api', { owner: { input: 'db' }, name: 'url' })).toBe(
       'COMPOSER_MY_SHOP_AUTH_API_DB_URL',

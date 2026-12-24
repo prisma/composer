@@ -80,7 +80,7 @@ Follow a compute service `web` in the app `shop`, with a `rawPostgres()` depende
 Config = { service: { port: 3000 }, inputs: { db: { url: 'postgres://…' } } }
 ```
 
-**Deploy: serialize and store (the target).** `@prisma/composer-prisma-cloud` encodes each value as one environment variable, keyed `COMPOSER_` plus the full address, upper-cased, with `.` and `-` turned into `_`, then the owner and name. Every generated key carries the `COMPOSER_` prefix, the framework's reserved namespace, kept clear of the platform variables the operator sets:
+**Deploy: serialize and store (the target).** `@prisma/composer-prisma-cloud` encodes each value as one environment variable, keyed `COMPOSER_` plus the full address, upper-cased, with `.`, `-` and spaces turned into `_`, then the owner and name. Every generated key carries the `COMPOSER_` prefix, the framework's reserved namespace, kept clear of the platform variables the operator sets:
 
 ```
 COMPOSER_SHOP_WEB_PORT   = '3000'

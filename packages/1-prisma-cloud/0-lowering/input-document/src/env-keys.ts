@@ -2,7 +2,7 @@ export const addressKeySegments = (address: string): string[] =>
   address
     .split('.')
     .filter((s) => s.length > 0)
-    .map((s) => s.replaceAll('-', '_'));
+    .map((s) => s.replace(/[- ]/g, '_'));
 
 export const composerKey = (address: string, ...rest: readonly string[]): string =>
   ['COMPOSER', ...addressKeySegments(address), ...rest].join('_').toUpperCase();
