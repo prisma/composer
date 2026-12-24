@@ -442,7 +442,7 @@ a `prisma` CLI release that includes it; 8.0.0-rc.26 does not.
 command takes `@<environment>:<address>` in place of the platform ID
 (`prisma service logs @pr-42:shop.api`); no environment means production. It
 acts on that one row. Deleting a service, database or bucket this way leaves
-the deploy state alone, so the next deploy recreates it; deleting the Project
+the deploy state alone, so a deploy that changes nothing about it does not recreate it; deleting the Project
 removes its deploy state too. It needs a `prisma` CLI release newer than
 8.0.0-rc.28.
 
@@ -456,8 +456,23 @@ app's services are running. Don't write a script for this.
 without it fails with `DEPLOY.ENVIRONMENT_REQUIRED`:
 
 ```ts
-await destroy({ entry: 'module.ts', environment: 'pr-42', config });
-await destroy({ entry: 'module.ts', environment: 'production', config });
+// destroy-pr-42.ts, beside prisma.config.ts
+import { fileURLToPath } from 'node:url';
+import { destroy } from '@prisma/composer/control';
+import prismaConfig from './prisma.config.ts';
+
+const result = await destroy({
+  environment: 'pr-42', // or 'production'
+  config: {
+    value: prismaConfig.deploy, // prismaConfig.composer if the config still uses the former name
+    file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
+  },
+});
+if (!result.ok) {
+  const { message, why, fix } = result.failure;
+  for (const text of [message, why, fix]) if (text !== undefined) console.error(text);
+  process.exitCode = 1;
+}
 ```
 
 Destroying any environment other than production
@@ -527,9 +542,9 @@ never look for a config file, but refuse what the CLI refuses before any work
 starts (`CONFIG.FIELD_UNKNOWN` for the whole export instead of its `deploy`
 property, `CONFIG.FILE_RETIRED`, `CONFIG.FILE_MISSING`); the deploy re-imports
 `file`, so `value` must be its `deploy` property. Failures come back as
-`{ ok: false, failure }` with a dotted `failure.code` from a closed registry
+`{ ok: false, failure }` with a dotted `failure.code` from Composer's closed registry, or an extension's own code
 (e.g. `ASSEMBLE.BUILD_FAILED`, `DEPLOY.ENGINE_FAILED`,
-`DEPS.EXECUTOR_UNLOADABLE`); branch on the code, not the message. `failure.message` leaves out `failure.why` and `failure.fix`: print those too, when they are set. A
+`DEPS.EXECUTOR_UNLOADABLE`); branch on the code, not the message. A failure is returned, not thrown or printed: print `message`, `why` and `fix` (the last two when set) and set `process.exitCode = 1`, as the `destroy` example does. A
 non-structured rejection out of an operation is a bug in composer, not an
 expected failure.
 

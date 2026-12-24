@@ -633,7 +633,7 @@ prisma postgres delete @storefront-auth.auth.database --confirm @storefront-auth
 
 The command finds the row whose `logicalId` is the address, then acts exactly
 as it does when given the ID. Deleting a service, database or bucket this way
-leaves the deploy state alone, so the next deploy recreates it. Deleting the
+leaves the deploy state alone, so a deploy that changes nothing about it does not recreate it. Deleting the
 Project removes the deploy state with it, as described below. This needs a `prisma` CLI release
 newer than 8.0.0-rc.28.
 
@@ -678,7 +678,7 @@ if (!result.ok) {
 ```
 
 Run it with the two variables under [Credentials](#credentials) set, for
-example `bun destroy-staging.ts`, or `node destroy-staging.ts` on a supported Node.js release (22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer). A `prisma auth login` session is not used.
+example `bun destroy-staging.ts`, or `node destroy-staging.ts` on a supported Node.js release (22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer). A `prisma auth login` session is not used. If your config still names the section `composer`, its former name, pass `prismaConfig.composer` instead.
 
 The three teardown shapes differ in what happens to state. Destroying any environment other than production removes its resources, then deletes its Branch — and the Branch takes the environment's deploy state with it. Destroying **production** removes the resources and empties production's deploy state as it goes, but the production Branch survives, so an emptied state scope remains until the Project itself is removed. Deleting the **Project** (below, or from the Console) removes every Branch and all state in one stroke. Destroy never creates: tearing down an environment that was never deployed fails with "nothing deployed" rather than provisioning one first.
 
@@ -1213,7 +1213,7 @@ What to know before embedding it:
   `CONFIG.FIELD_UNKNOWN` that says so), a `prisma-composer.config.*` beside
   `file` (`CONFIG.FILE_RETIRED`), or a `file` that does not exist
   (`CONFIG.FILE_MISSING`). The deploy imports `file` again while it runs and
-  uses its `deploy` property, so `value` must be that export. `log` reads only
+  uses its `deploy` property, so `value` must be that export. If your config still names the section `composer`, its former name, pass `prismaConfig.composer` instead. `log` reads only
   `value`.
 - **Inputs mirror the flags, but typed.** A bare `deploy` deploys
   `production`, exactly like the CLI. The entry is the section's `entry`; an `entry` input
@@ -1222,7 +1222,7 @@ What to know before embedding it:
   `DEPLOY.ENVIRONMENT_REQUIRED` instead of tearing down production.
 - **Failures are results, not throws.** Every operation resolves to
   `{ ok: true, value }` or `{ ok: false, failure }`. `failure` is a structured
-  error with a dotted `code` from a closed registry — for example
+  error with a dotted `code` from Composer's closed registry, or an extension's own code — for example
   `CONFIG.FIELD_INVALID`, `ASSEMBLE.BUILD_FAILED`, `DEPLOY.ENGINE_FAILED`, or
   `DEPS.EXECUTOR_UNLOADABLE` when the deploy engine cannot be imported; branch on `code`.
   `message` says what went wrong. `why`, the reason, and `fix`, what to do about it, are separate fields that a failure may leave out. `message` does not repeat them, so print all three, as the example does. When the

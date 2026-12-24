@@ -105,7 +105,7 @@ This is what you're about to create:
 ```
 my-app/
 ├── module.ts                  # the root module — the app itself
-├── prisma.config.ts           # config: the `composer` section (read only by the CLI)
+├── prisma.config.ts           # config: the `deploy` section (read only by the CLI)
 └── src/
     ├── quotes/
     │   ├── contract.ts        # the quotes service's public API, as types
@@ -247,19 +247,19 @@ export default appRoot('my-app', ({ provision }) => {
 ```
 
 Next to it goes `prisma.config.ts`, the one config file the Prisma CLI reads.
-Composer's configuration is its `composer` section: the module your app starts from (`entry`), the extensions that deploy
+Composer's configuration is its `deploy` section: the module your app starts from (`entry`), the extensions that deploy
 your app and the store that keeps deploy state. Composer's commands read the
-`composer` section; your app code never imports the file:
+`deploy` section; your app code never imports the file:
 
 ```ts
 // prisma.config.ts
-import { defineConfig as composer } from '@prisma/composer/config';
+import { defineConfig } from '@prisma/composer/config';
 import { nodeBuild } from '@prisma/composer/node/control';
 import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
 import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
-  composer: composer({
+  deploy: defineConfig({
     entry: './module.ts',
     extensions: [prismaCloud(), nodeBuild()],
     state: prismaState(),
