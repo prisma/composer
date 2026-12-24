@@ -1152,7 +1152,7 @@ directory with `dir` and the file that boots inside it with `entry`:
 build: node({ module: import.meta.url, dir: '../dist/server', entry: 'server.js' })
 ```
 
-`dir` resolves relative to your service module, like `entry` does; `entry` then resolves inside `dir`, and may be nested (`server/start.js`). Deploy copies the whole tree verbatim and boots the file you named, so the server finds its siblings exactly where the build left them — resolve them against `import.meta.url`, not the working directory.
+`dir` resolves relative to your service module, like `entry` does; `entry` then resolves inside `dir`, and may be nested (`server/start.js`). Deploy copies the whole tree verbatim, except `.env` files, and boots the file you named, so the server finds its siblings exactly where the build left them — resolve them against `import.meta.url`, not the working directory.
 
 Nothing is guessed: you name the directory and the entry, and that is what ships. Three things to know:
 
@@ -1164,7 +1164,7 @@ Nothing is guessed: you name the directory and the entry, and that is what ships
 says what your build did with installed packages, in the words bundlers use
 (esbuild's and Rollup's `external`, Vite's `ssr.external`):
 
-- `'bundled'`, the default: the build inlined its packages. Deploy copies exactly what you built.
+- `'bundled'`, the default: the build inlined its packages. Deploy copies what you built.
 - `'external'`: the build left packages as imports. Deploy traces `entry` and
   stages the installed packages it imports beside the output, keeping their
   `node_modules` layout. This works for the single-file form too: deploy then
