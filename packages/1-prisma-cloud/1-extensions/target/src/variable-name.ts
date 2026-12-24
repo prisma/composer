@@ -18,13 +18,6 @@ const RESERVED_NAMES: ReadonlyMap<string, string> = new Map([
   ['HOME', SHELL_REASON],
 ]);
 
-export const isDatabaseName = (name: string): boolean => DATABASE_NAMES.has(name);
-
-const BOOT_NAMES: ReadonlySet<string> = new Set(['PORT', 'HOST']);
-
-export const isSetAtBoot = (name: string): boolean =>
-  BOOT_NAMES.has(name) || name.startsWith(COMPOSER_NAME_PREFIX);
-
 /** Checks that `name` can be a platform variable an app declares; with `mayBeDatabaseUrl`, also DATABASE_URL or DATABASE_URL_POOLED, which a template database writes (ADR-0069). */
 export function assertVariableName(
   name: string,
@@ -47,7 +40,7 @@ export function assertVariableName(
       `${factory} name "${name}" is reserved: names starting with COMPOSER_ are Composer's own variables on the platform.`,
     );
   }
-  if (mayBeDatabaseUrl && isDatabaseName(name)) return;
+  if (mayBeDatabaseUrl && DATABASE_NAMES.has(name)) return;
   const reason = RESERVED_NAMES.get(name);
   if (reason !== undefined) {
     throw new Error(`${factory} name "${name}" is reserved: ${reason}`);

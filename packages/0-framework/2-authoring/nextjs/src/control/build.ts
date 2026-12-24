@@ -268,10 +268,6 @@ export function standaloneServerPath(build: NextjsBuildAdapter): string {
   return path.join(appDir, '.next', 'standalone', appRelFrom(manifest, appDir), 'server.js');
 }
 
-/** `next build` writes each `NEXT_PUBLIC_` value into its output, and the standalone server sets `NODE_ENV`. */
-const isSetByNext = (name: string): boolean =>
-  name.startsWith('NEXT_PUBLIC_') || name === 'NODE_ENV';
-
 export async function assemble(input: AssembleInput): Promise<Bundle> {
   if (!isNextjsBuild(input.build)) {
     throw new Error(
@@ -321,9 +317,7 @@ export async function assemble(input: AssembleInput): Promise<Bundle> {
     await copyTreeVerbatim(publicSrc, path.join(appOut, 'public'));
   }
 
-  const leftOutVariables = (await leaveOutEnvFiles(bundleDir, appOut)).filter(
-    ({ name }) => !isSetByNext(name),
-  );
+  await leaveOutEnvFiles(bundleDir);
 
   // Fail here, at the cause, rather than in the packager: a dangling or
   // escaping link left by the standalone tree or by a staged store payload is
@@ -350,7 +344,6 @@ export async function assemble(input: AssembleInput): Promise<Bundle> {
     dir: workDir,
     entry: path.posix.join('bundle', appRel.split(path.sep).join('/'), 'server.js'),
     watch: [standaloneRoot, ...stagedLinkTargets],
-    ...(leftOutVariables.length === 0 ? {} : { leftOutVariables }),
   };
 }
 

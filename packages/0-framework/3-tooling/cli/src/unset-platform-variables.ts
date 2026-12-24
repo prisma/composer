@@ -5,7 +5,6 @@ const variableLines = (variable: UnsetPlatformVariable): readonly string[] => [
     ? `  - ${variable.name}`
     : `  - ${variable.name}  (${variable.readers.map(platformVariableReaderText).join('; ')})`,
   ...variable.commands.map((command) => `    ${command}`),
-  ...(variable.advice === undefined ? [] : [`    ${variable.advice}`]),
 ];
 
 export function unsetPlatformVariablesText(
