@@ -1,4 +1,4 @@
-// Modified by Prisma: a replacement never takes over the bucket it replaces.
+// Modified by Prisma: a replacement never deletes a bucket that this deploy treats as live, also when it finds the bucket it replaces.
 import { Retry } from "@distilled.cloud/prisma";
 import {
   type GetBucketsResponse,
@@ -28,6 +28,7 @@ import {
 } from "./internal/Refs.ts";
 import type { Project } from "./Project.ts";
 import type { Providers } from "./Providers.ts";
+import { replacementDropped } from "./UnfinishedReplacement.ts";
 
 export interface BucketProps {
   /**
@@ -146,10 +147,6 @@ export const Bucket = Resource<Bucket>("Prisma.Bucket");
  * one requested or persisted. Convergence and deletion both refuse rather
  * than acting on a bucket that is not the one this resource manages.
  */
-export class BucketReplacedByItself extends Data.TaggedError("BucketReplacedByItself")<{
-  readonly message: string;
-}> {}
-
 export class BucketProjectMismatchError extends Data.TaggedError("BucketProjectMismatchError")<{
   bucketId: string;
   actualProjectId: string;
@@ -222,6 +219,9 @@ const ProviderLive = () =>
   Provider.effect(
     Bucket,
     Effect.gen(function* () {
+      // The engine plans and applies one deploy with one provider instance, and gives `delete`
+      // only the old generation, so what this deploy treats as live is remembered here.
+      const live = new Set<string>();
       return {
         stables: ["bucketId"],
         list: () => listBuckets().pipe(Effect.map((buckets) => buckets.map(attrsFrom))),
@@ -237,6 +237,7 @@ const ProviderLive = () =>
           if (concreteIdsChanged(oldProjectId, newProjectId)) {
             return { action: "replace" } as const;
           }
+          if (output) live.add(output.bucketId);
           if (
             isResolved(news.branchId) &&
             news.branchId !== undefined &&
@@ -280,12 +281,7 @@ const ProviderLive = () =>
               olds.logicalId ?? fqn,
               olds.branchId,
             );
-            // Taken over here, it would then be deleted as the old generation.
-            if (bucket !== undefined && bucket.id === previous?.bucketId) {
-              return yield* new BucketReplacedByItself({
-                message: `The deploy would replace the Prisma bucket '${bucket.id}' ('${olds.logicalId ?? fqn}') with itself and then delete it. It stopped, and the bucket was not deleted.`,
-              });
-            }
+            if (bucket !== undefined && bucket.id === previous?.bucketId) live.add(bucket.id);
             return bucket ? Unowned(attrsFrom(bucket)) : undefined;
           }
           const bucket = yield* getBucket({ bucketId }).pipe(
@@ -374,10 +370,15 @@ const ProviderLive = () =>
               ),
             );
           }
+          live.add(observed.id);
           return attrsFrom(observed);
         }),
-        delete: Effect.fn(function* ({ output }) {
+        delete: Effect.fn(function* ({ fqn, output }) {
           if (isPrismaDevId(output.bucketId)) return;
+          if (live.has(output.bucketId)) {
+            yield* Effect.logInfo(replacementDropped("bucket", fqn, output.bucketId));
+            return;
+          }
           const bucket = yield* getBucket({
             bucketId: output.bucketId,
           }).pipe(

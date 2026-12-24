@@ -30,7 +30,7 @@ import {
 } from "./internal/Refs.ts";
 import type { Project } from "./Project.ts";
 import type { Providers } from "./Providers.ts";
-import { RegionSetting, regionRefusal } from "./RegionSetting.ts";
+import { RegionSetting, regionRefused } from "./RegionSetting.ts";
 import type { PrismaRegionId } from "./Types.ts";
 
 export class AppConflict extends Data.TaggedError("AppConflict")<{
@@ -313,14 +313,12 @@ const ProviderLive = () =>
           if (isResolved(news.regionId) && news.regionId !== undefined) {
             const currentRegionId = output?.regionId ?? olds.regionId;
             if (currentRegionId !== undefined && news.regionId !== currentRegionId) {
-              return yield* new AppInvalidProps({
-                message: regionRefusal(regionSetting, {
-                  kind: "service",
-                  address: isResolved(news.logicalId) ? (news.logicalId ?? fqn) : fqn,
-                  region: currentRegionId,
-                  requested: news.regionId,
-                  planning: true,
-                }),
+              return yield* regionRefused(regionSetting, {
+                kind: "service",
+                address: isResolved(news.logicalId) ? (news.logicalId ?? fqn) : fqn,
+                region: currentRegionId,
+                requested: news.regionId,
+                planning: true,
               });
             }
           }

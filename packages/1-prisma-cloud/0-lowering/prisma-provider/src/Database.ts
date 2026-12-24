@@ -1,4 +1,4 @@
-// Modified by Prisma: `DatabaseDev` has no `port`, because `@prisma/dev` 0.27 has no HTTP server; a region never replaces a database, a deleted database is created again, and a replacement never takes over the database it replaces.
+// Modified by Prisma: `DatabaseDev` has no `port`, because `@prisma/dev` 0.27 has no HTTP server; a region never replaces a database, a deleted database is created again, and a replacement never deletes a database that this deploy treats as live, or an older one in the same project unless the source changed. A replacement that finds the database it replaces, also one that deletes first, goes on with it.
 import { Retry } from "@distilled.cloud/prisma";
 import {
   type GetDatabasesResponse,
@@ -53,13 +53,14 @@ import {
 } from "./internal/Refs.ts";
 import type { Project } from "./Project.ts";
 import type { Providers } from "./Providers.ts";
-import { RegionSetting, regionRefusal } from "./RegionSetting.ts";
+import { RegionSetting, regionRefused } from "./RegionSetting.ts";
 import type {
   DatabaseSourceInput,
   PrismaDatabaseRegionId,
   PrismaRegionId,
   PrismaSecretConnection,
 } from "./Types.ts";
+import { olderDatabaseKept, replacementDropped } from "./UnfinishedReplacement.ts";
 
 export class DatabaseConflict extends Data.TaggedError("DatabaseConflict")<{
   readonly message: string;
@@ -428,10 +429,6 @@ export class PrismaDatabaseLogicalIdTaken extends Data.TaggedError("PrismaDataba
   readonly cause?: unknown;
 }> {}
 
-export class DatabaseRegionRefused extends Data.TaggedError("DatabaseRegionRefused")<{
-  readonly message: string;
-}> {}
-
 const explicitRegion = (region: PrismaDatabaseRegionId | undefined) =>
   region === "inherit" ? undefined : (region ?? "us-east-1");
 
@@ -657,19 +654,16 @@ const ProviderLive = () =>
       const regionSetting = yield* RegionSetting;
       const refuseRegion = (
         address: string,
-        region: string | undefined,
+        region: string,
         requested: string,
         planning: boolean,
       ) =>
-        new DatabaseRegionRefused({
-          message: regionRefusal(regionSetting, {
-            kind: "database",
-            address,
-            region: region ?? "unknown",
-            requested,
-            planning,
-          }),
-        });
+        regionRefused(regionSetting, { kind: "database", address, region, requested, planning });
+      // The engine plans and applies one deploy with one provider instance, and gives `delete`
+      // only the old generation, so what this deploy treats as live is remembered here.
+      const live = new Map<string, { databaseId: string; projectId: string }>();
+      const replacedInProject = new Set<string>();
+      const reportedAsKept = new Set<string>();
       return {
         stables: ["databaseId"],
         list: () =>
@@ -737,20 +731,24 @@ const ProviderLive = () =>
                 ? news.name !== undefined &&
                   (!output || (yield* createName(id, news.name)) === output.databaseName)
                 : true);
+            if (!concreteIdsChanged(oldProjectId, newProjectId)) replacedInProject.add(fqn);
             return { action: "replace", deleteFirst } as const;
           }
           if (output) {
-            const live = yield* getDatabase({ databaseId: output.databaseId }).pipe(
+            const observed = yield* getDatabase({ databaseId: output.databaseId }).pipe(
               Effect.map((response) => response.data),
               Effect.catchTag("NotFound", () => Effect.undefined),
             );
             // Reconcile creates it again, so nothing that uses it may keep the old ID.
-            if (!live) return { action: "update" as const, stables: [] };
+            if (!observed) return { action: "update" as const, stables: [] };
+            live.set(fqn, { databaseId: observed.id, projectId: observed.project.id });
             const requested = isResolved(news.region) ? explicitRegion(news.region) : undefined;
-            if (requested !== undefined && live.region?.id !== requested) {
+            // The API answers null when it can't look the region up.
+            const region = observed.region?.id ?? output.region;
+            if (requested !== undefined && region !== null && region !== requested) {
               return yield* refuseRegion(
                 isResolved(news.logicalId) ? (news.logicalId ?? fqn) : fqn,
-                live.region?.id,
+                region,
                 requested,
                 true,
               );
@@ -827,11 +825,8 @@ const ProviderLive = () =>
             }
           }
           if (!database) return undefined;
-          // Taken over here, it would then be deleted as the old generation.
           if (databaseId === undefined && database.id === previous?.databaseId) {
-            return yield* new DatabaseConflict({
-              message: `The deploy would replace the Prisma database '${database.id}' ('${olds.logicalId ?? fqn}') with itself and then delete it. It stopped, and the database was not deleted.`,
-            });
+            live.set(fqn, { databaseId: database.id, projectId: database.project.id });
           }
           if (databaseId === undefined && !sourceMatches(database.source, olds.source)) {
             return yield* new DatabaseConflict({
@@ -848,7 +843,12 @@ const ProviderLive = () =>
             password: cachedSecrets?.password,
           });
           // Only a declaration assigns a logical ID, so a match is this database.
-          return databaseId === undefined && !generatedIdentityMatch ? Unowned(attrs) : attrs;
+          // The generation a replacement is replacing is ours too.
+          return databaseId === undefined &&
+            !generatedIdentityMatch &&
+            database.id !== previous?.databaseId
+            ? Unowned(attrs)
+            : attrs;
         }),
         reconcile: Effect.fn(function* ({ id, fqn, news, olds, output }) {
           yield* validateDatabaseProps(news);
@@ -980,8 +980,10 @@ const ProviderLive = () =>
             });
           }
           const requestedRegion = explicitRegion(news.region);
-          if (requestedRegion !== undefined && database.region?.id !== requestedRegion) {
-            return yield* refuseRegion(logicalId, database.region?.id, requestedRegion, false);
+          const region =
+            database.region?.id ?? (output?.databaseId === database.id ? output.region : null);
+          if (requestedRegion !== undefined && region !== null && region !== requestedRegion) {
+            return yield* refuseRegion(logicalId, region, requestedRegion, false);
           }
           if (!sourceMatches(database.source, news.source)) {
             return yield* new DatabaseConflict({
@@ -1038,6 +1040,8 @@ const ProviderLive = () =>
             )).data;
           }
 
+          live.set(fqn, { databaseId: database.id, projectId });
+
           const persistedSecrets = output?.databaseId === database.id ? output : undefined;
           const knownSecrets = mergeConnectionSecrets(secrets, {
             directConnectionString: persistedSecrets?.directConnectionString,
@@ -1059,8 +1063,21 @@ const ProviderLive = () =>
           }
           return attrsFrom(database, knownSecrets);
         }),
-        delete: Effect.fn(function* ({ output }) {
+        delete: Effect.fn(function* ({ fqn, output }) {
           if (isPrismaDevId(output.databaseId)) return;
+          const { databaseId } = output;
+          const successor = live.get(fqn);
+          const isLive = [...live.values()].some((current) => current.databaseId === databaseId);
+          const isOlderInProject =
+            successor?.projectId === output.projectId && !replacedInProject.has(fqn);
+          if (isLive || isOlderInProject) {
+            if (reportedAsKept.has(databaseId)) return;
+            reportedAsKept.add(databaseId);
+            yield* isLive || successor === undefined
+              ? Effect.logInfo(replacementDropped("database", fqn, databaseId))
+              : Effect.logWarning(olderDatabaseKept(fqn, databaseId, successor.databaseId));
+            return;
+          }
           const database = yield* getDatabase({
             databaseId: output.databaseId,
           }).pipe(

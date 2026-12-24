@@ -8,7 +8,7 @@ The resources here are copied from Alchemy's package [`@alchemy.run/prisma`](htt
 
 RoutingUrl is not in that release. `RoutingUrl.ts` and the files it uses under `internal/` (`AuthoritativeDns.ts`, `DomainOwnership.ts`, `Hostname.ts`, `PublishesDns.ts`, `RoutingUrl.ts`, `RoutingUrlRequiredRecords.ts`, `Services.ts`, `Switchboard.ts`) are copied from [alchemy-run/alchemy#3529](https://github.com/alchemy-run/alchemy/pull/3529) at commit `689f5ada`, as is the change to CustomDomain's delete that leaves a hostname a RoutingUrl has taken over in place. `compare-prisma-provider.mjs` lists them as only in our copy until a release has them; compare them with that commit instead.
 
-`RegionSetting.ts` is ours. With it, Composer tells Database and App where the deploy's region was set, for the error that refuses another region.
+`RegionSetting.ts` is ours. With it, Composer tells Database and App where the deploy's region was set, for the error that refuses another region. `UnfinishedReplacement.ts` is ours too, and holds what a deploy says when it goes on after an unfinished replacement.
 
 ## Changing a resource
 

@@ -182,11 +182,12 @@ describe.each([
       id: 'db_default',
       name: 'default',
       projectId: 'proj_1',
-      region: null,
+      region: 'eu-west-3',
       isDefault: true,
       branchId: 'br_main',
       logicalId: null,
     });
+    platform.unknown.region = true;
 
     expect(await failure(database('inherit', branch))).toContain(
       "the region of its default database 'db_default' is unknown",
@@ -230,47 +231,146 @@ test('a service stops the deploy with the same text as a database', async () => 
   expect(text).not.toContain('second App');
 });
 
-describe('a replacement that finds what it replaces', () => {
-  const interrupted = (row: Record<string, unknown>, project: string) => ({
-    ...row,
-    status: 'replacing',
-    instanceId: 'ffffffffffffffffffffffffffffffff',
-    attr: undefined,
-    props: { ...Object(row['props']), project },
-    deleteFirst: false,
-    old: row,
+type Row = Record<string, unknown>;
+
+const replacing = (old: Row, changes: Row = {}): Row => ({
+  ...old,
+  status: 'replacing',
+  instanceId: 'ffffffffffffffffffffffffffffffff',
+  attr: undefined,
+  deleteFirst: false,
+  old,
+  ...changes,
+});
+
+const replaced = (old: Row): Row => replacing(old, { status: 'replaced', attr: old['attr'] });
+
+/** Without the state store's repair of old rows, as with a custom state layer. */
+describe('an unfinished replacement that the state store does not repair', () => {
+  const bucket = (project = 'proj_1') =>
+    Prisma.Bucket('shop.files', { project, name: 'shop.files', logicalId: 'shop.files' });
+
+  test.each([
+    ['replacing', (live: Row) => replacing(live)],
+    ['replacing twice', (live: Row) => replacing(replacing(live))],
+    ['replaced by itself', replaced],
+    [
+      'replaced by itself over an unfinished one',
+      (live: Row) => replaced(replacing(live, { attr: live['attr'] })),
+    ],
+    ['replacing, deleting first', (live: Row) => replacing(live, { deleteFirst: true })],
+  ])(
+    '%s: the live database and the live bucket stay, and the deploy goes on with them',
+    async (_name, stateOf) => {
+      const { platform, stack } = setUp();
+      const app = Effect.all([database('us-east-1', 'br_main'), bucket()]);
+      const [db, files] = await runScratch(stack.deploy(app));
+      const rows = (stack.stored[stack.name]?.[stack.stage] ?? {}) as unknown as Record<
+        string,
+        Row
+      >;
+      for (const address of ['shop.db', 'shop.files']) {
+        rows[address] = stateOf({ ...rows[address] });
+      }
+      platform.writes.length = 0;
+
+      const [dbAfter, filesAfter] = await runScratch(stack.deploy(app));
+
+      expect(dbAfter.databaseId).toBe(db.databaseId);
+      expect(filesAfter.bucketId).toBe(files.bucketId);
+      expect(platform.writes.filter((write) => !write.startsWith('PATCH'))).toEqual([]);
+      expect([...platform.databases.keys()]).toEqual([db.databaseId]);
+      expect([...platform.buckets.keys()]).toEqual([files.bucketId]);
+      for (const address of ['shop.db', 'shop.files']) {
+        expect(rows[address]?.['status']).toBe('created');
+      }
+
+      await runScratch(stack.destroy());
+      expect(platform.databases.size).toBe(0);
+      expect(platform.buckets.size).toBe(0);
+    },
+  );
+
+  test('a database from before logical IDs stays beside the new one', async () => {
+    const { platform, stack } = setUp();
+    const first = await runScratch(stack.deploy(database('us-east-1', 'br_main')));
+    const old = platform.databases.get(first.databaseId);
+    if (old === undefined) throw new Error('the first deploy created no database');
+    platform.databases.set(old.id, { ...old, logicalId: null });
+    const rows = (stack.stored[stack.name]?.[stack.stage] ?? {}) as unknown as Record<string, Row>;
+    rows['shop.db'] = replacing({ ...rows['shop.db'] });
+
+    const second = await runScratch(stack.deploy(database('us-east-1', 'br_main')));
+
+    expect(second.databaseId).not.toBe(first.databaseId);
+    expect([...platform.databases.keys()]).toEqual([first.databaseId, second.databaseId]);
   });
 
-  test('fails for a database, which stays', async () => {
+  test('a bucket whose move to another project failed and was taken back stays', async () => {
+    const { platform, stack } = setUp();
+    const { bucketId } = await runScratch(stack.deploy(bucket()));
+    const rows = (stack.stored[stack.name]?.[stack.stage] ?? {}) as unknown as Record<string, Row>;
+    const live = { ...rows['shop.files'] };
+    rows['shop.files'] = replacing(
+      replacing(live, { props: { ...Object(live['props']), project: 'proj_2' } }),
+    );
+
+    expect((await runScratch(stack.deploy(bucket()))).bucketId).toBe(bucketId);
+    expect([...platform.buckets.keys()]).toEqual([bucketId]);
+  });
+});
+
+test('a database removed from the app is deleted', async () => {
+  const { platform, stack } = setUp();
+  await runScratch(stack.deploy(database('us-east-1', 'br_main')));
+  await runScratch(stack.deploy(Effect.void));
+  expect(platform.databases.size).toBe(0);
+});
+
+describe('when the platform does not say where a database is', () => {
+  test('it is created, and a later deploy goes on', async () => {
+    const { platform, stack } = setUp();
+    platform.unknown.region = true;
+    const first = await runScratch(stack.deploy(database('eu-west-3', 'br_main')));
+    expect(await runScratch(stack.deploy(database('eu-west-3', 'br_main')))).toMatchObject({
+      databaseId: first.databaseId,
+    });
+  });
+
+  test('the region in the deploy state decides', async () => {
     const { platform, stack, failure } = setUp();
     await runScratch(stack.deploy(database('us-east-1', 'br_main')));
-    const rows = stack.stored[stack.name]?.[stack.stage] ?? {};
-    rows['shop.db'] = interrupted({ ...rows['shop.db'] }, 'proj_1') as never;
+    platform.unknown.region = true;
     platform.writes.length = 0;
 
-    expect(await failure(database('us-east-1', 'br_main'))).toContain(
-      "would replace the Prisma database 'db_1' ('shop.db') with itself",
-    );
+    await runScratch(stack.deploy(database('us-east-1', 'br_main')));
+    expect(await failure(database('eu-west-3', 'br_main'))).toContain("is in region 'us-east-1'");
     expect(platform.writes).toEqual([]);
-    expect([...platform.databases.keys()]).toEqual(['db_1']);
   });
+});
 
-  test('fails for a bucket, which stays', async () => {
-    const { platform, stack, failure } = setUp();
-    const bucket = Prisma.Bucket('shop.files', {
-      project: 'proj_1',
-      name: 'shop.files',
-      logicalId: 'shop.files',
-    });
-    await runScratch(stack.deploy(bucket));
-    const rows = stack.stored[stack.name]?.[stack.stage] ?? {};
-    rows['shop.files'] = interrupted({ ...rows['shop.files'] }, 'proj_1') as never;
-    platform.writes.length = 0;
+test('a deleted database is created by a later deploy when the first try was refused', async () => {
+  const { platform, stack, failure } = setUp();
+  await runScratch(stack.deploy(database('us-east-1', 'br_main')));
+  platform.databases.clear();
+  platform.refuse.databaseCreates = true;
+  await failure(database('us-east-1', 'br_main'));
+  platform.refuse.databaseCreates = false;
 
-    expect(await failure(bucket)).toContain('with itself and then delete it');
-    expect(platform.writes).toEqual([]);
-    expect(platform.buckets.size).toBe(1);
-  });
+  const { databaseId } = await runScratch(stack.deploy(database('us-east-1', 'br_main')));
+  expect([...platform.databases.keys()]).toEqual([databaseId]);
+});
+
+test('a move to another project that the platform stopped before its last step still finishes', async () => {
+  const { platform, stack } = setUp();
+  await runScratch(stack.deploy(database('us-east-1', 'br_main')));
+  platform.refuse.databaseDeletes = true;
+  await runScratch(Effect.exit(stack.deploy(database('us-east-1', 'br_main', 'proj_2'))));
+  expect(platform.databases.size).toBe(2);
+
+  platform.refuse.databaseDeletes = false;
+  await runScratch(stack.deploy(database('us-east-1', 'br_main', 'proj_2')));
+  expect([...platform.databases.values()].map(({ projectId }) => projectId)).toEqual(['proj_2']);
 });
 
 test('a database moved to another project is still replaced', async () => {

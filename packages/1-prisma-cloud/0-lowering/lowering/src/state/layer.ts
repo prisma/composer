@@ -1,5 +1,6 @@
 import type { CallerCredentials } from '@internal/core/config';
 import { blindCast } from '@internal/foundation/casts';
+import * as Prisma from '@internal/prisma-provider';
 import { Stack, type StackServices } from 'alchemy';
 import {
   makeHttpStateStore,
@@ -35,7 +36,7 @@ import {
   variableDependents,
   withoutDependents,
 } from './legacy-resources.ts';
-import { liveDatabaseRow } from './live-database-row.ts';
+import { liveDatabaseRow, type UnfinishedReplacement } from './live-database-row.ts';
 
 /**
  * The hosted Alchemy state store: alchemy's stock HTTP state client pointed
@@ -76,12 +77,6 @@ export const prismaStateLayer = (
   ).pipe(Layer.orDie);
 };
 
-const replacementDropped = (address: string) =>
-  `An earlier deploy began to replace the database '${address}' and did not finish. That replacement is dropped, and no database is deleted because of it.`;
-
-const olderDatabaseKept = (address: string, id: string, live: string) =>
-  `An earlier deploy began to replace the database '${address}' and did not finish. The app now uses '${live}'. '${id}' was not deleted: if it still exists, it can hold the app's earlier data. Look at both in the Prisma Console before you delete either.`;
-
 /**
  * The stock service with legacy Composer resource rows rewritten to the
  * current shapes as they are read (see legacy-resources.ts) —
@@ -103,24 +98,15 @@ export const migrateRowsOnRead = (service: StateService) =>
           isDeploymentRow(migrateLegacyResourceState(row)),
         ),
     });
-    const reported = new Set<string>();
+    const unfinished = new Map<string, UnfinishedReplacement>();
 
     const migrateRow = (
       scope: { readonly stack: string; readonly stage: string },
-      address: string,
       value: unknown,
     ) =>
       Effect.gen(function* () {
-        const { row, database, olderDatabases } = liveDatabaseRow(
-          migrateLegacyResourceState(value),
-        );
-        if (database !== undefined && !reported.has(address)) {
-          reported.add(address);
-          if (olderDatabases.length === 0) yield* Effect.logInfo(replacementDropped(address));
-          for (const id of olderDatabases) {
-            yield* Effect.logWarning(olderDatabaseKept(address, id, database));
-          }
-        }
+        const { row, replacement } = liveDatabaseRow(migrateLegacyResourceState(value));
+        if (replacement !== undefined) unfinished.set(replacement.instanceId, replacement);
         const dependents = yield* Effect.filter(
           variableDependents(row),
           (fqn) =>
@@ -130,13 +116,40 @@ export const migrateRowsOnRead = (service: StateService) =>
         return withoutDependents(row, new Set(dependents));
       });
 
+    /** Says what became of an unfinished replacement, once the engine has written the row that ends it. */
+    const reportEnd = (written: PersistedState) =>
+      Effect.gen(function* () {
+        if (written.kind === 'action') return;
+        const { fqn: address, instanceId } = written;
+        const replacement = unfinished.get(instanceId);
+        if (replacement === undefined) return;
+        const { database, olderDatabases } = replacement;
+        if (written.status === 'deleting') {
+          unfinished.delete(instanceId);
+          for (const id of olderDatabases) {
+            yield* Effect.logWarning(Prisma.olderDatabaseLeftBehind(address, id));
+          }
+        }
+        if (written.status === 'updated') {
+          unfinished.delete(instanceId);
+          const now: string = written.attr['databaseId'];
+          if (olderDatabases.length === 0 && now === database) {
+            yield* Effect.logInfo(Prisma.replacementDropped('database', address, now));
+          }
+          for (const id of olderDatabases) {
+            yield* Effect.logWarning(Prisma.olderDatabaseKept(address, id, now));
+          }
+        }
+      });
+
     const migrated: StateService = {
       ...service,
+      set: (request) => Effect.tap(service.set(request), () => reportEnd(request.value)),
       get: (request) =>
         Effect.flatMap(service.get(request), (value) =>
           value === undefined
             ? Effect.undefined
-            : Effect.map(migrateRow(request, request.fqn, value), (row) =>
+            : Effect.map(migrateRow(request, value), (row) =>
                 blindCast<
                   PersistedState,
                   'the migration only rewrites legacy Composer resource rows to the current field names and shortens a downstream list; every other value passes through unchanged, so the PersistedState shape is preserved'
@@ -147,7 +160,7 @@ export const migrateRowsOnRead = (service: StateService) =>
         Effect.flatMap(service.getReplacedResources(request), (rows) =>
           Effect.all(
             rows.map((value) =>
-              Effect.map(migrateRow(request, value.fqn, value), (row) =>
+              Effect.map(migrateRow(request, value), (row) =>
                 blindCast<
                   ReplacedResourceState,
                   'the migration only rewrites legacy Composer resource rows to the current field names and shortens a downstream list; the replaced status and envelope shape are preserved'

@@ -7,8 +7,7 @@ interface FakeDatabase {
   readonly id: string;
   readonly name: string;
   readonly projectId: string;
-  /** Null when the platform can't look it up. */
-  readonly region: string | null;
+  readonly region: string;
   readonly isDefault?: boolean;
   readonly branchId: string;
   readonly logicalId: string | null;
@@ -55,15 +54,10 @@ const connectionOf = (id: string, name: string, databaseId: string) => ({
   },
 });
 
-const databaseOf = ({
-  id,
-  name,
-  projectId,
-  region,
-  isDefault = false,
-  branchId,
-  logicalId,
-}: FakeDatabase) => ({
+const databaseWith = (
+  region: string | null,
+  { id, name, projectId, isDefault = false, branchId, logicalId }: FakeDatabase,
+) => ({
   ...ref('databases', id),
   type: 'database',
   name,
@@ -101,7 +95,11 @@ export const fakePlatform = (options: { readonly projectRegion: string | null })
   const buckets = new Map<string, Row>();
   const writes: string[] = [];
   const refuse = { databaseCreates: false, databaseDeletes: false };
+  const unknown = { region: false };
   let created = 0;
+
+  const databaseOf = (database: FakeDatabase) =>
+    databaseWith(unknown.region ? null : database.region, database);
 
   const projectOf = (row: Identified) => row.projectId ?? recordOf(row.project)['id'];
   const heldElsewhere = (rows: Iterable<Identified>, row: Identified) =>
@@ -284,5 +282,7 @@ export const fakePlatform = (options: { readonly projectRegion: string | null })
     /** Every request that was not a read, as `METHOD path`. */
     writes,
     refuse,
+    /** While `region` is set, databases answer without theirs, as when the API can't look it up. */
+    unknown,
   };
 };

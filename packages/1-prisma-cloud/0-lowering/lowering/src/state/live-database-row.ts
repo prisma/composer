@@ -1,11 +1,12 @@
 /**
  * Turns the row of an unfinished database replacement into the row of one live database.
  *
- * Until 0.47.0 a deploy with another region replaced the database. While that is unfinished the
+ * In 0.47.0 and earlier a deploy with another region replaced the database. While that is unfinished the
  * row holds the new generation and, under `old`, each one before it, which the engine deletes at
  * the end. The new generation can be the same database as the old one, found again by its
- * `logicalId`, or a new and empty one, so deleting the old one can delete the app's data. Within
- * one project nothing Composer declares needs a database replaced, so the old ones always stay.
+ * `logicalId`, or a new and empty one, so deleting the old one can delete the app's data. The
+ * hosted state belongs to one project, and there nothing Composer declares needs a database
+ * replaced, so the old ones always stay.
  */
 
 type Row = Readonly<Record<string, unknown>>;
@@ -26,36 +27,37 @@ const stringIn = (value: unknown, key: string): string | undefined => {
 
 const databaseIdOf = (row: Row) => stringIn(row['attr'], 'databaseId');
 
-const projectsOf = (row: Row) =>
-  [stringIn(row['attr'], 'projectId'), stringIn(row['props'], 'project')].filter(
-    (project) => project !== undefined,
-  );
-
 const downstreamOf = (row: Row): readonly unknown[] =>
   Array.isArray(row['downstream']) ? row['downstream'] : [];
 
+export interface UnfinishedReplacement {
+  /** The instance id of the row, which a renamed row keeps. */
+  readonly instanceId: string;
+  /** The live database's id. */
+  readonly database: string;
+  /** The ids of the other databases the row named, which stay on the platform. */
+  readonly olderDatabases: readonly string[];
+}
+
 export interface LiveDatabaseRow {
   readonly row: unknown;
-  /** The live database, when the row was rewritten. */
-  readonly database?: string;
-  /** Other databases the row named, which stay on the platform. */
-  readonly olderDatabases: readonly string[];
+  /** Set when the row was rewritten. */
+  readonly replacement?: UnfinishedReplacement;
 }
 
 /**
  * The live database is the newest generation that has one. Its row becomes `updating`, so the
- * next deploy always writes it back. Any other row, and a move to another project, stays as it is.
+ * next deploy always writes it back. Any other row stays as it is.
  */
 export const liveDatabaseRow = (row: unknown): LiveDatabaseRow => {
-  const unchanged = { row, olderDatabases: [] };
   if (!isRecord(row) || row['resourceType'] !== 'Prisma.Database' || !isReplacement(row)) {
-    return unchanged;
+    return { row };
   }
   const generations = generationsOf(row);
   const live = generations.find((generation) => databaseIdOf(generation) !== undefined);
   const database = live === undefined ? undefined : databaseIdOf(live);
-  if (live === undefined || database === undefined) return unchanged;
-  if (new Set(generations.flatMap(projectsOf)).size > 1) return unchanged;
+  const instanceId = stringIn(live, 'instanceId');
+  if (live === undefined || database === undefined || instanceId === undefined) return { row };
 
   const { old: _old, deleteFirst: _deleteFirst, ...rest } = live;
   const settled = {
@@ -66,7 +68,10 @@ export const liveDatabaseRow = (row: unknown): LiveDatabaseRow => {
   const older = generations.flatMap((generation) => databaseIdOf(generation) ?? []);
   return {
     row: { ...settled, status: 'updating', old: settled },
-    database,
-    olderDatabases: [...new Set(older)].filter((id) => id !== database),
+    replacement: {
+      instanceId,
+      database,
+      olderDatabases: [...new Set(older)].filter((id) => id !== database),
+    },
   };
 };
