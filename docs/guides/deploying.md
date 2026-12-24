@@ -857,6 +857,7 @@ What deployed apps actually run into, and what to do about it:
   keep-awake guard for its whole lifetime, so it never scales to zero: one warm
   instance per app is the cost of the clock. Every other service, the runner
   included, sleeps as usual.
+- **A `cron` run can be lost or happen twice.** A run that keeps failing is lost until the job's next time, and a job that takes more than about a minute needs care. [Missed and repeated runs](building-an-app.md#missed-and-repeated-runs) says when, and what to do.
 - **Streaming responses don't stream.** The platform's HTTP front door (the
   ingress) buffers a response until it completes, so an open SSE tail
   delivers nothing and times out at 60s. Don't build on streamed HTTP
@@ -886,6 +887,18 @@ In versions newer than 0.47.0, a deploy applies more of the variables you change
 The first deploy to each environment gives services one new deployment, also when nothing changed, because Composer has no record of the variables the running one received. Each service that gets one also gets the current values of its variables. In an app written in code, a service is left alone when its code did not change, it gets no platform variable through its input and none is set on it.
 
 Did you remove a variable from one service in the Console since your last `prisma deploy`? If that service is left alone, this deploy puts its earlier deployment, which still has the variable, back into service. To prevent that, set the variable on the service again with any value, deploy, remove it, and deploy again.
+
+## Upgrading to jobs that follow the clock
+
+`cron` jobs used to count their interval from the moment the scheduler last started. A `'24h'` job ran at whatever time of day that was, and each change of the schedule, Composer upgrade or restart moved it and could skip a day. Jobs now run at fixed times ([When jobs run](building-an-app.md#when-jobs-run)), and a job can take a cron expression with a time zone.
+
+- **Your existing jobs run at different times.** `'24h'` now runs at midnight UTC, `'7d'` on Thursdays at midnight UTC, `'1h'` on the hour, `'5m'` at :00, :05, :10. If a job must run at another time of day, change it, for example to `{ cron: '0 2 * * *', timeZone: 'America/Chicago' }`, or for weekly work `{ cron: '0 9 * * MON', timeZone: 'America/Chicago' }`.
+- **The first run after the upgrade can come almost two intervals after the last one.** Say a `'24h'` job last ran on Monday at 00:05 UTC and was due again on Tuesday at 00:05. If you upgrade on Tuesday at 00:04, it runs next on Wednesday at 00:00. Where a missed day matters, deploy the upgrade soon after the job has run, which keeps the gap to about one interval, or run the work once by hand.
+- **`defineSchedule` rejects an interval that is not valid**, such as `'24 hours'`. It used to fail only when the deployed scheduler started.
+- **During the first deploy with this version a job can run twice**, because the old scheduler does not say which run it is triggering.
+- **Handlers get a second argument**, `{ scheduledAt }`. Handlers that take only `deps` need no change.
+- **If you call `runScheduler` in a test**, `call` now receives `{ jobId, scheduledAt }` instead of the job id, and `setTimer` is a one-shot timer such as `setTimeout`, with `now` beside it for the clock.
+- **If you read `schedule.jobs`**, an entry has either `every`, or `cron` and `timeZone`.
 
 ## Upgrading to deploys without `.env` files
 

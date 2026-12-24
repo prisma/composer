@@ -4,10 +4,9 @@
  * defineSchedule -> runScheduler -> the trigger contract over real HTTP ->
  * serveSchedule's jobId dispatch -> the worker. Boots the REAL runner entry
  * (`dist/runner/server.mjs`, unmodified) via `bootstrapService` against a fake
- * worker on a loopback `Bun.serve`, then drives `runScheduler` with a fake
- * timer over a real trigger client pointed at the booted runner. Timers are
- * deterministic — a fake `setTimer` plus awaiting each `call`'s returned
- * promise — never real wall-clock `setInterval`. Run via `bun test`.
+ * worker on a loopback `Bun.serve`, then drives two `runScheduler`s, as while a
+ * deploy replaces the scheduler, over real trigger clients pointed at the booted runner. The clock
+ * and timers are fakes, never real time. Run via `bun test`.
  */
 import { describe, expect, test } from 'bun:test';
 import { makeClient } from '@prisma/composer/service-rpc';
@@ -19,7 +18,7 @@ import { createFakeWorker } from '../testing/fake.ts';
 const RUNNER_PORT = 4502;
 
 describe('cron pipeline: schedule -> runScheduler -> trigger over HTTP -> serveSchedule -> worker', () => {
-  test('firing each job reaches the matching worker method through the real runner entry', async () => {
+  test('two schedulers reach the matching worker method once per slot, through the real runner entry', async () => {
     const fakeWorker = createFakeWorker();
     const worker = Bun.serve({ port: 0, fetch: fakeWorker.fetch });
 
@@ -28,33 +27,46 @@ describe('cron pipeline: schedule -> runScheduler -> trigger over HTTP -> serveS
       inputs: { worker: { url: worker.url.href } },
     });
 
-    const client = makeClient(triggerContract, runner.url);
+    let now = Date.parse('2026-12-23T07:59:59.000Z');
+    let timers: Array<{ at: number; fn: () => void }> = [];
+    let calls: Promise<unknown>[] = [];
+    const advanceTo = async (iso: string) => {
+      now = Date.parse(iso);
+      const due = timers.filter((timer) => timer.at <= now);
+      timers = timers.filter((timer) => timer.at > now);
+      for (const timer of due) timer.fn();
+      await Promise.all(calls);
+      const count = calls.length;
+      calls = [];
+      return count;
+    };
 
-    const timers: Array<{ fn: () => void; ms: number }> = [];
-    let pending: Promise<{ ok: boolean }> = Promise.resolve({ ok: true });
+    for (let i = 0; i < 2; i += 1) {
+      const client = makeClient(triggerContract, runner.url);
+      runScheduler({
+        jobs: schedule.jobs,
+        call: (run) => {
+          const call = client.trigger(run);
+          calls.push(call);
+          return call;
+        },
+        now: () => now,
+        setTimer: (fn, ms) => {
+          timers.push({ at: now + ms, fn });
+        },
+      });
+    }
 
-    runScheduler({
-      jobs: schedule.jobs,
-      call: (jobId) => {
-        pending = client.trigger({ jobId });
-        return pending;
-      },
-      setTimer: (fn, ms) => {
-        timers.push({ fn, ms });
-      },
-    });
+    // 08:00:00Z is 02:00 in Chicago, and a slot of every other job too.
+    expect(await advanceTo('2026-12-23T08:00:00.000Z')).toBe(8);
+    expect([...fakeWorker.calls].sort()).toEqual([
+      'deleteOldSessions 2026-12-23T08:00:00.000Z',
+      'refreshMrr',
+      'tick', // the tick job
+      'tick', // the heartbeat job
+    ]);
 
-    expect(timers).toHaveLength(3);
-    expect(timers[0]?.ms).toBe(2_000); // "2s"
-    expect(timers[1]?.ms).toBe(5_000); // "5s"
-    expect(timers[2]?.ms).toBe(300_000); // "5m"
-
-    timers[0]?.fn();
-    expect(await pending).toEqual({ ok: true });
-    expect(fakeWorker.calls).toEqual(['tick']);
-
-    timers[1]?.fn();
-    expect(await pending).toEqual({ ok: true });
-    expect(fakeWorker.calls).toEqual(['tick', 'refreshMrr']);
+    expect(await advanceTo('2026-12-23T08:00:02.000Z')).toBe(2);
+    expect(fakeWorker.calls.slice(4)).toEqual(['tick']);
   });
 });
