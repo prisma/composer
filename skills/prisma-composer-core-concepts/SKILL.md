@@ -680,12 +680,19 @@ that surprise:
 7. Windows isn't supported yet.
 
 Local Postgres runs on `@prisma/dev`, which `@prisma/composer-prisma-cloud`
-declares as its own dependency (`^0.25.2`) and resolves from its own package.
-Nothing needs adding to the app, and an app's own `@prisma/dev` (for example the
-`^0.20.0` alchemy pulls in, which crashes on any Postgres message over 64 KiB) is
-ignored. If the emulator reports that `@prisma/dev` did not resolve, the install
+declares as its own dependency (`^0.27.1`) and resolves from its own package.
+Nothing needs adding to the app, and an app's own `@prisma/dev` is ignored. If the emulator reports that `@prisma/dev` did not resolve, the install
 is broken: reinstall dependencies rather than adding `@prisma/dev` or `prisma`.
 Cloud deployment and local apps without Postgres never load this runtime.
+
+Where the local Postgres differs from a deployed database:
+
+1. **Simultaneous requests work, but only one transaction is open at a time.** Each connection has its own session; queries and transactions take turns. If code inside a transaction waits for a query on another connection, that query fails with `55P03` after 4 seconds: run it on the transaction's own connection.
+2. **A passing local test does not prove a race is absent**, because two transactions never overlap. Test races, `SKIP LOCKED` and `NOWAIT` in a deployed environment.
+3. **It runs PostgreSQL 19; Prisma Postgres runs 17.** SQL new in 18 or 19 works locally and fails after a deploy.
+4. **A Composer upgrade that brings a newer PostgreSQL starts local databases empty, once** (from 0.47 or older, for example). `dev` prints `[dev] database "<address>" starts empty: …` with the folder that keeps the old data, and runs a `postgres()` database's migrations again. It is not a failure. `--fresh` deletes that folder too. After going back to an older Composer, `dev` fails with `PGlite failed to initialize properly`; `dev --fresh` recovers, deleting the local copy and the old data.
+
+The README of `@prisma/dev` lists every difference, under "Connections and transactions".
 
 ## Testing is a dependency-injection seam
 
@@ -765,10 +772,7 @@ today the blocks above plus your own Modules are the whole set, so verify a
    crashes into a 502 restart loop unless the pool is small and
    reconnect-friendly (`new SQL({ url, max: 1, idleTimeout: 10 })` for Bun)
    and the process logs `uncaughtException`/`unhandledRejection` instead of
-   dying. Under `dev`, add `prepare: false` as well: the local Postgres
-   is one session shared by every connection and it outlives your
-   processes, so a restarted process collides on prepared-statement
-   names (42P05) and crash-loops.
+   dying.
 4. **Cold starts reset service-to-service connections.** A call into a
    scaled-to-zero service can get `ECONNRESET`; retry it.
 5. **Bind `0.0.0.0`, not loopback.** The platform routes external HTTP to

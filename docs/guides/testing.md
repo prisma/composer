@@ -107,6 +107,10 @@ await bootstrapService(storefront, config, async () => {
 The complete working version is
 [`examples/storefront-auth/modules/storefront/app/page.integration.test.ts`](../../examples/storefront-auth/modules/storefront/app/page.integration.test.ts).
 
+## Tests of simultaneous requests
+
+You can send requests at the same moment to an app running under `prisma dev`, and each gets the right result. But the local Postgres has only one transaction open at a time, so such a test can't show that your code is free of race conditions. Run it against a deployed environment, such as a preview. [Running locally](running-locally.md#whats-local-vs-whats-real) lists what else differs.
+
 ## Writing good fakes
 
 A dependency's type *is* its contract, so anything of that shape is a valid

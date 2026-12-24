@@ -21,7 +21,7 @@ The services, databases and buckets are run by *emulators*, which the next secti
 | App | a place for one service in the Compute emulator, with a port of its own |
 | Deployment | the process that runs there, started with the variables the deployment carries |
 | EnvironmentVariable | a value in the app's local `env.json`. Only a service that runs a dev server uses one, because it has no Deployment to carry its variables |
-| Database, Connection | a Postgres server from `@prisma/dev`, run by the Postgres emulator. All connections to it share one session, unlike on Prisma Cloud |
+| Database, Connection | a Postgres server from `@prisma/dev`, run by the Postgres emulator. Each connection has its own session, but only one transaction is open at a time, unlike on Prisma Cloud. It runs PostgreSQL 19, and Prisma Cloud runs 17 |
 | Bucket, BucketAccessKey | a folder of files, served over the S3 protocol by the bucket emulator |
 | CustomDomain | nothing: each service is reached at its `localhost` URL |
 
@@ -46,6 +46,8 @@ Two checkouts of an app can run at the same time, and so can two environments in
 Composer keeps a record for each environment in the directory's `.prisma-composer/dev` folder. It lists which instance belongs to each node of the app. That record is the only link between nodes and instances: no code looks for a node's instance by its labels. It is also how `prisma dev url` finds a running node without loading the app.
 
 If an emulator has lost an instance, the next start creates it again. A database comes back empty, while a bucket still has its objects, because they are files in the app's directory. A service or database asks for the port it had, and if something else has taken it, gets another one. `prisma dev` says so, and updates the services that use it.
+
+A database can also start empty while its instance stays. When `@prisma/dev` moves to a PostgreSQL version that can't read an existing data directory, it moves that directory aside and starts with a new one. The Postgres emulator reports the directories set aside for an instance, and `prisma dev` tells the user once, with the path. The record keeps the paths it has told the user about, so a start that fails before the message is printed doesn't lose it. The migrations run again as on every start.
 
 ## An app is ready only when its services accept connections
 

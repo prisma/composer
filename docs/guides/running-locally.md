@@ -19,12 +19,7 @@ call from a short script; there is no `prisma` command for them.
 
 ## Bring it up
 
-Local Postgres runs on `@prisma/dev`. `@prisma/composer-prisma-cloud` declares
-it as a dependency (`^0.25.2`) and resolves it from its own package, so nothing
-needs adding to your app and your app's own copy, if any, is not used. Releases
-before 0.21.0 crash on any Postgres message over 64 KiB, which is why Composer
-owns the version. Nothing about the emulator is needed for cloud deployment or a
-local app without Postgres resources.
+Local Postgres runs on `@prisma/dev`. `@prisma/composer-prisma-cloud` declares it as a dependency (`^0.27.1`) and resolves it from its own package, so nothing needs adding to your app and your app's own copy, if any, is not used. Older releases mix up the queries of simultaneous requests, which is why Composer owns the version. Nothing about the emulator is needed for cloud deployment or a local app without Postgres resources.
 
 ```sh
 prisma dev
@@ -466,13 +461,21 @@ token, workspace, or network is involved. Five consequences worth knowing:
   (`~/Library/Application Support/prisma-dev-nodejs/` on macOS,
   `$XDG_DATA_HOME/prisma-dev-nodejs/` on Linux), under a name unique to the
   database, whatever the variable says.
-- **The local Postgres is one shared session.** Every connection to a local
-  database lands in the same Postgres session, which outlives your service
-  processes. If you use Bun's `SQL`, pass `prepare: false`
-  (`new SQL({ url: db.url, max: 1, idleTimeout: 10, prepare: false })`).
-  Without it, a restarted service tries to re-create prepared statements its
-  previous run left behind, fails with `prepared statement "…" already exists`
-  (42P05), and crash-loops.
+- **Simultaneous requests work, but only one transaction is open at a time.** Each connection to a local database has its own prepared statements, settings and transactions, as on Prisma Postgres. Queries and transactions take turns, though: the next one starts when the current one has ended. Two things follow:
+  - If code inside a transaction waits for a query on another connection, that query fails with `55P03` after 4 seconds. Run it on the transaction's own connection.
+  - A test that passes locally doesn't show that your code is free of race conditions, because two transactions never overlap. Test that in a deployed environment, such as a preview.
+
+  The [README of `@prisma/dev`](https://www.npmjs.com/package/@prisma/dev) lists every difference from a hosted database, under "Connections and transactions".
+- **The local Postgres is PostgreSQL 19, and Prisma Postgres runs PostgreSQL 17.** SQL that is new in PostgreSQL 18 or 19 works locally and fails after a deploy.
+- **Upgrading Composer can start your local databases empty, once.** This happens when the new version brings a newer PostgreSQL, which can't read the data of the old one. It does so when you upgrade from Composer 0.47 or older. The next `prisma dev` then creates the tables of your `postgres()` databases again from their migrations, keeps the old data, and says where:
+
+  ```
+  [dev] database "shop.catalog" starts empty: the local Postgres has a new version, which can't read data from PostgreSQL 17. The old data is in /home/me/.local/share/prisma-dev-nodejs/pcdev-db_02c4…/.pglite.pg17.bak
+  ```
+
+  Only a PostgreSQL of the old version can read that folder. `prisma dev --fresh` deletes it together with the database. Objects in buckets are not affected.
+
+  An older Composer can't open the new database, so if you go back to one, for example by switching to an older branch, `prisma dev` fails with `PGlite failed to initialize properly`. Run `prisma dev --fresh` there, which deletes the local copy of the app, the old data included.
 
 Windows isn't supported yet.
 
