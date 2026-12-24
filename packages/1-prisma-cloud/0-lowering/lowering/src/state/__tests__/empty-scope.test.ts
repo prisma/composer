@@ -44,11 +44,10 @@ describe('failOnEmptyScopeWithLiveResources', () => {
 
     expect(error).toBeInstanceOf(PrismaApiError);
     const message = (error as PrismaApiError).message;
-    expect(message).toContain(`the Branch ${branchId} (stack "${stack}") has no deploy state`);
+    expect(message).toContain(`the Branch ${branchId} has no deploy state for the app "${stack}"`);
     expect(message).toContain(branchId);
     expect(message).toContain('app "storefront.web"');
     expect(message).toContain('app "storefront.worker"');
-    expect(message).toContain('a deploy would try to recreate them');
   });
 
   test('a database-only legacy environment fails too — a legacy prisma-composer-state database alone trips the guard', async () => {
@@ -60,7 +59,6 @@ describe('failOnEmptyScopeWithLiveResources', () => {
 
     expect(error).toBeInstanceOf(PrismaApiError);
     const message = (error as PrismaApiError).message;
-    expect(message).toContain('1 resource(s)');
     expect(message).toContain('database "prisma-composer-state"');
     expect(message).toContain('has no deploy state');
   });
@@ -81,7 +79,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     const error: unknown = await check(state).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(PrismaApiError);
-    expect((error as PrismaApiError).message).toContain('bucket "files"');
+    expect((error as PrismaApiError).message).toContain('bucket "storefront.files"');
   });
 
   test('a database that a deploy created fails too — it carries a logicalId', async () => {
@@ -100,7 +98,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     const error: unknown = await check(state).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(PrismaApiError);
-    expect((error as PrismaApiError).message).toContain('database "catalog"');
+    expect((error as PrismaApiError).message).toContain('database "storefront.catalog"');
   });
 
   test('a database and a bucket created outside a deploy pass — a first deploy goes into a project that already has them', async () => {
@@ -187,8 +185,8 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     const message = (error as PrismaApiError).message;
     expect(message).toContain('3 resource(s)');
     expect(message).toContain('app "storefront.web"');
-    expect(message).toContain('database "database"');
-    expect(message).toContain('bucket "files"');
+    expect(message).toContain('database "storefront.db"');
+    expect(message).toContain('bucket "storefront.files"');
   });
 
   const app = (logicalId: string) => ({
@@ -210,41 +208,55 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     return error.message;
   };
 
-  test.each([
-    ['resources of this app', { apps: [app('storefront.web')] }],
-    ['the legacy state database', { databases: [legacyDatabase] }],
-  ])(
-    '%s without state: destroy with the older version first, and the data goes',
-    async (_, rows) => {
-      const message = await refusal(rows);
+  const ADVISES_DELETING = /\bdelete the environment|Destroy the environment/;
 
-      expect(message).toContain('a Composer version that kept deploy state elsewhere');
-      expect(message.indexOf('Destroy the environment with that version')).toBeGreaterThan(0);
-      expect(message.indexOf('delete the environment')).toBeGreaterThan(
-        message.indexOf('Destroy the environment with that version'),
+  test('only the legacy state database: destroy with the older version first, and the data goes', async () => {
+    const message = await refusal({ databases: [legacyDatabase] });
+
+    const destroy = message.indexOf('Destroy the environment with the version that deployed it');
+    expect(destroy).toBeGreaterThan(0);
+    expect(message.indexOf('delete the environment')).toBeGreaterThan(destroy);
+    expect(message).toContain('the data in its databases and buckets is deleted');
+    expect(message).not.toContain('project rename');
+  });
+
+  test.each([
+    ['alone', []],
+    ['beside the legacy state database', [legacyDatabase]],
+  ])(
+    "this app's own resources, %s: the state is missing, and no older version is blamed",
+    async (_, databases) => {
+      const message = await refusal({ apps: [app('storefront.web')], databases });
+
+      expect(message).toContain(
+        '1 resource(s) with its name: app "storefront.web". Nothing was changed',
       );
-      expect(message).toContain('the data in its databases and buckets is deleted');
-      expect(message).not.toContain('project rename');
+      expect(message).toContain('cannot tell why the state is missing');
+      expect(message).toContain('Do not delete resources you need');
+      expect(message).not.toMatch(ADVISES_DELETING);
+      expect(message).not.toContain('older Composer');
     },
   );
 
-  test('resources of an app with another name: names it, the Project and the way back, and advises no deletion', async () => {
+  test('resources of an app with another name: the way back, Project first, and nothing about deleting', async () => {
     const message = await refusal({ apps: [app('zeus-before.web')] });
 
-    expect(message).toContain(`Project ${PROJECT_ID}`);
-    expect(message).toContain('for the app "storefront"');
-    expect(message).toContain('app "zeus-before.web". None of them was changed.');
-    expect(message).toContain('The app that deployed them is "zeus-before"');
-    expect(message).toContain(`\`prisma project rename zeus-before --project ${PROJECT_ID}\``);
-    expect(message).toContain('under a name that no other Project has');
-    expect(message).not.toMatch(/delete|remove|destroy/i);
+    expect(message).toBe(
+      `the Branch ${branchId} has no deploy state for the app "storefront", but holds 1 resource(s) deployed ` +
+        'under another app name: app "zeus-before.web". Nothing was changed. If the app or its Project was ' +
+        `renamed, go back to the old name, probably "zeus-before": first run \`prisma project rename <old name> --project ${PROJECT_ID}\`, ` +
+        'then deploy under that name. Deploying under it before the Project has it would create a second ' +
+        'Project. If this is a different app, deploy it under a name that no other Project has.',
+    );
   });
 
   test('a name that only starts with this app name is another app', async () => {
-    expect(await refusal({ apps: [app('storefront-old.web')] })).toContain('is "storefront-old"');
+    expect(await refusal({ apps: [app('storefront-old.web')] })).toContain(
+      'probably "storefront-old"',
+    );
   });
 
-  test('both kinds present: the text that advises no deletion', async () => {
+  test('all kinds present: the text for another app', async () => {
     const message = await refusal({
       apps: [app('storefront.web'), app('zeus-before.web')],
       databases: [legacyDatabase],
@@ -253,19 +265,18 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     expect(message).toContain(
       '1 resource(s) deployed under another app name: app "zeus-before.web"',
     );
-    expect(message).not.toMatch(/delete|remove|destroy/i);
+    expect(message).not.toMatch(/delete|destroy/i);
   });
 
   test.each([
     ['addresses from before the app name was part of them', ['web', 'auth.api']],
     ['resources of two other apps', ['first.web', 'second.web']],
     ['a name that no app can have', ['$(id).web']],
-  ])('%s: names no app, and leaves the old name open in the command', async (_, ids) => {
+  ])('%s: guesses no old name', async (_, ids) => {
     const message = await refusal({ apps: ids.map(app) });
 
-    expect(message).not.toContain('The app that deployed them');
-    expect(message).toContain(`\`prisma project rename <old name> --project ${PROJECT_ID}\``);
-    expect(message).not.toMatch(/delete|remove|destroy/i);
+    expect(message).toContain('go back to the old name: first run');
+    expect(message).not.toContain('probably');
   });
 
   test('a multi-page listing is walked to the end — apps beyond the first page still fail the check by name', async () => {

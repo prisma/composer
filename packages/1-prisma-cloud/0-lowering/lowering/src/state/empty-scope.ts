@@ -49,62 +49,56 @@ const belongsToADeploy = (resource: LiveResource): boolean =>
   resource.logicalId !== null ||
   (resource.kind === 'database' && resource.name === LEGACY_STATE_DATABASE_NAME);
 
+type RowOfAnApp = LiveResource & { readonly logicalId: string };
+
+const isRowOfAnApp = (resource: LiveResource): resource is RowOfAnApp =>
+  resource.logicalId !== null;
+
+/** The first part of an address: the name of the app that deployed the row, except in rows from Composer 0.30 to 0.34, whose addresses left it out. */
+const firstPart = (row: RowOfAnApp): string => row.logicalId.split('.')[0] ?? row.logicalId;
+
 const APP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
-/**
- * The app that deployed `rows`, when their addresses name one: an address is the app's name, a dot
- * and the rest. An address without a dot was written by Composer 0.30 to 0.34, which left the app's
- * name out, so the first part of the others is not an app's name either.
- */
-function appThatDeployed(rows: readonly LiveResource[]): string | undefined {
-  const names = new Set(
-    rows.map(({ logicalId }) => (logicalId?.includes('.') ? logicalId.split('.')[0] : undefined)),
-  );
-  const [name] = names;
-  return names.size === 1 && name !== undefined && APP_NAME.test(name) ? name : undefined;
+/** The one app name `rows` point to. A current address always has a dot, so one without it means that no first part here is an app's name. */
+function probableAppName(rows: readonly RowOfAnApp[]): string | undefined {
+  const [name, ...others] = new Set(rows.map(firstPart));
+  const usable = rows.every((row) => row.logicalId.includes('.')) && others.length === 0;
+  return usable && name !== undefined && APP_NAME.test(name) ? name : undefined;
 }
 
-/**
- * A Project without a `logicalId` is found by its display name, so an app whose Project was renamed
- * is deployed under the new name and finds no state. Its resources are healthy: never advise
- * deleting anything here.
- */
-function otherAppMessage(
-  projectId: string,
-  branchId: string,
-  stack: string,
-  rows: readonly LiveResource[],
-): string {
-  const app = appThatDeployed(rows);
-  const names = rows.map((r) => `${r.kind} "${r.logicalId}"`).join(', ');
+const byAddress = (rows: readonly RowOfAnApp[]): string =>
+  rows.map((row) => `${row.kind} "${row.logicalId}"`).join(', ');
+
+/** A Project without a `logicalId` is found by its display name, so renaming it leads here with healthy resources: never advise deleting them. */
+function otherAppMessage(projectId: string, rows: readonly RowOfAnApp[]): string {
+  const name = probableAppName(rows);
   return (
-    `the Branch ${branchId} of the Project ${projectId} has no deploy state for the app "${stack}", but ` +
-    `holds ${String(rows.length)} resource(s) deployed under another app name: ${names}. None of them was changed. ` +
-    (app === undefined
-      ? ''
-      : `The app that deployed them is "${app}", unless they were deployed by a Composer version before 0.35.0, ` +
-        'which left the app name out. ') +
-    'If this app or its Project was renamed, give both the old name again, then deploy again. For the Project, run ' +
-    `\`prisma project rename ${app ?? '<old name>'} --project ${projectId}\`. ` +
+    `holds ${String(rows.length)} resource(s) deployed under another app name: ${byAddress(rows)}. ` +
+    'Nothing was changed. If the app or its Project was renamed, go back to the old name' +
+    (name === undefined ? '' : `, probably "${name}"`) +
+    `: first run \`prisma project rename <old name> --project ${projectId}\`, then deploy under that name. ` +
+    'Deploying under it before the Project has it would create a second Project. ' +
     'If this is a different app, deploy it under a name that no other Project has.'
   );
 }
 
-function olderStateMessage(branchId: string, stack: string, rows: readonly LiveResource[]): string {
+/** No old state store explains these: no Composer version that used one wrote a `logicalId`. */
+function ownRowsMessage(rows: readonly RowOfAnApp[]): string {
   return (
-    `the Branch ${branchId} (stack "${stack}") has no deploy state, but already ` +
-    `holds ${String(rows.length)} resource(s): ${describe(rows)}. Without state, a deploy would try to ` +
-    'recreate them and a destroy would remove nothing. This happens when the environment was deployed ' +
-    'by a Composer version that kept deploy state elsewhere. Destroy the environment with that version, ' +
-    'then deploy again. If you cannot, delete the environment (its branch, or the project for production) ' +
-    'in the Prisma Console or via the Management API, then deploy again. Either way, the data in its ' +
-    'databases and buckets is deleted. If the resources belong to something other than this app, deploy ' +
-    'into a different project.'
+    `holds ${String(rows.length)} resource(s) with its name: ${byAddress(rows)}. ` +
+    'Nothing was changed, and Composer cannot tell why the state is missing. ' +
+    'Do not delete resources you need: their data goes with them. ' +
+    'If the app or its Project was renamed, go back to the old name. ' +
+    'One known cause is that production was destroyed after an interrupted deploy, which can leave a resource behind. ' +
+    'Only if that is what happened, delete what is left and deploy again.'
   );
 }
 
-const describe = (rows: readonly LiveResource[]): string =>
-  rows.map((r) => `${r.kind} "${r.name}"`).join(', ');
+const LEGACY_STATE_MESSAGE =
+  `holds the database "${LEGACY_STATE_DATABASE_NAME}", in which older Composer versions kept that state. ` +
+  'Destroy the environment with the version that deployed it, then deploy again. ' +
+  'If you cannot, delete the environment (its branch, or the project for production) in the Prisma Console, ' +
+  'then deploy again. Either way, the data in its databases and buckets is deleted.';
 
 /**
  * The empty-scope-with-live-resources case: the platform state API holds no
@@ -133,21 +127,24 @@ export const failOnEmptyScopeWithLiveResources = (
     if (resources.length === 0) {
       if (live.length > 0) {
         yield* Effect.sync(() => {
-          console.log(`Not managed by this deploy: ${describe(live)}.`);
+          const names = live.map((r) => `${r.kind} "${r.name}"`).join(', ');
+          console.log(`Not managed by this deploy: ${names}.`);
         });
       }
       return;
     }
-    const underAnotherName = resources.filter(
-      ({ logicalId }) => logicalId !== null && logicalId.split('.')[0] !== stack,
-    );
+    const rows = resources.filter(isRowOfAnApp);
+    const underAnotherName = rows.filter((row) => firstPart(row) !== stack);
+    const found =
+      underAnotherName.length > 0
+        ? otherAppMessage(projectId, underAnotherName)
+        : rows.length > 0
+          ? ownRowsMessage(rows)
+          : LEGACY_STATE_MESSAGE;
     return yield* Effect.fail(
       new PrismaApiError({
         status: 0,
-        message:
-          underAnotherName.length > 0
-            ? otherAppMessage(projectId, branchId, stack, underAnotherName)
-            : olderStateMessage(branchId, stack, resources),
+        message: `the Branch ${branchId} has no deploy state for the app "${stack}", but ${found}`,
       }),
     );
   });
