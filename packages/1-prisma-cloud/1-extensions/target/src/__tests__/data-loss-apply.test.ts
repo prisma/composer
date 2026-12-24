@@ -41,8 +41,13 @@ function failure(status: number, code: string): Response {
   return Response.json({ error: { code, message: code } }, { status });
 }
 
+const PROTECTED =
+  'This resource is on a protected branch. Turn off Delete Protection in project settings to delete it.';
+const PROTECTED_HINT = 'Turn off Delete Protection in Console, in project settings.';
+
 /** The Management API for projects, databases and buckets. */
 function fakePlatform() {
+  let deleteProtection = false;
   const databases = new Map<string, Row>();
   const buckets = new Map<string, Row>();
   const projects = new Map<string, Row>();
@@ -163,6 +168,12 @@ function fakePlatform() {
     const row = rows.get(id);
     if (row === undefined) return failure(404, 'not-found');
     if (method === 'DELETE') {
+      if (deleteProtection) {
+        return Response.json(
+          { error: { code: 'client-error', message: PROTECTED, hint: PROTECTED_HINT } },
+          { status: 409 },
+        );
+      }
       rows.delete(id);
       deleted.push(id);
       return new Response(null, { status: 204 });
@@ -184,6 +195,9 @@ function fakePlatform() {
     addDatabase,
     refuseReads: () => {
       refuseReads = true;
+    },
+    protectData: (on: boolean) => {
+      deleteProtection = on;
     },
   };
 }
@@ -585,6 +599,33 @@ describe('a database whose address stays', () => {
 
     expect(asked[0]?.map(({ platformId }) => platformId)).toEqual(['db_old']);
   });
+});
+
+test("Prisma Cloud's Delete Protection stops an agreed deletion with its own message, and the same deploy finishes once it is off", async () => {
+  const { platform, deploy } = await deployed();
+  const renamedBoth = module('shop', {}, ({ provision }) => {
+    provision(database(), { id: 'products' });
+    provision(bucket({ name: 'files' }), { id: 'uploads' });
+    return {};
+  });
+  platform.protectData(true);
+
+  const stopped = await deploy(renamedBoth, { approve: accept });
+
+  expect(stopped.outcome).toMatchObject({ kind: 'failed' });
+  expect(JSON.stringify(stopped.outcome)).toContain(PROTECTED);
+  expect(platform.deleted).toEqual([]);
+  expect([...platform.databases.values()].map(({ logicalId }) => logicalId)).toEqual([
+    'shop.catalog',
+    'shop.products',
+  ]);
+
+  platform.protectData(false);
+  const { outcome, asked } = await deploy(renamedBoth, { approve: accept });
+
+  expect(asked[0]?.map(({ address }) => address).sort()).toEqual(['shop.catalog', 'shop.files']);
+  expect(outcome).toEqual({ kind: 'applied' });
+  expect(platform.deleted.sort()).toEqual(['bkt_101', 'db_101']);
 });
 
 /** A copy of the row without its own old generation; attributes may hold Redacted values, which structuredClone refuses. */
