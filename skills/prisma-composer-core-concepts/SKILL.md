@@ -776,8 +776,8 @@ today the blocks above plus your own Modules are the whole set, so verify a
    `pnpm.overrides` in `package.json`; Yarn: `resolutions` in `package.json`. A plain Composer
    app never hits this: the public packages pin every `effect`-family
    package alchemy would float.
-2. **A deployed `/rpc/<method>` returns `401` to anything but a wired
-   peer.** Not a broken deploy; see Contracts above.
+2. **`/rpc/<method>` returns `401` to anything but a wired peer, deployed or
+   under `prisma dev`.** Not a broken deploy; see Contracts above.
 3. **Scale-to-zero closes idle database connections.** A persistent client
    crashes into a 502 restart loop unless the pool is small and
    reconnect-friendly (`new SQL({ url, max: 1, idleTimeout: 10 })` for Bun)

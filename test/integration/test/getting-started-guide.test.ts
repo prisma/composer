@@ -62,8 +62,10 @@ describe('the app passes tsc with the tsconfig.json on the page', () => {
       'shop/prisma.config.ts',
       'tsconfig.json',
     ]);
-    // The workspace has arktype, so the type check would accept an import that a reader's can't.
-    expect(namesOf(files.filter(({ code }) => /['"]arktype['"]/.test(code)))).toEqual([]);
+    // The workspace has schema libraries, so the type check would accept an import that a reader's can't.
+    expect(namesOf(files.filter(({ code }) => /\b(?:arktype|zod|valibot)['"]/.test(code)))).toEqual(
+      [],
+    );
     expectTypeCheckToPass();
   }, 120_000);
 

@@ -271,7 +271,7 @@ You can start with the list and move to Composer code later. The services keep t
 
 ### List your services
 
-Add an entry for each service to `prisma.config.ts`, with the commands you already use:
+Install the packages as in [step 1](#1-project-setup). Then add an entry for each service to `prisma.config.ts`, with the commands you already use:
 
 ```ts
 // shop/prisma.config.ts
@@ -296,6 +296,10 @@ Then check four things in the code of each service:
 4. It reads its database from the variable named after the database's entry: `DATABASE_URL` for `database`. Composer creates a new, empty database. To create its tables, give `prismaPostgres()` your migration command. To keep the database you have, leave `prismaPostgres()` out and declare its connection string with `variable.secret()`. The name `DATABASE_URL` is reserved, so use another, such as `APP_DATABASE_URL`, and read that one in the service.
 
 A deploy does not upload `.env` files. Declare each other setting that a service reads, such as an API key, with `variable()` or `variable.secret()`, and set its value on Prisma Cloud. Your services read it from `process.env`, as before. A deploy stops while a declared variable has no value, and prints the command that sets it.
+
+Under `prisma dev`, the value comes from your shell. To use the values in `.env`, add `import 'dotenv/config'` as the first line of `prisma.config.ts`, and install `dotenv` if your app doesn't have it.
+
+Then run the app as in [step 5](#5-run-it-locally) and deploy it as in [step 6](#6-deploy-it). Read the warning there about the project's name first. Set the region only for the first deploy: a later deploy with another region replaces your database with a new, empty one.
 
 The reference calls a listed service a template Service. [Template Services](deploying.md#template-services) describes every option, with [databases and buckets](deploying.md#databases-and-buckets) and [variables](deploying.md#variables).
 
