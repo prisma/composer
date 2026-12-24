@@ -105,14 +105,18 @@ describe('the pages about signing in, in skills/prisma-composer-core-concepts', 
 
   test('every action for operators first checks that an operator calls it', () => {
     const actions = wholeFiles.find(([, file]) => file === 'src/app/members/actions.ts')?.[2];
-    const functions = `${actions}\n${approve}`.split(/^export async function /m).slice(1);
-    expect(functions.map((code) => code.slice(0, code.indexOf('(')))).toEqual([
+    const code = `${actions}\n${approve}`;
+    const functions = code.split(/^export async function /m).slice(1);
+    expect(code.match(/^export\b/gm), 'every export is an `export async function`').toHaveLength(
+      functions.length,
+    );
+    expect(functions.map((source) => source.slice(0, source.indexOf('(')))).toEqual([
       'addMember',
       'newLink',
       'approve',
     ]);
-    for (const code of functions) {
-      expect(code.split('\n')[1]).toBe('  await requireOperator();');
+    for (const source of functions) {
+      expect(source.split('\n')[1]).toBe('  await requireOperator();');
     }
   });
 });

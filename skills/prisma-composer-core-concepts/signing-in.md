@@ -287,7 +287,7 @@ Now write these pages. Each has `export const dynamic = "force-dynamic"`. The fo
 - **`/members`:** calls `await requireOperator()` first. It lists the members, each with a "New link" form (`newLink`, with a hidden `id`), and has a form for `addMember` (`name`, `email`, `role`). Use `useActionState` in a client component, and show `message` and `link` to copy.
 - **On every page for signed-in people:** a "Sign out" button that posts `{}` to `/api/auth/sign-out`, and `useEffect(() => void fetch("/api/auth/get-session"), [])`. That request keeps people signed in. Without it, everybody is signed out seven days after signing in.
 
-The owner signs in with `OWNER_PASSWORD`, then makes a "New link" for themselves and chooses their own. Advise a second operator: with only one, nobody can make a link when that person forgets their password. The way out is then to ask for a link without signing in, with `curl -H 'content-type: application/json' -d '{"email":"<address>","redirectTo":"/choose-password"}' <the app's address>/api/auth/request-password-reset`, and to read it from the mail database with the last command of step 5. Online, give that command the connection string of `gym.mail.db` from the Prisma Console, instead of `$(npx prisma dev url gym.mail.db)`.
+The owner signs in with `OWNER_PASSWORD`, then makes a "New link" for themselves and chooses their own. Keep `OWNER_PASSWORD` secret after that too: if no operator is left, for example because the only one deleted their account, the next visit to `/sign-in` makes the owner's account again with it. Advise a second operator: with only one, nobody can make a link when that person forgets their password. The way out is then to ask for a link without signing in, with `curl -H 'content-type: application/json' -d '{"email":"<address>","redirectTo":"/choose-password"}' <the app's address>/api/auth/request-password-reset`, and to read it from the mail database with the last command of step 5. Online, give that command the connection string of `gym.mail.db` from the Prisma Console, instead of `$(npx prisma dev url gym.mail.db)`.
 
 ## 5. Try it
 
@@ -308,7 +308,7 @@ Run `npm run dev:composer -- --detach`, not `npm run dev`, which has no accounts
 All mail is stored in the database `gym.mail.db`. This prints the newest link for one address, under `prisma dev`:
 
 ```sh
-node -e 'const c = new (require("pg").Client)(process.argv[1]); c.connect().then(() => c.query("select text from emails where $1 = any(to_addrs) order by created_at desc limit 1", [process.argv[2]])).then((r) => { console.log(r.rows[0]?.text); return c.end(); })' "$(npx prisma dev url gym.mail.db)" ann@example.com
+node -e 'const c = new (require("pg").Client)(process.argv[1]); c.connect().then(() => c.query("select text from emails where $1 = any(to_addrs) order by created_at desc limit 1", [process.argv[2].toLowerCase()])).then((r) => { console.log(r.rows[0]?.text); return c.end(); })' "$(npx prisma dev url gym.mail.db)" ann@example.com
 ```
 
 ## 6. People ask, and the owner says yes
