@@ -237,7 +237,11 @@ export default defineConfig([
   },
   {
     ...baseConfig,
-    entry: { index: 'src/exports/auth.ts', pack: 'src/exports/auth-pack.ts' },
+    entry: {
+      index: 'src/exports/auth.ts',
+      pack: 'src/exports/auth-pack.ts',
+      runtime: 'src/exports/auth-runtime.ts',
+    },
     outDir: 'dist/auth',
     exports: false,
     clean: false,

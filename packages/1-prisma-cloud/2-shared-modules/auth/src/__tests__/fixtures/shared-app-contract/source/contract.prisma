@@ -1,0 +1,10 @@
+// use prisma-8
+//
+// An app table beside the auth pack's, as the README's "The pack" section shows.
+
+model Profile {
+  id     String @id
+  bio    String
+  userId String @unique
+  user   auth:auth.User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
