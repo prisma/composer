@@ -1,13 +1,22 @@
 import type { ProvisionNeed } from '@internal/core';
 import { provisionNeed } from '@internal/core';
 import { checkAcceptedKey } from '@internal/foundation/accepted-keys';
+import { brand } from '@internal/foundation/brand';
+
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:http/connection-key': unique symbol;
+  }
+}
 
 // The ambient environment of whatever runtime hosts the bundle. Declared
 // structurally so this entry imports no runtime's types.
 declare const process: { env: Record<string, string | undefined> };
 
 /** ADR-0031's need brand for a key on a raw HTTP connection. The target registers a provisioner under this. */
-export const HTTP_CONNECTION_KEY: unique symbol = Symbol.for('prisma:http/connection-key');
+export const HTTP_CONNECTION_KEY: PrismaComposerBrands['prisma:http/connection-key'] = brand(
+  'prisma:http/connection-key',
+);
 
 /** Asks the deploy for a key of this connection's own. Only a module that ships both ends can use one: its server decides what the key is worth. */
 export const httpConnectionKey = (): ProvisionNeed => provisionNeed(HTTP_CONNECTION_KEY);
