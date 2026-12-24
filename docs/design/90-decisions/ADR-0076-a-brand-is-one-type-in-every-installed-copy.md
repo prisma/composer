@@ -51,6 +51,7 @@ Two **versions** of Composer in one app still fail the type check. Every node ty
 
 - If a released declaration file used a brand without declaring it, the brand would be `any`, everything would fit it, and `skipLibCheck` would hide that. `scripts/check-schema-library-versions.mjs` checks the packed declaration files for it, type-checks code that must not fit, and installs an app with two versions of ArkType with each package manager.
 - `scripts/set-version.ts` writes the version type with the manifests.
+- ArkType leaves a class with a private field as it is and infers any other object member by member. A secret field of an ArkType schema therefore shows as an object with the members of `SecretBox`, which fits `SecretString` both ways. Composer's own types that walk into an input, `ModuleInput` and `InputValueOf`, stop at a secret box by name.
 - An extension that implements a node interface as a class declares `[COMPOSER_VERSION]` beside `[NODE]`. Without it, its nodes are accepted by any version.
 - `@prisma/composer-prisma-cloud` still takes `@prisma/composer` as a regular dependency, although [ADR-0016](ADR-0016-a-module-has-the-same-boundary-as-a-service.md) asks a module from another publisher to declare it as a peer. As a peer, it would make pnpm install one copy of the Prisma Cloud package per version of ArkType in a workspace, where there is one today, and two copies meet the first limit above. The type check does what the peer would do for versions.
 

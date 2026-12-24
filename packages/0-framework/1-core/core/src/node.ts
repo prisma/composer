@@ -10,7 +10,7 @@ import {
   type Pointer,
   type PointerKind,
 } from '@internal/foundation/pointer';
-import type { SecretString } from '@internal/foundation/secret';
+import type { SecretBox, SecretString } from '@internal/foundation/secret';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { ComposerVersion } from './composer-version.ts';
 import type { ConfigParam, Connection, Params } from './config.ts';
@@ -307,11 +307,13 @@ export type InputBindingOf<I extends StandardSchemaV1 | undefined> = InputBindin
 type WithoutPointers<T> =
   T extends Pointer<unknown>
     ? never
-    : T extends readonly unknown[]
-      ? { [K in keyof T]: WithoutPointers<T[K]> }
-      : T extends Record<PropertyKey, unknown>
+    : T extends SecretBox<unknown>
+      ? T
+      : T extends readonly unknown[]
         ? { [K in keyof T]: WithoutPointers<T[K]> }
-        : T;
+        : T extends Record<PropertyKey, unknown>
+          ? { [K in keyof T]: WithoutPointers<T[K]> }
+          : T;
 
 /** What `input()` returns: the schema's validated output type with every pointer removed; `never` on a service that declares no input schema. */
 export type InputValueOf<I> = I extends StandardSchemaV1
