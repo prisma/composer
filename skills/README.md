@@ -90,6 +90,7 @@ surface change lands in both. For anyone editing the skill:
   extensions. A new skill needs both keys, with any placeholder version.
 - **Folder name and frontmatter `name` must match** — the runtimes key on the
   frontmatter, humans on the folder.
+- **Keep the folder name `prisma-composer-core-concepts` and the heading that begins with "Building blocks", or leave a file or heading with that name that leads on.** The `AGENTS.md` that create-prisma writes into a new app sends agents to both by name. The app's owner keeps that file and nothing updates it, while `prisma skills sync` replaces the skill on every upgrade, so a rename leaves those apps pointing at nothing. [`scripts/skill-names.test.ts`](../scripts/skill-names.test.ts) fails when either is missing.
 
 Maintainer-facing skills (release process, commit conventions) live in
 [`../skills-contrib/`](../skills-contrib/), not here.
