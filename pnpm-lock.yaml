@@ -1534,6 +1534,9 @@ importers:
       '@internal/service-rpc':
         specifier: workspace:0.47.0
         version: link:../../../0-framework/2-authoring/service-rpc
+      '@standard-schema/spec':
+        specifier: ^1.1.0
+        version: 1.1.0
       arktype:
         specifier: ^2.2.3
         version: 2.2.7
@@ -1556,6 +1559,9 @@ importers:
       '@types/nodemailer':
         specifier: ^8.0.1
         version: 8.0.1
+      arktype-3:
+        specifier: npm:arktype@^3.0.11
+        version: arktype@3.0.11
       tsdown:
         specifier: ^0.22.7
         version: 0.22.12(typescript@6.0.3)
@@ -1565,6 +1571,9 @@ importers:
       vitest:
         specifier: ^5.0.4
         version: 5.0.4(@types/node@26.1.2)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
 
   packages/1-prisma-cloud/2-shared-modules/storage:
     dependencies:
