@@ -8,6 +8,8 @@ The resources here are copied from Alchemy's package [`@alchemy.run/prisma`](htt
 
 RoutingUrl is not in that release. `RoutingUrl.ts` and the files it uses under `internal/` (`AuthoritativeDns.ts`, `DomainOwnership.ts`, `Hostname.ts`, `PublishesDns.ts`, `RoutingUrl.ts`, `RoutingUrlRequiredRecords.ts`, `Services.ts`, `Switchboard.ts`) are copied from [alchemy-run/alchemy#3529](https://github.com/alchemy-run/alchemy/pull/3529) at commit `689f5ada`, as is the change to CustomDomain's delete that leaves a hostname a RoutingUrl has taken over in place. `compare-prisma-provider.mjs` lists them as only in our copy until a release has them; compare them with that commit instead.
 
+`RegionSetting.ts` is ours. With it, Composer tells Database and App where the deploy's region was set, for the error that refuses another region.
+
 ## Changing a resource
 
 **Keep a copied file close to the original.** We offer our changes to Alchemy as patches, and a patch is only readable if nothing else differs. Keep the original names, structure, comments and code style, and leave in the code we do not use. Biome does not check `src/*.ts` or `src/internal/` for this reason. If you add a file of our own there, list it in `biome.jsonc` so that Biome checks it.

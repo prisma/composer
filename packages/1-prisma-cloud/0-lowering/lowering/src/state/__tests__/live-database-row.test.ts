@@ -209,6 +209,30 @@ test('a move to another project that the platform stopped before its last step s
   expect([...platform.databases.values()].map(({ projectId }) => projectId)).toEqual(['proj_2']);
 });
 
+test('the store reports no database of the same project as waiting for its old one to be deleted', async () => {
+  const live = {
+    resourceType: 'Prisma.Database',
+    status: 'created',
+    instanceId: OLDER_INSTANCE,
+    props: { project: 'proj_1' },
+    attr: { databaseId: 'db_1', projectId: 'proj_1' },
+    downstream: [],
+  };
+  const stored = [
+    replaced(live, attrOf(live)),
+    replaced(live, attrOf(live, { databaseId: 'db_2', projectId: 'proj_2' })),
+  ];
+  const service = { getReplacedResources: () => Effect.succeed(stored) } as never;
+
+  const rows = await Effect.runPromise(
+    Effect.flatMap(migrateRowsOnRead(service), (store) =>
+      store.getReplacedResources({ stack: 'shop', stage: 'br_main' }),
+    ),
+  );
+
+  expect(rows.map((row) => Object(row.attr).databaseId)).toEqual(['db_2']);
+});
+
 test('a delete-first replacement whose delete the platform refused goes back to the old database', () => {
   const live = {
     resourceType: 'Prisma.Database',
