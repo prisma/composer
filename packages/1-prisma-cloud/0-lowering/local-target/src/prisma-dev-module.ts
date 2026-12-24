@@ -12,7 +12,7 @@ function noPrismaDevError(cause: unknown): Error {
  * dependency of `@prisma/composer-prisma-cloud` and is resolved from
  * Composer's own package, never from the app. The app's copy (if any) is
  * ignored on purpose — an old `@prisma/dev` pulled in transitively (alchemy
- * pins `^0.20.0`, whose pglite-socket crashes on any message over 64 KiB)
+ * pins `^0.20.0`, which mixes up the queries of simultaneous connections)
  * would otherwise silently replace the version Composer tested against.
  * The daemon imports the returned path dynamically.
  */

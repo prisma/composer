@@ -31,7 +31,9 @@ import {
   portOfUrl,
   type RegistryScanHost,
   registryClaimedPorts,
+  serverDataDir,
 } from './prisma-dev-registry.ts';
+import { findSetAsideData, type SetAsideData } from './set-aside-data.ts';
 import { readJsonFile, StateFile } from './state-file.ts';
 
 const MIN_DATABASE_PORT = 51_300;
@@ -217,9 +219,7 @@ interface PrismaDevServer {
 interface PrismaDevServerOptions {
   readonly name?: string;
   readonly databasePort?: number;
-  readonly port?: number;
   readonly shadowDatabasePort?: number;
-  readonly streamsPort?: number;
   readonly persistenceMode?: 'stateless' | 'stateful';
 }
 
@@ -253,8 +253,8 @@ function isPrismaDevModule(value: unknown): value is PrismaDevModule {
  * Duck-typed (`instanceof` fails across the dynamic-import boundary): every
  * `@prisma/dev` port refusal — not-available, requested-twice, and
  * belongs-to-another-server (its registry can claim a port no bind probe
- * sees) — carries the offending port as `.port`, and any of the four ports
- * we requested (database + the three aux listeners) can be the one refused.
+ * sees) — carries the offending port as `.port`, and either of the two ports
+ * we requested (database and shadow database) can be the one refused.
  */
 function portConflictOf(err: unknown, ports: readonly number[]): number | undefined {
   if (typeof err !== 'object' || err === null || !('port' in err)) return undefined;
@@ -494,6 +494,8 @@ function main(): void {
   const runtimes = new Map<string, PrismaDevServer>();
   /** Instances whose server another live process holds: running, but with no handle in this one. */
   const adopted = new Set<string>();
+  /** Per running instance, the data `@prisma/dev` has moved aside for it. */
+  const setAsideData = new Map<string, readonly SetAsideData[]>();
   /**
    * Server starts run ONE AT A TIME. `@prisma/dev`'s start is not
    * concurrency-safe within a process: two simultaneous calls pick their
@@ -621,50 +623,39 @@ function main(): void {
     let alreadyRunningRetries = 0;
     let blindRetries = 0;
     for (let attempt = 1; ; attempt++) {
-      // ALL FOUR ports are ours to pick. `@prisma/dev`'s own picker consults
+      // BOTH ports are ours to pick. `@prisma/dev`'s own picker consults
       // only its record registry, never the OS, so under concurrent processes
       // it walks onto a port another process has bound but not yet recorded.
       // Our pick both OS-probes (getPort) and excludes every recorded claim,
-      // and a refusal of any of the four carries the port, which the retry
+      // and a refusal of either carries the port, which the retry
       // below turns into fresh candidates. Picks happen inside the
       // serialized section, together with the start they feed.
-      const auxPorts: number[] = [];
+      let shadowPort: number | undefined;
       try {
         const server = await serializeStart(async () => {
           const registryPorts = await registryClaimedPorts(internalState, serverName);
-          const [httpPort, shadowPort, streamsPort] = await portClaims.allocate(
-            async (claimedElsewhere) => {
-              const taken = new Set([...registryPorts, ...conflicted, ...claimedElsewhere]);
-              if (isFreshAllocation) {
-                dbPort = await allocatePort(attempt === 1 ? opts.requestedPort : undefined, taken);
-                startingPorts.add(dbPort);
-              }
-              const auxExclude = new Set([...taken, dbPort]);
-              const pickAux = async (): Promise<number> => {
-                const picked = await smallestUnusedPort(auxExclude);
-                auxExclude.add(picked);
-                auxPorts.push(picked);
-                startingPorts.add(picked);
-                return picked;
-              };
-              return [await pickAux(), await pickAux(), await pickAux()];
-            },
-            claimedHere,
-          );
+          const shadowDatabasePort = await portClaims.allocate(async (claimedElsewhere) => {
+            const taken = new Set([...registryPorts, ...conflicted, ...claimedElsewhere]);
+            if (isFreshAllocation) {
+              dbPort = await allocatePort(attempt === 1 ? opts.requestedPort : undefined, taken);
+              startingPorts.add(dbPort);
+            }
+            shadowPort = await smallestUnusedPort(new Set([...taken, dbPort]));
+            startingPorts.add(shadowPort);
+            return shadowPort;
+          }, claimedHere);
           return prismaDev.startPrismaDevServer({
             name: serverName,
             databasePort: dbPort,
-            port: httpPort,
-            shadowDatabasePort: shadowPort,
-            streamsPort,
+            shadowDatabasePort,
             persistenceMode: 'stateful',
           });
         });
         leakedStartNames.delete(serverName);
-        for (const port of auxPorts) startingPorts.delete(port);
+        if (shadowPort !== undefined) startingPorts.delete(shadowPort);
         return { url: server.database.connectionString, port: dbPort, server };
       } catch (err) {
-        for (const port of auxPorts) startingPorts.delete(port);
+        if (shadowPort !== undefined) startingPorts.delete(shadowPort);
         if (isFreshAllocation) startingPorts.delete(dbPort);
         await portClaims.publish(claimedHere());
         if (isNameAlreadyTaken(err) && alreadyRunningRetries < MAX_ALREADY_RUNNING_RETRIES) {
@@ -697,8 +688,11 @@ function main(): void {
           continue;
         }
         if (!isNameAlreadyTaken(err)) leakedStartNames.add(serverName);
-        const conflictPort = portConflictOf(err, [dbPort, ...auxPorts]);
-        // The aux ports are never persisted, so a refusal of one is always
+        const conflictPort = portConflictOf(
+          err,
+          shadowPort === undefined ? [dbPort] : [dbPort, shadowPort],
+        );
+        // The shadow port is never persisted, so a refusal of it is always
         // retryable. The database port is pinned once the instance exists.
         const canRetryNextPort =
           conflictPort !== undefined &&
@@ -707,7 +701,7 @@ function main(): void {
         if (!canRetryNextPort) {
           // A failure that names no port can still be a transient bind race
           // ("Is port X in use?" text, no `.port`); every attempt picks fresh
-          // aux candidates, so trying again is meaningful, a bounded number
+          // candidates, so trying again is meaningful, a bounded number
           // of times.
           if (conflictPort === undefined && !isNameAlreadyTaken(err) && blindRetries < 2) {
             blindRetries += 1;
@@ -832,12 +826,27 @@ function main(): void {
       db.url = started.url;
       if (started.server) runtimes.set(db.id, started.server);
       else adopted.add(db.id);
+      await noteSetAsideData(db);
       schedulePersist();
     });
   }
 
+  /** Best effort: a database whose data was moved aside works, so failing to say so never fails its start. */
+  async function noteSetAsideData(db: DatabaseRecord): Promise<void> {
+    try {
+      const internalState = await importPrismaDevInternalState(db.prismaDevModulePath);
+      const dataDir = await serverDataDir(internalState, db.serverName);
+      if (dataDir !== undefined) setAsideData.set(db.id, await findSetAsideData(dataDir));
+    } catch (err) {
+      console.error(
+        `postgres-main: could not look for data set aside for "${db.serverName}": ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
   /** Shuts the server down and keeps its data. */
   async function closeServer(db: DatabaseRecord): Promise<void> {
+    setAsideData.delete(db.id);
     const server = runtimes.get(db.id);
     if (server) {
       await server.close().catch(() => undefined);
@@ -918,12 +927,14 @@ function main(): void {
   }
 
   function instanceView(db: DatabaseRecord): unknown {
+    const data = setAsideData.get(db.id) ?? [];
     return {
       id: db.id,
       labels: db.labels,
       port: db.port,
       url: db.url,
       status: isRunning(db.id) ? 'running' : 'stopped',
+      ...(data.length > 0 ? { setAsideData: data } : {}),
     };
   }
 

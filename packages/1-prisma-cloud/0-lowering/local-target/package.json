@@ -21,7 +21,7 @@
     "@internal/lowering": "workspace:0.47.0",
     "@internal/prisma-provider": "workspace:0.47.0",
     "@internal/s3-protocol": "workspace:0.47.0",
-    "@prisma/dev": "^0.25.2",
+    "@prisma/dev": "^0.27.1",
     "alchemy": "catalog:",
     "effect": "catalog:",
     "tar": "^7.5.21"
