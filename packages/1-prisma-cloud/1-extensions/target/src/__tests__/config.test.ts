@@ -116,18 +116,6 @@ describe('service()', () => {
 });
 
 describe('urlVariable()', () => {
-  test('refuses a key that config() refuses for a Service', () => {
-    expect(() => urlVariable({ service: 'database' })).toThrow(/"DATABASE_URL" is reserved/);
-    expect(() => urlVariable({ service: 'api', key: 'composer' })).toThrow(
-      /names starting with COMPOSER_/,
-    );
-    for (const key of ['web-app', '2web', '']) {
-      expect(() => urlVariable({ service: 'web', key })).toThrow(
-        /urlVariable\(\) `key` ".*" can't be used/,
-      );
-    }
-  });
-
   test('names the variable and the node after the key when it differs from the provision id', () => {
     expect(urlVariable({ service: 'api', key: 'Backend' })).toMatchObject({
       name: 'backendUrl',

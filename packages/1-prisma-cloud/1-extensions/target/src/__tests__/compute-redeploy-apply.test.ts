@@ -504,7 +504,7 @@ const changedArtifact = {
 
 const authUrl = {
   id: 'shop.authUrl',
-  node: urlVariable({ service: 'auth' }),
+  node: urlVariable({ service: 'auth', key: 'auth' }),
 };
 const database = [
   { id: 'shop.database', node: rawPostgresNode('database', { migrate: 'migrate', dir: '.' }) },

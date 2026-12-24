@@ -378,7 +378,7 @@ mock.module('@internal/local-target', () => ({
   ),
 }));
 
-const { prismaCloud } = await import('../exports/control.ts');
+const { config, prismaCloud, service } = await import('../exports/control.ts');
 const { runDevEmulators } = await import('../local-target/emulators.ts');
 const { secretVariable } = await import('./variable-values.ts');
 const {
@@ -390,13 +390,13 @@ const {
   rawPostgresContract,
   s3StoreService,
   serviceOrigin,
-  urlVariable,
   variable,
 } = await import('../exports/index.ts');
 const { appRoot, dependency, Load, module, provisionNeed, resolve, string } = await import(
   '@internal/core'
 );
 const { rawPostgresNode } = await import('../raw-postgres.ts');
+const { urlVariable } = await import('../url-variable.ts');
 const { rawHttpContract } = await import('@internal/http');
 const { composeApplicationTopology } = await import('@internal/lowering/builds');
 const { lowering } = await import('@internal/core/deploy');
@@ -4054,7 +4054,7 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL", () 
   };
   const graph = {
     root: { id: 'shop' },
-    nodes: [{ id: 'shop.apiUrl', node: urlVariable({ service: 'api' }) }],
+    nodes: [{ id: 'shop.apiUrl', node: urlVariable({ service: 'api', key: 'api' }) }],
     edges: [],
   };
   const web = {
@@ -4125,6 +4125,40 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL", () 
     }
 
     expect(recorded.envVar.slice(before).map(([id]) => id)).toEqual(['shop.apiUrl.env.API_URL']);
+  });
+});
+
+describe('a template app — config() through core lowering()', () => {
+  test('its Service gets its URL variable and port, and compares every variable it receives', () => {
+    const { app } = config('shop', {
+      web: service({ install: 'npm ci', build: 'npm run build', start: 'next start', port: 4000 }),
+    });
+    if (app === undefined) throw new Error('config() returned no app');
+    const deployments = recorded.deploy.length;
+    run<undefined>(
+      lowering(app, configFor(prismaCloud({ workspaceId: 'ws_1' })), {
+        ...lowerInputs('shop-project#cloud-id'),
+        name: 'shop',
+        bundles: { 'shop.web': { dir: '.prisma/deploy/artifact', entry: 'server.js' } },
+      }),
+    );
+
+    expect(
+      Load(app)
+        .nodes.map(({ id }) => id)
+        .sort(),
+    ).toEqual(['shop', 'shop.web', 'shop.webUrl']);
+    expect(deployedVariables(deployments)).toHaveProperty('WEB_URL', 'https://shop.web.example');
+    expect(recorded.deploy.slice(deployments)).toMatchObject([
+      [
+        'shop.web.deployment',
+        {
+          portMapping: { http: 4000 },
+          removableVariables: { names: expect.arrayContaining(['WEB_URL']) },
+          receivedVariables: { names: 'all' },
+        },
+      ],
+    ]);
   });
 });
 
