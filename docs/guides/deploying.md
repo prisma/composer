@@ -55,7 +55,7 @@ bun node_modules/prisma/dist/prisma.js deploy
 shell script. The examples in the prisma/composer repository run `prisma`
 under Bun, which is why their scripts start with `bun`.
 
-Install your dependencies with the optional ones, on the machine that deploys. The deploy bundles each service's boot wrapper with esbuild, whose program is an optional dependency of `@prisma/composer`, with one package per platform. After an install with `--omit=optional` or `--no-optional`, or with a `node_modules` copied from another platform, `prisma deploy` stops with `ASSEMBLE.BUILD_FAILED` and names the missing package, such as `@esbuild/linux-x64`. Install again to fix it.
+Install your dependencies with the optional ones, on the machine that deploys. The deploy bundles each service's boot wrapper with esbuild, whose program is an optional dependency of `@prisma/composer`, with one package per platform. After an install with `--omit=optional` or `--no-optional`, or with a `node_modules` copied from another platform, `prisma deploy` stops with `ASSEMBLE.BUILD_FAILED` and names the missing package, such as `@esbuild/linux-x64`. Install again to fix it. If the package is still missing, your `package-lock.json` lacks the platform: npm can write a lockfile with only the platform packages of the computer it ran on, and `npm ci` in CI then leaves out the others ([npm/cli#4828](https://github.com/npm/cli/issues/4828)). On your own computer, delete `node_modules` and `package-lock.json`, run `npm install`, and commit the new lockfile. Other packages can move to newer versions in their ranges.
 
 ## Configuration
 

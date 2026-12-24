@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Packs @prisma/composer, installs the tarball in an empty app with pnpm 12, and assembles a
-// node() and a nextjs() service with it. Fails when:
+// node() and a nextjs() service with it, under Node and under Bun. Fails when:
 // - the shipped copy of esbuild differs from the `esbuild` in our lockfile, or the
 //   `@esbuild/*` packages are not the ones that version asks for;
 // - the install runs into a package with an install script, which pnpm 11 and later refuse;
@@ -91,30 +91,37 @@ writeFileSync(
   JSON.stringify({ relativeAppDir: '', config: { outputFileTracingRoot: web } }),
 );
 
-const assemble = (service) =>
-  execFileSync(process.execPath, ['assemble.mjs', service], {
+const RUNTIMES = ['node', 'bun'];
+const assemble = (runtime, service) =>
+  execFileSync(runtime, ['assemble.mjs', service], {
     cwd: app,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
+    shell: process.platform === 'win32',
   });
-strictEqual(assemble('api'), 'api is api\n');
-strictEqual(assemble('web'), 'web is web\n');
-const failureOf = (service) => {
+const failureOf = (runtime, service) => {
   try {
-    assemble(service);
+    assemble(runtime, service);
   } catch (error) {
     return error.stderr;
   }
   return 'it was assembled';
 };
-match(failureOf('missing'), /Could not resolve "\.\/not-there\.ts"/);
+
+for (const runtime of RUNTIMES) {
+  strictEqual(assemble(runtime, 'api'), 'api is api\n');
+  strictEqual(assemble(runtime, 'web'), 'web is web\n');
+  match(failureOf(runtime, 'missing'), /Could not resolve "\.\/not-there\.ts"/);
+}
 
 for (const name of virtualStore.filter((entry) => entry.startsWith('@esbuild+'))) {
   rmSync(join(app, 'node_modules/.pnpm', name), { recursive: true });
 }
-match(failureOf('api'), /esbuild's program for \S+ is not installed/);
+for (const runtime of RUNTIMES) {
+  match(failureOf(runtime, 'api'), /esbuild's program for \S+ is not installed/);
+}
 
 rmSync(work, { recursive: true, force: true, maxRetries: 5 });
 console.log(
-  `${process.platform}-${process.arch}: the packed @prisma/composer assembles node() and nextjs() services, and stops at a missing import.`,
+  `${process.platform}-${process.arch}: the packed @prisma/composer assembles node() and nextjs() services under Node and Bun, and stops at a missing import.`,
 );

@@ -817,6 +817,10 @@ importers:
         version: 4.4.3
 
   packages/0-framework/2-authoring/bundle-paths:
+    dependencies:
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
     devDependencies:
       '@internal/tsdown-config':
         specifier: workspace:0.47.0
@@ -861,9 +865,6 @@ importers:
       '@internal/core':
         specifier: workspace:0.47.0
         version: link:../../1-core/core
-      esbuild:
-        specifier: ^0.28.1
-        version: 0.28.2
     devDependencies:
       '@internal/tsdown-config':
         specifier: workspace:0.47.0
@@ -892,9 +893,6 @@ importers:
       '@vercel/nft':
         specifier: ^1.10.2
         version: 1.10.2
-      esbuild:
-        specifier: ^0.28.1
-        version: 0.28.2
     devDependencies:
       '@internal/tsdown-config':
         specifier: workspace:0.47.0

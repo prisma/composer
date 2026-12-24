@@ -819,7 +819,7 @@ today the blocks above plus your own Modules are the whole set, so verify a
     exposes its own operator route that makes that call.
 11. **`prisma deploy` stops at `ERR_UNKNOWN_FILE_EXTENSION` naming the app's own `.ts` entry.** Node is too old to strip TypeScript types. Composer supports Node.js 22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer, with the npm that Node release ships (npm 10 on Node 22); its packages declare `engines.node` as `^22.18.0 || ^24.11.0 || >=26.0.0`. Upgrade Node.
 12. **A variable set in `preview` is missing in one environment.** The environment receives a custom variable group, which replaces `preview`. Add the variable to that group and deploy again (see Values that differ per environment).
-13. **`prisma deploy` says that esbuild's program is not installed.** The install left out optional dependencies, or `node_modules` was copied from another platform. Install again on the machine that deploys, without `--omit=optional` or `--no-optional`. Adding `esbuild` to the app does not help.
+13. **`prisma deploy` says that esbuild's program is not installed.** The install left out optional dependencies, or `node_modules` was copied from another platform. Install again on the machine that deploys, without `--omit=optional` or `--no-optional`. If it is still missing, for example after `npm ci` in CI, `package-lock.json` lists only another platform's package (an npm bug), so running CI again does not help: on the developer's computer, delete `node_modules` and `package-lock.json`, run `npm install`, and commit the lockfile. Adding `esbuild` to the app does not help.
 
 ## What Composer doesn't do yet
 

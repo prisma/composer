@@ -35,10 +35,8 @@ export default defineConfig({
   exports: false,
   clean: true,
   skipNodeModulesBundle: false,
-  // esbuild refuses to run bundled into another file, so its `lib/main.js` ships as it is, in
-  // `dist/esbuild` (scripts/copy-esbuild.mjs), and the chunks beside it import it by path. The
-  // `esbuild` package itself is no dependency: it runs a script on install, which pnpm stops at.
-  // The packages with its program (`@esbuild/*`) run none, and `lib/main.js` finds them by itself.
+  // ADR-0077: esbuild's `lib/main.js` ships unchanged in `dist/esbuild`, copied there by
+  // scripts/copy-esbuild.mjs, and the chunks beside it import it by path.
   outputOptions: { paths: { esbuild: './esbuild/lib/main.js' } },
   // `@prisma/cli-engine` is external even though this library declares no
   // engine relationship: the workspace has the engine installed (for
