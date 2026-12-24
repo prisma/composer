@@ -486,9 +486,6 @@ const findDefaultDatabase = (projectId: string) =>
     }),
   );
 
-const chooseRegion =
-  "To choose the region of new databases and services, set PRISMA_REGION or prismaCloud({ region }).";
-
 const resolveDatabaseRegion = Effect.fn(function* (
   projectId: string,
   region: PrismaDatabaseRegionId | undefined,
@@ -512,11 +509,11 @@ const resolveDatabaseRegion = Effect.fn(function* (
     const elsewhere = existing.find((row) => row.region?.id !== fallback);
     if (elsewhere) {
       return yield* new DatabaseOperationFailed({
-        message: `The project has no region, and its ${elsewhere.kind} '${elsewhere.name}' is in ${elsewhere.region ? `region '${elsewhere.region.id}'` : "an unknown region"}, so the deploy can't tell where to create the database '${logicalId}'. A database can't move later. ${chooseRegion}`,
+        message: `The project has no region, and its ${elsewhere.kind} '${elsewhere.name}' is in ${elsewhere.region ? `region '${elsewhere.region.id}'` : "an unknown region"}, so the deploy can't tell where to create the database '${logicalId}'. A database can't move later. Set PRISMA_REGION where you deploy, or prismaCloud({ region }) under extensions in prisma.config.ts.`,
       });
     }
     yield* Effect.logWarning(
-      `The project has no region, so the database '${logicalId}' is created in ${fallback}. A database can't move later. ${chooseRegion}`,
+      `The project has no region, so the database '${logicalId}' is created in ${fallback} and can't move later. To use another region, deploy to a new project: prisma project create <name> --region <region>.`,
     );
     return fallback;
   }

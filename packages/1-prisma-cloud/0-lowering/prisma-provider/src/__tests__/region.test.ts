@@ -113,7 +113,7 @@ describe.each([
 
     expect(await deploy()).toMatchObject({ databaseId: 'db_1', region: 'us-east-1' });
     expect(String(warnings)).toContain(
-      "The project has no region, so the database 'shop.db' is created in us-east-1. A database can't move later.",
+      "The project has no region, so the database 'shop.db' is created in us-east-1 and can't move later. To use another region, deploy to a new project: prisma project create <name> --region <region>.",
     );
 
     platform.writes.length = 0;
@@ -157,7 +157,7 @@ describe.each([
       const text = await failure(both);
 
       expect(text).toContain(reason);
-      expect(text).toContain('set PRISMA_REGION or prismaCloud({ region })');
+      expect(text).toContain('Set PRISMA_REGION where you deploy, or prismaCloud({ region })');
       expect(platform.writes).toEqual([]);
     },
   );

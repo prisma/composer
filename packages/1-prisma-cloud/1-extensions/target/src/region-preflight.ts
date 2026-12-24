@@ -23,7 +23,7 @@ const regionUnclearError = (
       `The project has no region, and its ${elsewhere.kind} "${elsewhere.name}" is in ` +
       `${elsewhere.region === undefined ? 'an unknown region' : `the region ${elsewhere.region}`}, ` +
       `so Composer can't tell where to create the database "${database}". A database can't move later. ` +
-      'Set PRISMA_REGION or prismaCloud({ region }) to the region that new databases and services belong in, then deploy again.',
+      'Name the region that new databases and services belong in, then deploy again: set PRISMA_REGION where you deploy, or prismaCloud({ region }) under extensions in prisma.config.ts.',
   );
 
 /**
