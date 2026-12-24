@@ -8,13 +8,14 @@ import { defineCommand, flag } from '@prisma/cli-engine';
 import { CliStructuredError, notOk, ok } from '@prisma/cli-engine/protocol';
 import type { DeployedNodeSummary } from '../../deployment-summary.ts';
 import { type Diagnostic, toDiagnostic } from '../../diagnostic.ts';
+import { nextActionOf } from '../../next-action.ts';
 import {
   DEFAULT_DEPLOY_ENVIRONMENT,
   type DeployEvent,
   type DeployStep,
 } from '../../operations/deploy.ts';
 import type { AnswerDeployQuestions } from '../../operations/deploy-questions.ts';
-import { SecretRedaction } from '../../redaction.ts';
+import { redactFields, SecretRedaction } from '../../redaction.ts';
 import { unsetPlatformVariablesText } from '../../unset-platform-variables.ts';
 import { withConsoleOnStderr } from '../console-to-stderr.ts';
 import type { ComposerOperations } from '../family.ts';
@@ -137,20 +138,22 @@ function isCode(error: unknown, code: string): error is CliStructuredError {
   return CliStructuredError.is(error) && error.code === code;
 }
 
-function withDiagnostics(
+/** An error of the engine as the command's own, with `diagnostics` beside it. The engine repeats the flags it was given, so every text is redacted, and the cause, which holds them as they were, is dropped. */
+function stoppedByEngine(
   error: CliStructuredError,
   diagnostics: readonly Diagnostic[],
+  redaction: SecretRedaction,
 ): CliStructuredError {
-  if (diagnostics.length === 0) return error;
-  return new CliStructuredError(error.code, error.message, {
+  return new CliStructuredError(error.code, redaction.redact(error.message), {
     severity: error.severity,
-    nextActions: error.nextActions,
+    nextActions: error.nextActions.flatMap(
+      (action) => nextActionOf(redactFields({ ...action }, redaction)) ?? [],
+    ),
     diagnostics: [...error.diagnostics, ...diagnostics],
-    ...(error.why === undefined ? {} : { why: error.why }),
+    ...(error.why === undefined ? {} : { why: redaction.redact(error.why) }),
     ...(error.where === undefined ? {} : { where: error.where }),
-    ...(error.meta === undefined ? {} : { meta: error.meta }),
+    ...(error.meta === undefined ? {} : { meta: redactFields(error.meta, redaction) }),
     ...(error.docsUrl === undefined ? {} : { docsUrl: error.docsUrl }),
-    cause: error,
   });
 }
 
@@ -333,13 +336,16 @@ export const createDeployCommand = (operations: ComposerOperations) =>
       if (!result.ok) {
         const { reportFailure } = result.failure;
         const diagnostics = [
-          ...questions.unmatched(),
+          ...questions.unmatched().map((unmatched) => ({
+            ...unmatched,
+            summary: redaction.redact(unmatched.summary),
+          })),
           ...(reportFailure === undefined ? [] : [toDiagnostic(reportFailure)]),
         ];
         const stopped = questions.stoppedBy();
         return notOk(
           stopped !== undefined && stopped.code === result.failure.code
-            ? withDiagnostics(stopped, diagnostics)
+            ? stoppedByEngine(stopped, diagnostics, redaction)
             : toEngineError(result.failure, diagnostics),
         );
       }

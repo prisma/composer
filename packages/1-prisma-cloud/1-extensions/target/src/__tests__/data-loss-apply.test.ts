@@ -847,6 +847,17 @@ describe('rows a deploy no longer writes', () => {
     expect(platform.databases.size).toBe(0);
   });
 
+  test('a database keeps the address of its node when its logical ID on the platform changed', async () => {
+    const { platform, deploy } = await deployed();
+    Object.assign(platform.databases.get('db_101') ?? {}, { logicalId: 'shop.other' });
+
+    const { asked } = await deploy(withFilesOnly());
+
+    expect(asked[0]).toEqual([
+      expect.objectContaining({ address: 'shop.catalog', platformId: 'db_101' }),
+    ]);
+  });
+
   test('a row of an older release is asked about under the address of its node, and an entry at that address keeps it', async () => {
     for (const logicalId of [null, 'shop.catalog']) {
       const { platform, deploy, rows, row } = await deployed();

@@ -306,6 +306,23 @@ describe('--delete', () => {
     );
   });
 
+  test('a secret that was pasted as the address is hidden, whether or not something else is deleted', async () => {
+    const secret = 'a-long-credential-value';
+    process.env['TEST_API_KEY'] = secret;
+    try {
+      for (const losses of [[], [catalog]]) {
+        const { run } = harness({ losses });
+        for (const format of [[], ['--json']]) {
+          const { stdout, stderr } = await run(['--delete', secret, ...format]);
+          expect(stdout + stderr).toContain('[redacted]');
+          expect(stdout + stderr).not.toContain(secret);
+        }
+      }
+    } finally {
+      delete process.env['TEST_API_KEY'];
+    }
+  });
+
   test('naming something the deploy would not delete fails before anything is applied', async () => {
     for (const losses of [[], [catalog]]) {
       const { run, applied, outcomes } = harness({ losses });

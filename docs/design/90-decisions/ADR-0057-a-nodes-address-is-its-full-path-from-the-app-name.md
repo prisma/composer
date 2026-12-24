@@ -1,6 +1,6 @@
 # ADR-0057: A node's address is its full path from the app name, and every identifier is built from it
 
-Amended by [ADR-0077](ADR-0077-a-deploy-deletes-data-only-when-a-person-names-it.md): a deploy deletes a database or bucket whose address is gone only when a person names it. Until then it changes nothing.
+Amended by [ADR-0077](ADR-0077-a-deploy-deletes-data-only-when-a-person-names-it.md): a deploy deletes a database or bucket whose address is gone only when a person names it. Until then it changes no resource.
 
 A template Service also receives variables outside the `COMPOSER_` namespace, such as `API_URL` ([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)). The `url-variable` node that declares one is not a topology node, like a platform variable node, and it names its Service by sibling id, for the reasons that record gives.
 

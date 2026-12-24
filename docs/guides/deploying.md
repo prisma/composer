@@ -444,7 +444,7 @@ provision(rawPostgres({ name: 'products' }), { id: 'catalog' });
 
 If you renamed a module, give the module its old id, not the database in it. `storage()` and `email()` are modules with a database of their own, so a renamed `storage()` keeps its database `shop.storage.db` with `provision(storage(), { id: 'storage' })`. An entry that you moved to another module, or removed by mistake, goes back where it was. If you deployed the wrong folder, repository or branch to this environment, deploy the right one. If another app already has the name, and the database belongs to that app, give this one another name: change it in its code, or pass `--name`.
 
-**To delete the data for good**, the owner of the data has to agree first; a coding agent asks them. Then run the `prisma deploy … --delete …` command that the message prints, unchanged. Without `--environment` it would deploy to production, where the same address holds other data. For example:
+**To delete the data for good**, the owner of the data has to agree first; a coding agent asks them. Then run the `prisma deploy … --delete …` command that the message prints. Change it only where it has a placeholder in angle brackets, such as `<environment>`: the message says what goes there. Without `--environment` it would deploy to production, where the same address holds other data. For example:
 
 ```bash
 prisma deploy --environment staging --delete shop.catalog
@@ -455,6 +455,7 @@ This is a full deploy: it deploys everything in your checkout, so use the versio
 In a terminal, `prisma deploy` asks instead, one question for each, and you answer `delete`. Enter and `--yes` don't answer it.
 
 - **A flag that names something the deploy would not delete** fails with `CLI.CONSENT_UNUSED`, before anything is deployed. So don't leave `--delete` in a CI workflow: the run after the deletion fails. In CI, a deploy that needs it fails with `CLI.CONSENT_REQUIRED`; run the command it prints once, from a checkout on your own computer.
+- **For more than ten,** the message lists the first ten and the command ends in `--delete <address>`. Run the same deploy with `--json` and without `--delete` to get all of them, under `error.meta.unanswered`, and write one `--delete` with each `subject`.
 - **If a deploy deleted the database and then failed**, repeat it without the flag.
 - **A hosted build can't be given a flag.** Put the address back and push, or run the printed command from a checkout. Without a checkout, and when the owner agrees, run the printed delete command and start the build again. It deletes the database or bucket at once, while the running app may still use it.
 - **An unfinished deploy can leave a second database or bucket behind,** and a later deploy asks about it. The flag then has its id as well: `--delete shop.catalog:db_100`. It can be the one with your data, and the running app may still use it, so agree only when you know that it doesn't. If you can't tell, treat it as in use and send the message to Prisma support. The deploy doesn't ask about a database replacement that an earlier version left unfinished in Prisma Cloud's own deploy state. It goes on with the live database and [prints a warning](#upgrading-to-databases-that-keep-their-region).

@@ -252,11 +252,19 @@ function redactData(value: unknown, redaction: SecretRedaction): unknown {
     value !== null &&
     Object.getPrototypeOf(value) === Object.prototype
   ) {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, member]) => [key, redactData(member, redaction)]),
-    );
+    return redactFields({ ...value }, redaction);
   }
   return value;
+}
+
+/** `fields` with every text in it redacted, at any depth of arrays and plain objects. */
+export function redactFields(
+  fields: Readonly<Record<string, unknown>>,
+  redaction: SecretRedaction,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [key, redactData(value, redaction)]),
+  );
 }
 
 /**
@@ -273,13 +281,7 @@ export function redactError(
     ...(error.why === undefined ? {} : { why: redaction.redact(error.why) }),
     ...(error.fix === undefined ? {} : { fix: redaction.redact(error.fix) }),
     ...(error.where === undefined ? {} : { where: error.where }),
-    ...(error.meta === undefined
-      ? {}
-      : {
-          meta: Object.fromEntries(
-            Object.entries(error.meta).map(([key, value]) => [key, redactData(value, redaction)]),
-          ),
-        }),
+    ...(error.meta === undefined ? {} : { meta: redactFields(error.meta, redaction) }),
     ...(error.docsUrl === undefined ? {} : { docsUrl: error.docsUrl }),
   });
 }

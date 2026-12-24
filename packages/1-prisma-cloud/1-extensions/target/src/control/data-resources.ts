@@ -7,7 +7,7 @@ function text(resource: StoredResource, attribute: string): string | undefined {
 }
 
 /**
- * A release before ADR-0057 recorded no logical ID and named the row by the address below the app
+ * The row's ID is its node's address. A release before ADR-0057 named the row by the address below the app
  * and `legacySuffix`, such as `catalog-db`. No address ends that way: below the app, it has only
  * letters, digits and dots.
  */
@@ -18,9 +18,7 @@ function identifiedBy(attribute: string, legacySuffix: string): DataResourceDesc
       throw new Error(`prisma-cloud: the stored resource "${resource.id}" has no ${attribute}.`);
     }
     const { app, id } = resource;
-    const address =
-      text(resource, 'logicalId') ??
-      (id.endsWith(legacySuffix) ? `${app}.${id.slice(0, -legacySuffix.length)}` : id);
+    const address = id.endsWith(legacySuffix) ? `${app}.${id.slice(0, -legacySuffix.length)}` : id;
     return { address, platformId };
   };
 }

@@ -417,9 +417,10 @@ one, set `id` to the old name in the same change: `prismaPostgres({ id: 'catalog
 in a `config()` object, `provision(…, { id: 'catalog' })`, and for a renamed
 `storage()` `provision(storage(), { id: 'storage' })`, not the id of the database in it.
 
-**A deploy that would delete data stops.** When the plan would delete a database or bucket, `prisma deploy` changes nothing and fails with `CLI.CONSENT_REQUIRED` (exit 2). The message says why, how to keep the data and how to delete it.
+**A deploy that would delete data stops.** When the plan would delete a database or bucket, `prisma deploy` changes no resource and fails with `CLI.CONSENT_REQUIRED` (exit 2). The message says why, how to keep the data and how to delete it.
 - **Keep the data, unless the user said otherwise.** The message says how.
-- **Never use `--delete` or a printed `prisma postgres delete` or `prisma bucket delete` command on your own.** Tell the user which database, in which environment, and that it is for good. Only when they agree, run the printed `prisma deploy … --delete …` command unchanged: without `--environment` it deploys to production, and it deploys everything in the checkout. `--yes` doesn't answer.
+- **Never use `--delete` or a printed `prisma postgres delete` or `prisma bucket delete` command on your own.** Tell the user which database, in which environment, and that it is for good. Only when they agree, run the printed `prisma deploy … --delete …` command, changing only a placeholder in angle brackets: without `--environment` it deploys to production, and it deploys everything in the checkout. `--yes` doesn't answer.
+- For more than ten, the command ends in `--delete <address>`. Run the same deploy with `--json` and without `--delete`, and write one `--delete` for each `subject` in `error.meta.unanswered`, all of which the user has to agree to.
 - Don't put `--delete` in a workflow: once the resource is gone, it fails with `CLI.CONSENT_UNUSED`. If a deploy deleted it and then failed, repeat it without the flag.
 - `DEPLOY.LIVE_DATA_AT_RISK`: no flag allows it. Follow the message, and delete nothing by hand.
 - `destroy` and `prisma dev` don't ask. Moving or renaming `auth()` signs everybody out, and nothing asks.

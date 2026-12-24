@@ -279,7 +279,7 @@ them:
 | A platform variable the app reads is managed by Prisma Cloud (`DEPLOY.PREFLIGHT_FAILED`) | the variable, and to rename it in the app |
 | Root's input refused by its schema | the schema's messages, and that a root's input is the app configuration for the environment |
 | A config adapter throws or returns something other than an object (`CONFIG.ADAPTER_FAILED`, `CONFIG.ADAPTER_INVALID`) | which list and position, and the fix |
-| The deploy would delete a database or bucket nobody named (`CLI.CONSENT_REQUIRED`) | each one with its address and ID, why it would go, how to keep it, and the commands that delete it |
+| The deploy would delete a database or bucket nobody named (`CLI.CONSENT_REQUIRED`) | the first ten with their address and ID, and how many more; why they would go, how to keep them, and the commands that delete them, where the extension gives one. The error's `meta` lists all of them |
 | `--delete` names something the deploy would not delete (`CLI.CONSENT_UNUSED`) | which value, before anything is applied |
 | The deploy would delete a database or bucket the app still uses (`DEPLOY.LIVE_DATA_AT_RISK`) | which one, that nothing was changed, and the setting to undo or the row of the deploy state to correct |
 | Alchemy's plan or apply failed (`DEPLOY.ENGINE_FAILED`) | the errors Alchemy failed with |

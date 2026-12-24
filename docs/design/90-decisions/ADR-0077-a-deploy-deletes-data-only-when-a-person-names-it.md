@@ -2,7 +2,7 @@
 
 ## Decision
 
-A deploy works out its plan first. If applying the plan would delete a database or a bucket that still exists, the deploy changes nothing and asks about each one. It goes on only when each is named by its address:
+A deploy works out its plan first. If applying the plan would delete a database or a bucket that still exists, the deploy changes no resource and asks about each one. It goes on only when each is named by its address:
 
 ```sh
 $ prisma deploy
@@ -81,6 +81,7 @@ An extension with `providers` and without `dataResources` is refused with `DEPS.
 - **Previews ask too.** Core compares no environment's name with `production` ([ADR-0059](ADR-0059-a-deployment-environment-is-called-an-environment.md)), and a shared staging database matters as well. A preview whose database was renamed between two pushes stops.
 - **A service that moves gets new generated secrets, and nothing asks.** For `auth()` this signs everybody out and makes the encrypted key rows unreadable.
 - **Deleted services are not listed before the apply.** They show as steps when they are deleted.
+- **After a refused deploy, `prisma deploy list` and the Console can leave the database out.** Prisma Cloud gets the app's topology before the plan, as in every deploy, so they show the nodes of the new code. The database is still there.
 - **The environment's lease is held while somebody thinks** ([ADR-0045](ADR-0045-deploy-state-lives-behind-the-platform-state-api.md)). Other deploys of it fail at once and name the holder.
 - **The converge contract is 3** ([ADR-0066](ADR-0066-deploy-runs-alchemy-in-process.md)). An app's older Composer would ignore the check and delete.
 - **A database that becomes a bucket at the same address is not deleted**, so nothing asks. But the deploy state then holds the bucket, and nothing manages the database any more.
