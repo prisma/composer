@@ -30,7 +30,7 @@
     "skills"
   ],
   "scripts": {
-    "build": "tsdown",
+    "build": "tsdown && node scripts/copy-esbuild.mjs",
     "prepack": "node ../../../scripts/stage-skills.mjs",
     "clean": "rm -rf dist skills",
     "typecheck": "tsc --noEmit"
