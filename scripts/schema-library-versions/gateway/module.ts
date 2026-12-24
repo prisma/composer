@@ -5,10 +5,10 @@ import quotesService from 'quotes/service.ts';
 import gatewayService from './service.ts';
 
 export default appRoot('shop', ({ provision }) => {
-  const quotes = provision(quotesService);
-  provision(gatewayService, { deps: { quotes: quotes.rpc } });
-
   const deliveryCredential = provision(variable.secret({ name: 'EMAIL_DELIVERY_CREDENTIAL' }));
   const from = provision(variable({ name: 'EMAIL_FROM' }));
-  provision(email(), { input: { deliveryMode: 'none', from, deliveryCredential } });
+  const mail = provision(email(), { input: { deliveryMode: 'none', from, deliveryCredential } });
+
+  const quotes = provision(quotesService, { deps: { email: mail.send } });
+  provision(gatewayService, { deps: { quotes: quotes.rpc } });
 });

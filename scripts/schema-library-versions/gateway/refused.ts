@@ -22,6 +22,7 @@ import { config } from '@prisma/composer-prisma-cloud/control';
 import quotesService from 'quotes/service.ts';
 
 declare const environment: EnvironmentFacts;
+declare const secret: SecretString;
 declare const plainPointer: Pointer<string>;
 declare const secretVariable: ReturnType<typeof variable.secret>;
 declare const unbrandedModule: Omit<ModuleNode, symbol>;
@@ -42,6 +43,9 @@ export const lookAlike: SecretString = {
   valueOf: () => '',
   [Symbol.toPrimitive]: () => '',
 };
+
+// @ts-expect-error a copy of a secret has lost what the secret holds
+export const copiedSecret: SecretString = { ...secret };
 
 // @ts-expect-error a literal is not a value
 export const literalForValue: Value<string> = 'dev';
