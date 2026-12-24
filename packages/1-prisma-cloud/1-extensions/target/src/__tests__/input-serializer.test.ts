@@ -32,9 +32,11 @@ const copyOf = <T>(value: T): T => {
   return out.value as T;
 };
 
+const SECRET_BOX: unique symbol = Symbol.for('prisma:secret-box') as never;
+
 /** What another installed copy of Composer makes: another class, whose instances carry the same registered brand. */
 class SecondCopysSecretBox {
-  readonly [Symbol.for('prisma:secret-box')] = true;
+  readonly [SECRET_BOX] = true;
 }
 
 const build = {

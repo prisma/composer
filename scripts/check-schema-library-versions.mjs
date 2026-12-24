@@ -58,9 +58,10 @@ const BUN = ['bun'];
  * ArkType it names, or none. Without `workspace`, both are in one package.
  * `checkLibraries` also checks our own declaration files, which `skipLibCheck`
  * leaves out. Those of other libraries may conflict with each other, as two
- * releases of ArkType 2 or of @types/node do. `onlyLoad` is for the package
- * managers that install one copy of @prisma/composer, and `mixed` installs two
- * versions of it. `typescript` is for the version a new app gets, where it is
+ * releases of ArkType 2 or of @types/node do. `oneCopy` is for the package
+ * managers that install one copy of @prisma/composer. Their type check also
+ * writes declaration files, which TypeScript refuses for the types of a nested
+ * copy. `mixed` installs two versions of @prisma/composer. `typescript` is for the version a new app gets, where it is
  * not the one we build with.
  */
 const SHAPES = [
@@ -96,8 +97,8 @@ const SHAPES = [
     quotes: CLOUDS_ARKTYPE,
     zod: { gateway: ZOD_NEWER, quotes: ZOD_LOWEST },
   },
-  { name: 'npm-arktype-lowest', manager: NPM, gateway: ARKTYPE_LOWEST, onlyLoad: true },
-  { name: 'bun-arktype-3', manager: BUN, gateway: ARKTYPE_3, onlyLoad: true },
+  { name: 'npm-arktype-lowest', manager: NPM, gateway: ARKTYPE_LOWEST, oneCopy: true },
+  { name: 'bun-arktype-3', manager: BUN, gateway: ARKTYPE_3, oneCopy: true },
   { name: 'pnpm-two-composer-versions', manager: PNPM, gateway: ARKTYPE_LOWEST, mixed: true },
 ];
 
@@ -114,8 +115,6 @@ const TSCONFIG = {
     allowImportingTsExtensions: true,
     noEmit: true,
     strict: true,
-    // An app or a module that is published writes our types into its own declaration files.
-    declaration: true,
     skipLibCheck: true,
     types: ['bun'],
   },
@@ -125,8 +124,7 @@ const TSCONFIG = {
 let work;
 
 function fail(message) {
-  process.stderr.write(`\nFAIL: ${message}\nThe installs are in ${work}\n`);
-  process.exit(1);
+  throw new Error(message);
 }
 
 function readJson(path) {
@@ -364,7 +362,7 @@ async function checkLoads(name, app, workspace, runtime) {
 }
 
 async function checkShape(shape, tarballs) {
-  const { name, workspace = false, onlyLoad, mixed, checkLibraries } = shape;
+  const { name, workspace = false, oneCopy, mixed, checkLibraries } = shape;
   process.stderr.write(`[${name}] installing\n`);
   const app = await install(shape, tarballs);
 
@@ -381,18 +379,16 @@ async function checkShape(shape, tarballs) {
     checkLoads(name, app, workspace, ['node', '--input-type=module']),
     checkLoads(name, app, workspace, ['bun']),
   ]);
-  if (!onlyLoad) {
-    if (composerCopies(app, workspace) === 1) {
-      fail(`[${name}] has one copy of @prisma/composer, so it proves nothing about two`);
-    }
-    const { ok, output } = await typecheck(app);
-    if (!ok) fail(`[${name}] tsc failed:\n${output}`);
-    if (checkLibraries) {
-      const libraries = await typecheck(app, '--skipLibCheck', 'false');
-      if (!libraries.ended) fail(`[${name}] tsc did not end:\n${libraries.output}`);
-      const ours = libraries.output.split('\n').filter((line) => OUR_DECLARATION_ERROR.test(line));
-      if (ours.length > 0) fail(`[${name}] our declaration files have errors:\n${ours.join('\n')}`);
-    }
+  if (!oneCopy && composerCopies(app, workspace) === 1) {
+    fail(`[${name}] has one copy of @prisma/composer, so it proves nothing about two`);
+  }
+  const { ok, output } = await typecheck(app, ...(oneCopy ? ['--declaration'] : []));
+  if (!ok) fail(`[${name}] tsc failed:\n${output}`);
+  if (checkLibraries) {
+    const libraries = await typecheck(app, '--skipLibCheck', 'false');
+    if (!libraries.ended) fail(`[${name}] tsc did not end:\n${libraries.output}`);
+    const ours = libraries.output.split('\n').filter((line) => OUR_DECLARATION_ERROR.test(line));
+    if (ours.length > 0) fail(`[${name}] our declaration files have errors:\n${ours.join('\n')}`);
   }
   process.stderr.write(`[${name}] OK\n`);
 }
@@ -413,11 +409,17 @@ checkBrandsAreDeclared(composer, 'composer');
 checkBrandsAreDeclared(cloud, 'cloud');
 const tarballs = { composer, cloud, other: repackAsOtherVersion(composer) };
 const queue = SHAPES.filter(({ name }) => wanted.length === 0 || wanted.includes(name));
+const failures = [];
 const worker = async () => {
   for (let shape = queue.shift(); shape !== undefined; shape = queue.shift()) {
-    await checkShape(shape, tarballs);
+    await checkShape(shape, tarballs).catch((error) => failures.push(error.message));
   }
 };
 await Promise.all(Array.from({ length: CONCURRENT_SHAPES }, worker));
+if (failures.length > 0) {
+  process.stderr.write(`\n${failures.map((failure) => `FAIL: ${failure}`).join('\n\n')}\n`);
+  process.stderr.write(`The installs are in ${work}\n`);
+  process.exit(1);
+}
 if (args.includes('--keep')) process.stderr.write(`The installs are in ${work}\n`);
 else rmSync(work, { recursive: true, force: true });
