@@ -770,6 +770,58 @@ describe('the database the app uses is never deleted, even when the deletion is 
 });
 
 describe('rows a deploy no longer writes', () => {
+  for (const live of ['created', 'creating'] as const) {
+    test(`an old row beside the ${live} one of the same address is left over, with its ID in the name`, async () => {
+      const { platform, deploy, rows, row } = await deployed();
+      const current = row('shop.catalog');
+      platform.addDatabase('db_second');
+      rows()['catalog-db'] = {
+        ...withoutOld(current),
+        fqn: 'catalog-db',
+        logicalId: 'catalog-db',
+        instanceId: 'someone-else',
+        attr: { ...current.attr, databaseId: 'db_second', logicalId: null },
+      };
+      if (live === 'creating') {
+        platform.databases.delete('db_101');
+        Object.assign(current, { status: 'creating', attr: undefined });
+      }
+
+      const { outcome, asked } = await deploy(withCatalog());
+
+      expect(outcome).toMatchObject({ kind: 'declined' });
+      expect(asked).toEqual([
+        [
+          expect.objectContaining({
+            address: 'shop.catalog',
+            platformId: 'db_second',
+            cause: { kind: 'left-over' },
+          }),
+        ],
+      ]);
+      expect((await deploy(withCatalog(), { approve: accept })).outcome.kind).toBe('applied');
+      expect(platform.deleted).toEqual(['db_second']);
+    });
+  }
+
+  test('a database that two generations of a removed row name is asked about once, as removed', async () => {
+    const { platform, deploy, row } = await deployed();
+    const current = row('shop.catalog');
+    Object.assign(current, {
+      status: 'replaced',
+      deleteFirst: false,
+      old: { ...withoutOld(current), status: 'created', instanceId: 'earlier' },
+    });
+
+    const { asked } = await deploy(withFilesOnly());
+
+    expect(asked).toEqual([
+      [expect.objectContaining({ platformId: 'db_101', cause: { kind: 'removed' } })],
+    ]);
+    expect((await deploy(withFilesOnly(), { approve: accept })).outcome.kind).toBe('applied');
+    expect(platform.databases.size).toBe(0);
+  });
+
   test('a row of an older release is asked about under the address of its node, and an entry at that address keeps it', async () => {
     for (const logicalId of [null, 'shop.catalog']) {
       const { platform, deploy, rows, row } = await deployed();

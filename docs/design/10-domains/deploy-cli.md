@@ -78,7 +78,7 @@ which act on the local app and the local emulators; the
 deploys in shared workspaces), `--environment <name>` (the environment to
 deploy, default `production`), `--report <path>` (write the deploy's
 outcome as JSON to that file, including its `environment`), `--build-id <id>` (join a deploy record that CI
-already created), `--delete <address>` (allow this deploy to delete the database or bucket at that address, repeatable; `<address>:<id>` for the old one of an unfinished replacement). The `destroy` operation takes the same
+already created), `--delete <address>` (allow this deploy to delete the database or bucket at that address, repeatable; `<address>:<id>` for one that an unfinished deploy left behind). The `destroy` operation takes the same
 `name` and a required `environment`, with no default. `--stage`, the flag's
 old name, is retired on `deploy`: it fails with `CLI.COMMAND_MOVED`, naming
 `--environment <name>`. `deploy list` has no such redirect, and there

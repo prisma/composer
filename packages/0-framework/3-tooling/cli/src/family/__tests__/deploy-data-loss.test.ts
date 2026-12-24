@@ -174,12 +174,12 @@ To keep the data, choose the line that fits, then deploy again:
 - Renamed: keep the new name and give the entry the id 'catalog': provision(<the renamed entry>, { id: 'catalog' }), or add id: 'catalog' to its options in a config() object.
 - Moved to another module, or removed by mistake: put it back where it was.
 - Deployed the wrong folder, repository or branch to this environment: deploy the right one.
-- Another app already has the name shop: deploy this one under another name, with --name.
+- Another app already has the name shop, and shop.catalog belongs to that app: give this one another name, in its code or with --name.
 At any other address the deploy creates a new, empty database. Composer can't move data.
 
 To delete the data for good, the owner of the data has to agree first. If you are a coding agent and they haven't said so about this data, ask them.
 - If you can run a deploy yourself, from a checkout of the version you want live: prisma deploy --environment production --entry ${entry} --delete shop.catalog
-- If you can't, for example because a push starts the deploy: run the command below, then start the deploy again. It won't ask about this one any more. The command deletes it at once, while the running app may still use it.
+- If you can't, for example because a push starts the deploy: run the command below, then start the deploy again. The deploy won't ask about this one any more. The command deletes it at once, while the running app may still use it.
   prisma postgres delete db_123 --project proj_1 --confirm db_123`;
 
 describe('a deploy that would delete a database, with nobody to ask', () => {
@@ -209,7 +209,7 @@ describe('a deploy that would delete a database, with nobody to ask', () => {
       nextActions: [
         {
           kind: 'user-choice',
-          label: 'Give a renamed entry its old id, or put the entry back, then deploy again.',
+          label: 'Choose the line above that fits, then deploy again.',
         },
       ],
     });
@@ -396,7 +396,7 @@ describe('the operation', () => {
     expect(applied()).toBe(1);
   });
 
-  test('the old resource of an unfinished replacement has a name of its own, and neither name answers for the other', async () => {
+  test('a resource that an unfinished deploy left behind has a name of its own, and neither name answers for the other', async () => {
     const old: DataLoss = { ...catalog, platformId: 'db_old', cause: { kind: 'left-over' } };
     const { operate, applied } = harness({ losses: [catalog, old] });
     const result = await operate({
@@ -493,12 +493,12 @@ describe('the text', () => {
     expect(message).not.toContain('has nothing at');
   });
 
-  test('the old resource of an unfinished replacement: it can hold the data, the app may use it, and never undo the change', async () => {
+  test('a resource that an unfinished deploy left behind: it can hold the data, the app may use it, and never undo the change', async () => {
     const old: DataLoss = { ...catalog, platformId: 'db_100', cause: { kind: 'left-over' } };
     const message = await messageFor([old]);
 
     for (const sentence of [
-      "A replacement of shop.catalog started and didn't finish. db_100 is the old database. It can be the one with the data, and the running app may still use it. Check that first. If you can't tell, treat it as in use and send this message to Prisma support.",
+      "An earlier deploy didn't finish and left db_100 behind, another database of shop.catalog. It can be the one with the data, and the running app may still use it. Check that first. If you can't tell, treat it as in use and send this message to Prisma support.",
       'copy it out before you agree',
       "Only when you know that the app doesn't use db_100 any more, and the owner of the data agrees, can the data be deleted for good.",
       '--delete shop.catalog:db_100',
@@ -578,9 +578,11 @@ describe('the text', () => {
   test('deleting by hand: the text says when the deploy will stop again for the rest', async () => {
     const { deleteCommand: _none, ...withoutCommand } = files;
 
-    expect(await messageFor([catalog, files])).toContain("It won't ask about these any more. The");
+    expect(await messageFor([catalog, files])).toContain(
+      "The deploy won't ask about these any more. The",
+    );
     expect(await messageFor([catalog, withoutCommand])).toContain(
-      "It won't ask about this one any more, but it will stop again for the other 1.",
+      "The deploy won't ask about this one any more, but it will stop again for the other 1.",
     );
   });
 
@@ -627,11 +629,34 @@ describe('the text', () => {
 
     expect(result.failure.message).toContain('would delete 14 databases and all their data');
     expect(result.failure.message).toContain('- and 4 more');
-    expect(result.failure.message).toContain('with one --delete for each of the 14 addresses');
+    expect(result.failure.message).toContain(
+      '--delete <address>, with one --delete for each of the 14\n',
+    );
     expect(result.failure.meta?.['unanswered']).toHaveLength(14);
     expect(result.failure.message).toContain('but it will stop again for the other 4.');
     expect(build).toContain('- Deployed the wrong folder');
     expect(build).toContain('the owner of the data has to agree first');
+  });
+
+  test('more than ten with one left behind: the command shows how to name that one', async () => {
+    const message = await messageFor([
+      ...Array.from({ length: 10 }, (_, index) => ({
+        ...catalog,
+        address: `shop.db${index}`,
+        platformId: `db_${index}`,
+      })),
+      { ...catalog, platformId: 'db_100', cause: { kind: 'left-over' } },
+    ]);
+
+    expect(message).toContain(
+      '--delete <address>, with one --delete for each of the 11. For one that an earlier deploy left behind, add its ID to the address: --delete shop.catalog:db_100\n',
+    );
+  });
+
+  test('two databases of another app of the same name', async () => {
+    expect(await messageFor([catalog, files])).toContain(
+      '- Another app already has the name shop, and these belong to that app: give this one another name',
+    );
   });
 });
 

@@ -13,9 +13,9 @@ export type DeployQuestionVerb = 'delete' | (string & Record<never, never>);
 export interface DeployQuestion {
   readonly question: string;
   /**
-   * What `--delete` names: the node's address, such as `shop.catalog`. For the old resource of a
-   * replacement that didn't finish, the address and the resource's ID, `shop.catalog:db_100`,
-   * because the node has another one.
+   * What `--delete` names: the node's address, such as `shop.catalog`. For a resource that an
+   * unfinished deploy left behind, the address and the resource's ID, `shop.catalog:db_100`,
+   * because the address stands for another one.
    */
   readonly subject: string;
   readonly verbs: readonly DeployQuestionVerb[];
@@ -111,7 +111,7 @@ function flag(name: string, value: string): string {
 
 function deployCommand(
   { environment, name, entry }: DeployInvocation,
-  subjects: readonly string[],
+  subjects: readonly SubjectLoss[],
 ): string {
   const command = [
     'prisma deploy',
@@ -119,9 +119,17 @@ function deployCommand(
     ...(name === undefined ? [] : [flag('name', name)]),
     ...(entry === undefined ? [] : [flag('entry', entry)]),
   ];
-  return subjects.length > LISTED
-    ? `${command.join(' ')} --delete <address>, with one --delete for each of the ${subjects.length} addresses`
-    : [...command, ...subjects.map((subject) => flag('delete', subject))].join(' ');
+  if (subjects.length <= LISTED) {
+    return [...command, ...subjects.map(({ subject }) => flag('delete', subject))].join(' ');
+  }
+  const leftOver = subjects.find(({ losses }) =>
+    losses.some(({ cause }) => cause.kind === 'left-over'),
+  );
+  const withId =
+    leftOver === undefined
+      ? ''
+      : `. For one that an earlier deploy left behind, add its ID to the address: ${flag('delete', leftOver.subject)}`;
+  return `${command.join(' ')} --delete <address>, with one --delete for each of the ${subjects.length}${withId}`;
 }
 
 /** `, because` and the settings that changed; empty when none is known. */
@@ -194,7 +202,7 @@ function removedText(losses: readonly DataLoss[], { app }: DeployInvocation): st
     renamedText(losses, app),
     '- Moved to another module, or removed by mistake: put it back where it was.',
     '- Deployed the wrong folder, repository or branch to this environment: deploy the right one.',
-    `- Another app already has the name ${app}: deploy this one under another name, with --name.`,
+    `- Another app already has the name ${app}, and ${addresses.length === 1 ? `${addresses[0]} belongs` : 'these belong'} to that app: give this one another name, in its code or with --name.`,
     `At any other address the deploy creates a new, empty ${kinds.join(' or ')}. Composer can't move data.`,
   ].join('\n');
 }
@@ -210,12 +218,12 @@ function replacedText(losses: readonly DataLoss[], invocation: DeployInvocation)
 function leftOverText(losses: readonly DataLoss[]): string {
   const texts = losses.map(
     ({ platformId, kind, address }) =>
-      `A replacement of ${address} started and didn't finish. ${platformId} is the old ${kind}. It can be the one with the data, and the running app may still use it. Check that first. If you can't tell, treat it as in use and send this message to Prisma support.`,
+      `An earlier deploy didn't finish and left ${platformId} behind, another ${kind} of ${address}. It can be the one with the data, and the running app may still use it. Check that first. If you can't tell, treat it as in use and send this message to Prisma support.`,
   );
   return `${listed(texts, '\n')}\n\nTo keep the data, copy it out before you agree to the deletion.`;
 }
 
-/** What has to be true before anyone deletes. The old resource of an unfinished replacement needs more than the owner's yes, because the app may depend on it. */
+/** What has to be true before anyone deletes. A resource that an unfinished deploy left behind needs more than the owner's yes, because the app may depend on it. */
 function agreementText(leftOver: readonly DataLoss[]): string {
   const condition =
     leftOver.length === 0
@@ -234,18 +242,17 @@ function byHandText(open: readonly DataLoss[]): readonly string[] {
   const missing = open.length - commands.length;
   const then =
     missing === 0
-      ? `It won't ask about ${about} any more.`
-      : `It won't ask about ${about} any more, but it will stop again for the other ${missing}.`;
+      ? `The deploy won't ask about ${about} any more.`
+      : `The deploy won't ask about ${about} any more, but it will stop again for the other ${missing}.`;
   return [
     `- If you can't, for example because a push starts the deploy: run the ${below} below, then start the deploy again. ${then} ${deletes} at once, while the running app may still use ${commands.length === 1 ? 'it' : 'them'}.`,
     ...commands.map((command) => `  ${command}`),
   ];
 }
 
-function shortFix(open: readonly DataLoss[], app: string): string {
-  const removed = open.filter(({ cause }) => cause.kind === 'removed');
-  if (removed.length > 0) {
-    return `Give a renamed entry${inAModule(removed, app) ? ' or module' : ''} its old id, or put the entry back, then deploy again.`;
+function shortFix(open: readonly DataLoss[]): string {
+  if (open.some(({ cause }) => cause.kind === 'removed')) {
+    return 'Choose the line above that fits, then deploy again.';
   }
   return open.some(({ cause }) => cause.kind === 'replaced')
     ? 'Undo the change that caused this, then deploy again.'
@@ -257,16 +264,13 @@ function consentRequired(
   unanswered: readonly SubjectLoss[],
   invocation: DeployInvocation,
 ): CliStructuredError {
-  const { app, environment } = invocation;
+  const { environment } = invocation;
   const open = unanswered.flatMap(({ losses }) => losses);
   const ofCause = (kind: DataLossCause['kind']) => open.filter(({ cause }) => cause.kind === kind);
   const removed = ofCause('removed');
   const replaced = ofCause('replaced');
   const leftOver = ofCause('left-over');
-  const command = deployCommand(
-    invocation,
-    all.map(({ subject }) => subject),
-  );
+  const command = deployCommand(invocation, all);
   const message = [
     `This deploy would delete ${counted(open)} and all ${open.length === 1 ? 'its' : 'their'} data, so it stopped before changing any resource (environment: ${environment}):\n- ${listed(open.map(named), '\n- ')}`,
     ...(removed.length === 0 ? [] : [removedText(removed, invocation)]),
@@ -280,7 +284,7 @@ function consentRequired(
   ].join('\n\n');
   const statements = unanswered.map(({ subject }) => ({ subject, verbs: ['delete'] }));
   return new CliStructuredError('CLI.CONSENT_REQUIRED', message, {
-    fix: shortFix(open, app),
+    fix: shortFix(open),
     meta: {
       ...(statements.length === 1 ? statements[0] : {}),
       unanswered: statements,
@@ -302,7 +306,7 @@ function keepInTerminal(loss: DataLoss, invocation: DeployInvocation): string {
     case 'replaced':
       return `The code still declares it, but the deploy would use another one${because(cause.changes, invocation)}. To keep the data, press Ctrl-C and undo the change.`;
     case 'left-over':
-      return "A replacement started and didn't finish, and this is the old one. It can be the one with the data, and the running app may still use it. If you can't tell, treat it as in use. To keep the data, press Ctrl-C and copy it out.";
+      return "An earlier deploy didn't finish and left this one behind. It can be the one with the data, and the running app may still use it. If you can't tell, treat it as in use. To keep the data, press Ctrl-C and copy it out.";
   }
 }
 

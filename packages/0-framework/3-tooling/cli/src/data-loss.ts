@@ -30,7 +30,7 @@ export type DataLossCause =
   | { readonly kind: 'removed' }
   /** The code still has the node, and the resource would be replaced. `changes` holds the plain settings that differ. */
   | { readonly kind: 'replaced'; readonly changes: readonly ChangedSetting[] }
-  /** An earlier replacement left it behind. */
+  /** An earlier deploy that didn't finish left it behind, and it isn't the one its address stands for now. */
   | { readonly kind: 'left-over' };
 
 export interface ChangedSetting {
@@ -300,6 +300,17 @@ const descriptorsByType = (resources: Readonly<Record<string, DataResourceDescri
     return byType;
   });
 
+/** Two rows, or two generations of one, can name the same resource. */
+function oncePerResource(losses: readonly DataLoss[]): readonly DataLoss[] {
+  const byResource = new Map<string, DataLoss>();
+  for (const loss of losses) {
+    const key = JSON.stringify([loss.kind, loss.platformId]);
+    const known = byResource.get(key);
+    if (known === undefined || known.cause.kind === 'left-over') byResource.set(key, loss);
+  }
+  return [...byResource.values()];
+}
+
 /**
  * Stops the converge between plan and apply unless `approve` accepts what the plan would delete.
  * A plan that would delete a resource the app goes on using is refused before anyone is asked.
@@ -340,9 +351,14 @@ export const approveDataLoss = (plan: StackPlan, policy: DataLossPolicy) =>
           if (descriptor === undefined) return [];
           const attributes = yield* attributesInUse(node);
           if (attributes === undefined) return [];
-          const { platformId } = descriptor.identify({ app, id: node.logicalId, attributes });
           const replaces = node.deleteFirst && node.row?.attr === undefined ? node.fqn : undefined;
-          return [{ kind: descriptor.kind, platformId, replaces }];
+          return [
+            {
+              kind: descriptor.kind,
+              ...descriptor.identify({ app, id: node.logicalId, attributes }),
+              replaces,
+            },
+          ];
         }),
       { concurrency: 8 },
     ).pipe(Effect.map((lists) => lists.flat()));
@@ -357,8 +373,25 @@ export const approveDataLoss = (plan: StackPlan, policy: DataLossPolicy) =>
     );
     if (atRisk.length > 0) return yield* new DataLossRefused({ resources: atRisk });
 
+    const occupied = new Set(
+      [
+        ...inUse,
+        ...staying.flatMap(({ resourceType, logicalId }) => {
+          const kind = descriptors.get(resourceType)?.kind;
+          return kind === undefined ? [] : [{ kind, address: logicalId }];
+        }),
+      ].map(({ kind, address }) => JSON.stringify([kind, address])),
+    );
+    const losses = oncePerResource(
+      found.map(({ loss }) =>
+        loss.cause.kind === 'removed' && occupied.has(JSON.stringify([loss.kind, loss.address]))
+          ? { ...loss, cause: LEFT_OVER }
+          : loss,
+      ),
+    );
+
     yield* Effect.tryPromise({
-      try: () => policy.approve(found.map(({ loss }) => loss)),
+      try: () => policy.approve(losses),
       catch: (error) => new DataLossDeclined({ error }),
     });
     if (found.length > 0) yield* requireDeployState(plan);
