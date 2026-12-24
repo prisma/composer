@@ -232,6 +232,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
         '1 resource(s) with its name: app "storefront.web". Nothing was changed',
       );
       expect(message).toContain('cannot tell why the state is missing');
+      expect(message).toContain('rename the Project first, then deploy again');
       expect(message).toContain('Do not delete resources you need');
       expect(message).not.toMatch(ADVISES_DELETING);
       expect(message).not.toContain('older Composer');
@@ -245,8 +246,8 @@ describe('failOnEmptyScopeWithLiveResources', () => {
       `the Branch ${branchId} has no deploy state for the app "storefront", but holds 1 resource(s) deployed ` +
         'under another app name: app "zeus-before.web". Nothing was changed. If the app or its Project was ' +
         `renamed, go back to the old name, probably "zeus-before": first run \`prisma project rename <old name> --project ${PROJECT_ID}\`, ` +
-        'then deploy under that name. Deploying under it before the Project has it would create a second ' +
-        'Project. If this is a different app, deploy it under a name that no other Project has.',
+        'then deploy again, under that name if your code or command states one. Deploying under it before ' +
+        'the Project has it would create a second Project. If this is a different app, deploy it under a name that no other Project has.',
     );
   });
 

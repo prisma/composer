@@ -441,7 +441,7 @@ a `prisma` CLI release that includes it; 8.0.0-rc.26 does not.
 **Using an address with platform commands.** A `prisma project|service|postgres|bucket`
 command takes `@<environment>:<address>` in place of the platform ID
 (`prisma service logs @pr-42:shop.api`); no environment means production. It
-acts on that one row. To remove a service, database or bucket for good, remove it from the app's code and deploy; don't delete it by its address. After a service, or a database with migrations, is deleted by its address, every deploy that still has it in its code fails with `DEPLOY.ENGINE_FAILED`. To get it back, remove it and whatever uses it from the code, deploy, put them back and deploy again: a service gets a new URL and needs any variables and hostnames added to it outside the app's code added again, a database or bucket comes back empty. Deleting the Project
+acts on that one row. To remove a service, database or bucket for good, remove it from the app's code and deploy; don't delete it by its address. After a service, or a database with migrations, is deleted by its address, every deploy that still has it in its code fails with `DEPLOY.ENGINE_FAILED`. To get it back, take out only the deleted resource and what uses it, deploy, put them back and deploy again. Leave everything that it uses in the code, such as a service's database: a database or bucket that you take out is deleted with its data. After that, a service gets a new URL and needs any variables and hostnames added to it outside the app's code added again, a database or bucket comes back empty. Deleting the Project
 removes its deploy state too. It needs a `prisma` CLI release newer than
 8.0.0-rc.28.
 

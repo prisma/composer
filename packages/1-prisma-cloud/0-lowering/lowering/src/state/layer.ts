@@ -180,9 +180,7 @@ export const stateLayerAgainst = (
       yield* Effect.forkScoped(heartbeatDeployLease(mgmt, scope, lease));
 
       // Before the store exists — so the check precedes Alchemy's first state
-      // read. An empty scope with live resources (apps, databases, buckets)
-      // on the Branch means the environment's state is elsewhere (an older Composer
-      // version) or the resources are foreign: refuse before Alchemy mutates any.
+      // read. `failOnEmptyScopeWithLiveResources` says when it refuses.
       const occupied = yield* scopeOccupied(mgmt, scope, lease).pipe(
         Effect.mapError(bootstrapError('probing the deploy state scope')),
       );

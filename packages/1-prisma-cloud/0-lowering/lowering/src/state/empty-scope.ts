@@ -76,7 +76,7 @@ function otherAppMessage(projectId: string, rows: readonly RowOfAnApp[]): string
     `holds ${String(rows.length)} resource(s) deployed under another app name: ${byAddress(rows)}. ` +
     'Nothing was changed. If the app or its Project was renamed, go back to the old name' +
     (name === undefined ? '' : `, probably "${name}"`) +
-    `: first run \`prisma project rename <old name> --project ${projectId}\`, then deploy under that name. ` +
+    `: first run \`prisma project rename <old name> --project ${projectId}\`, then deploy again, under that name if your code or command states one. ` +
     'Deploying under it before the Project has it would create a second Project. ' +
     'If this is a different app, deploy it under a name that no other Project has.'
   );
@@ -88,7 +88,7 @@ function ownRowsMessage(rows: readonly RowOfAnApp[]): string {
     `holds ${String(rows.length)} resource(s) with its name: ${byAddress(rows)}. ` +
     'Nothing was changed, and Composer cannot tell why the state is missing. ' +
     'Do not delete resources you need: their data goes with them. ' +
-    'If the app or its Project was renamed, go back to the old name. ' +
+    'If the app or its Project was renamed, go back to the old name: rename the Project first, then deploy again, under that name if your code or command states one. ' +
     'One known cause is that production was destroyed after an interrupted deploy, which can leave a resource behind. ' +
     'Only if that is what happened, delete what is left and deploy again.'
   );
