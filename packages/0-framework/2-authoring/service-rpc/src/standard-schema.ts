@@ -5,6 +5,7 @@
  * the client does not re-validate the response, since serve() already
  * guaranteed it against the same schema.
  */
+import { issuesText } from '@internal/foundation/errors';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 
 export async function standardValidate<S extends StandardSchemaV1>(
@@ -13,9 +14,7 @@ export async function standardValidate<S extends StandardSchemaV1>(
 ): Promise<StandardSchemaV1.InferOutput<S>> {
   const result = await schema['~standard'].validate(value);
   if (result.issues !== undefined) {
-    throw new Error(
-      `Schema validation failed: ${result.issues.map((issue) => issue.message).join('; ')}`,
-    );
+    throw new Error(`Schema validation failed: ${issuesText(result.issues)}`);
   }
   return result.value;
 }

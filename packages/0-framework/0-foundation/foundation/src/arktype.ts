@@ -3,10 +3,11 @@
  * accepts any Standard Schema library (ADR-0042) and nothing outside this
  * module imports arktype, so an app that uses Zod never loads it.
  */
-import { type ArkError, type Type, type } from 'arktype';
+import { type Type, type } from 'arktype';
 import { blindCast } from './casts.ts';
 import { describeKind } from './describe-kind.ts';
 import { isPlainPointer, isSecretPointer, type Pointer } from './pointer.ts';
+import { issuePath, pathText, type SchemaIssue } from './schema-issues.ts';
 import { isSecretString, type SecretString } from './secret.ts';
 
 /**
@@ -19,7 +20,7 @@ import { isSecretString, type SecretString } from './secret.ts';
  * input: type({ signingKey: secretString() })
  * ```
  */
-export const secretString = () =>
+export const secretString = (): Type<SecretString | Pointer<SecretString>> =>
   type('unknown').narrow(
     (value, ctx): value is SecretString | Pointer<SecretString> =>
       isSecretString(value) ||
@@ -32,35 +33,64 @@ export const secretString = () =>
       }),
   );
 
+/** What `field()` needs of a schema's type. ArkType 2 and 3 both have it, and comparing their whole `Type`s does not finish. */
+interface ArkTypeSchema {
+  readonly t: unknown;
+  readonly inferIn: unknown;
+  readonly description: string;
+  readonly $: { readonly t: unknown };
+}
+
+interface ArkTypeIssue extends SchemaIssue {
+  /** ArkType 2: the message without the path. */
+  readonly problem?: string;
+  /** ArkType 2: the error with its input changed. */
+  transform?(change: (input: object) => object): SchemaIssue;
+}
+
+/** The members `field()` calls, with the same meaning in ArkType 2 and 3. */
+interface ArkTypeMethods {
+  readonly description: string;
+  readonly '~standard': {
+    validate(value: unknown): { readonly issues?: readonly ArkTypeIssue[] };
+  };
+  or(definition: readonly ['object', ':', (value: unknown) => boolean]): ArkTypeMethods;
+  configure(config: Record<string, (error: FieldError) => string>): ArkTypeMethods;
+}
+
 /** Where a wrapped field's error sits, and what it was given. */
 interface FieldError {
   readonly data: unknown;
   readonly path: readonly PropertyKey[];
-  hasCode(code: 'union'): boolean;
-}
-
-/** `error`'s message as if it were reported at `parent` joined with its own path. */
-function messageAt(parent: readonly PropertyKey[], error: ArkError): string {
-  return error.transform(({ relativePath, prefixPath, ...input }) => ({
-    ...input,
-    path: [...parent, ...error.path],
-  })).message;
+  readonly code: string;
 }
 
 /**
  * The error `inner` reports for the wrapped field's value: what a wrapped field
- * reports for a value that is not a pointer. When both branches are objects,
- * ArkType reports a union error, whose message is its problem alone, so each
- * inner error carries its full path from the field's parent.
+ * reports for a value that is not a pointer. The field reports one error at its
+ * own path, so an error inside an object carries its full path in its text.
  */
-function innerProblem(inner: Type<unknown, unknown>, field: FieldError): string {
-  const errors = inner(field.data);
-  if (!(errors instanceof type.errors)) {
+function innerMessage(inner: ArkTypeMethods, field: FieldError): string {
+  const { issues } = inner['~standard'].validate(field.data);
+  if (issues === undefined) {
     return `must be ${inner.description} (was ${describeKind(field.data)})`;
   }
-  return errors
-    .map((error) => (field.hasCode('union') ? messageAt(field.path, error) : error.problem))
-    .join('; ');
+  return Array.from(issues, (issue) => {
+    const path = [...field.path, ...issuePath(issue)];
+    if (issue.problem === undefined) {
+      return path.length === field.path.length
+        ? issue.message
+        : `${pathText(path)}: ${issue.message}`;
+    }
+    // ArkType 2 writes the field's name before `problem`, except in a union's error.
+    if (field.code !== 'union' || issue.transform === undefined) return issue.problem;
+    return issue.transform((input) => ({
+      ...input,
+      relativePath: undefined,
+      prefixPath: undefined,
+      path,
+    })).message;
+  }).join('; ');
 }
 
 /**
@@ -76,14 +106,26 @@ function innerProblem(inner: Type<unknown, unknown>, field: FieldError): string 
  * input: type({ from: field(type('string')), port: field(type('string.integer.parse')) })
  * ```
  */
-export function field<t, $>(inner: Type<t, $>): Type<t | Pointer<Type<t, $>['inferIn']>, $> {
-  const checked = blindCast<
-    Type<unknown, unknown>,
-    "field() calls only or(), configure() and the type itself, none of which depends on inner's type parameters; on the generic Type<t, $> those calls do not type-check"
+export function field<S extends ArkTypeSchema>(
+  inner: S,
+): Type<S['t'] | Pointer<S['inferIn']>, S['$']['t']> {
+  // Built from `inner` alone: the app's ArkType can be another major than the one imported here.
+  const schema = blindCast<
+    ArkTypeMethods,
+    'every ArkType type has these members; ArkTypeSchema leaves them out because their types differ between ArkType 2 and 3'
   >(inner);
-  const pointer = type('object').narrow((value) => isPlainPointer(value));
+  const message = (error: FieldError) => innerMessage(schema, error);
   return blindCast<
-    Type<t | Pointer<Type<t, $>['inferIn']>, $>,
-    "ArkType infers the pointer branch as object; the branch admits only a plain pointer, which stands for a value of the inner schema's input type"
-  >(checked.or(pointer).configure({ problem: (error) => innerProblem(checked, error) }));
+    Type<S['t'] | Pointer<S['inferIn']>, S['$']['t']>,
+    "ArkTypeMethods carries no type parameters; the union accepts what the inner schema accepts, or a plain pointer, which stands for a value of the inner schema's input type"
+  >(
+    schema
+      .or(['object', ':', (value) => isPlainPointer(value)])
+      .configure(isArkType3(schema) ? { message } : { problem: message }),
+  );
+}
+
+/** ArkType 3 replaced the `problem` setting with `message`, and gave its types a method of that name. */
+function isArkType3(schema: ArkTypeMethods): boolean {
+  return 'message' in schema;
 }

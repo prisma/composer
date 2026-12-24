@@ -1271,7 +1271,7 @@ describe('the deploy check of platform variable nodes', () => {
     );
 
     expect(message).toContain(
-      '  - at least one of EMAIL_FROM, EMAIL_KEY  (service "shop.mail" needs at least one of them: need from or key)',
+      '  - at least one of EMAIL_FROM, EMAIL_KEY  (service "shop.mail" needs at least one of them: from: need from or key)',
     );
     expect(message).not.toContain('reads the platform variable');
   });
