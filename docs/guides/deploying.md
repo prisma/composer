@@ -427,7 +427,7 @@ A deploy never deletes a database or a bucket unless you name it. When the plan 
 The code of this deploy has no entry at the address shop.catalog. …
 ```
 
-This happens when you rename a database or bucket in the code, move it into another module or take it out, and when you deploy another folder, repository or branch than the live app. At any other address the deploy creates a new, empty database. Composer can't move data.
+This happens when you rename a database or bucket in the code, move it into another module or take it out, and when you deploy the wrong folder, repository or branch to the environment. At any other address the deploy creates a new, empty database. Composer can't move data.
 
 **To keep the data** when you renamed an entry, keep the new name and give the entry its old id. An address joins the app's name, any modules, and the entry's id, or its name or key if it has no id:
 
@@ -452,7 +452,7 @@ In a terminal, `prisma deploy` asks instead, one question per address, and you a
 - **A flag that names something the deploy would not delete** fails with `CLI.CONSENT_UNUSED`, before anything is deployed. So don't leave `--delete` in a CI workflow: the run after the deletion fails. In CI, a deploy that needs it fails with `CLI.CONSENT_REQUIRED`; run the command it prints once, from your own computer.
 - **If a deploy deleted the database and then failed**, repeat it without the flag.
 - **A hosted build can't be given a flag.** Put the address back and push, or run the printed command from a checkout. Without a checkout, delete the database with the printed `prisma postgres delete` command and start the build again. The command deletes the database at once, while the running app may still use it.
-- **A replacement asks too.** The message says which setting changed. If a replacement started and didn't finish, it names the old database. The running app may still use that one, so check it before you agree.
+- **A replacement asks too.** The message says which setting changed. If a replacement started and didn't finish, it names the old database. The running app may still use that one, so check it before you agree. If you can't tell, treat it as in use.
 - **Event streams** are stored in the bucket or database you give `streams()`. Losing that asks.
 - **Services, variables and access keys** hold no data, so a deploy deletes them without asking. That includes the secrets Composer generates: when you move or rename the `auth()` module, its service gets new ones, so everybody is signed out and stored signing keys can't be read any more.
 - **`destroy` and `prisma dev` don't ask.** `destroy` deletes everything in the environment you name.
