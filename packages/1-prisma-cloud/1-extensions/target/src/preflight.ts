@@ -190,28 +190,6 @@ function serviceNodeAt(graph: Graph, address: string): ServiceNode {
   return found;
 }
 
-interface LeftOut {
-  readonly name: string;
-  readonly reader: { readonly service: string };
-}
-
-/** By service address, when each left-out variable that the operator set for the branch last changed. Undefined when there is none. */
-function leftOutSetByOperator(
-  leftOut: readonly LeftOut[],
-  received: ReadonlyMap<
-    string,
-    { readonly updatedAt: string; readonly isManagedBySystem: boolean }
-  >,
-): DeployPreflightPayload['leftOut'] {
-  const versions: Record<string, Record<string, string>> = {};
-  for (const { name, reader } of leftOut) {
-    const variable = received.get(name);
-    if (variable === undefined || variable.isManagedBySystem) continue;
-    versions[reader.service] = { ...versions[reader.service], [name]: variable.updatedAt };
-  }
-  return Object.keys(versions).length === 0 ? undefined : versions;
-}
-
 export async function runPreflight(
   input: PrismaCloudPreflightInput,
   deps?: { readonly client?: ManagementApiClient },
@@ -239,10 +217,15 @@ export async function runPreflight(
         reader: { kind: 'left-out-file', service, file } as const,
       })),
   );
+  const leftOutVariableNames: Record<string, string[]> = {};
+  for (const { name, reader } of leftOut) {
+    leftOutVariableNames[reader.service] = [...(leftOutVariableNames[reader.service] ?? []), name];
+  }
+  const payload = { leftOutVariableNames };
   const checked = new Set([...names, ...leftOut.map((variable) => variable.name)]).size;
   if (checked === 0) {
     input.report?.({ checked, unset: [] });
-    return { updatedAt: new Map() };
+    return payload;
   }
 
   const client = composerClientOf(input.credentials) ?? deps?.client ?? (await managementClient());
@@ -251,7 +234,6 @@ export async function runPreflight(
   const received = new Map(
     (await readBranchVariables(client, deployBranchId)).map((variable) => [variable.key, variable]),
   );
-  const updatedAt = new Map<string, string>();
   const unset = new Set<string>();
   const managedBySystem: string[] = [];
   for (const name of names) {
@@ -260,21 +242,15 @@ export async function runPreflight(
       unset.add(name);
       continue;
     }
-    updatedAt.set(name, variable.updatedAt);
     if (variable.isManagedBySystem) managedBySystem.push(name);
   }
   if (managedBySystem.length > 0) throw managedBySystemError(managedBySystem);
-  const leftByTemplate = [...updatedAt.keys()].filter((name) =>
-    received.has(templateVariableMarkerKey(name)),
+  const leftByTemplate = names.filter(
+    (name) => received.has(name) && received.has(templateVariableMarkerKey(name)),
   );
   if (leftByTemplate.length > 0) {
     throw composerWroteVariableError(leftByTemplate, projectId, branchId, input.environment);
   }
-  const leftOutVersions = leftOutSetByOperator(leftOut, received);
-  const payload = {
-    updatedAt,
-    ...(leftOutVersions === undefined ? {} : { leftOut: leftOutVersions }),
-  };
   const missingLeftOut = leftOut.filter((variable) => !received.has(variable.name));
   if (unset.size === 0 && missingLeftOut.length === 0) {
     input.report?.({ checked, unset: [] });

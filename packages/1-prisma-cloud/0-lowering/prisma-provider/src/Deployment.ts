@@ -169,15 +169,15 @@ export interface DeploymentProps {
   /**
    * Replace the deployment when the App would receive other variables from
    * the platform than the deployment was created with: one was added, changed
-   * or removed since, on the branch, in its group or on the App. Names in
-   * `variables` are left out, and so is every variable `removableVariables`
-   * covers. A deployment for which nothing was recorded is replaced.
+   * or removed since, on the branch, in its group or on the App. Left out are
+   * `ignoredNames`, the names in `variables`, every variable
+   * `removableVariables` covers and the ones the platform manages itself. A
+   * variable stored on the App counts even when `ignoredNames` has its name. A
+   * deployment for which nothing was recorded is replaced.
    *
    * Planning a deploy then lists the App's variables, and fails when it can't.
-   *
-   * @default false
    */
-  replaceWhenReceivedVariablesChange?: boolean;
+  replaceWhenReceivedVariablesChange?: { ignoredNames: readonly string[] };
 }
 
 export interface Deployment extends Resource<
@@ -545,12 +545,20 @@ const isRemovable = (
 
 const receivedVariablesHashOf = (
   received: readonly ReceivedVariable[],
-  { variables = {}, removableVariables }: Pick<DeploymentProps, "variables" | "removableVariables">,
+  {
+    variables = {},
+    removableVariables,
+    ignoredNames,
+  }: Pick<DeploymentProps, "variables" | "removableVariables"> & {
+    ignoredNames: readonly string[];
+  },
 ) =>
   sha256Object({
     receivedVariables: Object.fromEntries(
       received
+        .filter(({ isManagedBySystem }) => !isManagedBySystem)
         .filter(({ key }) => !Object.hasOwn(variables, key))
+        .filter(({ key, source }) => source.type === "service" || !ignoredNames.includes(key))
         .filter(
           ({ key }) =>
             removableVariables === undefined || !key.startsWith(removableVariables.prefix),
@@ -615,6 +623,7 @@ const ProviderLive = () =>
 
       const receivedVariablesChanged = Effect.fn(function* (
         { variables, removableVariables }: Pick<DeploymentProps, "variables" | "removableVariables">,
+        ignoredNames: readonly string[],
         { appId, receivedVariablesHash }: Deployment["Attributes"],
       ) {
         if (receivedVariablesHash === undefined) return true;
@@ -624,6 +633,7 @@ const ProviderLive = () =>
         if (received === undefined) return true;
         const hash = yield* receivedVariablesHashOf(received, {
           variables,
+          ignoredNames,
           // The names are unresolved while their list is changing. The create
           // that sent the current `variables` removed the others on it, so one
           // that is stored now was added by the user.
@@ -661,11 +671,16 @@ const ProviderLive = () =>
           if (yield* variablesChanged(news.variables, output?.variablesHash)) {
             return { action: "replace" } as const;
           }
+          // Unresolved `variables` were replaced above.
+          const { replaceWhenReceivedVariablesChange, ...rest } = news as DeploymentProps;
           if (
-            news.replaceWhenReceivedVariablesChange === true &&
+            replaceWhenReceivedVariablesChange !== undefined &&
             (output === undefined ||
-              // Unresolved `variables` were replaced above.
-              (yield* receivedVariablesChanged(news as DeploymentProps, output)))
+              (yield* receivedVariablesChanged(
+                rest,
+                replaceWhenReceivedVariablesChange.ignoredNames,
+                output,
+              )))
           ) {
             return { action: "replace" } as const;
           }
@@ -840,7 +855,7 @@ const ProviderLive = () =>
             // Read before the create, so that a change made in between replaces
             // the deployment on the next deploy and is not missed.
             const received =
-              news.replaceWhenReceivedVariablesChange === true ||
+              news.replaceWhenReceivedVariablesChange !== undefined ||
               (variables !== undefined && news.removableVariables !== undefined)
                 ? yield* listReceivedVariables(appId)
                 : [];
@@ -854,9 +869,12 @@ const ProviderLive = () =>
                     .map(({ key }) => key)
                     .filter((key) => !Object.hasOwn(variables, key));
             receivedVariablesHash =
-              news.replaceWhenReceivedVariablesChange === true
-                ? yield* receivedVariablesHashOf(received, news)
-                : undefined;
+              news.replaceWhenReceivedVariablesChange === undefined
+                ? undefined
+                : yield* receivedVariablesHashOf(received, {
+                    ...news,
+                    ...news.replaceWhenReceivedVariablesChange,
+                  });
             const created = yield* createServiceDeployment({
               serviceId: appId,
               ...(news.portMapping === undefined ? {} : { portMapping: news.portMapping }),

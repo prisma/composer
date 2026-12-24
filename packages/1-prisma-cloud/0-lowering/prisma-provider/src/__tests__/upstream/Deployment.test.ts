@@ -2175,7 +2175,7 @@ describe(
         const props = {
           variables,
           removableVariables,
-          replaceWhenReceivedVariablesChange: true,
+          replaceWhenReceivedVariablesChange: { ignoredNames: ["ONLY_API"] },
         };
         const original = [received("GREETING", "group"), received("OWN", "service")];
         const replaced = { action: "replace" as const };
@@ -2230,6 +2230,34 @@ describe(
             ];
 
             expect(yield* diffBetween(before, after)).toBeUndefined();
+          }),
+        );
+
+        it.effect("ignores an ignored name on the branch and in a group, and not on the App", () =>
+          Effect.gen(function* () {
+            const before = [...original, received("ONLY_API", "group")];
+
+            expect(
+              yield* diffBetween(before, [...original, received("ONLY_API", "override", LATER)]),
+            ).toBeUndefined();
+            expect(yield* diffBetween(before, original)).toBeUndefined();
+            expect(
+              yield* diffBetween(before, [...original, received("ONLY_API", "service", LATER)]),
+            ).toEqual(replaced);
+          }),
+        );
+
+        it.effect("ignores variables that the platform manages itself", () =>
+          Effect.gen(function* () {
+            const managed = (updatedAt?: string) => ({
+              ...received("DATABASE_URL", "group", updatedAt),
+              isManagedBySystem: true,
+            });
+
+            expect(
+              yield* diffBetween([...original, managed()], [...original, managed(LATER)]),
+            ).toBeUndefined();
+            expect(yield* diffBetween(original, [...original, managed()])).toBeUndefined();
           }),
         );
 

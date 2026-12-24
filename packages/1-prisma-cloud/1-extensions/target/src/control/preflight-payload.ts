@@ -2,36 +2,31 @@
  * What this extension's preflight hands the lowering, which reads it as
  * `LowerContext.preflight`. One payload carries either kind:
  *
- * - deploy: a JSON object holding `updatedAt`, which maps each platform
- *   variable a service reads to the `updatedAt` of the row the platform resolves,
- *   and `leftOut`, which does the same, by service address, for the variables of
- *   files that assembly left out of the service's bundle;
+ * - deploy: a JSON object holding `leftOutVariableNames`, which lists, by service
+ *   address, the variables of files that assembly left out of the service's bundle;
  * - `prisma dev`: `dev:` followed by JSON naming the unset platform variables and an
  *   HMAC-SHA256 of the current value of each platform variable a service reads.
  *
  * A deploy payload always starts with `{`, so the prefix tells them apart.
- * Names, times and keyed hashes only, never a value.
+ * Names and keyed hashes only, never a value.
  */
 
-/** A value that changes when the platform variable's value changes: the platform `updatedAt` on deploy, an HMAC of the value under `prisma dev`. Undefined when unknown. */
+/** An HMAC of the platform variable's value under `prisma dev`. Undefined when unknown, and for a deploy. */
 export type PlatformVariableVersion = (name: string) => string | undefined;
 
 /** What this run's preflight returned, decoded for the lowering. */
 export interface PreflightView {
   readonly platformVariableVersion: PlatformVariableVersion;
-  /** The variables the branch receives that a file left out of this service's bundle had set, with the `updatedAt` of each. */
-  leftOutVersions(address: string): Readonly<Record<string, string>>;
+  /** The variables that a file left out of this service's bundle had set. Always empty under `prisma dev`. */
+  leftOutVariableNames(address: string): readonly string[];
   /** The platform variables `prisma dev` found unset; their leaves are left out of the input document. Always empty for a deploy. */
   readonly absentVariables: ReadonlySet<string>;
 }
 
 export interface DeployPreflightPayload {
-  readonly updatedAt: ReadonlyMap<string, string>;
-  /** By service address, then by variable name. */
-  readonly leftOut?: LeftOutVersions;
+  /** By service address. */
+  readonly leftOutVariableNames: Readonly<Record<string, readonly string[]>>;
 }
-
-type LeftOutVersions = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 export interface DevPreflightPayload {
   readonly absentVariables: readonly string[];
@@ -54,11 +49,14 @@ const byName = ([a]: [string, unknown], [b]: [string, unknown]) => (a < b ? -1 :
 export function serializeDeployPreflightPayload(
   payload: DeployPreflightPayload,
 ): string | undefined {
-  const leftOut = Object.entries(payload.leftOut ?? {});
-  if (payload.updatedAt.size === 0 && leftOut.length === 0) return undefined;
+  const byService = Object.entries(payload.leftOutVariableNames);
+  if (byService.length === 0) return undefined;
   return JSON.stringify({
-    updatedAt: Object.fromEntries([...payload.updatedAt].sort(byName)),
-    ...(leftOut.length === 0 ? {} : { leftOut: Object.fromEntries(leftOut.sort(byName)) }),
+    leftOutVariableNames: Object.fromEntries(
+      byService
+        .map(([address, names]): [string, string[]] => [address, [...new Set(names)].sort()])
+        .sort(byName),
+    ),
   });
 }
 
@@ -80,12 +78,14 @@ function isStringRecord(value: unknown): value is Readonly<Record<string, string
   );
 }
 
-function isLeftOutVersions(value: unknown): value is LeftOutVersions {
+function isNamesByService(value: unknown): value is Readonly<Record<string, readonly string[]>> {
   return (
     typeof value === 'object' &&
     value !== null &&
     !Array.isArray(value) &&
-    Object.values(value).every(isStringRecord)
+    Object.values(value).every(
+      (names) => Array.isArray(names) && names.every((name) => typeof name === 'string'),
+    )
   );
 }
 
@@ -123,15 +123,10 @@ export function decodePreflightPayload(payload: string | undefined): DecodedPref
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw deployPayloadError('it is not a JSON object');
   }
-  if (!('updatedAt' in parsed) || !isStringRecord(parsed.updatedAt)) {
-    throw deployPayloadError('its "updatedAt" is not an object of string timestamps');
+  if (!('leftOutVariableNames' in parsed) || !isNamesByService(parsed.leftOutVariableNames)) {
+    throw deployPayloadError('its "leftOutVariableNames" does not hold lists of names by service');
   }
-  const updatedAt = new Map(Object.entries(parsed.updatedAt));
-  if (!('leftOut' in parsed)) return { kind: 'deploy', updatedAt };
-  if (!isLeftOutVersions(parsed.leftOut)) {
-    throw deployPayloadError('its "leftOut" does not hold string timestamps by service');
-  }
-  return { kind: 'deploy', updatedAt, leftOut: parsed.leftOut };
+  return { kind: 'deploy', leftOutVariableNames: parsed.leftOutVariableNames };
 }
 
 const deployPayloadError = (reason: string): Error =>
@@ -154,13 +149,11 @@ export function preflightView(payload: string | undefined): PreflightView {
   return {
     platformVariableVersion: (name) => {
       const sent = decode();
-      if (sent.kind === 'deploy') return sent.updatedAt.get(name);
-      if (sent.kind === 'dev') return sent.platformVariableVersions.get(name);
-      return undefined;
+      return sent.kind === 'dev' ? sent.platformVariableVersions.get(name) : undefined;
     },
-    leftOutVersions: (address) => {
+    leftOutVariableNames: (address) => {
       const sent = decode();
-      return (sent.kind === 'deploy' ? sent.leftOut?.[address] : undefined) ?? {};
+      return (sent.kind === 'deploy' ? sent.leftOutVariableNames[address] : undefined) ?? [];
     },
     get absentVariables() {
       const sent = decode();

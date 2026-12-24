@@ -429,7 +429,7 @@ test('the type ids, attribute names and fingerprints in deploy state stay the sa
           artifactPath: import.meta.path,
           triggers: { FLAG: 'on' },
           variables: { FLAG: Redacted.make('on') },
-          replaceWhenReceivedVariablesChange: true,
+          replaceWhenReceivedVariablesChange: { ignoredNames: [] },
         });
         yield* Prisma.EnvironmentVariable('variable', {
           project,

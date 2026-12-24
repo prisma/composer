@@ -328,42 +328,17 @@ describe('the deploy check reads which variables the branch receives and sets no
         'Deploy failed. 1 platform variable a service needs has no value:\n  - STRIPE_SECRET_KEY',
       );
     });
-
-    test('a changed value is handed back with the time the platform reports, unchanged', async () => {
-      state.variables = [{ key: 'STRIPE_SECRET_KEY', updatedAt: '2026-05-05T12:00:00.123Z' }];
-
-      const { updatedAt } = await preflightWith(
-        { graph: secretGraph(), ...target },
-        { client: fakeClient(state) },
-      );
-
-      expect([...updatedAt]).toEqual([['STRIPE_SECRET_KEY', '2026-05-05T12:00:00.123Z']]);
-    });
   });
 
-  test('a variable set by an override on the branch is set, and its time is handed back', async () => {
-    state.variables = [
-      { key: 'STRIPE_SECRET_KEY', override: true, updatedAt: '2026-07-07T12:00:00.000Z' },
-    ];
+  test('a variable set by an override on the branch is set', async () => {
+    state.variables = [{ key: 'STRIPE_SECRET_KEY', override: true }];
 
-    const { updatedAt, findings } = await preflightWith(
+    const { findings } = await preflightWith(
       { graph: requiredSecretGraph(), ...preview },
       { client: fakeClient(state) },
     );
 
     expect(findings).toEqual({ unset: [] });
-    expect([...updatedAt]).toEqual([['STRIPE_SECRET_KEY', '2026-07-07T12:00:00.000Z']]);
-  });
-
-  test('a variable the app does not declare has no time, and neither has a missing one', async () => {
-    state.variables = [{ key: 'ANOTHER_KEY' }];
-
-    const { updatedAt } = await preflightWith(
-      { graph: secretGraph(), ...preview },
-      { client: fakeClient(state) },
-    );
-
-    expect(updatedAt.size).toBe(0);
   });
 
   test('production asks about the default branch of the project', async () => {
@@ -465,7 +440,6 @@ describe('the deploy check reads which variables the branch receives and sets no
         },
       ],
     });
-    expect(result.updatedAt.size).toBe(0);
   });
 
   test('production sets the variable for preview when its default branch receives the preview group', async () => {
@@ -593,11 +567,9 @@ describe('the deploy check reads which variables the branch receives and sets no
       expect(result.findings.unset[0]?.readers.map(platformVariableReaderText)).toEqual([
         'set in ".env" of service "app.ingest", which the deploy does not upload',
       ]);
-      expect(result.updatedAt.size).toBe(0);
-      expect(result).not.toHaveProperty('leftOut');
     });
 
-    test('ones the branch receives are not reported or refused, and the times of those Prisma Cloud does not manage are handed back for their service', async () => {
+    test('ones the branch receives are not reported or refused, and the names are handed back for their service', async () => {
       state.variables = [
         { key: 'MAIL_KEY' },
         { key: 'MANAGED', isManagedBySystem: true },
@@ -615,13 +587,7 @@ describe('the deploy check reads which variables the branch receives and sets no
       );
 
       expect(result).toEqual({
-        updatedAt: new Map(),
-        leftOut: {
-          'app.ingest': {
-            MAIL_KEY: DEFAULT_UPDATED_AT,
-            API_URL: DEFAULT_UPDATED_AT,
-          },
-        },
+        leftOutVariableNames: { 'app.ingest': ['MAIL_KEY', 'MANAGED', 'API_URL'] },
         findings: { unset: [] },
       });
       expect(state.reads).toEqual([VARIABLES_OF_DEFAULT_BRANCH]);
@@ -765,14 +731,14 @@ describe('the deploy check reads which variables the branch receives and sets no
     });
   });
 
-  test('a graph with no platform variable makes no platform call and returns nothing', async () => {
+  test('a graph with no platform variable makes no platform call and names no left-out variable', async () => {
     const result = await preflightWith(
       { graph: noSecretGraph(), ...production },
       { client: fakeClient(state) },
     );
 
     expect(state.reads).toEqual([]);
-    expect(result).toEqual({ updatedAt: new Map(), findings: { unset: [] } });
+    expect(result).toEqual({ leftOutVariableNames: {}, findings: { unset: [] } });
   });
 
   test('a value Composer generates needs no platform check', async () => {
@@ -975,7 +941,7 @@ describe('the deploy check reads which variables the branch receives and sets no
       ),
     );
 
-    expect(JSON.stringify({ ...result, updatedAt: [...result.updatedAt] })).not.toContain(sentinel);
+    expect(JSON.stringify(result)).not.toContain(sentinel);
     expect(message).not.toContain(sentinel);
   });
 });
@@ -1180,7 +1146,7 @@ describe('the deploy check of platform variable nodes', () => {
     ]);
   });
 
-  test('a node with a value passes and the time it last changed is handed back', async () => {
+  test('a node with a value passes', async () => {
     state.variables = [{ key: 'EMAIL_FROM' }, { key: 'EMAIL_KEY' }];
 
     const result = await preflightWith(
@@ -1189,7 +1155,6 @@ describe('the deploy check of platform variable nodes', () => {
     );
 
     expect(result.findings.unset).toEqual([]);
-    expect([...result.updatedAt.keys()].sort()).toEqual(['EMAIL_FROM', 'EMAIL_KEY']);
   });
 
   test('an unread plain node, an unread secret node and a secret node only a module receives are each listed once, named by their node', async () => {

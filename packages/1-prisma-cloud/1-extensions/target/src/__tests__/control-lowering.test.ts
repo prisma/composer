@@ -1293,8 +1293,6 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
 
         const writes = plainVariables(result.variables);
         expect(writes).not.toHaveProperty('COMPOSER_SHOP_INGEST_INPUT');
-        // The platform variable the document names joins the triggers by its
-        // rotation timestamp.
         expect(result.platformVariables).toEqual(['STRIPE_SECRET_KEY']);
         expect(JSON.stringify(writes)).not.toContain('sk_live');
         // One self-describing document, which package writes into the artifact
@@ -1676,12 +1674,12 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     ]);
   });
 
-  test("deploy sends serialize's variables with the deployment, and its triggers are only the platform variables' timestamps", () => {
+  test("deploy sends serialize's variables with the deployment, which is replaced when the variables it receives from the platform change", () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -1694,8 +1692,6 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const artifact = { path: '/tmp/auth.tar.gz', sha256: 'sha-auth' };
     const serialized = {
       variables: { COMPOSER_AUTH_DB_URL: Redacted.make('postgres://real-db') },
-      // The input document points at an operator-owned platform variable; its
-      // preflight `updatedAt` must join the triggers under `<name>:updatedAt`.
       platformVariables: ['STRIPE_SECRET_KEY'],
       // A non-default port from serialize must reach the Deployment verbatim.
       port: 8080,
@@ -1705,7 +1701,6 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
       serviceDescriptorOf(target, 'compute').deploy(ctx, provisioned, artifact, serialized),
     );
 
-    // '?' — no preflight ran here.
     expect(recorded.deploy).toEqual([
       [
         'shop.auth.deployment',
@@ -1714,13 +1709,12 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
           artifactPath: '/tmp/auth.tar.gz',
           artifactContentType: 'application/gzip',
           portMapping: { http: 8080 },
-          triggers: { 'STRIPE_SECRET_KEY:updatedAt': '?' },
           variables: serialized.variables,
           removableVariables: {
             prefix: 'COMPOSER_',
             names: ['names-of:shop.auth', 'COMPOSER_AUTH_DB_URL'],
           },
-          replaceWhenReceivedVariablesChange: true,
+          replaceWhenReceivedVariablesChange: { ignoredNames: [] },
           start: true,
           promote: true,
         },
@@ -1749,7 +1743,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
           {
             id: 'shop.auth',
             address: 'shop.auth',
-            graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+            graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
             application: { ...deployApplication(), branchless },
             lowered: new Map(),
             opts: {},
@@ -1775,7 +1769,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -1819,7 +1813,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.mailer',
       address: 'shop.mailer',
-      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -1863,7 +1857,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const ctx = {
       id: 'shop.auth',
       address: 'shop.auth',
-      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -2015,7 +2009,7 @@ describe("prismaCloud().nodes['s3-store'] — the service descriptor with extend
     const ctx = {
       id: 'shop.store',
       address: 'shop.store',
-      graph: { root: { id: 'shop' }, nodes: [], edges: [] },
+      graph: { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] },
       application: deployApplication(),
       lowered: new Map(),
       opts: {},
@@ -3113,7 +3107,7 @@ describe('resource IDs are built from the full address, and each declares the ID
     recorded.renamePolicy.filter(([r]) => r === resource).at(-1)?.[1];
   const idsSince = (rows: ReadonlyArray<[string, unknown]>, before: number) =>
     rows.slice(before).map(([id]) => id);
-  const shopGraph = { root: { id: 'shop' }, nodes: [], edges: [] };
+  const shopGraph = { root: { id: 'shop' }, nodes: [], edges: [], inputBindings: [] };
 
   test('compute: the App and Deployment of a nested service', () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
@@ -3838,20 +3832,18 @@ describe("prismaCloud().nodes['platform-variable'] — a platform variable node"
     expect(JSON.stringify(packed)).not.toContain('sk_planted');
   });
 
-  test("each deployment's triggers hold the rows of the nodes its service reads, and no others: a literal per-key param adds none", async () => {
+  test('each deployment ignores the variables that only other services read, and no variable that none reads', async () => {
     const before = recorded.deploy.length;
 
     await lowerShop();
 
-    const triggersOf = (id: string) => {
+    const ignoredBy = (id: string) => {
       const props = recorded.deploy.slice(before).find(([deployment]) => deployment === id)?.[1];
-      return Object.keys((props as { triggers: Record<string, unknown> }).triggers);
+      return (props as { replaceWhenReceivedVariablesChange: { ignoredNames: string[] } })
+        .replaceWhenReceivedVariablesChange.ignoredNames;
     };
-    expect(triggersOf('shop.mailer.deployment')).toEqual([
-      'EMAIL_FROM:updatedAt',
-      'EMAIL_KEY:updatedAt',
-    ]);
-    expect(triggersOf('shop.web.deployment')).toEqual(['WEB_GREETING:updatedAt']);
+    expect(ignoredBy('shop.mailer.deployment')).toEqual(['WEB_GREETING']);
+    expect(ignoredBy('shop.web.deployment')).toEqual(['EMAIL_FROM', 'EMAIL_KEY']);
     expect(JSON.stringify(recorded.deploy.slice(before))).not.toContain('UNREAD_NAME');
   });
 });
@@ -3991,22 +3983,26 @@ describe("a compute service's input document travels in its artifact", () => {
     expect(recorded.envVar.length).toBe(before);
   });
 
-  test('a platform variable named by an input marker stays a trigger member', async () => {
+  test('under `prisma dev` the triggers hold the version of each platform variable the input names', () => {
     const descriptor = serviceDescriptorOf(prismaCloud({ workspaceId: 'ws_1' }), 'compute');
-    const serialized = serialize('Shop');
     const before = recorded.deploy.length;
+    const preflight = serializeDevPreflightPayload({
+      absentVariables: [],
+      platformVariableVersions: { STRIPE_SECRET_KEY: 'hmac-of-value', ANOTHER_KEY: 'other' },
+    });
 
     run(
       descriptor.deploy(
-        contextFor('Shop'),
+        { ...localContext('Shop'), preflight },
         provisioned,
         { path: '/tmp/shop.web.tar.gz', sha256: 'sha-shop.web' },
-        serialized,
+        serialize('Shop'),
       ),
     );
 
-    const props = recorded.deploy.slice(before)[0]?.[1] as { triggers: Record<string, unknown> };
-    expect(Object.keys(props.triggers)).toContain('STRIPE_SECRET_KEY:updatedAt');
+    const props = recorded.deploy.slice(before)[0]?.[1];
+    expect(props).toHaveProperty('triggers', { 'STRIPE_SECRET_KEY:updatedAt': 'hmac-of-value' });
+    expect(props).not.toHaveProperty('replaceWhenReceivedVariablesChange');
   });
 
   test('package packs the input document into the artifact, and a changed input document changes its path', async () => {
@@ -4060,6 +4056,7 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL", () 
     root: { id: 'shop' },
     nodes: [{ id: 'shop.apiUrl', node: urlVariable({ service: 'api' }) }],
     edges: [],
+    inputBindings: [],
   };
   const web = {
     serviceId: 'web#cloud-id',
@@ -4159,11 +4156,12 @@ describe('a template app written out as code, as `prisma deploy` generates it �
         .sort(),
       services: recorded.svc.slice(services),
       deployments: recorded.deploy.slice(deployments).map(([id, props]) => {
-        const { portMapping, removableVariables } = props as {
+        const { portMapping, removableVariables, replaceWhenReceivedVariablesChange } = props as {
           portMapping: unknown;
           removableVariables: unknown;
+          replaceWhenReceivedVariablesChange: unknown;
         };
-        return { id, portMapping, removableVariables };
+        return { id, portMapping, removableVariables, replaceWhenReceivedVariablesChange };
       }),
       variables: deployedVariables(deployments),
     };
@@ -4188,6 +4186,7 @@ describe('a template app written out as code, as `prisma deploy` generates it �
         id: 'shop.web.deployment',
         portMapping: { http: 4000 },
         removableVariables: { names: expect.arrayContaining(['WEB_URL']) },
+        replaceWhenReceivedVariablesChange: { ignoredNames: [] },
       },
     ]);
     expect(generated).toEqual(lower(section.app));
@@ -4239,6 +4238,7 @@ describe("prismaCloud().nodes['resource-variables'] — a template database's or
       },
     ],
     edges: [],
+    inputBindings: [],
   };
   const ctxAt = (address: string, handle: unknown) =>
     ({
@@ -4388,6 +4388,7 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: templateDatabase }],
       edges: [],
+      inputBindings: [],
     };
 
     lowerDatabase(templateDatabase, graph, application());
@@ -4411,6 +4412,7 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: codeDatabase }],
       edges: [],
+      inputBindings: [],
     };
 
     lowerDatabase(codeDatabase, graph, application());
@@ -4436,6 +4438,7 @@ describe("a database's migrate command", () => {
         },
       ],
       edges: [],
+      inputBindings: [],
     };
 
     const { variables, after } = deployWeb(graph, handle);
@@ -4451,6 +4454,7 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: codeDatabase }],
       edges: [{ from: 'shop.database', to: 'shop.web', input: 'database', kind: 'dependency' }],
+      inputBindings: [],
     };
     const { outputs } = lowerDatabase(codeDatabase, graph, handle);
 
@@ -4468,6 +4472,7 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: plain }],
       edges: [],
+      inputBindings: [],
     };
 
     const { outputs } = lowerDatabase(plain, graph, application());
@@ -4481,6 +4486,7 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: templateDatabase }],
       edges: [],
+      inputBindings: [],
     };
 
     expect(() =>
@@ -4512,6 +4518,7 @@ describe("a database's migrate command", () => {
         },
       ],
       edges: [],
+      inputBindings: [],
     };
     const handedBefore = handedOverConnections.length;
     connectionsHavePooler = false;
@@ -4534,6 +4541,7 @@ describe("a database's migrate command", () => {
       root: { id: 'shop' },
       nodes: [{ id: 'shop.database', node: templateDatabase }],
       edges: [],
+      inputBindings: [],
     };
     connectionsHavePooler = false;
     try {

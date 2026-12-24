@@ -75,7 +75,7 @@ The deploy builds each service in four steps, `provision`, `serialize`, `package
 
 The third parameter belongs to the Prisma Cloud service. Core's `RunnableServiceNode.run(address, boot)` has two, because how configuration travels to a service is the target's concern ([ADR-0019](ADR-0019-the-target-owns-config-serialization.md)). A test harness that calls `run(address, boot)` reads everything from the environment.
 
-The document is not a member of the deployment's `triggers`, the values whose change makes the deploy replace a deployment. It does not need to be: a changed document changes the artifact's bytes, and so its content-addressed path, and a new path replaces the deployment. A platform variable that the document names is still a `<name>:updatedAt` trigger member, so changing that variable on the platform still redeploys exactly the services that read it.
+The document is not a member of the deployment's `triggers`, the values whose change makes the deploy replace a deployment. It does not need to be: a changed document changes the artifact's bytes, and so its content-addressed path, and a new path replaces the deployment. Changing a platform variable that the document names, on the platform, still redeploys exactly the services that read it ([ADR-0073](ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md#a-variable-the-user-changes-creates-a-new-deployment-too)).
 
 ### The artifact is the document's only source
 

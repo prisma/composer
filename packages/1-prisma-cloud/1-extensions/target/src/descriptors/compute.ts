@@ -19,6 +19,7 @@ import {
   legacyGeneratedParamId,
   legacyNodeResourceId,
 } from '../legacy-resource-ids.ts';
+import { namesOnlyOtherServicesRead } from '../preflight-names.ts';
 import { provisionedEdges } from '../provisioned-edges.ts';
 import { resourceId } from '../resource-ids.ts';
 import { encode, type InputDocumentRow, paramEntries, serializeInput } from '../serializer.ts';
@@ -64,7 +65,7 @@ export interface ComputeProvisioned {
 export interface ComputeSerialized {
   /** The `COMPOSER_` variables the service reads at boot. One with no value is left out. */
   readonly variables: Readonly<Record<string, VariableValue>>;
-  /** Platform variables the service reads and Composer does not write; each joins the triggers as `<name>:updatedAt`. */
+  /** Platform variables the service reads and Composer does not write. Under `prisma dev`, each is a trigger. */
   readonly platformVariables: readonly string[];
   /** The port the service listens on, which its deployment routes to. */
   readonly port: number;
@@ -283,7 +284,8 @@ export function computeDescriptor(
           .filter((edge) => edge.kind === 'dependency' && edge.to === id)
           .flatMap((edge) => Object.values(lowered.get(edge.from) ?? {}))
           .filter(Output.isOutput);
-        const { platformVariableVersion, leftOutVersions } = preflightView(preflight);
+        const { platformVariableVersion, leftOutVariableNames } = preflightView(preflight);
+        const leftOutNames = leftOutVariableNames(address);
         const template = yield* templateVariableValues(ctx, o().region);
         const variables = { ...serialized.variables, ...template.variables };
         const count = Object.keys(variables).length;
@@ -291,15 +293,27 @@ export function computeDescriptor(
         if (count > MAX_SERVICE_VARIABLES && !branchless) {
           throw tooManyVariablesError(address, count);
         }
-        // `prisma dev` stores no variables on a service, so it has none to remove or compare.
-        const stored = branchless
-          ? {}
+        // `prisma dev` stores no variables on a service, so it has none to remove, and it compares the values it was given.
+        const redeployment = branchless
+          ? {
+              // The key name is historical: the member holds an HMAC of the value.
+              triggers: Object.fromEntries(
+                serialized.platformVariables.map((name) => [
+                  `${name}:updatedAt`,
+                  platformVariableVersion(name) ?? '?',
+                ]),
+              ),
+            }
           : {
               removableVariables: {
                 prefix: COMPOSER_NAME_PREFIX,
                 names: (yield* declareServiceVariableNames(address, Object.keys(variables))).names,
               },
-              replaceWhenReceivedVariablesChange: true,
+              replaceWhenReceivedVariablesChange: {
+                ignoredNames: namesOnlyOtherServicesRead(graph, address).filter(
+                  (name) => !leftOutNames.includes(name),
+                ),
+              },
             };
         const app = graph.root.id;
         const deployment = yield* Prisma.Deployment(resourceId(address, 'deployment'), {
@@ -311,19 +325,8 @@ export function computeDescriptor(
           // the provider sends this as the upload's Content-Type and folds it into
           // the fingerprint that decides whether a new deployment is needed.
           artifactContentType: ARTIFACT_CONTENT_TYPE,
-          // The key name is historical: under `prisma dev` the member holds an
-          // HMAC of the value, and renaming it would redeploy every hosted
-          // deployment once.
-          triggers: Object.fromEntries(
-            [
-              ...Object.entries(leftOutVersions(address)),
-              ...serialized.platformVariables.map(
-                (name) => [name, platformVariableVersion(name) ?? '?'] as const,
-              ),
-            ].map(([name, version]) => [`${name}:updatedAt`, version]),
-          ),
           variables,
-          ...stored,
+          ...redeployment,
           // Route to the port the app actually binds (the service's `port`
           // param, resolved by serialize) — not a hardcoded constant.
           portMapping: { http: serialized.port },

@@ -73,7 +73,7 @@ A template app's services read plain variables, such as the URL of another servi
 Because a deployment keeps the variables it was created with, a changed value reaches a service only through a new Deployment. Two kinds of change make Alchemy replace a Deployment:
 
 - **The artifact changed.** The artifact holds the service's code and its input document, so a change to either counts ([ADR-0065](../90-decisions/ADR-0065-a-compute-services-input-document-travels-in-its-artifact.md)).
-- **A variable changed.** The Deployment records a fingerprint of the values Composer sent, its `variables`, and the next deploy compares them. For a platform variable that the user manages, Composer does not read the value, so it compares the time the variable was last updated, which it passes as one of the Deployment's `triggers`.
+- **A variable changed.** The Deployment records a fingerprint of the values Composer sent, its `variables`, and the next deploy compares them. For the variables the user sets, Composer never reads a value, so it compares the names and update times of the variables the service receives. A change to a variable that services declare replaces those services. A change to one that no service declares replaces every service, because any code may read it from `process.env` ([ADR-0073](../90-decisions/ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md#a-variable-the-user-changes-creates-a-new-deployment-too)).
 
 Otherwise the running Deployment stays, with two exceptions. Alchemy replaces a Deployment that failed, and one with a value it cannot know until the deploy is under way, because it cannot tell whether that value changed.
 
