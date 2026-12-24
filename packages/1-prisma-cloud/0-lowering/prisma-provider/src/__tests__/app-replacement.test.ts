@@ -41,6 +41,7 @@ const newApp = (id: string, request: Record<string, string>) => ({
 function platform() {
   const apps = new Map<string, ReturnType<typeof newApp>>();
   const writes: string[] = [];
+  let created = 0;
   const api = fakeManagementApi(({ method, path, body }) =>
     Effect.sync(() => {
       const url = new URL(path, 'https://api.prisma.test');
@@ -48,7 +49,7 @@ function platform() {
       if (method !== 'GET') writes.push(`${method} ${url.pathname}`);
       if (collection === 'projects') return page([mainBranchOf(id)]);
       if (method === 'POST') {
-        const app = newApp(`app_${apps.size + 1}`, { ...Object(body) });
+        const app = newApp(`app_${++created}`, { ...Object(body) });
         apps.set(app.id, app);
         return data(app);
       }
@@ -92,7 +93,7 @@ test('an App moved to another project is replaced', async () => {
   ]);
 });
 
-test('an App deleted outside the deploy stays gone on the next deploy, and destroy still succeeds', async () => {
+test('an App deleted outside the deploy stays gone until its stack is destroyed and deployed again', async () => {
   const { apps, writes, providers } = platform();
   const stack = scratchStack({ providers }, 'app-deleted-outside');
   const created = await runScratch(stack.deploy(web('proj_1')));
@@ -106,4 +107,6 @@ test('an App deleted outside the deploy stays gone on the next deploy, and destr
   expect(apps.size).toBe(0);
 
   await runScratch(stack.destroy());
+  await runScratch(stack.deploy(web('proj_1')));
+  expect(writes).toEqual(['POST /v1/services']);
 });

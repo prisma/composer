@@ -53,16 +53,17 @@ const mainBranch = {
   project: ref('projects', 'proj_1'),
 };
 
-test('a database deleted outside the deploy stays gone on the next deploy, and destroy still succeeds', async () => {
+test('a database deleted outside the deploy stays gone until its stack is destroyed and deployed again', async () => {
   const databases = new Map<string, ReturnType<typeof newDatabase>>();
   const writes: string[] = [];
+  let count = 0;
   const api = fakeManagementApi(({ method, path, body }) =>
     Effect.sync(() => {
       const url = new URL(path, 'https://api.prisma.test');
       if (method !== 'GET') writes.push(`${method} ${url.pathname}`);
       if (url.pathname.endsWith('/branches')) return page([mainBranch]);
       if (method === 'POST') {
-        const database = newDatabase(`db_${databases.size + 1}`, { ...Object(body) });
+        const database = newDatabase(`db_${++count}`, { ...Object(body) });
         databases.set(database.id, database);
         return data(database);
       }
@@ -92,4 +93,6 @@ test('a database deleted outside the deploy stays gone on the next deploy, and d
   expect(databases.size).toBe(0);
 
   await runScratch(stack.destroy());
+  await runScratch(stack.deploy(database));
+  expect(writes).toEqual(['POST /v1/databases']);
 });

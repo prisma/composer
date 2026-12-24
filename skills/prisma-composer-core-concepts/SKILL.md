@@ -450,7 +450,7 @@ a `prisma` CLI release that includes it; 8.0.0-rc.26 does not.
 command takes `@<environment>:<address>` in place of the platform ID
 (`prisma service logs @pr-42:shop.api`); no environment means production. It
 acts on that one row. Deleting a service, database or bucket this way leaves
-the deploy state alone, so the next deploy treats it as still there and does not recreate it; deleting the Project
+the deploy state alone, so a deploy that changes nothing about it does not recreate it; deleting the Project
 removes its deploy state too. It needs a `prisma` CLI release newer than
 8.0.0-rc.28.
 
