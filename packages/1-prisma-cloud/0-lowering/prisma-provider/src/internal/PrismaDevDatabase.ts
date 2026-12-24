@@ -1,3 +1,4 @@
+// Modified by Prisma: `@prisma/dev` 0.27 has no HTTP server, so there is no `port`, every local URL is a direct one and there is no Accelerate URL.
 import type { Server, ServerOptions } from "@prisma/dev";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
@@ -21,7 +22,7 @@ export class PrismaDevDatabaseInvalidProps extends Data.TaggedError(
 export interface PrismaDevDatabaseAttrs {
   directConnectionString: Redacted.Redacted<string>;
   pooledConnectionString: Redacted.Redacted<string>;
-  accelerateConnectionString: Redacted.Redacted<string>;
+  accelerateConnectionString: Redacted.Redacted<string> | undefined;
   host: string | null;
   user: string | null;
   password: Redacted.Redacted<string> | undefined;
@@ -76,7 +77,6 @@ const sanitizeName = (value: string) =>
 const optionsFrom = (databaseId: string, dev: DatabaseDev): ServerOptions => ({
   name: dev.name ?? `alchemy-${sanitizeName(databaseId)}`,
   persistenceMode: dev.persistenceMode ?? "stateful",
-  port: dev.port,
   databasePort: dev.databasePort,
   shadowDatabasePort: dev.shadowDatabasePort,
   debug: dev.debug,
@@ -116,12 +116,11 @@ export const prismaDevDatabaseAttrsFromServer = Effect.fn(function* (server: Ser
   const direct = yield* normalizeConnectionString(
     server.database.prismaORMConnectionString ?? server.database.connectionString,
   );
-  const pooled = server.ppg.url;
   const details = yield* detailsFrom(direct);
   return {
     directConnectionString: Redacted.make(direct),
-    pooledConnectionString: Redacted.make(pooled),
-    accelerateConnectionString: Redacted.make(pooled),
+    pooledConnectionString: Redacted.make(direct),
+    accelerateConnectionString: undefined,
     host: details.host,
     user: details.user,
     password: details.password,
@@ -209,7 +208,6 @@ const redactMigrationOutput = (output: string, attrs: PrismaDevDatabaseAttrs) =>
   const connectionStrings = [
     Redacted.value(attrs.directConnectionString),
     Redacted.value(attrs.pooledConnectionString),
-    Redacted.value(attrs.accelerateConnectionString),
   ];
   const knownSecrets = [
     ...connectionStrings,
@@ -318,7 +316,7 @@ export const ensurePrismaDevDatabase = Effect.fn(function* (
       servers.delete(databaseId);
     }
     const server = yield* startServer(databaseId, options);
-    // `@prisma/dev` binds Postgres/HTTP to 127.0.0.1. Native Linux Docker
+    // `@prisma/dev` binds Postgres to 127.0.0.1. Native Linux Docker
     // must not SYN the bridge IP (UFW INPUT). The workerd sidecar proxy
     // unix-socket-tunnels these ports into the container netns.
     const attrsResult = yield* Effect.result(prismaDevDatabaseAttrsFromServer(server));

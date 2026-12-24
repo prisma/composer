@@ -1036,8 +1036,8 @@ importers:
         specifier: workspace:0.47.0
         version: link:../../../0-framework/0-foundation/tsdown-config
       '@prisma/dev':
-        specifier: ^0.25.2
-        version: 0.25.2(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        specifier: ^0.27.1
+        version: 0.27.1(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@types/bun':
         specifier: ^1.3.13
         version: 1.3.14
@@ -1103,8 +1103,8 @@ importers:
         specifier: workspace:0.47.0
         version: link:../s3-protocol
       '@prisma/dev':
-        specifier: ^0.25.2
-        version: 0.25.2(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        specifier: ^0.27.1
+        version: 0.27.1(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       alchemy:
         specifier: 'catalog:'
         version: 2.0.0-beta.88(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.2.1))(@types/react@19.2.17)(effect@4.2.0)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(ws@8.23.2)
@@ -1213,8 +1213,8 @@ importers:
         specifier: workspace:0.47.0
         version: link:../../../0-framework/0-foundation/foundation
       '@prisma/dev':
-        specifier: ^0.25.2
-        version: 0.25.2(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        specifier: ^0.27.1
+        version: 0.27.1(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       alchemy:
         specifier: 'catalog:'
         version: 2.0.0-beta.88(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.2.1))(@types/react@19.2.17)(effect@4.2.0)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(ws@8.23.2)
@@ -1429,8 +1429,8 @@ importers:
         specifier: workspace:0.47.0
         version: link:../../../0-framework/0-foundation/tsdown-config
       '@prisma/dev':
-        specifier: ^0.25.2
-        version: 0.25.2(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        specifier: ^0.27.1
+        version: 0.27.1(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@types/bun':
         specifier: ^1.3.13
         version: 1.3.14
@@ -1521,8 +1521,8 @@ importers:
         specifier: workspace:0.47.0
         version: link:../../../0-framework/0-foundation/tsdown-config
       '@prisma/dev':
-        specifier: ^0.25.2
-        version: 0.25.2(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        specifier: ^0.27.1
+        version: 0.27.1(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@types/bun':
         specifier: ^1.3.13
         version: 1.3.14
@@ -1567,8 +1567,8 @@ importers:
         specifier: workspace:0.47.0
         version: link:../../../0-framework/0-foundation/tsdown-config
       '@prisma/dev':
-        specifier: ^0.25.2
-        version: 0.25.2(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        specifier: ^0.27.1
+        version: 0.27.1(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@types/bun':
         specifier: ^1.3.13
         version: 1.3.14
@@ -1774,8 +1774,8 @@ importers:
         specifier: 0.54.0
         version: 0.54.0(@prisma/management-api-sdk@1.126.0)
       '@prisma/dev':
-        specifier: ^0.25.2
-        version: 0.25.2(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        specifier: ^0.27.1
+        version: 0.27.1(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@prisma/management-api-sdk':
         specifier: ^1.126.0
         version: 1.126.0
@@ -2319,6 +2319,11 @@ packages:
       effect: ^4.2.0
       redis: '>=5.1.0 <7.0.0'
 
+  '@electric-sql/pglite-pgvector@0.1.1':
+    resolution: {integrity: sha512-9TbcAjBrasPAR1mt80CSZPtFR4aBzfh8SHsCPOF3BHdl9DwSssn8zlZBi0ZfYpO9ExWOsGeqPKh5vjn2a6yeAg==}
+    peerDependencies:
+      '@electric-sql/pglite': 0.6.1
+
   '@electric-sql/pglite-socket@0.1.3':
     resolution: {integrity: sha512-LAciWM0M1dCL8hlsxu2venbVZcdxema0BtDfpWYVqr+Y468UADw0pFWidhKw1M8sfJ8rdLT71tjMmnirf/IZRQ==}
     hasBin: true
@@ -2330,8 +2335,16 @@ packages:
     peerDependencies:
       '@electric-sql/pglite': 0.4.3
 
+  '@electric-sql/pglite-tools@0.5.1':
+    resolution: {integrity: sha512-fm+ga6SXBlWfWwR99Zze4lIQtR6htEivxNSzy8A4JoKudkw9pKhvO5nXFGjOi0aYhXhzB3hWE6znCAjHYVlQeA==}
+    peerDependencies:
+      '@electric-sql/pglite': 0.6.1
+
   '@electric-sql/pglite@0.4.3':
     resolution: {integrity: sha512-ichuWTgtd4mOM1G4SpyGJa5trT03lWbMypDV0fUXUCXg5hiHqVAz/bZyV68NqmkLB7WcYmj1RMJVSp8HV/v/ZQ==}
+
+  '@electric-sql/pglite@0.6.1':
+    resolution: {integrity: sha512-vdKk6mgzw8uqouCyPa20eNhPafF1OI5LXTvdWBj2plJhDHT2j5ohDdVdZUClJrWwU5MZZB018z68qZec/JmjRw==}
 
   '@emnapi/core@1.11.1':
     resolution: {integrity: sha512-RSvbQmHzdKzNsLYa/wHrbc3KN4sYLKAdPZxqiM2HATqv/SBk2/ENSHpvXGaLOMcsAyz0poEGqkmmKYG3OWiJEQ==}
@@ -2773,8 +2786,8 @@ packages:
   '@prisma/dev@0.24.14':
     resolution: {integrity: sha512-NhFO49O2JPTdzYiLHvceQn/HiwmcKF/iGV39ko3CpYsoGqS3rz3ko6gzuxFSIeHNwNJeuNcDexyyGeTO3DW80A==}
 
-  '@prisma/dev@0.25.2':
-    resolution: {integrity: sha512-igVDlzGSEd/bGutlkh3fXHqXlOkaIHSt+Vpjdo0BrxJ1/wAlDSyntKLqKVNGr2zy22bLVO3majebWZUKINXwdA==}
+  '@prisma/dev@0.27.1':
+    resolution: {integrity: sha512-or8oHJqJ9Ab4FF0yeHIS+n1B0X1carQCYKMthR2T1dlUxGBxOnD0XevYFLSZimZX33/clhIB2oSTf6AI1KfWyw==}
     peerDependencies:
       vite: ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0
     peerDependenciesMeta:
@@ -4452,10 +4465,6 @@ packages:
 
   find-my-way@9.6.0:
     resolution: {integrity: sha512-Zf4Xve4RymLl7NgaavNebZ01joJ8MfVerOG43wy7SHLO+r+K0C6d/SE0BiR7AV5V1VOCFlOP7ecdo+I4qmiHrQ==}
-    engines: {node: '>=20'}
-
-  find-my-way@9.7.0:
-    resolution: {integrity: sha512-f2JHn75x2JlwUwLenZypgczR7YWMb/uO9BvUXtus+JMgkbIkLADd38cI4EiV+OQqrGo1Zlq6V8wnqMJ8e62wUQ==}
     engines: {node: '>=20'}
 
   foreground-child@3.3.1:
@@ -6345,15 +6354,28 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
+  '@electric-sql/pglite-pgvector@0.1.1(@electric-sql/pglite@0.6.1)':
+    dependencies:
+      '@electric-sql/pglite': 0.6.1
+
   '@electric-sql/pglite-socket@0.1.3(@electric-sql/pglite@0.4.3)':
     dependencies:
       '@electric-sql/pglite': 0.4.3
+    optional: true
 
   '@electric-sql/pglite-tools@0.3.3(@electric-sql/pglite@0.4.3)':
     dependencies:
       '@electric-sql/pglite': 0.4.3
+    optional: true
 
-  '@electric-sql/pglite@0.4.3': {}
+  '@electric-sql/pglite-tools@0.5.1(@electric-sql/pglite@0.6.1)':
+    dependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite@0.4.3':
+    optional: true
+
+  '@electric-sql/pglite@0.6.1': {}
 
   '@emnapi/core@1.11.1':
     dependencies:
@@ -6683,7 +6705,8 @@ snapshots:
       - magicast
     optional: true
 
-  '@prisma/debug@7.2.0': {}
+  '@prisma/debug@7.2.0':
+    optional: true
 
   '@prisma/debug@7.9.0':
     optional: true
@@ -6709,15 +6732,12 @@ snapshots:
       - typescript
     optional: true
 
-  '@prisma/dev@0.25.2(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+  '@prisma/dev@0.27.1(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
-      '@electric-sql/pglite': 0.4.3
-      '@electric-sql/pglite-socket': 0.1.3(@electric-sql/pglite@0.4.3)
-      '@electric-sql/pglite-tools': 0.3.3(@electric-sql/pglite@0.4.3)
-      '@prisma/get-platform': 7.2.0
-      '@prisma/query-plan-executor': 7.2.0
+      '@electric-sql/pglite': 0.6.1
+      '@electric-sql/pglite-pgvector': 0.1.1(@electric-sql/pglite@0.6.1)
+      '@electric-sql/pglite-tools': 0.5.1(@electric-sql/pglite@0.6.1)
       '@prisma/streams-local': 0.1.11
-      find-my-way: 9.7.0
       foreground-child: 3.3.1
       get-port-please: 3.2.0
       pathe: 2.0.3
@@ -6752,6 +6772,7 @@ snapshots:
   '@prisma/get-platform@7.2.0':
     dependencies:
       '@prisma/debug': 7.2.0
+    optional: true
 
   '@prisma/get-platform@7.9.0':
     dependencies:
@@ -6853,7 +6874,8 @@ snapshots:
     transitivePeerDependencies:
       - magicast
 
-  '@prisma/query-plan-executor@7.2.0': {}
+  '@prisma/query-plan-executor@7.2.0':
+    optional: true
 
   '@prisma/streams-local@0.1.11':
     dependencies:
@@ -8243,7 +8265,8 @@ snapshots:
     dependencies:
       pure-rand: 8.4.2
 
-  fast-decode-uri-component@1.0.1: {}
+  fast-decode-uri-component@1.0.1:
+    optional: true
 
   fast-deep-equal@3.1.3: {}
 
@@ -8252,6 +8275,7 @@ snapshots:
   fast-querystring@1.1.2:
     dependencies:
       fast-decode-uri-component: 1.0.1
+    optional: true
 
   fast-string-truncated-width@3.0.3: {}
 
@@ -8287,12 +8311,6 @@ snapshots:
       fast-querystring: 1.1.2
       safe-regex2: 5.1.1
     optional: true
-
-  find-my-way@9.7.0:
-    dependencies:
-      fast-deep-equal: 3.1.3
-      fast-querystring: 1.1.2
-      safe-regex2: 5.1.1
 
   foreground-child@3.3.1:
     dependencies:
@@ -9075,7 +9093,8 @@ snapshots:
       onetime: 7.0.0
       signal-exit: 4.1.0
 
-  ret@0.5.0: {}
+  ret@0.5.0:
+    optional: true
 
   retry@0.12.0: {}
 
@@ -9149,6 +9168,7 @@ snapshots:
   safe-regex2@5.1.1:
     dependencies:
       ret: 0.5.0
+    optional: true
 
   safe-regex@2.1.1:
     dependencies:

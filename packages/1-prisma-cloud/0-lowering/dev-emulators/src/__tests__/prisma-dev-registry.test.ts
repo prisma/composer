@@ -13,7 +13,6 @@ describe('Prisma Dev server registry', () => {
           {
             name: 'other-server',
             databasePort: 51_300,
-            port: 51_301,
             shadowDatabasePort: 51_302,
             experimental: { streams: { serverUrl: 'http://127.0.0.1:51304' } },
           },
@@ -23,9 +22,7 @@ describe('Prisma Dev server registry', () => {
 
     const ports = await registryClaimedPorts({ ServerState }, 'this-server');
 
-    expect([...ports].sort((left, right) => left - right)).toEqual([
-      51_300, 51_301, 51_302, 51_304,
-    ]);
+    expect([...ports].sort((left, right) => left - right)).toEqual([51_300, 51_302, 51_304]);
     expect(scanOptions).toEqual({ onlyMetadata: true });
   });
 
@@ -33,7 +30,7 @@ describe('Prisma Dev server registry', () => {
     const ServerState = {
       async scan(): Promise<unknown> {
         return [
-          { name: 'this-server', databasePort: 51_300, port: 51_301, shadowDatabasePort: 51_302 },
+          { name: 'this-server', databasePort: 51_300, shadowDatabasePort: 51_302 },
           { name: 'other-server', databasePort: 51_310 },
         ];
       },

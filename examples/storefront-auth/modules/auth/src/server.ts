@@ -16,7 +16,8 @@ const port = service.port();
 // so it is one pool per process. idleTimeout closes the pooled connection
 // before Compute's scale-to-zero drops it, so the next request reconnects
 // instead of erroring (FT-5219).
-// prepare: false — local `prisma dev` shares one session across connections (42P05, gotchas.md).
+// prepare: false dates from a local Postgres that shared prepared statements between connections
+// (42P05, gotchas.md). This service has run without them on hosted databases ever since, so it stays.
 const sql = new SQL({ url: db.url, max: 1, idleTimeout: 10, prepare: false });
 
 // A Prisma Postgres direct connection is closed when it goes idle (and when

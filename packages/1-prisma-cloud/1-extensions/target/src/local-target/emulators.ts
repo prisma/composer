@@ -32,6 +32,7 @@ import {
   type AppNode,
   appScopeOf,
   ensureAppInstances,
+  recordSetAsideDataAnnounced,
   stopAppInstances,
 } from '@internal/local-target';
 import { RESOURCE_ROW_KINDS } from '@internal/lowering/deployed';
@@ -69,16 +70,33 @@ export async function runDevEmulators(input: LocalTargetEmulatorsInput): Promise
   }
 
   const scope = appScopeOf(input);
-  const portChanges = await ensureAppInstances(scope, nodes).catch(async (error: unknown) => {
-    // `dev` fails here without a session to end, so stop the app's whole
-    // recorded set, as Ctrl-C would, then report the failure. One environment
-    // of an app runs one `dev` session at a time.
-    await stopAppInstances(scope).catch(() => undefined);
-    throw error;
-  });
+  const { portChanges, databasesStartedEmpty } = await ensureAppInstances(scope, nodes).catch(
+    async (error: unknown) => {
+      // `dev` fails here without a session to end, so stop the app's whole
+      // recorded set, as Ctrl-C would, then report the failure. One environment
+      // of an app runs one `dev` session at a time.
+      await stopAppInstances(scope).catch(() => undefined);
+      throw error;
+    },
+  );
   for (const { kind, address, previous: before, given } of portChanges) {
     console.log(
       `[dev] ${kind} "${address}" now uses port ${String(given)}: its previous port ${String(before)} is in use`,
     );
+  }
+  for (const { address, data } of databasesStartedEmpty) {
+    for (const { path, postgresVersion } of data) {
+      console.log(
+        `[dev] the local database "${address}" starts empty: the local Postgres has a new version, which can't read data from PostgreSQL ${postgresVersion}. Add your local data again if you need it. The old data is in ${path}`,
+      );
+    }
+  }
+  if (databasesStartedEmpty.length > 0) {
+    // The app is up, so failing to save this only prints the lines again next time.
+    await recordSetAsideDataAnnounced(scope, databasesStartedEmpty).catch((error: unknown) => {
+      console.warn(
+        `[dev] could not save that you were told about the old data, so the next start says it again: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   }
 }
