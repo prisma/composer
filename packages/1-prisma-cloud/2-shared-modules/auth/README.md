@@ -158,7 +158,7 @@ The limits slow down one address. Somebody who guesses from many addresses gets 
 
 The auth service believes a visitor's address only from a caller with a service key that the deploy issued, so nobody gets a fresh counter by sending an address themselves, through your app or directly. Whoever calls the auth service directly is counted by the address they connect from.
 
-**The visitor's address is stored.** Better Auth keeps the address a session was started from in `session.ipAddress`, and `getSession` and `listSessions` return it. For sign-ins through `authProxy()`, and for direct calls to the auth service, it is the visitor's own address, which is personal data.
+**The visitor's address is stored.** Better Auth keeps the address a session was started from in `session.ipAddress`, and `getSession` and `listSessions` return it. For sign-ins through `authProxy()`, and for direct calls to the auth service, it is the visitor's address, which is personal data. For IPv6 it is only the visitor's `/64` network, such as `2001:0db8:0001:0002:0000:0000:0000:0000`, so a search for the full address finds nothing. Behind a CDN or a gateway it is the address of the CDN or the gateway.
 
 ## Provisioning accounts
 
@@ -310,7 +310,7 @@ In tests that boot the service with `bootstrapService`, rename the input too: `a
 
 If the service also calls `authApi.fetch(…)`, keep `authApi: rawHttp()` and its wiring beside the new dependency. Otherwise remove them, with the import of `rawHttp`. If your code names the type `AuthProxyTarget`, remove that too: it is gone.
 
-`session.ipAddress` changes with this version. It held an address of the platform, and now holds the visitor's for sign-ins through `authProxy()` and the caller's for direct ones, which is personal data. Sessions that already exist keep what they have.
+`session.ipAddress` changes with this version. It held an address of the platform, and now holds the visitor's address or IPv6 network, which is personal data ([what exactly is stored](#rate-limits)). Sessions that already exist keep what they have.
 
 ### Upgrading to Prisma ORM 8.0.1
 

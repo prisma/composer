@@ -38,18 +38,6 @@ function loggablePath(pathname: string): string {
 
 type Forward = (request: Request) => Promise<Response>;
 
-/**
- * Forwards method, body (streamed, not buffered), and all request headers
- * except `host`; sets `x-forwarded-host`/`x-forwarded-proto` from the
- * incoming request. The target is the auth service's URL with the incoming
- * path and query — NO path rewriting: mount it so the incoming pathname already begins
- * `/api/auth` (Better Auth's basePath). The upstream response passes
- * through as-is (status, headers including set-cookie, body streamed);
- * `redirect: 'manual'` so 302s reach the browser. No retry, no timeout
- * beyond the platform's; a fetch failure surfaces as a 502 and is logged
- * without the URL, which can hold tokens. With a service key, the visitor's
- * address goes along too; the browser's own copies of our headers never do.
- */
 function forwardTo(url: string, serviceKey: string | undefined): Forward {
   return async (request) => {
     const incoming = new URL(request.url);
@@ -120,7 +108,8 @@ function calledWithArgument(): CliStructuredError {
 /**
  * A dependency on the auth module's `api` port that hydrates to the handler
  * for `/api/auth/*`. Each visitor's requests count against rate limits of
- * their own.
+ * their own. The path is not rewritten, so the route must begin with
+ * `/api/auth`.
  */
 export function authProxy(): DependencyEnd<Forward, typeof rawHttpContract>;
 export function authProxy(

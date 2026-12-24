@@ -71,7 +71,7 @@ So `authProxy()` tells the auth service the visitor's address, and proves that i
 - It sends its service key as `x-composer-service-key`. `Authorization` belongs to the browser, whose bearer token Better Auth reads. `authProxy()` is a dependency because that is how a value the deploy generates reaches code without the application seeing it: the key is issued for the connection like an rpc caller's ([ADR-0030](../90-decisions/ADR-0030-rpc-callers-verified-with-an-auto-provisioned-service-key.md)).
 - The auth service is public, so it believes the address only when the key is in the set the deploy provisioned. `serve()` lets every caller through where no set was provisioned (local runs, tests); this check does the opposite and believes nobody. Both use the one function in service RPC that reads the set. The deployed service and `startLocalAuthServer` serve the same handler, which removes the key and an unproven address before Better Auth sees the request.
 
-Without an address or an accepted key (`prisma dev`, or an app and an auth service on different versions during a deploy), the request is counted by the `Prisma-Connecting-IP` the auth service itself receives, if any. That is how direct callers are counted too: by their own address. Sign-in keeps working.
+Without an address or an accepted key (`prisma dev`, or an app that is still older than the auth service during a deploy), the request is counted by the `Prisma-Connecting-IP` the auth service itself receives, if any. That is how direct callers are counted too: by their own address. An auth service that is still older than the app ignores both headers and counts as it did before. Sign-in keeps working in every case.
 
 Better Auth's default, `X-Forwarded-For`, is not used. Measured on a real deploy on 2026-12-24, it names an address of the platform, neither the visitor's nor the app's, and it changes between calls.
 
@@ -79,7 +79,7 @@ What this accepts:
 
 - People behind one address share a counter. So do all visitors when a CDN or a gateway stands in front of the app, and everybody whom server code signs in with `authApi.fetch`.
 - Guesses through the app are limited per address, no longer over all addresses together. The public auth service already allowed that to direct callers.
-- Better Auth stores the same address in `session.ipAddress`, which `getSession` and `listSessions` return, so it now holds the visitor's address, which is personal data.
+- Better Auth stores the same address in `session.ipAddress`, which `getSession` and `listSessions` return, so it now holds the visitor's address, or their `/64` network for IPv6, which is personal data.
 - The proxy's key also opens the service's rpc methods, like the key of a `session` connection, because a service has one accepted set. That ends when each port has its own keys (wired egress, below).
 
 Rejected:
