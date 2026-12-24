@@ -1,8 +1,6 @@
 # Prisma Composer skills
 
-Agent skills for [Prisma Composer](https://github.com/prisma/composer) — one
-`SKILL.md` that teaches an LLM agent how to write, test, and deploy a Prisma
-App without re-deriving the API from documentation each time.
+Agent skills for [Prisma Composer](https://github.com/prisma/composer): one `SKILL.md`, with a page beside it for a goal that needs one, that teach an LLM agent how to write, test, and deploy a Prisma App without re-deriving the API from documentation each time.
 
 ## What's in the box
 
@@ -11,7 +9,9 @@ One skill, `prisma-composer-core-concepts`, covering the whole story: the mental
 modules (cron/storage/streams), config params, secrets, testing
 (`mockService`/`bootstrapService`), deploying (`prisma deploy`,
 environments, removing an app or an environment), and the production pitfalls. Composer's surface is small
-enough for one skill; there is no router or per-topic cluster.
+enough for one skill.
+
+Beside `SKILL.md` there can be a page for one goal of the app's owner. Today there is one: [`signing-in.md`](prisma-composer-core-concepts/signing-in.md), for "people sign in, or only some people may see something". A part that most apps don't need has a page of its own, so that an agent reads it only when it needs it: [`signing-in-own-domain.md`](prisma-composer-core-concepts/signing-in-own-domain.md).
 
 ## Install
 
@@ -80,6 +80,7 @@ surface change lands in both. For anyone editing the skill:
 - **Teach concepts, not procedures.** Name the moving parts and the command
   that reveals each piece of state; reserve numbered steps for one-safe-path
   operations.
+- **A page for a goal may be a procedure, where there is one safe path.** Signing in is such a goal. In trials, agents that had only the module's row in the table began a login of their own, or made accounts with `emailVerified: true` from a public page. They needed the whole path, with its files, at the moment they planned it. Name such a page after the goal, not the module, and point to it in the words an owner would use, from two places in `SKILL.md`: before the first section, because an agent may read only the start of a long file, and at "Building blocks", because the `AGENTS.md` of new apps sends agents there. An agent may read only that page, so it repeats what it needs from `SKILL.md`. [`signing-in-page.test.ts`](../test/integration/test/signing-in-page.test.ts) type-checks the code on `signing-in.md` and `signing-in-own-domain.md`. After a change to what the code does, also run an app through the page's "Try it". A page that only combines what already ships needs no guide in `docs/guides/`.
 - **Leave the `metadata` stamp alone.** `metadata.library` names the npm
   package the skill ships inside, and `metadata.library_version` is rewritten
   by [`scripts/set-version.ts`](../scripts/set-version.ts) on every release —

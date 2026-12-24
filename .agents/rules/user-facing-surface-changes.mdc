@@ -1,5 +1,5 @@
 ---
-description: "A change users can observe — a public export, a CLI flag, or behaviour they hit without touching their code — must update docs/guides/ AND skills/prisma-composer-core-concepts/SKILL.md in the SAME PR. The guides ARE the public website's content; the skill is installed into user repos. Internal-only changes need neither."
+description: "A change users can observe — a public export, a CLI flag, or behaviour they hit without touching their code — must update docs/guides/ AND the skill in skills/prisma-composer-core-concepts/ (SKILL.md and the pages beside it) in the SAME PR. The guides ARE the public website's content; the skill is installed into user repos. Internal-only changes need neither."
 alwaysApply: true
 ---
 
@@ -13,11 +13,13 @@ go stale **silently** — nothing fails when they're wrong:
   (`website/scripts/render-content.ts`), and `.github/workflows/deploy-docs.yml`
   redeploys the site whenever `docs/guides/**` changes on main. Editing a guide
   *is* shipping a site change; no generated file to commit.
-- **`skills/prisma-composer-core-concepts/SKILL.md`** — the agent-condensed mirror. It ships
+- **`skills/prisma-composer-core-concepts/`** — `SKILL.md`, the agent-condensed mirror, and pages beside it for one goal each. The folder ships
   inside the `@prisma/composer` tarball and lands in other people's repos when
   they run `prisma skills sync`, so it reaches them on their next upgrade
   whether or not anyone re-runs an install command. An agent reading a stale
   skill writes wrong code and blames the framework.
+
+**A change in the `auth` or `email` module is also checked against `signing-in.md` and `signing-in-own-domain.md`.** They repeat what the modules do: paths, status and error codes, limits, how long links and sessions last, and that a mail's `text` is only the link. The test of their code checks types, so it notices none of these.
 
 **If your PR changes what a user can observe, update both in the same PR.**
 `docs/design/**` is for us; landing an ADR is not documenting.

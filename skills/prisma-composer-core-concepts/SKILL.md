@@ -7,7 +7,8 @@ metadata:
 description: >-
   Use when deploying or managing an app that uses Prisma Composer
   (`@prisma/composer`): wiring its services and Modules, running it locally,
-  testing composed services, running something every night, every hour or at a
+  testing composed services, letting people sign in (accounts, passwords, a
+  login, members-only pages), running something every night, every hour or at a
   set time, or standing up / tearing down an environment.
   Triggers on "prisma composer", "@prisma/composer", "prisma app",
   `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `config()`, `module()`, `contract()`, `cron()`,
@@ -40,6 +41,8 @@ Two principles govern code written with Composer's model and are binding
    bundler; the framework assembles the built output by deterministic steps
    and hands it to the configured deploy target. For a template Service the
    deploy runs the build command you wrote, as written.
+
+**People sign in, or only some people may see something:** read [`signing-in.md`](signing-in.md) in this folder before you write any code for it.
 
 ## Template Services: an app of plain Services
 
@@ -268,7 +271,7 @@ does not, so declare a dependency for every service you call. The auth
 module's `api` port is a raw HTTP port: `authProxy()`, `jwtVerifier()` and
 `rawHttp()` all wire to it.
 
-**Public URLs.** A service is reachable from the internet only through a public URL the app declares: `provision(publicUrl({ id: 'site', url, target: web.http }))`, where `id` sets the address (`shop.site`) and changing it replaces the URL, and where `web` exposes `http: rawHttpContract` (an RPC interface as `target` fails `tsc`; a module's forwarded HTTP interface lands on the service inside it). `url` is required and is one of two strategies: `publicUrl.prismaBuild()` serves at the service's `prisma.build` hostname and creates nothing; `publicUrl.hostname('shop.com')`, or the bare string `'shop.com'`, creates the platform's record for that hostname, its custom domain. One hostname per public URL. A per-environment `url` is a `resolve()` value returning either strategy or a string; anything else fails deploy and dev before any of the app's resources are created or changed.
+**Public URLs.** A service is reachable from the internet only through a public URL the app declares: `provision(publicUrl({ id: 'site', url, target: web.http }))`, where `id` sets the address (`shop.site`) and changing it replaces the URL, and where `web` exposes `http: rawHttpContract` (an RPC interface as `target` fails `tsc`; a module's forwarded HTTP interface lands on the service inside it). `url` is required and is one of two strategies: `publicUrl.prismaBuild()` serves at the service's `prisma.build` hostname and creates nothing; `publicUrl.hostname('shop.com')`, or the bare string `'shop.com'`, creates the platform's record for that hostname, its custom domain. One hostname per public URL. If people sign in to the app, its `baseUrl` has to follow, in a second deploy: see [`signing-in-own-domain.md`](signing-in-own-domain.md). A per-environment `url` is a `resolve()` value returning either strategy or a string; anything else fails deploy and dev before any of the app's resources are created or changed.
 
 A deploy that names a new hostname succeeds before its DNS exists, and the hostname is pending. The deploy prints a warning per pending public URL with the TXT record `_prisma-verification.<hostname>` and the CNAME to publish, and the Console page to check them on; the user publishes them and presses Check once on that page, and the hostname goes live with no further deploy. The report is as of the last change the deploy made: a redeploy that changes nothing does not read the hostname again, so it can say `pending` for one that has gone live; that page and `prisma deploy list` show the current state. The deploy asks the platform to create the hostname's domain ownership, which belongs to the workspace and stays when the environment is destroyed or the public URL removed. A change from a serving hostname to one that is not ready fails the deploy without changing the public URL (other changes in that deploy may already be applied), naming the records to publish, and the old hostname keeps serving; don't work around it, publish the records first, then deploy again. A deploy with a token limited to one project cannot change a serving hostname. The first deploy after upgrading from Composer 0.44.0 or earlier must not also change a public URL's hostname or target, or it is refused; deploy once unchanged, then change it. Platform limits: 3 hostnames per service, about 10 new certificates per workspace an hour (above it a hostname stays pending, then continues on its own). Don't name production's hostname in another environment: if production later changes or removes it, the other environment can take it over. `prisma dev` ignores a named hostname and warns once per public URL that names a hostname. A service with no public URL is still reachable at its `prisma.build` hostname today.
 
@@ -705,6 +708,8 @@ contract.
 
 ## Building blocks and extensions
 
+**People sign in, or only some people may see something:** read [`signing-in.md`](signing-in.md) in this folder before you write any code for it.
+
 First-party Modules ship inside `@prisma/composer-prisma-cloud` and
 provision exactly like your own:
 
@@ -713,7 +718,7 @@ provision exactly like your own:
 | `cron` from `/cron` | An always-on scheduler that runs your jobs on your runner service, on a cron expression or an interval ([below](#scheduled-jobs)) | nothing |
 | `storage` from `/storage` | An S3-backed blob store (own Postgres + minted credentials) | `store` |
 | `streams` from `/streams` | Durable append-only event streams over a `store` | `streams` |
-| `auth` from `/auth` | Signup, login, sessions, and JWT verification (Better Auth in one service). Its dependencies are `db`, a database of its own or one shared with your tables, and `email`, the `send` port of `email()`. `auth({ signUp: 'closed' })` makes Better Auth refuse self-service sign-up; operator-created accounts go through `admin.createUser({ email, name, password?, emailVerified? })` from a service wired to `admin` (it throws on a duplicate email and sends no mail); a signed-in user deletes their own account with Better Auth's `POST /api/auth/delete-user` through the proxy (password, or a session < 24 h old); operators delete with `admin.removeUser({ userId })`; either way your own rows follow your `auth:auth.User` FK's `onDelete` (`Cascade` deletes them, `Restrict` refuses the deletion). `authProxy()` is a dependency: declare `deps: { authProxy: authProxy() }`, wire it to `api`, and route `/api/auth/*` to `service.load().authProxy(request)`; the earlier `authProxy(api)` throws. An app with `authProxy()` holds a key in its environment; whoever has it can get past the rate limits. Each visitor who comes through it has their own rate limits (3 password sign-ins in 10 seconds, 5 magic-link requests in 60, then `429`); session checks have no limit. Visitors still share a counter behind one address, behind a CDN or gateway in front of the app, under `prisma dev`, and when your server signs them in with a `rawHttp()` client. For sign-ins through `authProxy()`, `session.ipAddress` holds the visitor's address, or their `/64` network for IPv6, which is personal data; behind a CDN or gateway it is the address of that. Bind `input: { baseUrl }`, the public app origin: `serviceOrigin('<app>.<service>')`, a root input field or a literal. | `api`, `session`, `admin` |
+| `auth` from `/auth` | Accounts, passwords, sessions and JWT verification (Better Auth in one service), which run under `prisma dev` too: use it instead of writing a login, as [`signing-in.md`](signing-in.md) shows file by file. Its other features, limits and upgrade notes are in [its README](https://github.com/prisma/composer/blob/main/packages/1-prisma-cloud/2-shared-modules/auth/README.md). | `api`, `session`, `admin` |
 | `email` from `/email` | Transactional email with a stored outbox (own service and database). Bind `input: { deliveryMode, from, deliveryCredential }`; the credential with a platform secret's value (`provision(variable.secret({ name: 'EMAIL_DELIVERY_CREDENTIAL' }))` in the root), required even when `deliveryMode` is `none`. `deliveryMode` is one of `emailDeliveryModes`; bind a literal or a root input field declared from it (`type.enumerated(...emailDeliveryModes)`, `z.enum(emailDeliveryModes)`). | `send`, `outbox` |
 
 `bucket()` (imported alongside `rawPostgres`) is a raw S3-compatible bucket:
@@ -816,7 +821,8 @@ today the blocks above plus your own Modules are the whole set, so verify a
     `baseUrl`, or, for provisioning, don't use that surface at all: call
     `admin.createUser` from a service wired to the `admin` port. A deployed
     stack's rpc ports are reachable only from inside its graph, so the app
-    exposes its own operator route that makes that call.
+    exposes its own operator route that makes that call, as
+    [`signing-in.md`](signing-in.md) shows.
 11. **`prisma deploy` stops at `ERR_UNKNOWN_FILE_EXTENSION` naming the app's own `.ts` entry.** Node is too old to strip TypeScript types. Composer supports Node.js 22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer, with the npm that Node release ships (npm 10 on Node 22); its packages declare `engines.node` as `^22.18.0 || ^24.11.0 || >=26.0.0`. Upgrade Node.
 12. **A variable set in `preview` is missing in one environment.** The environment receives a custom variable group, which replaces `preview`. Add the variable to that group and deploy again (see Values that differ per environment).
 

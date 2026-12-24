@@ -19,6 +19,18 @@
     },
     "@prisma/integration-tests#test": {
       "dependsOn": ["^build", "build", "@internal/dev-emulators#test"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/skills/prisma-composer-core-concepts/signing-in*.md"
+      ],
+      "env": ["CI", "STATE_TEST_DATABASE_URL", "STATE_TEST_PG_TMPDIR"]
+    },
+    "@internal/email#test": {
+      "dependsOn": ["^build", "build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/skills/prisma-composer-core-concepts/signing-in.md"
+      ],
       "env": ["CI", "STATE_TEST_DATABASE_URL", "STATE_TEST_PG_TMPDIR"]
     },
     "test:types": {
