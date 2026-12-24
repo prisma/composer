@@ -120,6 +120,7 @@ describe('authFetchHandler()', () => {
       authHandler: betterAuth,
     });
     const before = await served(betterAuth);
-    expect(await served(handler)).toEqual([...before, ['retry-after', '7']].sort());
+    const added: [string, string] = ['retry-after', '7'];
+    expect(await served(handler)).toEqual([...before, added].sort());
   });
 });
