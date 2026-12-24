@@ -35,6 +35,27 @@ function loggablePath(pathname: string): string {
   return action === undefined ? '/api/auth' : `/api/auth/${action}`;
 }
 
+const NOT_THE_VISITOR = 'This is not a wrong password or an expired session.';
+
+// Explained by status: the platform answers `text/plain` too, so the content type doesn't tell who answered.
+function logFailure(call: string, { status, headers }: Response): void {
+  if (status === 429) {
+    const wait = headers.get('x-retry-after');
+    const retry = wait === null ? '' : ` That address can try again in ${wait} s.`;
+    console.warn(
+      `auth proxy: ${call}: 429, too many requests from one address. ${NOT_THE_VISITOR}${retry}`,
+    );
+  } else if (status === 502 || status === 503 || status === 504) {
+    console.error(
+      `auth proxy: ${call}: ${status}, answered by the platform, which got no answer from the auth service. ${NOT_THE_VISITOR}`,
+    );
+  } else if (status >= 500) {
+    console.error(
+      `auth proxy: ${call}: ${status}, the auth service failed. ${NOT_THE_VISITOR} The auth service's own log has the cause.`,
+    );
+  }
+}
+
 type Forward = (request: Request) => Promise<Response>;
 
 function forwardTo(url: string, serviceKey: string | undefined): Forward {
@@ -61,6 +82,7 @@ function forwardTo(url: string, serviceKey: string | undefined): Forward {
       headers.set(SERVICE_KEY_HEADER, serviceKey);
     }
 
+    const call = `${request.method} ${loggablePath(incoming.pathname)}`;
     // GET/HEAD must not carry a body — fetch rejects the combination.
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
     try {
@@ -73,6 +95,7 @@ function forwardTo(url: string, serviceKey: string | undefined): Forward {
         ...(hasBody ? { body: request.body, duplex: 'half' } : {}),
         redirect: 'manual',
       });
+      logFailure(call, upstream);
       return new Response(upstream.body, {
         status: upstream.status,
         statusText: upstream.statusText,
@@ -80,7 +103,7 @@ function forwardTo(url: string, serviceKey: string | undefined): Forward {
       });
     } catch (error) {
       console.error(
-        `auth proxy: ${request.method} ${loggablePath(incoming.pathname)}: could not forward the request to the auth service (${codeOf(error)})`,
+        `auth proxy: ${call}: could not forward the request to the auth service (${codeOf(error)})`,
       );
       return new Response('auth proxy: upstream unreachable', { status: 502 });
     }

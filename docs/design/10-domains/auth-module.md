@@ -93,6 +93,21 @@ Rejected:
 
 The cost: direct callers can send these four without limit too, and most cost a database query. Counting per visitor would allow a limit there again; see [`.drive/deferred.md`](../../../.drive/deferred.md).
 
+## A failed sign-in says why
+
+The browser shows the same "could not sign in" whether the password was wrong, the visitor met a rate limit, or the auth service was not running. In a simulation the platform answered `503` in place of the auth service. The agent looking after the app found an empty log and rolled back a change that was good. On a `503` the auth service never sees the request, so only the app can log it.
+
+So `authProxy()` logs one line for each `429` and each `5xx` that it passes on, as it already did when it got no answer at all. The line says what happened and that it was not a wrong password or an expired session. It names the method and the action, never the rest of the path, the query, the body or an address. The answer goes to the browser unchanged.
+
+The status decides what the line says. The content type can't: Better Auth's `429` and the platform's `502` and `504` are all `text/plain`. Better Auth, as this module configures it, answers no `502`, `503` or `504` of its own, so these come from the platform. A `504` can follow a request that did reach the auth service, so the line says that the platform got no answer, not that the auth service wasn't reached.
+
+What this accepts:
+
+- **One line for each refused guess, with no bound.** Somebody who guesses passwords fills the app's log. A server's access log does the same, and an owner who looks for an attack needs those lines. Counting or sampling would add state to the proxy for little.
+- **The platform's `404` page is not logged.** It is the answer when nothing is deployed at the auth service's address. The auth service answers `404` itself for a path it doesn't know, so the status doesn't tell the two apart.
+
+A `429` also carries `Retry-After`, the standard header, with the value of Better Auth's own `X-Retry-After`, which standard HTTP tools don't look at. The handler that the deployed service and `startLocalAuthServer` share adds it, so direct callers get it too. A Better Auth plugin can't: the rate limiter's answer skips the plugins' `onResponse`.
+
 ## Embedded use is a plain library export, not a module
 
 A module has the same boundary as a service and is not something you embed in

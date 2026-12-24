@@ -17,6 +17,19 @@ function withProvenAddress(request: Request): Request {
   return new Request(request, { headers });
 }
 
+/** Adds the standard header for the wait that Better Auth's rate limiter names only in a header of its own. */
+function withRetryAfter(response: Response): Response {
+  const wait = response.headers.get('x-retry-after');
+  if (wait === null || response.headers.has('retry-after')) return response;
+  const headers = new Headers(response.headers);
+  headers.set('retry-after', wait);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 /** The auth service's whole fetch surface: the deployed entrypoint and `startLocalAuthServer` both serve it. */
 export function authFetchHandler(parts: {
   readonly rpcHandler: FetchHandler;
@@ -27,7 +40,8 @@ export function authFetchHandler(parts: {
     rpcHandler: parts.rpcHandler,
     publicHandler: {
       pathPrefix: '/api/auth',
-      handler: (request) => parts.authHandler(withProvenAddress(request)),
+      handler: async (request) =>
+        withRetryAfter(await parts.authHandler(withProvenAddress(request))),
     },
   });
 }

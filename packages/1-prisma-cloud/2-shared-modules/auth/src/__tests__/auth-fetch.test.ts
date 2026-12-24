@@ -74,4 +74,30 @@ describe('authFetchHandler()', () => {
     expect(headers['prisma-connecting-ip']).toBe(APP);
     expectNoneOfOurs(headers);
   });
+
+  test.each([
+    ['the wait of X-Retry-After', { 'X-Retry-After': '7' }, '7'],
+    ['its own value when it has one', { 'X-Retry-After': '7', 'Retry-After': '9' }, '9'],
+    ['nothing without X-Retry-After', {}, null],
+  ])('Retry-After holds %s; the rest of the answer stays', async (_, headers, retryAfter) => {
+    const handler = authFetchHandler({
+      rpcHandler: async () => new Response('rpc'),
+      authHandler: async () =>
+        new Response('refused', {
+          status: 429,
+          statusText: 'Too Many Requests',
+          headers: headers as Record<string, string>,
+        }),
+    });
+    const answer = await handler(new Request('http://auth.internal/api/auth/sign-in/email'));
+    expect(answer.headers.get('retry-after')).toBe(retryAfter);
+    expect(answer.headers.get('x-retry-after')).toBe(
+      (headers as Record<string, string>)['X-Retry-After'] ?? null,
+    );
+    expect([answer.status, answer.statusText, await answer.text()]).toEqual([
+      429,
+      'Too Many Requests',
+      'refused',
+    ]);
+  });
 });

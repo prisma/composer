@@ -251,3 +251,99 @@ describe('authProxy()', () => {
     }
   });
 });
+
+describe('authProxy() when the answer is a failure', () => {
+  const PREFIX = 'auth proxy: POST /api/auth/sign-in: ';
+  const NOT_THE_VISITOR = 'This is not a wrong password or an expired session.';
+  const NO_ANSWER = 'answered by the platform, which got no answer from the auth service';
+
+  const limited = (headers: Record<string, string>) => () =>
+    new Response('{"message":"Too many requests. Please try again later."}', {
+      status: 429,
+      headers,
+    });
+  const edgeText = (status: number, text: string) => () =>
+    new Response(text, {
+      status,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' },
+    });
+
+  async function passOn(answer: () => Response) {
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: answer });
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    const contentOf = async (response: Response) => {
+      const headers = new Headers(response.headers);
+      headers.delete('date');
+      return { status: response.status, headers: [...headers], body: await response.text() };
+    };
+    const url = `http://127.0.0.1:${server.port}`;
+    const init = { method: 'POST', body: 'BODYSECRET', redirect: 'manual' } as const;
+    try {
+      const handler = await proxyTo(url);
+      const proxied = await handler(
+        new Request('https://app.example/api/auth/sign-in/PATHTOKEN?token=QUERYTOKEN', init),
+      );
+      return {
+        proxied: await contentOf(proxied),
+        direct: await contentOf(await fetch(url, init)),
+        warnings: warn.mock.calls.map((args) => args.join(' ')),
+        errors: error.mock.calls.map((args) => args.join(' ')),
+      };
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+      server.stop(true);
+    }
+  }
+
+  test.each([
+    [
+      '429 with the time to wait',
+      limited({ 'X-Retry-After': '7', 'Retry-After': '7' }),
+      `429, too many requests from one address. ${NOT_THE_VISITOR} That address can try again in 7 s.`,
+    ],
+    [
+      '429 without the time to wait',
+      limited({}),
+      `429, too many requests from one address. ${NOT_THE_VISITOR}`,
+    ],
+  ])('%s is one warning, and the answer is unchanged', async (_, answer, line) => {
+    const { proxied, direct, warnings, errors } = await passOn(answer);
+    expect(warnings).toEqual([PREFIX + line]);
+    expect(errors).toEqual([]);
+    expect(proxied).toEqual(direct);
+    expect(proxied.status).toBe(429);
+  });
+
+  test.each([
+    [
+      500,
+      () => new Response(null, { status: 500 }),
+      `500, the auth service failed. ${NOT_THE_VISITOR} The auth service's own log has the cause.`,
+    ],
+    [502, edgeText(502, 'bad gateway\n'), `502, ${NO_ANSWER}. ${NOT_THE_VISITOR}`],
+    [
+      503,
+      () =>
+        new Response("<!doctype html><title>This app isn't running</title>", {
+          status: 503,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        }),
+      `503, ${NO_ANSWER}. ${NOT_THE_VISITOR}`,
+    ],
+    [504, edgeText(504, 'gateway timeout\n'), `504, ${NO_ANSWER}. ${NOT_THE_VISITOR}`],
+  ])('%i is one error, and the answer is unchanged', async (status, answer, line) => {
+    const { proxied, direct, warnings, errors } = await passOn(answer);
+    expect(errors).toEqual([PREFIX + line]);
+    expect(warnings).toEqual([]);
+    expect(proxied).toEqual(direct);
+    expect(proxied.status).toBe(status);
+  });
+
+  test.each([200, 302, 401, 403, 404])('%i logs nothing', async (status) => {
+    const { proxied, warnings, errors } = await passOn(() => new Response('{}', { status }));
+    expect(proxied.status).toBe(status);
+    expect([...warnings, ...errors]).toEqual([]);
+  });
+});

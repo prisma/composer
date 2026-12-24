@@ -143,7 +143,7 @@ Better Auth counts requests per path and client address, in the memory of each r
 | `/request-password-reset`, `/send-verification-email` | 3 in 60 seconds |
 | everything else | 100 in 10 seconds |
 
-Attempts less than ten seconds apart keep adding up, so the fourth sign-in is refused until ten seconds after the last allowed one. The other limits work the same way with their own times. A refused request is answered `429` with `X-Retry-After` in seconds. The limits can't be changed today.
+Attempts less than ten seconds apart keep adding up, so the fourth sign-in is refused until ten seconds after the last allowed one. The other limits work the same way with their own times. A refused request is answered `429`, and the standard `Retry-After` header holds the seconds to wait. `X-Retry-After`, Better Auth's own header, holds the same number. The limits can't be changed today.
 
 The four paths without a limit are the ones apps call routinely for every visitor, so their number grows with your traffic. The only secret any of them accepts is a random 32-character session token, which can't practically be guessed. Anyone who calls the auth service directly can also send these without limit, and most cost a database query.
 
@@ -159,6 +159,21 @@ The limits slow down one address. Somebody who guesses from many addresses gets 
 The auth service believes a visitor's address only from a caller with a service key that the deploy issued, so nobody gets a fresh counter by sending an address themselves, through your app or directly. Whoever calls the auth service directly is counted by the address they connect from.
 
 **The visitor's address is stored.** Better Auth keeps the address a session was started from in `session.ipAddress`, and `getSession` and `listSessions` return it. For sign-ins through `authProxy()` it is the visitor's address, which is personal data. For direct calls it is the caller's, so a sign-in that your server makes with `authApi.fetch` stores your app's address. For IPv6 only the `/64` network is stored, such as `2001:0db8:0001:0002:0000:0000:0000:0000`, so a search for the full address finds nothing. Behind a CDN or a gateway it is the address of the CDN or the gateway.
+
+## When signing in fails
+
+If people can't sign in although their password is right, read the log of the app service that has `authProxy()`, not only the auth service's: `prisma service logs @<app>.<service>`, or `@<environment>:<app>.<service>` for an environment other than production. `authProxy()` writes one line there for each request that was answered `429` or `5xx`, or got no answer. None of these is a wrong password or an expired session. The line starts with `auth proxy:` and names the status:
+
+| The line says | What it means | What to do |
+| --- | --- | --- |
+| `429` | One address sent too many requests ([Rate limits](#rate-limits)). The password was not checked. | Wait the seconds that the line and `Retry-After` name. In a test script, sign in once and reuse the session. |
+| `502`, `503` or `504` | The platform answered, because it got no answer from the auth service. | Your app's code is not the cause, so don't roll it back. Read the auth service's log and try again. |
+| another `5xx`, such as `500` | The auth service failed. | Read the auth service's log. It has the error. |
+| `could not forward the request` | Your app could not connect to the auth service, or the connection broke. The visitor gets `502`. | Read the auth service's log and try again. |
+
+The auth service's log is `prisma service logs @<app>.<auth module's id>.service`, for example `@shop.auth.service`.
+
+No line for a failed sign-in means that the auth service answered it, for example `401` for a wrong password or `403` for an email address that isn't verified, or that the request never reached `authProxy()`.
 
 ## Provisioning accounts
 
