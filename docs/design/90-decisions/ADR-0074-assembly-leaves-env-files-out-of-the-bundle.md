@@ -15,11 +15,11 @@ Amended 2026-12-24: this record first also had the deploy list the variables tha
 
 Assembly removes every entry named `.env`, or whose name starts with `.env.`, from the bundle it has staged. That holds at any depth, inside `node_modules` too, for a file, a folder or a symlink, and for every build adapter Composer ships. A symlink is removed as a link, and its target is not touched. The user's build output is not changed. Values the build wrote into its own output, such as `NEXT_PUBLIC_*` and prerendered pages, stay as they are.
 
-The deploy does not report the files or the variables they set. The live app gets its settings from the variables set on the platform, and the app declares the ones it needs ([ADR-0064](ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md)).
+The deploy does not report the files or the variables they set. A value the live app needs reaches it through the root's input or through a platform variable that the app declares ([ADR-0064](ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md)).
 
 ## Reasoning
 
-**An uploaded `.env` moves local values to a remote environment.** A `.env` file holds the values for the developer's own computer. ADR-0064 decides that the deploy copies none of them to the platform, because `.env` is read for every environment and can carry a developer's key to production. The build output was a second way for the same values to get there: Next.js reads the file when the server starts and fills in any variable the environment lacks. A live service could write to a development database, and nobody would be told.
+**An uploaded `.env` moves local values to a remote environment.** A `.env` file holds the values for the developer's own computer. ADR-0064 decides that the deploy copies none of them to a platform variable, because `.env` is read for every environment and can carry a developer's key to production. The build output was a second way for the same values to get there: Next.js reads the file when the server starts and fills in any variable the environment lacks. A live service could write to a development database, and nobody would be told.
 
 **The name decides, because a name is a fixed rule.** The same build always gives the same artifact, on every machine, and the rule fits in one sentence. Assembly does only documented, deterministic steps ([ADR-0005](ADR-0005-users-build-the-framework-assembles.md)). The Compute SDK, which builds template Services, leaves out the same files.
 
@@ -27,9 +27,9 @@ The deploy does not report the files or the variables they set. The live app get
 
 ## Consequences
 
-- An app that reads a variable it does not declare, and that only a `.env` file sets, gets no hint from the deploy that the live app lacks it. The deploy succeeds, and the app finds the variable missing when it runs. Declaring the variable makes the deploy check it.
+- An app that reads a variable it does not declare, and that only a `.env` file sets, gets no hint from the deploy that the live app lacks it. The deploy succeeds, and the app finds the variable missing when it runs. Setting the variable on the platform afterwards does not replace the service's deployment while the build output is the same, so the app still lacks the value. Declaring the variable and passing it to the service solves both: the deploy checks it, and gives the service a new deployment when it is set. For a database URL, the app declares the database instead, because `DATABASE_URL` is a reserved name.
 - An app that relied on a committed `.env.production` must set those values in the variable group its environment receives, or, for a value that is not secret, in `env` in `next.config`.
-- The rule is in the build adapters Composer ships. A build adapter from another package ships its `.env` files unless it leaves them out itself.
+- The rule is in the build adapters Composer ships. A build adapter from another package ships its `.env` files unless it leaves them out itself. The Compute SDK leaves out a template Service's files, before Composer's assembler runs.
 - A file whose own name does not match, such as `prod.env`, ships. The same holds for the target of a `.env` symlink, when the target is in the build output under another name. A symlink with another name that points at a left-out file would dangle, and assembly refuses it with an error that says why.
 - Under `prisma dev`, a service that runs its built artifact gets the same bundle, so it has no env files either. A dev server such as `next dev` runs in the app's folder and still loads its own.
 

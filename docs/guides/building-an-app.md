@@ -1152,19 +1152,19 @@ directory with `dir` and the file that boots inside it with `entry`:
 build: node({ module: import.meta.url, dir: '../dist/server', entry: 'server.js' })
 ```
 
-`dir` resolves relative to your service module, like `entry` does; `entry` then resolves inside `dir`, and may be nested (`server/start.js`). Deploy copies the whole tree verbatim, except its `.env` files, and boots the file you named, so the server finds its siblings exactly where the build left them — resolve them against `import.meta.url`, not the working directory.
+`dir` resolves relative to your service module, like `entry` does; `entry` then resolves inside `dir`, and may be nested (`server/start.js`). Deploy copies the whole tree verbatim and boots the file you named, so the server finds its siblings exactly where the build left them — resolve them against `import.meta.url`, not the working directory.
 
 Nothing is guessed: you name the directory and the entry, and that is what ships. Three things to know:
 
 - Symlinks are kept as symlinks, never followed and copied. A link whose target resolves inside the built output ships as-is, unless the target is a `.env` file: those are left out, so the deploy fails and names the link. A link that points outside it, or at something that isn't there, fails the deploy with an error naming the link, rather than shipping a broken artifact or packaging files from your machine.
 - `entry` must be a file inside `dir`. Pointing it outside with `../` is an error, not an escape hatch. Only `dir` is copied.
-- `.env` files are left out: every entry in `dir` named `.env` or starting with `.env.`, at any depth. They hold the values for your own computer; set the variables your server reads on the platform.
+- `.env` files are left out: every entry in `dir` named `.env` or starting with `.env.`, at any depth. Declare the [platform variables](#platform-variables) your server reads and set them on the platform.
 
 **Packages your build leaves external.** Both forms take `dependencies`, which
 says what your build did with installed packages, in the words bundlers use
 (esbuild's and Rollup's `external`, Vite's `ssr.external`):
 
-- `'bundled'`, the default: the build inlined its packages. Deploy copies what you built, without its `.env` files.
+- `'bundled'`, the default: the build inlined its packages. Deploy copies exactly what you built.
 - `'external'`: the build left packages as imports. Deploy traces `entry` and
   stages the installed packages it imports beside the output, keeping their
   `node_modules` layout. This works for the single-file form too: deploy then
@@ -1202,7 +1202,7 @@ whole build; the adapter just needs to know where the app lives:
 build: nextjs({ module: import.meta.url, appDir: '..' })
 ```
 
-`next build` copies `.env` and `.env.production` into its standalone output, and the deploy leaves them out. Values the build has already used, such as `NEXT_PUBLIC_*`, are in the output and ship. A variable your server reads while it runs has to be set on the platform ([Deploying § `.env` files are not uploaded](deploying.md#env-files-are-not-uploaded)).
+`next build` copies `.env` and `.env.production` into its standalone output, and the deploy leaves them out. Values the build has already used, such as `NEXT_PUBLIC_*`, are in the output and ship. Declare each variable your server reads while it runs, pass it to the service, and set it on the platform ([Deploying § `.env` files are not uploaded](deploying.md#env-files-are-not-uploaded)).
 
 Add `nextjsBuild()` from `@prisma/composer/nextjs/control` to the deploy
 config's `extensions`. And remember: any page or action that calls

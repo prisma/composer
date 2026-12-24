@@ -553,11 +553,11 @@ Every deployment on Prisma Cloud receives every platform variable its environmen
 
 ### `.env` files are not uploaded
 
-`.env` files hold the values for your own computer, so they are not deployed. The live app gets its settings from the variables set on Prisma Cloud.
+`.env` files hold the values for your own computer, so the deploy does not upload them. The live app gets its settings from your root's input and from the variables set on Prisma Cloud. If you list `dotenv()` in `config`, the deploy still reads `.env` for the root's input ([Values from outside the code](building-an-app.md#values-from-outside-the-code)).
 
 Every file named `.env`, or whose name starts with `.env.`, stays out of the upload, wherever it is in your build output. That includes a committed `.env.production`, the copies that `next build` puts in its standalone output, and files in `node_modules`. It holds for `nextjs()`, `node()` and template Services. Values the build has already written into its output, such as `NEXT_PUBLIC_*`, ship with it.
 
-Declare the variables a service needs ([Building an app § Platform variables](building-an-app.md#platform-variables)), and the deploy checks that the environment has them. It cannot check a variable that your code reads from `process.env` and the app does not declare.
+Declare the variables a service needs ([Building an app § Platform variables](building-an-app.md#platform-variables)), and the deploy checks that the environment has them. For a database, declare the database: `DATABASE_URL` is a reserved name. The deploy cannot check a variable that your code reads from `process.env` and the app does not declare.
 
 ### Names
 
@@ -856,11 +856,11 @@ footguns with diagnoses, kept current as we hit them.
 
 ## Upgrading to deploys without `.env` files
 
-The deploy used to upload the `.env` files in your build output, and the live service could read them. It no longer does ([`.env` files are not uploaded](#env-files-are-not-uploaded)). If your app relied on one, for example a committed `.env.production`, the first deploy with this version succeeds and the live service no longer has those values.
+For services built with `nextjs()` or `node()`, the deploy used to upload the `.env` files in your build output, and the live service could read them. It no longer does ([`.env` files are not uploaded](#env-files-are-not-uploaded)). If your app relied on one, for example a committed `.env.production`, the first deploy with this version succeeds and the live service no longer has those values.
 
-1. Before you upgrade, open the `.env` files your build output holds, and set each value the service reads at run time in the variable group its environment receives: `prisma project variable add 'NAME=<value>' --project '<project id>' --group production`, and the same with `--group preview` for your previews. Do not copy a development `DATABASE_URL`: set the URL of the database that environment should use, or nothing if your app declares its database. A value that is not secret can go in `env` in `next.config` instead.
+1. Before you upgrade, open the `.env` files your build output holds. Declare each variable the service reads at run time and pass it to the service's input ([Platform variables](building-an-app.md#platform-variables)), then set its value in the variable group the environment receives: `prisma project variable add 'NAME=<value>' --project '<project id>' --group production`, and the same with `--group preview` for your previews. For `DATABASE_URL`, declare the database instead. If you keep reading it from `process.env`, set the URL of the database that environment should use, not your development one. A value that is not secret can go in `env` in `next.config` instead.
 2. Upgrade `prisma` together with the Composer packages. With an older `prisma`, `prisma deploy` stops with `CLI.SECOND_PACKAGE_COPY`.
-3. Deploy, first to an environment other than production, and check that the app works.
+3. Deploy, first to an environment other than production, and check that the app works. If a value is missing, declare the variable, pass it to the service and set it, then deploy again. Setting it alone is not enough: with the same build output, the deploy keeps the running deployment, which does not have the value.
 4. If a file you uploaded held secrets, replace those secrets: earlier deployments still contain the file.
 
 ## Upgrading to the new `--json` results and run report
