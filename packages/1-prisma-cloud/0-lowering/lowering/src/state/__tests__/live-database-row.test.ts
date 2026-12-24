@@ -44,7 +44,8 @@ const setUp = (projectRegion = 'us-east-1') => {
     Layer.provideMerge(platform.api),
   );
   const stack = scratchStack({ providers, adopt: true, wrapState: migrateRowsOnRead }, 'recovery');
-  const rows = () => (stack.stored[stack.name]?.[stack.stage] ?? {}) as Record<string, Row>;
+  const rows = () =>
+    (stack.stored[stack.name]?.[stack.stage] ?? {}) as unknown as Record<string, Row>;
   const failure = async (effect: Parameters<typeof stack.deploy>[0]) => {
     const exit = await runScratch(Effect.exit(stack.deploy(effect)));
     if (Exit.isSuccess(exit)) throw new Error('expected the deploy to fail');
