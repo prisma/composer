@@ -1,5 +1,6 @@
 import type { CallerCredentials } from '@internal/core/config';
 import { blindCast } from '@internal/foundation/casts';
+import * as Prisma from '@internal/prisma-provider';
 import { Stack, type StackServices } from 'alchemy';
 import {
   makeHttpStateStore,
@@ -35,6 +36,7 @@ import {
   variableDependents,
   withoutDependents,
 } from './legacy-resources.ts';
+import { liveDatabaseRow, type UnfinishedReplacement } from './live-database-row.ts';
 
 /**
  * The hosted Alchemy state store: alchemy's stock HTTP state client pointed
@@ -83,6 +85,9 @@ export const prismaStateLayer = (
  * A stored variable's row also loses its dependency on deployments: a deployment
  * has its own copy of the variable, so deleting the variable need not wait for an
  * old deployment to stop.
+ *
+ * An unfinished replacement of a database becomes one live row, so no database is
+ * deleted as the old one (see live-database-row.ts).
  */
 export const migrateRowsOnRead = (service: StateService) =>
   Effect.gen(function* () {
@@ -93,13 +98,15 @@ export const migrateRowsOnRead = (service: StateService) =>
           isDeploymentRow(migrateLegacyResourceState(row)),
         ),
     });
+    const unfinished = new Map<string, UnfinishedReplacement>();
 
     const migrateRow = (
       scope: { readonly stack: string; readonly stage: string },
       value: unknown,
     ) =>
       Effect.gen(function* () {
-        const row = migrateLegacyResourceState(value);
+        const { row, replacement } = liveDatabaseRow(migrateLegacyResourceState(value));
+        if (replacement !== undefined) unfinished.set(replacement.instanceId, replacement);
         const dependents = yield* Effect.filter(
           variableDependents(row),
           (fqn) =>
@@ -109,8 +116,35 @@ export const migrateRowsOnRead = (service: StateService) =>
         return withoutDependents(row, new Set(dependents));
       });
 
+    /** Says what became of an unfinished replacement, once the engine has written the row that ends it. */
+    const reportEnd = (written: PersistedState) =>
+      Effect.gen(function* () {
+        if (written.kind === 'action') return;
+        const { fqn: address, instanceId } = written;
+        const replacement = unfinished.get(instanceId);
+        if (replacement === undefined) return;
+        const { database, olderDatabases } = replacement;
+        if (written.status === 'deleting') {
+          unfinished.delete(instanceId);
+          for (const id of olderDatabases) {
+            yield* Effect.logWarning(Prisma.olderDatabaseLeftBehind(address, id));
+          }
+        }
+        if (written.status === 'updated') {
+          unfinished.delete(instanceId);
+          const now: string = written.attr['databaseId'];
+          if (olderDatabases.length === 0 && now === database) {
+            yield* Effect.logInfo(Prisma.replacementDropped('database', address, now));
+          }
+          for (const id of olderDatabases) {
+            yield* Effect.logWarning(Prisma.olderDatabaseKept(address, id, now));
+          }
+        }
+      });
+
     const migrated: StateService = {
       ...service,
+      set: (request) => Effect.tap(service.set(request), () => reportEnd(request.value)),
       get: (request) =>
         Effect.flatMap(service.get(request), (value) =>
           value === undefined
@@ -133,7 +167,7 @@ export const migrateRowsOnRead = (service: StateService) =>
                 >(row),
               ),
             ),
-          ),
+          ).pipe(Effect.map((rows) => rows.filter(({ status }) => status === 'replaced'))),
         ),
     };
     return migrated;

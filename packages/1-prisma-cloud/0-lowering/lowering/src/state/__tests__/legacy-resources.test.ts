@@ -354,6 +354,7 @@ describe('non-production environment migrated rows against the Database provider
             instanceId: 'abcd1234abcd1234abcd1234abcd1234',
             type: 'Prisma.Database',
           }),
+          Effect.provide(databaseApi),
         ),
     );
     expect(diff).toEqual({ action: 'update' });
@@ -1124,23 +1125,23 @@ describe('state round-trip of legacy rows through the hosted state layer', () =>
 
   test('a replaced legacy row read through getReplacedResources comes back migrated', async () => {
     const replaced = {
-      ...legacyDatabaseRow(),
-      fqn: 'data-db-replaced',
+      ...legacyConnectionRow(),
+      fqn: 'data-conn-replaced',
       status: 'replaced',
-      old: legacyDatabaseRow(),
+      old: legacyConnectionRow(),
       deleteFirst: false,
     } as unknown as CreatedResourceState;
     const rows = (await runLayer((service) =>
       Effect.gen(function* () {
-        yield* service.set({ stack, stage, fqn: 'data-db-replaced', value: replaced });
+        yield* service.set({ stack, stage, fqn: 'data-conn-replaced', value: replaced });
         return yield* service.getReplacedResources({ stack, stage });
       }),
     )) as unknown as (MigratedRow & { old: MigratedRow })[];
-    const row = rows.find((r) => r['fqn'] === 'data-db-replaced');
+    const row = rows.find((r) => r['fqn'] === 'data-conn-replaced');
     expect(row).toBeDefined();
-    expect(row?.resourceType).toBe('Prisma.Database');
-    expect(row?.old.resourceType).toBe('Prisma.Database');
-    expect(row?.old.attr).toMatchObject({ databaseId: 'db-1', databaseName: 'data' });
+    expect(row?.resourceType).toBe('Prisma.Connection');
+    expect(row?.old.resourceType).toBe('Prisma.Connection');
+    expect(row?.old.attr).toMatchObject({ connectionId: 'conn-1', databaseId: 'db-1' });
   });
 
   describe('a stored variable that deployments depended on', () => {

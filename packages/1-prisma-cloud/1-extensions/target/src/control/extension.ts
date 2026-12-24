@@ -312,6 +312,20 @@ function resolveOptions(opts: PrismaCloudOptions): ResolvedCloudOptions {
   };
 }
 
+/** Which of the two region settings {@link resolveOptions} reads, and how a user deploys without it. */
+const regionSettingOf = (opts: PrismaCloudOptions) =>
+  opts.region !== undefined
+    ? {
+        name: 'the `region` option of prismaCloud()',
+        withoutIt:
+          'Remove the option from prisma.config.ts and run the same command again: everything that exists then keeps its region.',
+      }
+    : {
+        name: 'the environment variable PRISMA_REGION',
+        withoutIt:
+          'Run the same command again without PRISMA_REGION: everything that exists then keeps its region. The variable can come from your shell, an .env file or a CI workflow.',
+      };
+
 /**
  * A memoized thunk over `resolveOptions` — evaluated at FIRST LOWERING USE
  * (inside a node descriptor's `provision`/`serialize`), never at `prismaCloud()`
@@ -345,7 +359,7 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
     providers: ({ credentials }: ProvidersInput<Prisma.ManagementApiClient>) =>
       asProvidersLayer(
         Layer.mergeAll(
-          Prisma.providers(credentials),
+          Prisma.providers(credentials, regionSettingOf(opts)),
           PgWarmProvider(),
           OrmMigrationProvider(),
           MigrateCommandProvider(),
