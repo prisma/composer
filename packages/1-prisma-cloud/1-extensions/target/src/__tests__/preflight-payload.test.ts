@@ -169,9 +169,6 @@ describe('what the payload may contain', () => {
   test('a payload that is present but unreadable fails loudly rather than losing the signal', () => {
     expect(() => decodePreflightPayload('not json')).toThrow(/payload could not be read: /);
     expect(() => decodePreflightPayload('"a string"')).toThrow(/not a JSON object/);
-    expect(() =>
-      decodePreflightPayload('{"updatedAt":{},"leftOut":{"shop.web":{"A_KEY":42}}}'),
-    ).toThrow(/"leftOut" does not hold string timestamps by service/);
     expect(() => decodePreflightPayload('{"updatedAt":{"A_KEY":42}}')).toThrow(
       /"updatedAt" is not an object of string timestamps/,
     );

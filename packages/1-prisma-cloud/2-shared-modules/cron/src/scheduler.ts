@@ -1,8 +1,8 @@
 /**
  * The reusable scheduler node and its firing logic. `cronScheduler` builds a
  * `compute()` whose one input is the `jobs` schedule (bound at provision by
- * `cron()`, ADR-0042) and whose only dependency is `trigger(jobId)`; nothing
- * else about it varies per app. `runScheduler` is the pure, injectable firing
+ * `cron()`, ADR-0042) and whose only dependency is the `trigger` endpoint;
+ * nothing else about it varies per app. `runScheduler` is the injectable firing
  * loop the entrypoint (and its tests) drive.
  */
 import node from '@internal/node';
@@ -10,9 +10,14 @@ import { compute } from '@internal/prisma-cloud';
 import { rpc } from '@internal/service-rpc';
 import { type } from 'arktype';
 import { triggerContract } from './contract.ts';
-import { parseEvery } from './schedule.ts';
+import type { ScheduledJob } from './schedule.ts';
+import { latestSlot, nextSlot } from './slots.ts';
 
-const cronInputSchema = type({ jobs: type({ jobId: 'string', every: 'string' }).array() });
+const cronInputSchema = type({
+  jobs: type({ jobId: 'string', every: 'string' })
+    .or({ jobId: 'string', cron: 'string', timeZone: 'string' })
+    .array(),
+});
 
 /**
  * The always-on scheduler service. It receives no requests, so it does not
@@ -34,24 +39,60 @@ export function cronScheduler() {
 }
 
 /**
- * Fires `call(jobId)` on each job's `every` interval. A rejected `call` is
- * logged, never thrown — a missed tick is healed by an idempotent target, not
- * by scheduler state. `setTimer` defaults to `setInterval`; tests inject a
- * fake to drive time.
+ * A slot is a clock time and a wait is elapsed time, so check the clock at least
+ * this often. Also keeps waits under `setTimeout`'s limit.
+ */
+const MAX_WAIT_MS = 60_000;
+
+/**
+ * Calls `call` each time a job is due after `startedAt`, an instant that defaults
+ * to now. After a pause it makes the latest due run and skips the older ones. A
+ * rejected `call` is logged, never thrown. `now` and `setTimer` (a one-shot
+ * timer) default to the real clock; tests inject fakes.
  */
 export function runScheduler(opts: {
-  jobs: ReadonlyArray<{ jobId: string; every: string }>;
-  call: (jobId: string) => Promise<unknown>;
+  jobs: ReadonlyArray<ScheduledJob>;
+  call: (run: { jobId: string; scheduledAt: string }) => Promise<unknown>;
+  startedAt?: number;
+  now?: () => number;
   setTimer?: (fn: () => void, ms: number) => void;
 }): void {
-  const setTimer = opts.setTimer ?? ((fn, ms) => setInterval(fn, ms));
+  const now = opts.now ?? Date.now;
+  const setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+
+  const startedAt = opts.startedAt ?? now();
+  console.log(
+    `cron: scheduling ${opts.jobs.map((job) => job.jobId).join(', ')} from ${new Date(startedAt).toISOString()}`,
+  );
+
+  const run = async (jobId: string, slot: number) => {
+    const scheduledAt = new Date(slot).toISOString();
+    try {
+      await opts.call({ jobId, scheduledAt });
+    } catch (err) {
+      console.error(`cron: the run of job "${jobId}" due at ${scheduledAt} failed`, err);
+    }
+  };
 
   for (const job of opts.jobs) {
-    const ms = parseEvery(job.every);
-    setTimer(() => {
-      opts.call(job.jobId).catch((err: unknown) => {
-        console.error(`cron: job "${job.jobId}" failed`, err);
-      });
-    }, ms);
+    let handledUntil = startedAt;
+    let lastRun: number | undefined;
+
+    const check = () => {
+      const instant = now();
+      // When the clock is set back, slots after the corrected time are due again.
+      handledUntil = Math.min(handledUntil, instant);
+      const due = latestSlot(job, instant);
+      setTimer(check, Math.min(nextSlot(job, instant) - instant, MAX_WAIT_MS));
+      if (due > handledUntil) {
+        handledUntil = due;
+        if (due !== lastRun) {
+          lastRun = due;
+          void run(job.jobId, due);
+        }
+      }
+    };
+
+    check();
   }
 }

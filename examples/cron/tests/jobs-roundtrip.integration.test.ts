@@ -8,7 +8,7 @@
  * `bootstrapService`'s env write, not vitest).
  */
 import { describe, expect, test } from 'bun:test';
-import { cronScheduler } from '@prisma/composer-prisma-cloud/cron';
+import { cronScheduler, type ScheduledJob } from '@prisma/composer-prisma-cloud/cron';
 import { bootstrapService } from '@prisma/composer-prisma-cloud/testing';
 import { schedule } from '../src/runner/service.ts';
 
@@ -16,7 +16,7 @@ const PORT = 4501;
 
 describe('cronScheduler jobs input: deploy-encode -> boot-decode -> input()', () => {
   test('jobs round-trips unchanged; trigger hydrates to a callable client', async () => {
-    let jobsAfterBoot: ReadonlyArray<{ jobId: string; every: string }> = [];
+    let jobsAfterBoot: ReadonlyArray<ScheduledJob> = [];
     let triggerFn: ((input: { jobId: string }) => Promise<{ ok: boolean }>) | undefined;
 
     await bootstrapService(

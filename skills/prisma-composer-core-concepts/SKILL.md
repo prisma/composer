@@ -7,9 +7,10 @@ metadata:
 description: >-
   Use when deploying or managing an app that uses Prisma Composer
   (`@prisma/composer`): wiring its services and Modules, running it locally,
-  testing composed services, or standing up / tearing down an environment.
+  testing composed services, running something every night, every hour or at a
+  set time, or standing up / tearing down an environment.
   Triggers on "prisma composer", "@prisma/composer", "prisma app",
-  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `config()`, `module()`, `contract()`,
+  `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `config()`, `module()`, `contract()`, `cron()`,
   `service.load()`, `mockService`, `bootstrapService`.
 ---
 
@@ -291,7 +292,7 @@ bite:
    packages external by default. The default, `'bundled'`, copies exactly
    what was built. A service that fails to start with
    `Cannot find package 'x'` needs `x` bundled, or `dependencies: 'external'`.
-4. **Next.js**: `next build` with `output: 'standalone'` is the whole build; `nextjs({ module, appDir })` names the app root. Any page or action that calls `load()` needs `export const dynamic = 'force-dynamic'`, because the runtime environment variables don't exist at build time and Next ignores runtime env for prerendered routes. `prisma dev` needs no build for it: it runs `next dev` instead (see Local development). The `.env` and `.env.production` that Next copies into its output are not uploaded: set what the server reads at run time on the platform.
+4. **Next.js**: `next build` with `output: 'standalone'` is the whole build; `nextjs({ module, appDir })` names the app root. Any page or action that calls `load()` needs `export const dynamic = 'force-dynamic'`, because the runtime environment variables don't exist at build time and Next ignores runtime env for prerendered routes. `prisma dev` needs no build for it: it runs `next dev` instead (see Local development). The `.env` and `.env.production` that Next copies into its output are not uploaded: declare what the server reads at run time with `variable()` or `variable.secret()`, pass it to the service's input, and set it on the platform. For `DATABASE_URL`, a reserved name, declare the database.
 5. **Always build before `deploy`, and before `dev` for a service without a
    dev server.** Neither builds for you. `node({ ..., dev: ['bun', '--watch',
    'server.ts'] })` gives a node service a dev server: `prisma dev` runs that
@@ -413,7 +414,7 @@ creates no platform rows. Changing a node's address (its name without an
 explicit `id`, its `id`, or its module) makes a new entity: the next deploy
 deletes the old rows, and a database's or bucket's data with them.
 
-**Progress.** `prisma deploy` prints each step as it starts and finishes, with its duration (`✔ assemble web (3m 42s)`), and ends with the real total (`Deployed <app> to <environment> in 5m 25s.`). Steps: load config and app, one assemble per service, connect to project and branch, check environment variables, plan and apply (one step: alchemy does both in one process), record result. A slow assemble is usually a Node service with `dependencies: 'external'`, whose runtime dependencies are being traced. With `--json`, each step is a `step-started`/`step-finished` line whose `data` holds `durationMs` plus whatever the build adapter or deploy target reported; those extra fields vary, so don't parse them as a stable format. The `--json` result is `{ app: { name }, environment, nodes, durationMs }`; each platform variable with no value is a `DEPLOY.PLATFORM_VARIABLE_UNSET` warning in the envelope's `diagnostics`. One described as `set in ".env" of service …` comes from a `.env` file in the build output. The deploy uploads no `.env` or `.env.*` file, `.env.production` included, so the live service does not get that value: if the service reads it, set it with the printed command. The next deploy then replaces the service's deployment, also with the same build output. `DATABASE_URL` is listed without a command: ignore it when the app declares its database, and otherwise run `prisma project variable add 'DATABASE_URL=<value>' --project <id> --group <group>` with the URL of the database that environment should use, never the development URL from `.env`. `<group>` is the group that environment receives (`production`, `preview` or a custom one). A template Service's `.env` files are left out without being listed. Ctrl-C ends a deploy with `CLI.ABORTED`, `DEPLOY.INTERRUPTED` in its diagnostics and exit 130. `--report <path>` writes the run report, the outcome as JSON (`version: 3`, schema `@prisma/composer-cli/cli/run-report.schema.json`; `failure` in the CLI's diagnostic shape, a failed converge's errors in `failure.meta.reasons`); the run report is written for a failed deploy too, but not when `prisma` refuses the command before the deploy starts. A deploy that succeeded but cannot write it still completes `ok: true` with its result, exits 4 and reports `DEPLOY.REPORT_UNWRITABLE` as an `error` diagnostic: the app is live, so do not retry or roll back. The `deploy` operation's `onEvent` receives the same steps, its result's `durationMs` is the total, and its `summary.findings` lists the platform variables with no value.
+**Progress.** `prisma deploy` prints each step as it starts and finishes, with its duration (`✔ assemble web (3m 42s)`), and ends with the real total (`Deployed <app> to <environment> in 5m 25s.`). Steps: load config and app, one assemble per service, connect to project and branch, check environment variables, plan and apply (one step: alchemy does both in one process), record result. A slow assemble is usually a Node service with `dependencies: 'external'`, whose runtime dependencies are being traced. With `--json`, each step is a `step-started`/`step-finished` line whose `data` holds `durationMs` plus whatever the build adapter or deploy target reported; those extra fields vary, so don't parse them as a stable format. The `--json` result is `{ app: { name }, environment, nodes, durationMs }`; each platform variable with no value is a `DEPLOY.PLATFORM_VARIABLE_UNSET` warning in the envelope's `diagnostics`. Ctrl-C ends a deploy with `CLI.ABORTED`, `DEPLOY.INTERRUPTED` in its diagnostics and exit 130. `--report <path>` writes the run report, the outcome as JSON (`version: 3`, schema `@prisma/composer-cli/cli/run-report.schema.json`; `failure` in the CLI's diagnostic shape, a failed converge's errors in `failure.meta.reasons`); the run report is written for a failed deploy too, but not when `prisma` refuses the command before the deploy starts. A deploy that succeeded but cannot write it still completes `ok: true` with its result, exits 4 and reports `DEPLOY.REPORT_UNWRITABLE` as an `error` diagnostic: the app is live, so do not retry or roll back. The `deploy` operation's `onEvent` receives the same steps, its result's `durationMs` is the total, and its `summary.findings` lists the platform variables with no value.
 
 **Environments.** An environment is a named place the app runs, chosen with
 `--environment` at deploy time, never written in the topology. The identical
@@ -472,7 +473,7 @@ never creates anything:
 destroying a
 never-deployed environment fails rather than standing one up.
 
-**Upgrading to deploys without `.env` files.** After 0.47.0 the deploy no longer uploads `.env` and `.env.*` files from the build output. Before upgrading, set each value the service read from one on the platform, but not a development `DATABASE_URL`. Upgrade `prisma` with the Composer packages: an older `prisma` leaves the files out without listing the variables. Deploy first to an environment other than production, and read the list.
+**Upgrading to deploys without `.env` files.** After 0.47.0 the deploy no longer uploads `.env` and `.env.*` files from the build output of `nextjs()` and `node()` services. Before upgrading, declare each variable the service read from one, pass it to the service's input and set it on the platform; for `DATABASE_URL`, declare the database. Upgrade `prisma` with the Composer packages: with an older `prisma`, `prisma deploy` stops with `CLI.SECOND_PACKAGE_COPY`. Deploy first to an environment other than production, and check that the app works. If a value is missing, do the same for it and deploy again: setting it alone does not reach the service while the build output is the same. If an uploaded file held secrets, replace them: earlier deployments still contain it.
 
 **Upgrading from Composer 0.44.0 or earlier.** Upgrade `prisma` with the Composer packages: the deploy's messages name `prisma project variable` commands, which an older `prisma` does not have. The variables Composer sets moved from the project to each service. The first deploy replaces each service's deployment once, then deletes the old variables. Deploy the app unchanged to every environment first, and make other changes after that: during the first deploy a service can still receive the old variables. If that deploy stops partway, run it again. Never deploy that environment with an older version afterwards: it stops with `No provider is registered for resource type 'PrismaCloud.ServiceVariableNames'`; upgrade Composer, and do not clear the state row, or the older version will deploy and its changes to these variables will have no effect.
 
@@ -709,7 +710,7 @@ provision exactly like your own:
 
 | Import | What it provisions | Exposes |
 | --- | --- | --- |
-| `cron` from `/cron` | An always-on scheduler (it holds Compute's keep-awake guard) firing your schedule at your runner service; `input` on `cron()` binds the runner's input schema | nothing |
+| `cron` from `/cron` | An always-on scheduler that runs your jobs on your runner service, on a cron expression or an interval ([below](#scheduled-jobs)) | nothing |
 | `storage` from `/storage` | An S3-backed blob store (own Postgres + minted credentials) | `store` |
 | `streams` from `/streams` | Durable append-only event streams over a `store` | `streams` |
 | `auth` from `/auth` | Signup, login, sessions, and JWT verification (Better Auth in one service). Its dependencies are `db`, a database of its own or one shared with your tables, and `email`, the `send` port of `email()`. `auth({ signUp: 'closed' })` makes Better Auth refuse self-service sign-up; operator-created accounts go through `admin.createUser({ email, name, password?, emailVerified? })` from a service wired to `admin` (it throws on a duplicate email and sends no mail); a signed-in user deletes their own account with Better Auth's `POST /api/auth/delete-user` through the proxy (password, or a session < 24 h old); operators delete with `admin.removeUser({ userId })`; either way your own rows follow your `auth:auth.User` FK's `onDelete` (`Cascade` deletes them, `Restrict` refuses the deletion). `authProxy()` is a dependency: declare `deps: { authProxy: authProxy() }`, wire it to `api`, and route `/api/auth/*` to `service.load().authProxy(request)`; the earlier `authProxy(api)` throws. An app with `authProxy()` holds a key in its environment; whoever has it can get past the rate limits. Each visitor who comes through it has their own rate limits (3 password sign-ins in 10 seconds, 5 magic-link requests in 60, then `429`); session checks have no limit. Visitors still share a counter behind one address, behind a CDN or gateway in front of the app, under `prisma dev`, and when your server signs them in with a `rawHttp()` client. For sign-ins through `authProxy()`, `session.ipAddress` holds the visitor's address, or their `/64` network for IPv6, which is personal data; behind a CDN or gateway it is the address of that. Bind `input: { baseUrl }`, the public app origin: `serviceOrigin('<app>.<service>')`, a root input field or a literal. | `api`, `session`, `admin` |
@@ -719,6 +720,42 @@ provision exactly like your own:
 the dependency end receives `{ url, bucket, accessKeyId, secretAccessKey }`,
 shape-compatible with `/storage`'s `s3()` dependency, so a service wired to
 `s3()` can be rewired to a `bucket` resource unchanged.
+
+### Scheduled jobs
+
+Use `cron()` to run work every night, every hour or at a set time, however often the app is deployed.
+
+```ts
+// service.ts: the runner
+export const schedule = defineSchedule({
+  refresh: '5m',
+  deleteOldSessions: { cron: '0 2 * * *', timeZone: 'America/Chicago' },
+});
+export default compute({
+  name: 'runner',
+  deps: { worker: rpc(workerContract) },
+  build: node({ module: import.meta.url, entry: '../dist/server.mjs' }),
+  expose: { trigger: triggerContract },
+});
+
+// server.ts
+const handler = serveSchedule(service, schedule, {
+  refresh: (deps) => deps.worker.refresh({}),
+  deleteOldSessions: (deps) => deps.worker.deleteOldSessions({}),
+});
+Bun.serve({ port: service.port(), hostname: '0.0.0.0', fetch: handler });
+
+// module.ts: `deps` are the runner's own
+provision(cron({ schedule, runner }), { deps: { worker: worker.rpc } });
+```
+
+`cron`, `defineSchedule`, `serveSchedule` and `triggerContract` come from `@prisma/composer-prisma-cloud/cron`. A runner with an `input` schema takes its binding as `input` on `cron()`.
+
+- **Times.** `cron` is five fields (minute, hour, day of month, month, day of week). If both day fields are restricted, a day that matches either one counts. For the last day of a month, use `28-31` and return unless tomorrow is the 1st in the job's time zone. `timeZone` is required: an `Area/City` name or `'UTC'`. A time the clocks skip runs later by the gap, and one that happens twice runs once; an expression that allows every hour keeps its rhythm instead. Intervals (`'30s'`, `'5m'`, `'2h'`) line up with UTC; `'7d'` is Thursday at midnight UTC, so for weekly work use an expression such as `'0 9 * * MON'`.
+- **A run can be lost.** One that keeps failing is tried six times and then dropped until the job's next time. One due while no scheduler runs is missed.
+- **A handler can run twice** for the same `scheduledAt` (a `Date`, when the run was due).
+- **For work that must not be lost or repeated**, make the job due more often than needed, such as `'*/15 2-5 * * *'`, and claim the date of `scheduledAt` in the job's time zone under a unique key in the same transaction as the work; stop if it is already claimed. Keep the hours within one date, because the date is what is claimed: `22-23`, not `22-23,0-2`. For monthly work, use `'*/15 9-21 1-3 * *'` and claim the month. For email, write the messages in the transaction and let an interval job send them, with an idempotency key for the provider, as a sender can stop between sending and marking as sent.
+- **A job longer than about a minute** should record its work and return, for an interval job to do in steps.
 
 An extension (a package bringing its own Modules, resources, or deploy
 target) is published on npm as `prisma-composer-*`. The ecosystem is new:

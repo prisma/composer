@@ -41,6 +41,10 @@ export function createFakeWorker(): FakeWorker {
         calls.push('refreshMrr');
         return { ok: true };
       },
+      deleteOldSessions: async ({ before }) => {
+        calls.push(`deleteOldSessions ${before}`);
+        return { ok: true };
+      },
     },
   });
   return { fetch, calls };

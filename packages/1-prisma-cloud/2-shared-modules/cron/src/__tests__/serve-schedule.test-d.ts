@@ -9,7 +9,7 @@
  */
 import type { DependencyEnd, RunnableServiceNode } from '@internal/core';
 import { dependency, service } from '@internal/core';
-import { test } from 'vitest';
+import { expectTypeOf, test } from 'vitest';
 import { triggerContract } from '../contract.ts';
 import { defineSchedule } from '../schedule.ts';
 import { serveSchedule } from '../serve-schedule.ts';
@@ -68,6 +68,27 @@ test('a runner service exposing an extra port beyond trigger still compiles', ()
     tick: async () => undefined,
     mrr: async () => undefined,
   });
+});
+
+test('a handler may take the run, whose scheduledAt is a Date', () => {
+  serveSchedule(runnerService, schedule, {
+    tick: async (_deps, run) => {
+      expectTypeOf(run.scheduledAt).toEqualTypeOf<Date>();
+    },
+    mrr: async () => undefined,
+  });
+});
+
+test('a cron expression needs a time zone, and its job id needs a handler', () => {
+  // @ts-expect-error missing "timeZone"
+  defineSchedule({ report: { cron: '0 2 * * *' } });
+
+  const withCron = defineSchedule({
+    tick: '2s',
+    report: { cron: '0 2 * * *', timeZone: 'America/Chicago' },
+  });
+  // @ts-expect-error missing the required "report" handler
+  serveSchedule(runnerService, withCron, { tick: async () => undefined });
 });
 
 test('a missing handler for a scheduled job id does not compile', () => {

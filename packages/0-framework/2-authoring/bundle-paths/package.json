@@ -3,7 +3,7 @@
   "version": "0.47.0",
   "private": true,
   "type": "module",
-  "description": "What the build adapters share to stage a bundle: path containment, copying and symlink validation (ADR-0047), and leaving env files out while listing their variables (ADR-0074).",
+  "description": "What the build adapters share to stage a bundle: path containment, copying and symlink validation (ADR-0047), and leaving env files out (ADR-0074).",
   "exports": {
     ".": "./dist/index.mjs",
     "./package.json": "./package.json"
