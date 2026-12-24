@@ -151,6 +151,6 @@ describe("the extension's preflight", () => {
   });
 
   test('leaves it out when the deploy names one', async () => {
-    await expect(preflight(prismaCloud({ region: 'eu-central-1' }))).resolves.toBeDefined();
+    await expect(preflight(prismaCloud({ region: 'eu-central-1' }))).resolves.toBeUndefined();
   });
 });
