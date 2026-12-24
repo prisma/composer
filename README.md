@@ -140,7 +140,7 @@ compiler-checked edge.
 
 ```sh
 pnpm add -E @prisma/composer @prisma/composer-prisma-cloud
-pnpm add arktype
+pnpm add arktype@2
 ```
 
 Start with **[Getting started](docs/guides/getting-started.md)** — an empty

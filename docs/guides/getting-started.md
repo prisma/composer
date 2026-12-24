@@ -59,13 +59,13 @@ You'll need:
 ```sh
 mkdir my-app && cd my-app && pnpm init
 pnpm add -E @prisma/composer @prisma/composer-prisma-cloud
-pnpm add arktype
+pnpm add arktype@2
 pnpm add -D -E prisma
 pnpm add -D typescript @types/bun
 pnpm prisma skills sync
 ```
 
-`-E` saves exact versions. Composer is `0.x`, so any release may break, and each `prisma` release carries one exact Composer version: list Composer and `prisma` at exact versions and upgrade them together. `prisma` is the Prisma CLI; `prisma skills sync` copies the skill out of the installed `@prisma/composer` into the skill directories your agent runtimes read (`.claude/skills/`, `.cursor/skills/`, `.agents/skills/`, `.windsurf/skills/`). Add it to `postinstall` so an upgrade brings the matching skill with it — `|| exit 0` keeps installs that have no `prisma` binary (a production install with no dev dependencies) from failing:
+`-E` saves exact versions. Composer is `0.x`, so any release may break, and each `prisma` release carries one exact Composer version: list Composer and `prisma` at exact versions and upgrade them together. `arktype@2` is the version Composer supports; without the `@2` you get version 3, and the app fails its type check. `prisma` is the Prisma CLI; `prisma skills sync` copies the skill out of the installed `@prisma/composer` into the skill directories your agent runtimes read (`.claude/skills/`, `.cursor/skills/`, `.agents/skills/`, `.windsurf/skills/`). Add it to `postinstall` so an upgrade brings the matching skill with it — `|| exit 0` keeps installs that have no `prisma` binary (a production install with no dev dependencies) from failing:
 
 ```jsonc
 // package.json
@@ -86,6 +86,7 @@ them rather than committing them.
     "target": "ES2022",
     "module": "Preserve",
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
     "noEmit": true,
     "strict": true,
     "skipLibCheck": true,
@@ -95,10 +96,7 @@ them rather than committing them.
 }
 ```
 
-Within your entry graph you may write relative imports as `./service.js` or
-extensionless `./service` — both forms resolve correctly under both runtimes.
-The CLI maps `.js`/extensionless specifiers to the matching `.ts` source under
-Node; Bun does this natively.
+This guide writes relative imports with the file's real name, `./service.ts`, which `allowImportingTsExtensions` permits. Within your entry graph you may also write them as `./service.js` or extensionless `./service` — both forms resolve correctly under both runtimes. The CLI maps `.js`/extensionless specifiers to the matching `.ts` source under Node; Bun does this natively.
 
 This is what you're about to create:
 
@@ -246,7 +244,15 @@ export default appRoot('my-app', ({ provision }) => {
 });
 ```
 
-Next to it goes `prisma.config.ts`, the one config file the Prisma CLI reads.
+All the wiring is now in place, so check it:
+
+```sh
+pnpm tsc
+```
+
+It prints nothing when everything fits together. A dependency wired to the wrong service or a missing RPC handler is an error here, in seconds. Run it again whenever you change the wiring.
+
+Next to `module.ts` goes `prisma.config.ts`, the one config file the Prisma CLI reads.
 Composer's configuration is its `composer` section: the module your app starts from (`entry`), the extensions that deploy
 your app and the store that keeps deploy state. Composer's commands read the
 `composer` section; your app code never imports the file:
