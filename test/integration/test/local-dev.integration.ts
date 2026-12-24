@@ -230,6 +230,7 @@ async function converge(
     stack,
     stage: 'dev',
     cwd: fixtureDir,
+    dataLoss: 'permitted',
     env: {},
     signal: AbortSignal.timeout(CONVERGE_TIMEOUT_MS),
     onEvent: (event) => void lines.push(JSON.stringify(event)),
