@@ -182,7 +182,7 @@ For an environment other than production, the address is `@<environment>:<app>.<
 For `502`, `503` and `504`, the code of the app service that logged the line is not the cause, so rolling that back doesn't help. What the auth service's log shows decides what to do:
 
 - **An error:** fix what it names. If it comes when the service starts, the last deploy may have caused it, through the wiring or input of `auth()`, a package upgrade or the database: fix or undo that. A deploy succeeds even when a service fails at its start.
-- **No error:** try to sign in again. If it still fails, try deploying the same code again. If that doesn't help either, report it to Prisma.
+- **No error:** try again. You need no password for that: `GET /api/auth/ok` on your app's address answers `{"ok":true}` when the auth service is reached. If it isn't, try deploying the same code again. Such a deploy changes nothing that runs, but it starts a service that the platform has as stopped. If that doesn't help either, report it to Prisma.
 
 If there is no line for a failed sign-in, one of these happened:
 
