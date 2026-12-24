@@ -632,10 +632,14 @@ prisma postgres delete @storefront-auth.auth.database --confirm @storefront-auth
 ```
 
 The command finds the row whose `logicalId` is the address, then acts exactly
-as it does when given the ID. Deleting a service, database or bucket this way
-leaves the deploy state alone, so a deploy that changes nothing about it does not recreate it. Deleting the
+as it does when given the ID. Deleting the
 Project removes the deploy state with it, as described below. This needs a `prisma` CLI release
 newer than 8.0.0-rc.28.
+
+**Deleting a service, database or bucket this way does not remove it from the app.** The deploy state still records it, so a later deploy does not bring it back. After you delete a service, or a database with migrations, every later deploy to that environment fails with `DEPLOY.ENGINE_FAILED`.
+
+- **To get it back,** [destroy the environment](#removing-an-app-or-an-environment) and deploy again. That deletes all the environment's databases and buckets with their data. For `production` it also deletes the Project and the variables set on it, unless the Project still holds another app, database or bucket.
+- **To remove it for good,** remove it from the app's code and deploy. That deploy also deletes the resource, so you don't need to delete it by its address first.
 
 ## Removing an app or an environment
 
@@ -666,7 +670,7 @@ import prismaConfig from './prisma.config.ts';
 const result = await destroy({
   environment: 'staging', // or 'production'
   config: {
-    value: prismaConfig.deploy,
+    value: prismaConfig.deploy, // prismaConfig.composer if your config names the section `composer`
     file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
   },
 });
@@ -678,7 +682,7 @@ if (!result.ok) {
 ```
 
 Run it with the two variables under [Credentials](#credentials) set, for
-example `bun destroy-staging.ts`, or `node destroy-staging.ts` on a supported Node.js release (22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer). A `prisma auth login` session is not used. If your config still names the section `composer`, its former name, pass `prismaConfig.composer` instead.
+example `bun destroy-staging.ts`, or `node destroy-staging.ts` on a supported Node.js release (22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer). A `prisma auth login` session is not used.
 
 The three teardown shapes differ in what happens to state. Destroying any environment other than production removes its resources, then deletes its Branch — and the Branch takes the environment's deploy state with it. Destroying **production** removes the resources and empties production's deploy state as it goes, but the production Branch survives, so an emptied state scope remains until the Project itself is removed. Deleting the **Project** (below, or from the Console) removes every Branch and all state in one stroke. Destroy never creates: tearing down an environment that was never deployed fails with "nothing deployed" rather than provisioning one first.
 
@@ -1185,7 +1189,7 @@ import prismaConfig from './prisma.config.ts';
 const result = await deploy({
   environment: 'pr-42',
   config: {
-    value: prismaConfig.deploy,
+    value: prismaConfig.deploy, // prismaConfig.composer if your config names the section `composer`
     file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
   },
 });

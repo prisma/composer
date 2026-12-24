@@ -441,8 +441,7 @@ a `prisma` CLI release that includes it; 8.0.0-rc.26 does not.
 **Using an address with platform commands.** A `prisma project|service|postgres|bucket`
 command takes `@<environment>:<address>` in place of the platform ID
 (`prisma service logs @pr-42:shop.api`); no environment means production. It
-acts on that one row. Deleting a service, database or bucket this way leaves
-the deploy state alone, so a deploy that changes nothing about it does not recreate it; deleting the Project
+acts on that one row. Don't delete a service, database or bucket this way: a later deploy does not bring it back, and after a service, or a database with migrations, every later deploy to that environment fails with `DEPLOY.ENGINE_FAILED` until you destroy the environment, all its data included, and deploy again. To remove one for good, remove it from the app's code and deploy, which deletes it. Deleting the Project
 removes its deploy state too. It needs a `prisma` CLI release newer than
 8.0.0-rc.28.
 
@@ -464,7 +463,7 @@ import prismaConfig from './prisma.config.ts';
 const result = await destroy({
   environment: 'pr-42', // or 'production'
   config: {
-    value: prismaConfig.deploy, // prismaConfig.composer if the config still uses the former name
+    value: prismaConfig.deploy, // prismaConfig.composer if the config names the section `composer`
     file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
   },
 });

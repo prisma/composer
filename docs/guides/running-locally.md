@@ -376,7 +376,7 @@ process.on('SIGINT', () => stop.abort());
 
 const result = await log({
   config: {
-    value: prismaConfig.deploy,
+    value: prismaConfig.deploy, // prismaConfig.composer if your config names the section `composer`
     file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
   },
   tail: 20,
@@ -391,8 +391,6 @@ for await (const { service, line } of result.value.lines) {
   console.log(`[${service}] ${line}`);
 }
 ```
-
-If your config still names the section `composer`, its former name, pass `prismaConfig.composer` instead.
 
 The `log` operation reads no credentials. It follows live, like `tail -f`,
 until the signal aborts. It only *reads* the
