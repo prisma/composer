@@ -651,7 +651,7 @@ A new environment starts with empty databases. Send the person who will try the 
 
 - **The URL** of the service they open.
 - **A sign-in that works there**, if your app has one. An account stored in production's database does not exist there. Use a new password, not production's. If your app creates its first user from a platform variable, set that variable before the first deploy. A new environment normally receives the `preview` group, which other environments share, so if the group already holds the variable, [give the new environment its own values](#give-an-environment-its-own-values) instead of overwriting it.
-- **Made-up data that shows the change working.** Enter it through the app. What the app can't enter, such as a record with a past date, write to the environment's database: `prisma postgres connection create @try-invoices:<address> --name <name> --json` prints a connection string, which is a secret. Don't copy data about real people from production into an environment whose URL you pass around.
+- **Made-up data that shows the change working,** on the page the person lands on or one obvious click from it. Enter it through the app. What the app can't enter, such as a record with a past date, write to the environment's database: `prisma postgres connection create @try-invoices:<address> --name <name> --json` prints a connection string, which is a secret. Don't copy data about real people from production into an environment whose URL you pass around.
 
 Before you send the URL, do there what the person will do: open it, sign in, and see the change work on that data.
 

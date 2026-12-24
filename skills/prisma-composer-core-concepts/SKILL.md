@@ -8,6 +8,9 @@ description: >-
   Use when deploying or managing an app that uses Prisma Composer
   (`@prisma/composer`): wiring its services and Modules, running it locally,
   testing composed services, or standing up / tearing down an environment.
+  Also use it, before planning the work, when someone asks for a change to such an
+  app and wants to see, test or approve it before it goes live, or wants a link or a
+  separate copy to look at, even if they don't mention deploying.
   Triggers on "prisma composer", "@prisma/composer", "prisma app",
   `prisma deploy`, `prisma dev`, `compute()`, `appRoot()`, `config()`, `module()`, `contract()`,
   `service.load()`, `mockService`, `bootstrapService`.
@@ -20,8 +23,9 @@ handed to the `prisma` CLI, whose two main Composer commands are `prisma deploy`
 and `prisma dev`. Removing a whole app is `prisma project delete`. Removing
 one environment and reading logs are not commands; they are the `destroy` and `log`
 operations of `@prisma/composer/control`, called from a script.
-When someone wants to try a change before release, read "Letting someone try a
-change before release" below before you deploy the copy: the link alone is not enough.
+When someone wants to see or try a change before other people get it, read
+[references/trying-a-change.md](references/trying-a-change.md) before you plan the
+work: they need a copy of the app online, with a sign-in and data in it.
 This file covers structures, hierarchies, relationships, and workflows: the
 concepts you cannot observe from the code or the CLI's help output. It is not
 a CLI reference; discover each command's flags with `prisma <command> --help`
@@ -569,20 +573,6 @@ property, `CONFIG.FILE_RETIRED`, `CONFIG.FILE_MISSING`); the deploy re-imports
 `DEPS.EXECUTOR_UNLOADABLE`); branch on the code, not the message. A
 non-structured rejection out of an operation is a bug in composer, not an
 expected failure.
-
-## Letting someone try a change before release
-
-When someone wants to try a change and can't run the app themselves, deploy it to a new environment (`prisma deploy --environment <new name>`) instead of production. If the ORM's `targetRef` uses the environment's name, the new name needs its own ref first (see "Databases and migrations").
-
-The person may have nothing but your message, so the environment is ready when they can try the change with only what the message says:
-
-1. **The URL** of the service they open.
-2. **A sign-in that works there**, if the app has one, with the password written in the message. The databases are new, so an account stored in production's does not exist there. Make up a new password, and never reuse production's. If the app creates its first user from a platform variable, set the variable before the first deploy. A new environment normally receives the `preview` group, which other environments share: when that group already holds the variable, don't overwrite it, but give the new environment its own group (see "Values that differ per environment"). Keep the password until you have sent it, because no command shows a stored value.
-3. **Made-up data** that shows the change working as soon as they open it; an empty page gives them nothing to try. Enter it through the app. What the app can't enter, such as a record with a past date, write to that environment's database through a connection: `prisma postgres connection create @<environment>:<address> --name <name> --json`. The connection string is a secret and does not belong in the message. Never copy data about real people from production: this URL gets passed around.
-
-Before you send the message, do there what the person will do: open the URL, sign in with that password, and see the change work on that data. If the page is empty or the change doesn't show, the environment is not ready yet.
-
-Say in the message that the environment stays online until it is removed. When the change is released or dropped, remove it (see "Destroying one environment") and say that the URL has stopped working. If you made a variable group for it, delete that too: `prisma project variable group delete <name> --confirm <name>`. In a project connected to GitHub or Vercel, the platform may remove the environment by itself after a few days without a build, even while someone is trying it; deploying again brings it back with empty databases.
 
 ## Local development
 
