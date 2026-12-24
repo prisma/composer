@@ -113,6 +113,15 @@ describe('a fixed time every day', () => {
     );
   });
 
+  test('the first slot of the next date can come before the rest of this one', () => {
+    // 23:45 on Saturday in St. John's, first pass: Sunday's 00:00 comes next, then 23:15 again.
+    expect(slots(cron('*/15 * * * *', 'America/St_Johns'), '2010-11-07T02:15:00Z', 3)).toEqual([
+      '2010-11-07T02:30:00Z',
+      '2010-11-07T02:45:00Z',
+      '2010-11-07T03:00:00Z',
+    ]);
+  });
+
   test('a calendar day that does not exist gets no run of its own', () => {
     // Samoa skipped 2011-12-30.
     expect(slots(daily('02:00', 'Pacific/Apia'), '2011-12-29T00:00:00Z', 3)).toEqual([

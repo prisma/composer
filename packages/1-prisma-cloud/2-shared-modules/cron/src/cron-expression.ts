@@ -41,6 +41,9 @@ function parse(expression: string): CronExpression {
   if (texts[0]?.startsWith('@')) {
     throw new Error(`names such as ${texts[0]} are not supported, so write the fields out`);
   }
+  if (/^(CRON_)?TZ=/i.test(expression.trim())) {
+    throw new Error('the time zone goes in "timeZone", not in the expression');
+  }
   const [minuteText, hourText, dayText, monthText, weekdayText, ...rest] = texts;
   if (
     minuteText === undefined ||
@@ -109,7 +112,7 @@ function parseField(text: string, field: Field): Set<number> {
       low === undefined ? field.max : high === undefined ? first : parseValue(high, part, field);
     if (first > last) {
       throw new Error(
-        `the ${field.name} range "${part}" runs backwards, so split it, such as "22-23,0-2"`,
+        `the ${field.name} range "${low}-${high}" runs backwards, so write "${splitRange(first, last, field, low)}"`,
       );
     }
     if (stepText !== undefined && low !== undefined && high === undefined) {
@@ -118,6 +121,9 @@ function parseField(text: string, field: Field): Set<number> {
       );
     }
     const step = Number(stepText ?? 1);
+    if (low === undefined && (field === MINUTE || field === HOUR) && step === field.max + 1) {
+      throw new Error(`"${part}" allows only 0 in the ${field.name} field, so write "0"`);
+    }
     if (step < 1 || step > field.max) {
       throw new Error(
         `the step in the ${field.name} field "${part}" must be from 1 to ${field.max}`,
@@ -126,6 +132,16 @@ function parseField(text: string, field: Field): Set<number> {
     for (let value = first; value <= last; value += step) values.add(value);
   }
   return values;
+}
+
+/** The values from `first` round to `last`, written as the author wrote `low`. */
+function splitRange(first: number, last: number, field: Field, low = ''): string {
+  if (field.names === undefined) return `${first}-${field.max},${field.min}-${last}`;
+  const { names, min } = field;
+  const count = ((last - first + names.length) % names.length) + 1;
+  return Array.from({ length: count }, (_, i) => (first - min + i) % names.length)
+    .map((index) => (/\d/.test(low) ? index + min : names[index]))
+    .join(',');
 }
 
 function parseValue(text: string, part: string, field: Field): number {

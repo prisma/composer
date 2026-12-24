@@ -12,10 +12,9 @@ export function nextSlot(job: ScheduledJob, instant: number): number {
   const timing = parseTiming(job);
   if (timing.kind === 'interval') return (Math.floor(instant / timing.ms) + 1) * timing.ms;
 
-  // A clock change near midnight can put slots of two neighbouring dates out of order.
+  // A clock change near midnight can put slots of neighbouring dates out of order, so look at three together.
   for (let date = localDate(instant, timing) - DAY_MS; ; date += DAY_MS) {
-    const slots = [...slotsOn(date, timing), ...slotsOn(date + DAY_MS, timing)];
-    const later = slots.filter((slot) => slot > instant);
+    const later = slotsOnThree(date, timing).filter((slot) => slot > instant);
     if (later.length > 0) return Math.min(...later);
   }
 }
@@ -25,11 +24,14 @@ export function latestSlot(job: ScheduledJob, instant: number): number {
   const timing = parseTiming(job);
   if (timing.kind === 'interval') return Math.floor(instant / timing.ms) * timing.ms;
 
-  for (let date = localDate(instant, timing) + DAY_MS; ; date -= DAY_MS) {
-    const slots = [...slotsOn(date, timing), ...slotsOn(date - DAY_MS, timing)];
-    const past = slots.filter((slot) => slot <= instant);
+  for (let date = localDate(instant, timing) - DAY_MS; ; date -= DAY_MS) {
+    const past = slotsOnThree(date, timing).filter((slot) => slot <= instant);
     if (past.length > 0) return Math.max(...past);
   }
+}
+
+function slotsOnThree(date: number, timing: CronTiming): number[] {
+  return [date, date + DAY_MS, date + 2 * DAY_MS].flatMap((day) => slotsOn(day, timing));
 }
 
 function localDate(instant: number, { timeZone }: CronTiming): number {
