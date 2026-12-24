@@ -176,7 +176,7 @@ test('says which database starts empty after a PostgreSQL upgrade and where its 
   await runDevEmulators({ graph, container, devDir: '/dev/null/unused' });
 
   expect(logged.at(-1)).toBe(
-    '[dev] the local database "my-app.db" starts empty: the local Postgres has a new version, which can\'t read data from PostgreSQL 17. The old data is in /data/db.pg17.bak',
+    '[dev] the local database "my-app.db" starts empty: the local Postgres has a new version, which can\'t read data from PostgreSQL 17. Add your local data again if you need it. The old data is in /data/db.pg17.bak',
   );
   expect(events.at(-1)).toBe('announced my-app.db');
 });

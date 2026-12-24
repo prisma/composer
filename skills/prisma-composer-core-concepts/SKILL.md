@@ -663,7 +663,6 @@ Where the local Postgres differs from a deployed database:
 3. **A passing local test does not prove a race is absent.** Test races, `SKIP LOCKED` and `NOWAIT` with `prisma deploy --environment <name>` (a `targetRef` that follows the environment's name needs a committed ref first), then remove the environment with the `destroy` operation.
 4. **It runs PostgreSQL 19; Prisma Postgres runs 17.** SQL new in 18 or 19, such as `uuidv7()`, works locally, then stops the deploy (in a migration) or fails in the deployed app (in a query).
 5. **`[dev] the local database "<address>" starts empty`** after a Composer upgrade is expected, once: the local Postgres went from version 17 to 19, which can't read the old data. `postgres()` tables are created again, a `rawPostgres()` database stays empty, deployed databases are not affected. Seed the data again. The message names the folder that keeps the old data; `--fresh` deletes it.
-6. **`PGlite failed to initialize properly`** after switching to a branch with an older Composer: it can't open the newer database. To keep the new database, give the branch its own, which starts empty: check it out in its own directory (`git worktree`), or run `prisma dev --environment <other name>` (a `targetRef` that follows the environment's name needs a ref first). `prisma dev --fresh` deletes the new database and the old data.
 
 The README of `@prisma/dev` lists every difference, under "Connections and transactions".
 

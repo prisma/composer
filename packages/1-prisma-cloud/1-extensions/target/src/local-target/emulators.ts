@@ -87,7 +87,7 @@ export async function runDevEmulators(input: LocalTargetEmulatorsInput): Promise
   for (const { address, data } of databasesStartedEmpty) {
     for (const { path, postgresVersion } of data) {
       console.log(
-        `[dev] the local database "${address}" starts empty: the local Postgres has a new version, which can't read data from PostgreSQL ${postgresVersion}. The old data is in ${path}`,
+        `[dev] the local database "${address}" starts empty: the local Postgres has a new version, which can't read data from PostgreSQL ${postgresVersion}. Add your local data again if you need it. The old data is in ${path}`,
       );
     }
   }

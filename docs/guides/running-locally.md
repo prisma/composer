@@ -461,7 +461,7 @@ token, workspace, or network is involved. What follows from that:
 - **Upgrading Composer can start your local databases empty, once.** This happens when the new version brings a newer PostgreSQL, which can't read the data of the old one. It does so when you move from a Composer whose local Postgres is version 17 to one with version 19. The next `prisma dev` then creates the tables of your `postgres()` databases again from their migrations, keeps the old data, and says where. A `rawPostgres()` database stays empty until your app creates its tables. Deployed databases are not affected.
 
   ```
-  [dev] the local database "shop.catalog" starts empty: the local Postgres has a new version, which can't read data from PostgreSQL 17. The old data is in /home/me/.local/share/prisma-dev-nodejs/pcdev-db_02c4…/.pglite.pg17.bak
+  [dev] the local database "shop.catalog" starts empty: the local Postgres has a new version, which can't read data from PostgreSQL 17. Add your local data again if you need it. The old data is in /home/me/.local/share/prisma-dev-nodejs/pcdev-db_02c4…/.pglite.pg17.bak
   ```
 
   Seed or enter your local data again. The folder is only there in case you need something from it, and only a PostgreSQL of the old version can read it. `prisma dev --fresh` deletes it together with the database. Objects in buckets stay.
