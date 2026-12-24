@@ -255,7 +255,7 @@ A function in the `secrets` list of the `deploy` section, with the same shape as
 
 ### Brand
 
-A property that marks an object as something Composer or an extension made, such as a node, a [value](#value), a pointer or a secret box. Its key is a symbol registered with `Symbol.for`, typed on the global interface `PrismaComposerBrands`, so every installed copy of Composer recognises the object and gives it the same type. See [ADR-0076](../90-decisions/ADR-0076-a-brand-is-one-type-in-every-installed-copy.md).
+A symbol that means the same in every installed copy of Composer, because it is registered with `Symbol.for` and typed on the global interface `PrismaComposerBrands`. Most brands are the key of a property that marks an object as something Composer made, such as a node, a [value](#value), a pointer or a secret box. Others are the key of data only Composer reads, exist only in the types, or name a kind of provision need. A contract's `kind` is a plain string and not a brand in this sense. See [ADR-0076](../90-decisions/ADR-0076-a-brand-is-one-type-in-every-installed-copy.md).
 
 ### Topology
 

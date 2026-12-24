@@ -65,7 +65,9 @@ pnpm add -D typescript @types/bun
 pnpm prisma skills sync
 ```
 
-`-E` saves exact versions. Composer is `0.x`, so any release may break, and each `prisma` release carries one exact Composer version: list Composer and `prisma` at exact versions and upgrade them together. If `@prisma/composer` and `@prisma/composer-prisma-cloud` have different versions, the type check fails, and the error on `[COMPOSER_VERSION]` ends with both. If one of them is 0.47.0 or older, the error says that `[NODE]` is missing instead. `prisma` is the Prisma CLI; `prisma skills sync` copies the skill out of the installed `@prisma/composer` into the skill directories your agent runtimes read (`.claude/skills/`, `.cursor/skills/`, `.agents/skills/`, `.windsurf/skills/`). Add it to `postinstall` so an upgrade brings the matching skill with it — `|| exit 0` keeps installs that have no `prisma` binary (a production install with no dev dependencies) from failing:
+`-E` saves exact versions. Composer is `0.x`, so any release may break, and each `prisma` release carries one exact Composer version: list Composer and `prisma` at exact versions and upgrade them together. `prisma` is the Prisma CLI; `prisma skills sync` copies the skill out of the installed `@prisma/composer` into the skill directories your agent runtimes read (`.claude/skills/`, `.cursor/skills/`, `.agents/skills/`, `.windsurf/skills/`). Add it to `postinstall` so an upgrade brings the matching skill with it — `|| exit 0` keeps installs that have no `prisma` binary (a production install with no dev dependencies) from failing:
+
+When you upgrade later: a type error on `[COMPOSER_VERSION]`, or one that says `[NODE]` is missing, means that `@prisma/composer` and `@prisma/composer-prisma-cloud` have different versions. List both at the version your `prisma` includes, which is under `dependencies` in `node_modules/prisma/package.json`, also when that means going back a version.
 
 ```jsonc
 // package.json
