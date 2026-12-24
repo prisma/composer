@@ -24,9 +24,9 @@ The same holds for a variable the user sets on the platform. The Service reads i
 
 ### Apps that `prisma deploy` writes out as code
 
-`prisma deploy` generates a `module.ts` with a `compute()` Service for some Next.js apps. Composer takes such an app for one written in code: it provisions no `url-variable` node, so its Service gets no URL variable, and a deploy that goes from `config()` to generated files deletes the variable from the Service.
+`prisma deploy` generates a `module.ts` with a `compute()` Service for some Next.js apps. The generated root provisions no `url-variable` node, so Composer takes the app for one written in code, and its Service gets no URL variable. A deploy that goes from `config()` to generated files deletes the variable from the Service. Which changed variables redeploy the app follows from that too ([ADR-0075](ADR-0075-a-deploy-replaces-a-service-whose-variables-changed-on-the-platform.md)).
 
-The function that makes the node, `urlVariable()`, is not exported. A generated `module.ts` could use it, but every such app would then get a `WEB_URL` from Composer, which could replace a `WEB_URL` that the user has set. In an app its author writes in code, a service reads its own URL with `origin()` ([ADR-0039](ADR-0039-a-compute-services-own-origin-is-a-target-resolved-property.md)) and another's through a connection.
+The function that makes the node, `urlVariable()`, is not exported. A generated `module.ts` could use it, but every such app would then get a `WEB_URL` from Composer, which the Service would read in place of a `WEB_URL` that the user has set. In an app its author writes in code, a service reads its own URL with `origin()` ([ADR-0039](ADR-0039-a-compute-services-own-origin-is-a-target-resolved-property.md)) and another's through a connection.
 
 ### A variable the user has set under the same name
 
