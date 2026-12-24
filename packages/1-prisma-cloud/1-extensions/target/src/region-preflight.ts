@@ -14,6 +14,9 @@ const databaseAddresses = (graph: Graph): readonly string[] =>
     )
     .map(({ id }) => id);
 
+/** The logical ID that some earlier versions gave: `db` for `shop.db`. */
+const withoutAppName = (address: string): string => address.slice(address.indexOf('.') + 1);
+
 const regionUnclearError = (
   database: string,
   elsewhere: { readonly kind: string; readonly name: string; readonly region: string | undefined },
@@ -50,8 +53,9 @@ export async function runRegionPreflight(
   );
   // One without a logical ID can be any of the app's databases.
   if (onBranch.some((database) => database.logicalId === null)) return;
+  const deployed = new Set(onBranch.map((database) => database.logicalId));
   const created = addresses.find(
-    (address) => !onBranch.some((database) => database.logicalId === address),
+    (address) => !deployed.has(address) && !deployed.has(withoutAppName(address)),
   );
   if (created === undefined) return;
 
