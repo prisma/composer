@@ -28,6 +28,7 @@ const plain = (text: string): string => text.replace(ANSI, '');
 const coreIndex = path.resolve(import.meta.dir, '../../../../../1-core/core/src/exports/index.ts');
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'composer-data-loss-')));
 const entry = path.join(dir, 'module.ts');
+const printedEntry = process.platform === 'win32' ? `"${entry}"` : entry;
 fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'shop' }));
 fs.writeFileSync(path.join(dir, 'prisma.config.ts'), 'export default {};\n');
 fs.writeFileSync(
@@ -178,7 +179,7 @@ To keep the data, choose the line that fits, then deploy again:
 At any other address the deploy creates a new, empty database. Composer can't move data.
 
 To delete the data for good, the owner of the data has to agree first. If you are a coding agent and they haven't said so about this data, ask them.
-- If you can run a deploy yourself, from a checkout of the version you want live: prisma deploy --environment production --entry ${entry} --delete shop.catalog
+- If you can run a deploy yourself, from a checkout of the version you want live: prisma deploy --environment production --entry ${printedEntry} --delete shop.catalog
 - If you can't, for example because a push starts the deploy: run the command below, then start the deploy again. The deploy won't ask about this one any more. The command deletes it at once, while the running app may still use it.
   prisma postgres delete db_123 --project proj_1 --confirm db_123`;
 
@@ -243,14 +244,27 @@ describe('a deploy that would delete a database, with nobody to ask', () => {
     expect(applied()).toBe(0);
   });
 
-  test('a printed command repeats --name and quotes what a shell would split', async () => {
-    const { operate } = harness({ losses: [{ ...catalog, address: 'my-shop.catalog' }] });
-    const quoted = process.platform === 'win32' ? '"feature/a&b"' : "'feature/a&b'";
-    const result = await operate({ name: 'my-shop', environment: 'feature/a&b' });
-    expect(result.ok ? '' : result.failure.message).toContain(
-      `prisma deploy --environment ${quoted} --name my-shop --entry ${entry} --delete my-shop.catalog`,
-    );
-  });
+  test.each(['feature/a&b', "pr's"])(
+    'a printed command repeats --name and quotes the environment %p',
+    async (environment) => {
+      const { operate } = harness({ losses: [{ ...catalog, address: 'my-shop.catalog' }] });
+      const result = await operate({ name: 'my-shop', environment });
+      expect(result.ok ? '' : result.failure.message).toContain(
+        `live: prisma deploy --environment "${environment}" --name my-shop --entry ${printedEntry} --delete my-shop.catalog\n`,
+      );
+    },
+  );
+
+  test.each(['x$(calc)', 'x"&calc&"', 'pr$team'])(
+    'a printed command leaves the environment %p for the reader to fill in',
+    async (environment) => {
+      const { operate } = harness({ losses: [catalog] });
+      const result = await operate({ environment });
+      expect(result.ok ? '' : result.failure.message).toContain(
+        `live (put the real value in place of <environment>, quoted for your shell): prisma deploy --environment <environment> --entry ${printedEntry} --delete shop.catalog\n`,
+      );
+    },
+  );
 });
 
 describe('--delete', () => {

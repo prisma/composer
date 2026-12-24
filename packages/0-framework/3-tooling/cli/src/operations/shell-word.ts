@@ -1,21 +1,12 @@
-const PLAIN_WORD = /^[\w.:@%+/,-]+$/;
-const PLAIN_WINDOWS_WORD = /^[\w.:+/\\~-]+$/;
-
-const backslashesBeforeQuoteOrEnd = /(\\*)("|$)/g;
+const PLAIN = /^[\w.:+/-]+$/;
+const LITERAL_IN_DOUBLE_QUOTES = /^[\p{L}\p{M}\p{N} #&'()*+,./:;<=>?@[\\\]^_{|}~-]+(?<!\\)$/u;
 
 /**
- * `text` as one word of a command that a person pastes. On Windows it is quoted for `cmd.exe` and
- * PowerShell alike, which share only double quotes; `%NAME%` and `$name` still expand there.
+ * `text` as one word of a command that a person pastes, or undefined when no form means the same
+ * in every shell. A command can be pasted on another platform than the one that printed it, so the
+ * word has to hold in POSIX shells, PowerShell and `cmd.exe`, which share only double quotes.
  */
-export function shellWord(text: string, platform: NodeJS.Platform = process.platform): string {
-  if (platform !== 'win32') {
-    return PLAIN_WORD.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
-  }
-  if (PLAIN_WINDOWS_WORD.test(text)) return text;
-  const escaped = text.replace(
-    backslashesBeforeQuoteOrEnd,
-    (_, backslashes: string, quote: string) =>
-      `${backslashes}${backslashes}${quote === '' ? '' : '\\"'}`,
-  );
-  return `"${escaped}"`;
+export function shellWord(text: string): string | undefined {
+  if (PLAIN.test(text)) return text;
+  return LITERAL_IN_DOUBLE_QUOTES.test(text) ? `"${text}"` : undefined;
 }

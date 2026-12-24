@@ -99,32 +99,46 @@ function counted(losses: readonly DataLoss[]): string {
     .join(' and ');
 }
 
-function flag(name: string, value: string): string {
+/** `--name value`, with `placeholder` for a value that no quoting protects in every shell. */
+function flag(name: string, value: string, placeholder: string): string {
   const word = shellWord(value);
+  if (word === undefined) return `--${name} ${placeholder}`;
   return value.startsWith('-') ? `--${name}=${word}` : `--${name} ${word}`;
 }
 
+const namesAnId = ({ subject, losses }: SubjectLoss): boolean =>
+  losses.some(({ address }) => address !== subject);
+
+const deleteFlag = (loss: SubjectLoss): string =>
+  flag('delete', loss.subject, namesAnId(loss) ? '<address>:<ID>' : '<address>');
+
+const PLACEHOLDER = /<(?:environment|name|entry|address|ID)>/g;
+
+/** `: ` and the command that agrees to every deletion, after what the reader has to fill in first. */
 function deployCommand(
   { environment, name, entry }: DeployInvocation,
   subjects: readonly SubjectLoss[],
 ): string {
+  const all = subjects.length <= LISTED;
   const command = [
     'prisma deploy',
-    flag('environment', environment),
-    ...(name === undefined ? [] : [flag('name', name)]),
-    ...(entry === undefined ? [] : [flag('entry', entry)]),
-  ];
-  if (subjects.length <= LISTED) {
-    return [...command, ...subjects.map(({ subject }) => flag('delete', subject))].join(' ');
-  }
-  const withItsId = subjects.find(({ subject, losses }) =>
-    losses.some(({ address }) => address !== subject),
-  );
+    flag('environment', environment, '<environment>'),
+    ...(name === undefined ? [] : [flag('name', name, '<name>')]),
+    ...(entry === undefined ? [] : [flag('entry', entry, '<entry>')]),
+    ...(all ? subjects.map(deleteFlag) : []),
+  ].join(' ');
+  const placeholders = [...new Set(command.match(PLACEHOLDER))];
+  const toFillIn =
+    placeholders.length === 0
+      ? ''
+      : ` (put the real value in place of ${placeholders.join(' and ')}, quoted for your shell)`;
+  if (all) return `${toFillIn}: ${command}`;
+  const withItsId = subjects.find(namesAnId);
   const withId =
     withItsId === undefined
       ? ''
-      : `. For one that an earlier deploy left behind, and where two have the same address, add the ID: ${flag('delete', withItsId.subject)}`;
-  return `${command.join(' ')} --delete <address>, with one --delete for each of the ${subjects.length}${withId}`;
+      : `. For one that an earlier deploy left behind, and where two have the same address, add the ID: ${deleteFlag(withItsId)}`;
+  return `${toFillIn}: ${command} --delete <address>, with one --delete for each of the ${subjects.length}${withId}`;
 }
 
 /** `, because` and the settings that changed; empty when none is known. */
@@ -273,7 +287,7 @@ function consentRequired(
     ...(leftOver.length === 0 ? [] : [leftOverText(leftOver)]),
     [
       agreementText(leftOver),
-      `- If you can run a deploy yourself, from a checkout of the version you want live: ${command}`,
+      `- If you can run a deploy yourself, from a checkout of the version you want live${command}`,
       ...byHandText(open),
     ].join('\n'),
   ].join('\n\n');
