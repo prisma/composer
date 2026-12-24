@@ -16,14 +16,7 @@ rejected.
 Better Auth owns its Postgres tables. Consumers need real foreign keys to the
 auth user table, and the framework must be able to check the schema is there.
 
-The auth package ships a Prisma ORM extension pack (`id: 'auth'`) with the
-Better Auth schema contract and authored migrations. The consumer lists it in
-`extensionPacks` in their `prisma.config.ts`. The deploy's one migration step
-then brings every contract space in the database to its head, the database
-records one contract signature per space, and consumer models get a foreign key to
-`auth:User` through Prisma ORM's cross-contract relations. A dedicated auth
-database is the same mechanism with an empty app space; it is not a separate
-mode.
+The auth package ships a Prisma ORM extension pack (`id: 'auth'`) with the Better Auth schema contract and authored migrations. The consumer lists it in `extensions`, under `orm`, in their `prisma.config.ts`. The deploy's one migration step then brings every contract space in the database to its head, the database records one contract signature per space, and consumer models get a foreign key to `auth:auth.User` through Prisma ORM's cross-contract relations. A dedicated auth database is the same mechanism with an empty app space; it is not a separate mode.
 
 Rejected:
 
@@ -36,6 +29,8 @@ Rejected:
   contracts in one database. It can: contract spaces, pack-shipped migrations
   and per-space signatures are all shipped Prisma ORM features.
 
+The emitted contract names the extension, and the ORM refuses to build a client for it without a runtime component of the same id. The package ships that as its own entrypoint, `/auth/runtime`, which the app passes to `db.clientWith` ([ADR-0055](../90-decisions/ADR-0055-the-postgres-binding-builds-clients-with-the-apps-options.md)). It is not a member of the pack, so the pack's migrations and contract stay out of the app's bundle.
+
 ## The schema check runs at deploy time
 
 The `db` dependency carries a requirement: the `auth` pack at the installed
@@ -47,9 +42,7 @@ requirement.
 
 Rejected:
 
-- **At wiring time**, by reading the emitted contract's `extensionPacks`. The
-  emitted contract is a derived file that can lag both the installed package
-  and the live database.
+- **At wiring time**, by reading the emitted contract's `extensions`. The emitted contract is a derived file that can lag both the installed package and the live database.
 - **At boot**, by reading the auth space's signature. A green deploy followed
   by a service that refuses to start is the worst failure shape; boot is too
   late.
@@ -68,11 +61,17 @@ links then land on the auth origin. The direct-with-bearer shape stays
 documented as the alternative for single-page and mobile apps; the bearer
 plugin is enabled either way.
 
-Better Auth's own examples assume it runs inside the app. With the proxy, the
-browser-facing side is unchanged: same paths, same `createAuthClient`, and
-any UI kit works. What changes is in-process `auth.api.*` calls; their
-replacement is JWKS verification plus rpc, which is Better Auth's own
-documented multi-service pattern.
+Better Auth's own examples assume it runs inside the app. With the proxy, the browser-facing side is unchanged: same paths, same `createAuthClient`, and any UI kit works. What changes is in-process `auth.api.*` calls; their replacement is JWKS verification plus rpc, which is Better Auth's own documented multi-service pattern. One read goes over the raw `api` port instead: a server that renders a page passes the visitor's cookie to `/api/auth/get-session`. The `session` port can't serve it, because `getSession` takes the raw token, and the app holds only a signed cookie it can't check.
+
+## Rate limits count all proxied visitors together
+
+Better Auth limits requests per path and client address. Prisma Compute's proxy replaces `x-forwarded-for` with the address of whoever connected, so for traffic through `authProxy()` that address is the app's, and all its visitors share one counter per path. The blanket limit (100 requests, restarting only after 10 seconds without an allowed one) would therefore refuse steady session checks from signed-in people.
+
+`auth-options.ts` removes the limit from `/get-session`, `/token`, `/jwks` and `/sign-out`, for two reasons that must both hold. Apps call these routinely for every visitor, so their number grows with traffic. And the only secret any of them accepts is a random 32-character session token, which can't practically be guessed. Paths such as `/list-sessions` and `/revoke-sessions` stay limited because people call them rarely. `/verify-password` and `/delete-user` take a password and have only the blanket limit, so they must keep it. Sign-in, sign-up, magic links and requests for a password reset have stricter limits of their own.
+
+The cost: the auth service is public, and it can't tell direct callers from the app, so they can send these four without limit too, and most cost a database query. That was accepted because limiting the shared address is the bug being fixed.
+
+Not solved: every remaining limit is shared by all visitors who come through the app, so one person who keeps attempting sign-ins can keep everybody else from signing in. The obvious fix, `authProxy()` forwarding the visitor's address, was rejected because the auth service is public and a raw HTTP port has no service key ([ADR-0054](../90-decisions/ADR-0054-raw-http-is-the-untyped-tier-of-service-connections.md)): anyone could call it directly with a forged address and get around the limits. If the auth service could know that a request came from the app, each visitor could have their own counter, and the four paths could have a limit again. See [`.drive/deferred.md`](../../../.drive/deferred.md).
 
 ## Embedded use is a plain library export, not a module
 
