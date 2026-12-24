@@ -23,7 +23,7 @@ const KEEP_THE_HEADING = `${WHY}
 What to do: keep the heading, or leave a "Building blocks" heading that says where its content went. If only one of the four jobs moves, say in that section where it is now.`;
 
 const KEEP_THE_WORDS = `${WHY}
-What to do: explain how to declare and read a value in the first "##" section that contains \`provision(variable\`, whatever its heading is. That section has to show ${DECLARING_AND_READING_A_VALUE.map((text) => `\`${text}\``).join(', ')}. If the explanation moves to another file, leave a short section here that shows them and says where it is now. If an earlier section only mentions \`provision(variable\`, write that mention differently.`;
+What to do: explain how to declare and read a value in the first "##" section that contains \`provision(variable\`, whatever its heading is. That section has to show ${DECLARING_AND_READING_A_VALUE.map((text) => `\`${text}\``).join(', ')}. If the explanation moves to another file, leave a short section here that shows them and says where it is now. If an earlier section only mentions \`provision(variable\`, write that mention differently. If Composer renames these calls, keep the words \`provision(variable\` in the section that explains the new ones, say there what replaced them, and put the new calls in this test's list.`;
 
 describe('the names that the AGENTS.md of new apps points to', () => {
   const readSkill = () => (existsSync(skillPath) ? readFileSync(skillPath, 'utf-8') : '');
@@ -51,10 +51,14 @@ describe('the names that the AGENTS.md of new apps points to', () => {
       section !== undefined,
       `${SKILL} doesn't contain \`provision(variable\`.${KEEP_THE_WORDS}`,
     );
+    const firstLine = section.split('\n', 1)[0] ?? '';
+    const place = firstLine.startsWith('## ')
+      ? `the section "${firstLine}"`
+      : 'the part before the first "##" heading';
     const missing = DECLARING_AND_READING_A_VALUE.filter((text) => !section.includes(text));
     assert.ok(
       missing.length === 0,
-      `${SKILL} first contains \`provision(variable\` in the section "${section.split('\n', 1)[0]}", which doesn't explain how to declare and read a value: it has no ${missing.map((text) => `\`${text}\``).join(', ')}.${KEEP_THE_WORDS}`,
+      `${SKILL} first contains \`provision(variable\` in ${place}, which doesn't explain how to declare and read a value: it has no ${missing.map((text) => `\`${text}\``).join(', ')}.${KEEP_THE_WORDS}`,
     );
   });
 });
