@@ -576,7 +576,9 @@ cron: job "deleteOldSessions" is next due at 2026-12-24T08:00:00.000Z (2026-12-2
 cron: job "deleteOldSessions" due at 2026-12-24T08:00:00.000Z (2026-12-24 02:00 in America/Chicago) ran, next due at 2026-12-25T08:00:00.000Z (2026-12-25 02:00 in America/Chicago)
 ```
 
-`ran` means that the handler returned. `failed` means that the scheduler gave up after its last attempt; a handler that takes too long may still finish its work. The log starts when the scheduler was last replaced; `--version-id` reads an earlier version's, and `prisma service version list @my-app.cron.scheduler` lists the ids.
+`ran` means that the handler returned. `failed` means that the scheduler gave up after its last attempt; a handler that takes too long may still finish its work. The handler's own error is in the runner's log, `@my-app.cron.runner`.
+
+The log starts when the scheduler was last replaced, and the deploy that replaces it deletes the earlier log. If the first due time in it is later than the run you are looking for, the log can't say whether that run was made.
 
 The address is the app's name, the cron Module's id (`cron` unless you give it another) and `scheduler`; `prisma deploy` prints it. For another environment, put its name in front: `@pr-42:my-app.cron.scheduler`. Under `prisma dev`, read the log with the [`log` operation](running-locally.md#logs).
 
