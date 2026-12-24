@@ -26,7 +26,7 @@ A **brand** is a property, keyed by a registered symbol, that marks an object as
 - **A released key never changes its meaning or its text.** Every version that can meet in one program shares it. A new meaning gets a new key.
 - **A branded type has no private member.** `SecretBox` is an interface and a constructor for that reason: a class with a private field is a different type in every copy.
 
-Two **versions** of Composer in one app still fail the type check. Every node type carries its Composer version in a type-only property, so the error ends with both: `Type '"0.47.0"' is not assignable to type '"0.48.0"'`.
+Two **versions** of Composer in one app still fail the type check. Every node type carries its Composer version in a type-only property, so the error ends with both: `Type '"0.48.0"' is not assignable to type '"0.49.0"'`.
 
 `@prisma/composer-prisma-cloud` contains its own copy of `field()` and `secretString()` for ArkType, bound to the ArkType it depends on, and does not import `@prisma/composer/arktype`.
 
