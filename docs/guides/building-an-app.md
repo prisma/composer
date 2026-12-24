@@ -561,6 +561,8 @@ Jobs follow the clock, so a deploy or a restart does not move them.
 
 `defineSchedule` throws when an interval, expression or time zone is not valid.
 
+To see whether a job ran and when it is due next, read the scheduler's log: `prisma service logs @my-app.cron.scheduler`, with your app's name. It gives each job's next due time when the scheduler starts, and again after each run.
+
 To try a nightly job without waiting for the night, give it a short interval such as `'30s'` while you run the app with `prisma dev`.
 
 #### Missed and repeated runs
