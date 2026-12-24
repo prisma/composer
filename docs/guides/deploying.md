@@ -880,7 +880,7 @@ The deploy used to upload the `.env` and `.env.production` that `next build` cop
 If your app relied on such a file, for example a committed `.env.production`, the first deploy with this version succeeds and the live service no longer has those values.
 
 1. Before you upgrade, open the `.env` files your build output holds, and set each value the service reads at run time in the variable group its environment receives: `prisma project variable add 'NAME=<value>' --project '<project id>' --group production`, and the same with `--group preview` for your previews. Do not copy a development `DATABASE_URL`: set the URL of the database that environment should use, or nothing if your app declares its database. A value that is not secret can go in `env` in `next.config` instead.
-2. Upgrade `prisma` together with the Composer packages. An older `prisma` leaves the files out too, but does not list the variables.
+2. Upgrade `prisma` together with the Composer packages. With an older `prisma`, `prisma deploy` stops with `CLI.SECOND_PACKAGE_COPY`.
 3. Deploy, first to an environment other than production, and read the variables listed under `Platform variables with no value:`. Each one that a `.env` file sets is one the environment does not have.
 4. If a file you uploaded held secrets, replace those secrets: earlier deployments still contain the file.
 
