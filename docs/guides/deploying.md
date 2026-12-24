@@ -638,21 +638,22 @@ newer than 8.0.0-rc.28.
 
 **Deleting a service, database or bucket this way does not remove it from the app.** The deploy state still records it, so a deploy does not bring it back. After you delete a service, or a database with migrations, every deploy that still has it in its code fails with `DEPLOY.ENGINE_FAILED`. After a deleted service, the error says "Prisma Management API request failed (resource-not-found)".
 
-**To remove it for good,** remove it from the app's code and deploy.
+**To remove it for good,** remove it from the app's code and deploy. That deletes it, with its data, in every environment you then deploy that code to, and a plain `prisma deploy` is production.
 
 **To get it back,** let one deploy forget it and the next one create it again. The first deploy deletes whatever its code leaves out, so before you start:
 
 - **Work only in the environment where the resource was deleted.** Pass its name to both deploys, `prisma deploy --environment <name>`: a plain `prisma deploy` acts on production, and would delete the healthy resource there. Don't merge or push the version without the resource, because that deploys it to other environments, production included.
 - **Leave everything that the resource uses in the code,** such as a service's database. A database or bucket that you take out is deleted with its data, also when it is inside a module that you take out.
 - **A module such as `email()` or `storage()` holds its own database,** so you can't take out only its service. Getting such a module back this way deletes its data. An agent asks the app's owner first.
+- **Every service that you take out, healthy ones included, loses its URL,** the variables you added to it yourself, and the hostnames you added to it outside the app's code, for example with `prisma service domain add`. A deleted variable's value cannot be recovered, so note the values first, where somebody still has them.
 
 Then:
 
-1. Run `prisma deploy list --environment <name>` to see what is still there.
-2. Take out only the deleted resource and what uses it, and deploy to that environment.
-3. Put them back, and deploy to that environment again.
-
-What is lost: a service that you take out and put back gets a new URL, and a database or bucket comes back empty. Deleting a service also deletes the variables you added to it yourself and disconnects the hostnames you added to it outside the app's code, for example with `prisma service domain add`. Add both to the new service again; a deleted variable's value cannot be recovered.
+1. Check out the commit that the environment runs. A resource that is missing from your checkout is deleted too.
+2. Run `prisma deploy list --environment <name>` to see what is still there.
+3. Take out only the deleted resource and what uses it, and deploy to that environment.
+4. Put them back, and deploy to that environment again. The services get new URLs, and a database or bucket comes back empty.
+5. Add the variables and hostnames from outside the code to the new services again.
 
 ## Removing an app or an environment
 

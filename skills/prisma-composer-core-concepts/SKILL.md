@@ -442,9 +442,24 @@ a `prisma` CLI release that includes it; 8.0.0-rc.26 does not.
 **Using an address with platform commands.** A `prisma project|service|postgres|bucket`
 command takes `@<environment>:<address>` in place of the platform ID
 (`prisma service logs @pr-42:shop.api`); no environment means production. It
-acts on that one row. To remove a service, database or bucket for good, remove it from the app's code and deploy; don't delete it by its address. After a service, or a database with migrations, is deleted by its address, every deploy that still has it in its code fails with `DEPLOY.ENGINE_FAILED`. To get it back, take out only the deleted resource and what uses it, deploy, put them back and deploy again, both times only to the environment where it was deleted: `prisma deploy --environment <name>`, because a plain `prisma deploy` acts on production. Don't merge or push the version without it. Leave everything that it uses in the code, such as a service's database: a database or bucket that you take out is deleted with its data, also when it is inside a module that you take out. `email()` and `storage()` hold their own database, so ask the app's owner before you do this with one of them. Afterwards a service has a new URL and needs any variables and hostnames added to it outside the app's code added again (a deleted variable's value can't be recovered), and a database or bucket is empty. Deleting the Project
+acts on that one row. Deleting the Project
 removes its deploy state too. It needs a `prisma` CLI release newer than
 8.0.0-rc.28.
+
+**Never delete a service, database or bucket of an app by its address.** To remove one for good, remove it from the app's code and deploy. That deletes it, with its data, in every environment you then deploy that code to; a plain `prisma deploy` is production.
+
+**If a service, or a database with migrations, was deleted by its address,** every deploy that still has it in its code fails with `DEPLOY.ENGINE_FAILED`. Getting it back takes two deploys, and the first one deletes whatever its code leaves out. Before you start:
+
+- Work only in the environment where it was deleted: `prisma deploy --environment <name>`, both times. Don't merge or push the version without it.
+- Leave everything that it uses in the code, such as a service's database. A database or bucket that you take out is deleted with its data, also inside a module that you take out.
+- Ask the app's owner first if it is in `email()` or `storage()`, which hold their own database, or if other services use it. Every service that you take out, healthy ones included, loses its URL and the variables and hostnames added to it outside the code. A variable's value can't be recovered, so get the values first.
+
+Then:
+
+1. Check out the commit that the environment runs: a resource missing from your checkout is deleted too.
+2. Take out only the deleted resource and what uses it, and deploy to that environment.
+3. Put them back and deploy to it again. Services have new URLs, a database or bucket is empty.
+4. Add the lost variables and hostnames again.
 
 **Removing an app** with every environment is a platform command: find the Project
 id with `prisma project list`, then `prisma project delete <id> --confirm <id>`,

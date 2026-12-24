@@ -235,8 +235,8 @@ describe('failOnEmptyScopeWithLiveResources', () => {
         '1 resource(s) with its name: app "storefront.web". Nothing was changed',
       );
       expect(message).toContain('cannot tell why the state is missing');
-      expect(message).toContain('only if no other Project has that name');
-      expect(message).toContain('rename the Project first, then deploy again');
+      expect(message).toContain('only if no other Project in the workspace has that name');
+      expect(message).toContain('first rename the Project, then deploy again');
       expect(message).toContain('Do not delete resources you need');
       expect(message).not.toMatch(ADVISES_DELETING);
       expect(message).not.toContain('older Composer');
@@ -249,9 +249,12 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     expect(message).toBe(
       `the Branch ${branchId} has no deploy state for the app "storefront", but holds 1 resource(s) deployed ` +
         'under another app name: app "zeus-before.web". Nothing was changed. If the app or its Project was ' +
-        `renamed, go back to the old name, probably "zeus-before": first run \`prisma project rename <old name> --project ${PROJECT_ID}\`, ` +
-        'then deploy again, under that name if your code or command states one. Deploying under it before ' +
-        'the Project has it would create a second Project. If this is a different app, deploy it under a name that no other Project has.',
+        'renamed, go back to the old name, probably "zeus-before", but only if no other Project in the ' +
+        'workspace has that name: a deploy could replace the app in it. `prisma project list` shows only ' +
+        "Projects you have access to, by display name, so if you are not sure, ask the workspace's owner first. " +
+        `To go back, first run \`prisma project rename <old name> --project ${PROJECT_ID}\`, then deploy again, ` +
+        'under that name if your code or command states one. Deploying under it before the Project has it ' +
+        'would create a second Project. If this is a different app, deploy it under a name that no other Project has.',
     );
   });
 
@@ -283,22 +286,14 @@ describe('failOnEmptyScopeWithLiveResources', () => {
       ],
     });
 
-    expect(message).toContain('probably "zeus-before": first run');
+    expect(message).toContain('project rename');
   });
 
-  test.each([
-    ['the lookup fails', undefined],
-    ['the token sees only this Project', [own]],
-    ['this Project is not in the listing', [unrelated]],
-  ])('%s: the refusal still comes, and the way back has a condition', async (_, projects) => {
-    const message = await refusal({
-      apps: [app('zeus-before.web')],
-      ...(projects === undefined ? {} : { projects }),
-    });
+  test('the lookup fails: the refusal still comes, with the way back', async () => {
+    const message = await refusal({ apps: [app('zeus-before.web')] });
 
-    expect(message).toMatch(
-      /probably "zeus-before", but only if no other Project has that name .*: first run `prisma project rename/,
-    );
+    expect(message).toContain('app "zeus-before.web"');
+    expect(message).toContain('project rename');
   });
 
   test('a name that only starts with this app name is another app', async () => {
@@ -326,9 +321,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
   ])('%s: guesses no old name', async (_, ids) => {
     const message = await refusal({ apps: ids.map(app), projects: [own, unrelated] });
 
-    expect(message).toContain(
-      'go back to the old name, but only if no other Project has that name',
-    );
+    expect(message).toContain('go back to the old name, but only if no other Project');
     expect(message).not.toContain('probably');
   });
 

@@ -164,24 +164,21 @@ const resolveProject = (
 
 /**
  * The other Projects in the workspace of `projectId` that a deploy of `appName`
- * could go to. `undefined` when the listing cannot tell: a token limited to
- * one Project sees no other.
+ * could go to. An empty result proves nothing: the listing holds only Projects
+ * the caller has access to.
  */
 export const otherProjectsNamed = (
   client: ManagementApiClient,
   projectId: string,
   appName: string,
-): Effect.Effect<
-  readonly { readonly id: string; readonly name: string }[] | undefined,
-  PrismaApiError
-> =>
+): Effect.Effect<readonly { readonly id: string; readonly name: string }[], PrismaApiError> =>
   listAllProjects(client).pipe(
     Effect.map((projects) => {
       const own = projects.find((p) => p.id === projectId);
-      const others = projects.filter((p) => p.id !== projectId);
-      if (own === undefined || others.length === 0) return undefined;
-      return others.filter(
+      if (own === undefined) return [];
+      return projects.filter(
         (p) =>
+          p.id !== projectId &&
           bareWorkspaceId(p.workspace.id) === bareWorkspaceId(own.workspace.id) &&
           (p.logicalId === appName || p.name === appName),
       );

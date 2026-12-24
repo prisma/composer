@@ -70,6 +70,13 @@ function probableAppName(rows: readonly RowOfAnApp[]): string | undefined {
 const byAddress = (rows: readonly RowOfAnApp[]): string =>
   rows.map((row) => `${row.kind} "${row.logicalId}"`).join(', ');
 
+const wayBack = (name: string | undefined, renameStep: string): string =>
+  'If the app or its Project was renamed, go back to the old name' +
+  (name === undefined ? '' : `, probably "${name}"`) +
+  ', but only if no other Project in the workspace has that name: a deploy could replace the app in it. ' +
+  "`prisma project list` shows only Projects you have access to, by display name, so if you are not sure, ask the workspace's owner first. " +
+  `To go back, first ${renameStep}, then deploy again, under that name if your code or command states one. `;
+
 /** A Project without a `logicalId` is found by its display name, so renaming it leads here with healthy resources: never advise deleting them. */
 const otherAppMessage = (
   client: ManagementApiClient,
@@ -81,12 +88,12 @@ const otherAppMessage = (
     const holds = `holds ${String(rows.length)} resource(s) deployed under another app name: ${byAddress(rows)}. `;
     const namesakes =
       name === undefined
-        ? undefined
+        ? []
         : yield* otherProjectsNamed(client, projectId, name).pipe(
-            Effect.catch(() => Effect.undefined),
+            Effect.catch(() => Effect.succeed([])),
           );
 
-    if (name !== undefined && namesakes !== undefined && namesakes.length > 0) {
+    if (name !== undefined && namesakes.length > 0) {
       const others = namesakes.map((p) => `"${p.name}" (${p.id})`).join(', ');
       return (
         holds +
@@ -97,14 +104,9 @@ const otherAppMessage = (
       );
     }
 
-    const condition =
-      namesakes === undefined
-        ? ', but only if no other Project has that name (`prisma project list` shows them), because a deploy could replace the app in it'
-        : '';
     return (
-      `${holds}Nothing was changed. If the app or its Project was renamed, go back to the old name` +
-      (name === undefined ? '' : `, probably "${name}"`) +
-      `${condition}: first run \`prisma project rename <old name> --project ${projectId}\`, then deploy again, under that name if your code or command states one. ` +
+      `${holds}Nothing was changed. ` +
+      wayBack(name, `run \`prisma project rename <old name> --project ${projectId}\``) +
       'Deploying under it before the Project has it would create a second Project. ' +
       'If this is a different app, deploy it under a name that no other Project has.'
     );
@@ -116,8 +118,7 @@ function ownRowsMessage(rows: readonly RowOfAnApp[]): string {
     `holds ${String(rows.length)} resource(s) with its name: ${byAddress(rows)}. ` +
     'Nothing was changed, and Composer cannot tell why the state is missing. ' +
     'Do not delete resources you need: their data goes with them. ' +
-    'If the app or its Project was renamed, go back to the old name, but only if no other Project has that name (`prisma project list` shows them), because a deploy could replace the app in it: ' +
-    'rename the Project first, then deploy again, under that name if your code or command states one. ' +
+    wayBack(undefined, 'rename the Project') +
     'One known cause is that production was destroyed after an interrupted deploy, which can leave a resource behind. ' +
     'Only if that is what happened, delete what is left and deploy again.'
   );
