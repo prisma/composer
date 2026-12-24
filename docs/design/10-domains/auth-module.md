@@ -80,7 +80,7 @@ What this accepts:
 - People behind one address share a counter. So do all visitors when a CDN or a gateway stands in front of the app, and everybody whom server code signs in with `authApi.fetch`.
 - Guesses through the app are limited per address, no longer over all addresses together. The public auth service already allowed that to direct callers.
 - Better Auth stores the same address in `session.ipAddress`, which `getSession` and `listSessions` return, so it now holds the visitor's address, or their `/64` network for IPv6, which is personal data.
-- The proxy's key is a credential in the environment of the app's service. Whoever has it can choose the address they are counted by, and so get past the rate limits. It opens nothing else.
+- The proxy's key is a credential in the environment of the app's service. Whoever has it can choose the address they are counted by, and so get past the rate limits, use up another visitor's, or put a false address into `session.ipAddress` of a session they start. `session` and `admin` refuse it.
 
 Rejected:
 

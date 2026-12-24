@@ -61,11 +61,13 @@ registry). What we deliberately didn't do:
   third-party extensions ever land, both SPIs publish together.
 - **Security: a service with no accepted-keys variable accepts every caller.**
   `serve()` reads `COMPOSER_RPC_ACCEPTED_KEYS` straight from the environment
-  (`packages/0-framework/2-authoring/service-rpc/src/serve.ts`,
-  `acceptedKeys()`). Absent or empty means "unprovisioned: local or test", and
+  (`packages/0-framework/2-authoring/service-rpc/src/serve.ts`; the set is read
+  by `checkAcceptedKey()` in
+  `packages/0-framework/0-foundation/foundation/src/accepted-keys.ts`). Absent or empty means "unprovisioned: local or test", and
   every request passes; `"[]"` means "deployed with no wired callers", and
   every request is refused. So a target that forgets to set the variable
   ships a service that accepts anyone, instead of one that refuses everyone.
+  Keys of raw HTTP connections already refuse when their variable is absent.
   Mock/in-memory bindings rely on the same pass-through today, because a mock
   binding has no edge and no minted key. Fix: make enforcement the default
   and have local/test runs opt out explicitly, then design the mock-bindings
