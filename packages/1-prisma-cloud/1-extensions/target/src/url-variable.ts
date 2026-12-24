@@ -1,6 +1,7 @@
 import type { Graph, ResourceNode } from '@internal/core';
 import { resource } from '@internal/core';
 import { PRISMA_CLOUD_EXTENSION_ID } from './extension-id.ts';
+import { assertVariableName } from './variable-name.ts';
 
 const URL_VARIABLE_NODE_TYPE = 'url-variable';
 
@@ -11,13 +12,35 @@ export type UrlVariableNode = ResourceNode<
   { readonly name: string; readonly service: string }
 >;
 
-/** The variable `name`, holding the URL of the Service provisioned beside this node as `service`. */
-export function urlVariable(opts: { id: string; name: string; service: string }): UrlVariableNode {
+const ENTRY_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
+
+export const isEntryName = (entry: string): boolean => ENTRY_NAME.test(entry);
+
+/** The template variable that holds an entry's URL: `api` → `API_URL`. */
+export const urlVariableName = (entry: string): string => `${entry.toUpperCase()}_URL`;
+
+/** The provision id of the node that writes a Service's URL variable. Lower case, like the variable ignores case, so a key that changes only its case keeps the node and its rows. */
+export const urlNodeId = (entry: string): string => `${entry.toLowerCase()}Url`;
+
+/**
+ * Gives every Service of a template app the URL of the Service with the provision id `service`, as `config()` does.
+ * `key` names the variable, by default `service`: `web` gives `WEB_URL`.
+ * For tools that write a template app out as code. In your own code, use the service's `origin()` for its own URL and a connection for another's.
+ */
+export function urlVariable(opts: { service: string; key?: string }): UrlVariableNode {
+  const { service, key = service } = opts;
+  if (!isEntryName(key)) {
+    throw new Error(
+      `urlVariable() \`key\` "${key}" can't be used. It is \`service\` unless you set it, and takes only letters and digits and starts with a letter, because it names the variable (WEB_URL for web).`,
+    );
+  }
+  const name = urlVariableName(key);
+  assertVariableName(name, `urlVariable() \`key\` "${key}":`, 'WEB_URL');
   return resource({
-    name: opts.id,
+    name: urlNodeId(key),
     extension: PRISMA_CLOUD_EXTENSION_ID,
     type: URL_VARIABLE_NODE_TYPE,
-    props: { name: opts.name, service: opts.service },
+    props: { name, service },
   });
 }
 
