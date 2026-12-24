@@ -1,9 +1,10 @@
+import { type CronExpression, parseCronExpression } from './cron-expression.ts';
 import { DAY_MS, parseTimeZone } from './time-zone.ts';
 
-/** Once per calendar day, at a wall-clock time in a time zone. */
-export interface DailyTime {
-  /** 24-hour `HH:MM`, for example `'02:00'`. */
-  readonly daily: string;
+/** At the times of a cron expression, in a time zone. */
+export interface CronTime {
+  /** Five fields: minute, hour, day of month, month, day of week. `'0 2 * * *'` is 02:00 every day. */
+  readonly cron: string;
   /** An IANA time zone name such as `'America/Chicago'`, or `'UTC'`. */
   readonly timeZone: string;
 }
@@ -11,7 +12,7 @@ export interface DailyTime {
 /** One entry of the `jobs` list the scheduler receives. Plain JSON. */
 export type ScheduledJob<Id extends string = string> =
   | { readonly jobId: Id; readonly every: string }
-  | ({ readonly jobId: Id } & DailyTime);
+  | ({ readonly jobId: Id } & CronTime);
 
 export interface Schedule<Ids extends string> {
   readonly jobs: ReadonlyArray<ScheduledJob<Ids>>;
@@ -23,12 +24,12 @@ export interface Schedule<Ids extends string> {
  * - An interval (`'30s'`, `'5m'`, `'24h'`, `'2d'`) runs at every whole multiple
  *   of itself since 1970-01-01T00:00Z: `'5m'` at :00, :05, :10, `'24h'` at
  *   midnight UTC.
- * - `{ daily: '02:00', timeZone: 'America/Chicago' }` runs once per calendar
- *   day at that local time.
+ * - `{ cron: '0 2 * * *', timeZone: 'America/Chicago' }` runs at the times of a
+ *   five-field cron expression, here 02:00 every day in Chicago.
  *
- * Throws when an interval, time or time zone is not valid.
+ * Throws when an interval, expression or time zone is not valid.
  */
-export function defineSchedule<const S extends Record<string, string | DailyTime>>(
+export function defineSchedule<const S extends Record<string, string | CronTime>>(
   spec: S,
 ): Schedule<keyof S & string> {
   return {
@@ -36,7 +37,7 @@ export function defineSchedule<const S extends Record<string, string | DailyTime
       const job =
         typeof when === 'string'
           ? { jobId, every: when }
-          : { jobId, daily: when.daily, timeZone: when.timeZone };
+          : { jobId, cron: when.cron, timeZone: when.timeZone };
       try {
         parseTiming(job);
       } catch (err) {
@@ -51,14 +52,14 @@ export function defineSchedule<const S extends Record<string, string | DailyTime
 
 export type Timing =
   | { readonly kind: 'interval'; readonly ms: number }
-  | { readonly kind: 'daily'; readonly msIntoDay: number; readonly timeZone: string };
+  | { readonly kind: 'cron'; readonly expression: CronExpression; readonly timeZone: string };
 
 export function parseTiming(job: ScheduledJob): Timing {
   return 'every' in job
     ? { kind: 'interval', ms: parseEvery(job.every) }
     : {
-        kind: 'daily',
-        msIntoDay: parseTimeOfDay(job.daily),
+        kind: 'cron',
+        expression: parseCronExpression(job.cron),
         timeZone: parseTimeZone(job.timeZone),
       };
 }
@@ -78,19 +79,8 @@ export function parseEvery(every: string): number {
   const ms = Number(digits) * (UNIT_MS[unit ?? ''] ?? Number.NaN);
   if (!(ms > 0 && ms <= MAX_INTERVAL_DAYS * DAY_MS)) {
     throw new Error(
-      `${JSON.stringify(every)} is not a valid interval. Use a whole number above 0 followed by s, m, h or d, such as "30s", "5m" or "24h", up to "${MAX_INTERVAL_DAYS}d".`,
+      `${JSON.stringify(every)} is not a valid interval. Use a whole number above 0 followed by s, m, h or d, such as "30s", "5m" or "24h", up to "${MAX_INTERVAL_DAYS}d". For a time of day, use { cron: "0 2 * * *", timeZone: "America/Chicago" }.`,
     );
   }
   return ms;
-}
-
-/** `'02:30'` as milliseconds after 00:00. */
-export function parseTimeOfDay(daily: string): number {
-  const [, hours, minutes] = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(daily) ?? [];
-  if (hours === undefined || minutes === undefined) {
-    throw new Error(
-      `${JSON.stringify(daily)} is not a valid time for "daily". Use a 24-hour time written as HH:MM, from "00:00" to "23:59", such as "02:00".`,
-    );
-  }
-  return Number(hours) * 3_600_000 + Number(minutes) * 60_000;
 }

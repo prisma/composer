@@ -62,7 +62,7 @@ export function serveSchedule<D extends Deps, P extends Params, Ids extends stri
   );
 }
 
-/** Completed slots kept per job, so a job that runs every second can't push out a daily job's. */
+/** Completed slots kept per job, so a job that runs every second can't push out a nightly job's. */
 const COMPLETED_SLOTS_PER_JOB = 100;
 
 class SlotMemory {

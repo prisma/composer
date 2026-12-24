@@ -79,16 +79,16 @@ test('a handler may take the run, whose scheduledAt is a Date', () => {
   });
 });
 
-test('a daily job needs a time zone, and its id needs a handler', () => {
+test('a cron expression needs a time zone, and its job id needs a handler', () => {
   // @ts-expect-error missing "timeZone"
-  defineSchedule({ report: { daily: '02:00' } });
+  defineSchedule({ report: { cron: '0 2 * * *' } });
 
-  const withDaily = defineSchedule({
+  const withCron = defineSchedule({
     tick: '2s',
-    report: { daily: '02:00', timeZone: 'America/Chicago' },
+    report: { cron: '0 2 * * *', timeZone: 'America/Chicago' },
   });
   // @ts-expect-error missing the required "report" handler
-  serveSchedule(runnerService, withDaily, { tick: async () => undefined });
+  serveSchedule(runnerService, withCron, { tick: async () => undefined });
 });
 
 test('a missing handler for a scheduled job id does not compile', () => {

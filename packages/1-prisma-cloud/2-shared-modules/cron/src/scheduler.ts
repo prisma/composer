@@ -15,7 +15,7 @@ import { latestSlot, nextSlot } from './slots.ts';
 
 const cronInputSchema = type({
   jobs: type({ jobId: 'string', every: 'string' })
-    .or({ jobId: 'string', daily: 'string', timeZone: 'string' })
+    .or({ jobId: 'string', cron: 'string', timeZone: 'string' })
     .array(),
 });
 

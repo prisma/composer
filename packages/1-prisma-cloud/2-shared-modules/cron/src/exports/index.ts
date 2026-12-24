@@ -10,7 +10,7 @@
 export type { TriggerContract } from '../contract.ts';
 export { triggerContract } from '../contract.ts';
 export { cron } from '../module.ts';
-export type { DailyTime, Schedule, ScheduledJob } from '../schedule.ts';
+export type { CronTime, Schedule, ScheduledJob } from '../schedule.ts';
 export { defineSchedule } from '../schedule.ts';
 export { cronScheduler, runScheduler } from '../scheduler.ts';
 export type { ScheduledRun } from '../serve-schedule.ts';

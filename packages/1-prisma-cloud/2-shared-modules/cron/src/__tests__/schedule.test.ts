@@ -1,17 +1,17 @@
 import { describe, expect, test } from 'bun:test';
-import { defineSchedule, parseEvery, parseTimeOfDay } from '../schedule.ts';
+import { defineSchedule, parseEvery } from '../schedule.ts';
 
 describe('defineSchedule()', () => {
   test('lists the jobs as plain data, in the order they are written', () => {
     const schedule = defineSchedule({
       tick: '60s',
-      sendReminders: { daily: '02:00', timeZone: 'America/Chicago' },
+      sendReminders: { cron: '0 2 * * *', timeZone: 'America/Chicago' },
       mrr: '24h',
     });
 
     expect(schedule.jobs).toEqual([
       { jobId: 'tick', every: '60s' },
-      { jobId: 'sendReminders', daily: '02:00', timeZone: 'America/Chicago' },
+      { jobId: 'sendReminders', cron: '0 2 * * *', timeZone: 'America/Chicago' },
       { jobId: 'mrr', every: '24h' },
     ]);
   });
@@ -37,27 +37,67 @@ describe('defineSchedule()', () => {
     );
   });
 
-  test.each(['2:00', '24:00', '02:60', '02:00:00', '2am', '', ' 02:00', '02:00\n'])(
-    'rejects the time %p, naming the job, the value and what is accepted',
-    (daily) => {
-      expect(() => defineSchedule({ report: { daily, timeZone: 'UTC' } })).toThrow(
-        `defineSchedule(): job "report": ${JSON.stringify(daily)} is not a valid time for "daily". Use a 24-hour time written as HH:MM`,
-      );
-    },
-  );
+  const FORM = 'Use five fields, minute hour day-of-month month day-of-week, such as "0 2 * * *"';
+
+  test.each([
+    [
+      '0 0 2 * * *',
+      'it has 6 fields, and seconds are not supported (use an interval such as "30s")',
+    ],
+    ['0 2 * *', 'it has 4 fields'],
+    ['', 'it has 1 field'],
+    ['02:00', 'it has 1 field'],
+    ['@daily', 'names such as @daily are not supported, so write the fields out'],
+    [
+      '0 0 L * *',
+      '"L" is not supported in the day-of-month field, which takes numbers, "*", lists',
+    ],
+    ['0 0 15W * *', '"15W" is not supported in the day-of-month field'],
+    ['0 0 * * 5#2', '"5#2" is not supported in the day-of-week field, which takes numbers, names'],
+    ['0 0 ? * *', '"?" is not supported'],
+    ['0 0 * * MONDAY', '"MONDAY" is not supported'],
+    ['0 MON * * *', '"MON" is not supported in the hour field'],
+    ['0,,5 * * * *', '"" is not supported in the minute field'],
+    ['60 * * * *', '60 is outside the minute field, which goes from 0 to 59'],
+    ['0 24 * * *', '24 is outside the hour field'],
+    ['0 0 0 * *', '0 is outside the day-of-month field, which goes from 1 to 31'],
+    ['0 0 * 13 *', '13 is outside the month field'],
+    ['0 0 * * 8', '8 is outside the day-of-week field, which goes from 0 to 7'],
+    ['0 22-2 * * *', 'the hour range "22-2" runs backwards, so split it, such as "22-23,0-2"'],
+    ['5/15 * * * *', 'a step needs a range, so write "5-59/15"'],
+    ['*/0 * * * *', 'the step in the minute field "*/0" must be from 1 to 59'],
+    ['*/90 * * * *', 'must be from 1 to 59'],
+    ['0 0 30 2 *', 'no month it names has the day it names, so it would never run'],
+    ['0 0 31 FEB,APR,JUN *', 'so it would never run'],
+    ['0 0 */10 * MON', 'cron implementations disagree about "*/n" in one day field'],
+    ['0 0 1 * */2', 'cron implementations disagree about "*/n" in one day field'],
+  ])('rejects the expression %p, naming the job, the value and what to write', (cron, reason) => {
+    const define = () => defineSchedule({ report: { cron, timeZone: 'UTC' } });
+    expect(define).toThrow(
+      `defineSchedule(): job "report": ${JSON.stringify(cron)} is not a valid cron expression: `,
+    );
+    expect(define).toThrow(reason);
+    expect(define).toThrow(FORM);
+  });
+
+  test('an interval that looks like an expression is told how to write one', () => {
+    expect(() => defineSchedule({ report: '0 2 * * *' })).toThrow(
+      'For a time of day, use { cron: "0 2 * * *", timeZone: "America/Chicago" }.',
+    );
+  });
 
   // Node accepts 'PST' and both runtimes accept '+05:30' and 'EST', which has no summer time.
   test.each(['Mars/Base', 'PST', 'EST', '+05:30', ''])(
     'rejects the time zone %p, naming the job, the value and what is accepted',
     (timeZone) => {
-      expect(() => defineSchedule({ report: { daily: '02:00', timeZone } })).toThrow(
+      expect(() => defineSchedule({ report: { cron: '0 2 * * *', timeZone } })).toThrow(
         `defineSchedule(): job "report": ${JSON.stringify(timeZone)} is not a valid "timeZone". Use an IANA name such as "America/Chicago"`,
       );
     },
   );
 
-  test('rejects a daily job without a time zone, which would otherwise get the zone of the machine', () => {
-    expect(() => defineSchedule({ report: { daily: '02:00' } as never })).toThrow(
+  test('rejects an expression without a time zone, which would otherwise get the zone of the machine', () => {
+    expect(() => defineSchedule({ report: { cron: '0 2 * * *' } as never })).toThrow(
       'undefined is not a valid "timeZone"',
     );
   });
@@ -65,7 +105,7 @@ describe('defineSchedule()', () => {
   test.each(['UTC', 'America/Chicago', 'America/Argentina/Buenos_Aires', 'Etc/GMT+5'])(
     'accepts the time zone %p',
     (timeZone) => {
-      expect(() => defineSchedule({ report: { daily: '23:59', timeZone } })).not.toThrow();
+      expect(() => defineSchedule({ report: { cron: '59 23 * * *', timeZone } })).not.toThrow();
     },
   );
 });
@@ -77,9 +117,4 @@ test.each([
   ['2d', 172_800_000],
 ])('parseEvery(%p) is %p ms', (every, ms) => {
   expect(parseEvery(every)).toBe(ms);
-});
-
-test('parseTimeOfDay() returns milliseconds after 00:00', () => {
-  expect(parseTimeOfDay('00:00')).toBe(0);
-  expect(parseTimeOfDay('23:59')).toBe(86_340_000);
 });

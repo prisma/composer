@@ -51,15 +51,28 @@ export function toWallClock(instant: number, timeZone: string): number {
 
 export const DAY_MS = 86_400_000;
 
-/** Temporal's `compatible` rule: a repeated time gives the first, a skipped one moves later by the gap. */
-export function fromWallClock(wallClock: number, timeZone: string): number {
-  const offsetAt = (instant: number) => toWallClock(instant, timeZone) - instant;
-  // A day either way is on the far side of any clock change that affects wallClock.
-  const withOffsetBefore = wallClock - offsetAt(wallClock - DAY_MS);
-  const withOffsetAfter = wallClock - offsetAt(wallClock + DAY_MS);
+/** The UTC offsets around a calendar day, and the clock change between them if there is one. */
+export interface DayOffsets {
+  readonly before: number;
+  readonly after: number;
+  /** The first instant with the offset `after`. */
+  readonly changesAt: number;
+}
 
-  const exists = (instant: number) => toWallClock(instant, timeZone) === wallClock;
-  if (exists(withOffsetBefore)) return withOffsetBefore;
-  if (exists(withOffsetAfter)) return withOffsetAfter;
-  return withOffsetBefore;
+/** `date` is 00:00 of a calendar day, encoded as in `toWallClock`. */
+export function offsetsAround(date: number, timeZone: string): DayOffsets {
+  const offsetAt = (instant: number) => toWallClock(instant, timeZone) - instant;
+  // No zone is a day away from UTC, so these two lie outside the calendar day.
+  let earlier = date - DAY_MS;
+  let later = date + 2 * DAY_MS;
+  const before = offsetAt(earlier);
+  const after = offsetAt(later);
+  if (before !== after) {
+    while (later - earlier > 1_000) {
+      const middle = earlier + Math.floor((later - earlier) / 2_000) * 1_000;
+      if (offsetAt(middle) === before) earlier = middle;
+      else later = middle;
+    }
+  }
+  return { before, after, changesAt: later };
 }

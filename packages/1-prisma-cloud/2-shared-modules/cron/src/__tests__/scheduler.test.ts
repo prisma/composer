@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import { type DailyTime, defineSchedule } from '../schedule.ts';
+import { type CronTime, defineSchedule } from '../schedule.ts';
 import { cronScheduler, runScheduler } from '../scheduler.ts';
 import { FakeClock } from './fake-clock.ts';
 
@@ -16,7 +16,7 @@ const at = (iso: string) => Date.parse(iso);
 // Each simulated minute converts time zones; a week of them takes over 10 s on a slow CI machine.
 const SIMULATION_TIMEOUT_MS = 60_000;
 
-function start(clock: FakeClock, jobs: Record<string, string | DailyTime>, runs: Run[]) {
+function start(clock: FakeClock, jobs: Record<string, string | CronTime>, runs: Run[]) {
   const process = clock.startProcess();
   runScheduler({
     ...process,
@@ -32,7 +32,11 @@ describe('runScheduler()', () => {
   test('runs each job at its slots on the clock, not at intervals from its start', () => {
     const clock = new FakeClock(at('2026-12-23T10:03:20Z'));
     const runs: Run[] = [];
-    start(clock, { refresh: '5m', report: { daily: '04:07', timeZone: 'America/Chicago' } }, runs);
+    start(
+      clock,
+      { refresh: '5m', report: { cron: '7 4 * * *', timeZone: 'America/Chicago' } },
+      runs,
+    );
 
     clock.advanceTo(at('2026-12-23T10:12:00Z'));
 
@@ -44,13 +48,13 @@ describe('runScheduler()', () => {
   });
 
   test(
-    'daily jobs run exactly once a day when the scheduler is replaced every few hours',
+    'nightly jobs run exactly once a day when the scheduler is replaced every few hours',
     () => {
       const clock = new FakeClock(at('2026-03-05T15:10:00Z'));
       const runs: Run[] = [];
       const jobs = {
         cleanup: '24h',
-        sendReminders: { daily: '02:00', timeZone: 'America/Chicago' },
+        sendReminders: { cron: '0 2 * * *', timeZone: 'America/Chicago' },
       };
 
       // Seven days, across the clock change on 2026-03-08, with a new scheduler every 5 hours.
@@ -108,7 +112,7 @@ describe('runScheduler()', () => {
         jobs: defineSchedule({
           cleanup: '24h',
           archive: '2h',
-          later: { daily: '00:01', timeZone: 'UTC' },
+          later: { cron: '1 0 * * *', timeZone: 'UTC' },
         }).jobs,
         call: async (run) => {
           runs.push(run);
@@ -261,7 +265,7 @@ describe('cronScheduler() deploy wrapper', () => {
     const validate = nodeDef.inputSchema['~standard'].validate;
     const jobs = [
       { jobId: 'tick', every: '2s' },
-      { jobId: 'report', daily: '02:00', timeZone: 'America/Chicago' },
+      { jobId: 'report', cron: '0 2 * * *', timeZone: 'America/Chicago' },
     ];
     expect(validate({ jobs })).toEqual({ value: { jobs } });
     const rejected = validate({ jobs: [{ jobId: 'tick' }] });
