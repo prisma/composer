@@ -32,7 +32,7 @@ A **brand** is a symbol that must mean the same in every installed copy of Compo
 - **Each package declares its own brands**, in the module that owns them. The framework lists none of a target's.
 - **The interface is for Composer's own packages, and its keys start with `prisma:`.** An extension from another publisher declares its symbols on a global interface of its own, because two things under one key would become one type.
 - **A released key never changes its meaning or its text.** Every version that can meet in one program shares it. A new meaning gets a new key.
-- **A class that our packages export has no private member.** A private member makes a class a different type in every copy, brand or no brand. `hiddenState()` keeps such state beside the instances: `SecretBox`, `ComputeService`, `StreamsClient` and `StreamHandle` use it.
+- **A class that the two packages an app imports export has no private member.** A private member makes a class a different type in every copy, brand or no brand. `hiddenState()` keeps such state beside the instances: `SecretBox`, `ComputeService`, `StreamsClient` and `StreamHandle` use it.
 
 Two **versions** of Composer in one app still fail the type check. Every node type carries its Composer version in a type-only property, so the error on `[COMPOSER_VERSION]` ends with both: `Type '"0.48.0"' is not assignable to type '"0.49.0"'`.
 

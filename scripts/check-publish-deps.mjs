@@ -226,10 +226,12 @@ export function versionTypesIn(declarations) {
 }
 
 function readPackedDeclarations(tgzPath) {
-  return execFileSync('tar', ['-xzOf', tgzPath, '--wildcards', 'package/dist/*.d.mts'], {
-    encoding: 'utf-8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const tar = (...args) =>
+    execFileSync('tar', args, { encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 });
+  const declarations = tar('-tzf', tgzPath)
+    .split('\n')
+    .filter((path) => /^package\/dist\/.*\.d\.mts$/.test(path));
+  return declarations.length === 0 ? '' : tar('-xzOf', tgzPath, ...declarations);
 }
 
 function listPublishablePackageDirs() {

@@ -24,13 +24,14 @@ export interface RenderedEmail {
 
 /**
  * One template's data schema, from any Standard Schema library, and its render
- * function, which gets the schema's output. `render` may be
+ * function. `In` is what the sender passes and the schema checks, and `D` is
+ * the schema's output, which `render` gets. `render` may be
  * synchronous or async — the sender method awaits its result either way, so
  * react-email's/jsx-email's async `render()` works directly (spec's
  * `TemplateDef` amendment, 2026-07-22).
  */
-export interface TemplateDef<D> {
-  readonly data: StandardSchemaV1<unknown, D>;
+export interface TemplateDef<D, In = D> {
+  readonly data: StandardSchemaV1<In, D>;
   readonly render: (data: D) => RenderedEmail | Promise<RenderedEmail>;
 }
 

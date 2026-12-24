@@ -13,7 +13,12 @@ import { type as type3 } from 'arktype-3';
 import { expectTypeOf, test } from 'vitest';
 import { z } from 'zod';
 import type { EmailSender } from '../contract.ts';
-import { defineTemplates, type emailSendContract, emailSender } from '../contract.ts';
+import {
+  defineTemplates,
+  type emailSendContract,
+  emailSender,
+  type TemplateDef,
+} from '../contract.ts';
 
 test('defineTemplates infers literal keys and each entry keeps its own data type — no annotation needed', () => {
   const templates = defineTemplates({
@@ -127,4 +132,26 @@ test('a template schema may be ArkType 3 or Zod, and render gets its output', ()
   type Sender = EmailSender<typeof mixed>;
   expectTypeOf<Parameters<Sender['welcome']>[0]['data']>().toEqualTypeOf<{ name: string }>();
   expectTypeOf<Parameters<Sender['receipt']>[0]['data']>().toEqualTypeOf<{ total: string }>();
+});
+
+test('a template map that names its types keeps the type of the data the sender passes', () => {
+  type Named = {
+    welcome: TemplateDef<{ name: string }>;
+    receipt: TemplateDef<{ total: number }, { total: string }>;
+  };
+  type Sender = EmailSender<Named>;
+  expectTypeOf<Parameters<Sender['welcome']>[0]['data']>().toEqualTypeOf<{ name: string }>();
+  expectTypeOf<Parameters<Sender['receipt']>[0]['data']>().toEqualTypeOf<{ total: string }>();
+
+  const templates: Named = {
+    welcome: {
+      data: type({ name: 'string' }),
+      render: ({ name }) => ({ subject: name, html: name }),
+    },
+    receipt: {
+      data: z.object({ total: z.string().transform(Number) }),
+      render: ({ total }) => ({ subject: 'Receipt', html: total.toFixed(2) }),
+    },
+  };
+  void templates;
 });
