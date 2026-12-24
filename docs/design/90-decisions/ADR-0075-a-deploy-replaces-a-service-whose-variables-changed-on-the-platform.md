@@ -39,22 +39,22 @@ Composer keeps a fingerprint of the names and times of the variables that count 
 - **The ones Composer sets or is about to remove.** Another fingerprint covers their values ([ADR-0073](ADR-0073-composer-stores-the-variables-it-sets-on-the-service-they-belong-to.md)), and the platform gives them a new time at every deployment.
 - **The ones Prisma Cloud manages itself.** No user sets them, and rewriting one with the same value would replace the deployment for nothing.
 
-Composer reads the list just before it creates a deployment. If the user changes a variable between the two, the next deploy replaces the deployment once more, and no change is missed. A deploy that keeps the deployment keeps its fingerprint.
+A deploy reads the list twice. While planning, it reads the list of every service that has a usable deployment on record, and when that fails, the deploy stops before it changes anything. Just before it creates a deployment, it reads the service's list again and records the fingerprint from that. When this second read fails, other resources may have changed already. For a new service, or one whose last deployment failed, it is the only read.
+
+So if the user changes a variable between the second read and the create, the next deploy replaces the deployment once more, and no change is missed. A deploy that keeps the deployment keeps its fingerprint.
 
 When no fingerprint is recorded, as on the first deploy with the release that adds it, Composer cannot know what the deployment received, so it replaces it. The exception is a service in an app written in code that reads no platform variable through its input and has none set on it: it is left alone, because there is nothing to compare. That includes the servers of Composer's own modules.
-
-When the list of a service cannot be read, the deploy stops before it changes anything. The exception is a new service, or one whose last deployment failed: its list is first read when its deployment is created, and other resources may have changed by then.
 
 `prisma dev` stores nothing on a platform, so it compares a keyed hash of each value that a service reads through its input ([ADR-0058](ADR-0058-prisma-dev-reads-secrets-from-the-app-secrets-and-never-invents-them.md)).
 
 ## Consequences
 
-- In an app written in code, a change to a variable that a service reads only from `process.env` does not replace that service. It keeps the old value, also a removed one, until something else gives it a new deployment, such as changed code, and the deploy does not say so. The app has to declare the variable and pass it to that service.
+- In an app written in code, a change to a variable that a service reads only from `process.env` does not replace that service. It keeps the old value, even after the user removed the variable, until something else gives it a new deployment, such as changed code, and the deploy does not say so. The app has to declare the variable and pass it to that service.
 - A variable that the user removed from one service in the Console can come back on the first deploy with this release. The Console gives the service a new deployment without the variable. When that service has nothing to compare and its code did not change, the deploy puts the deployment it has on record, which still has the variable, back into service. Earlier releases did the same on every deploy. A new deployment of the service ends it.
 - A Next.js app with no start script and no Composer code that fixes its build ID (`generateBuildId`), and so builds the same output every time, is not redeployed for a changed variable alone: Composer cannot tell the `module.ts` that is generated for it from code its author wrote. Without a fixed build ID every build differs, so each deploy that builds the app creates a new deployment with the current variables.
 - Setting a variable again to the value it had counts as a change, because Composer sees only the time.
 - A template Service can be replaced once more on the deploy after one that dropped a value. The user has `DATABASE_URL` in the group, and the app drops the database entry whose value hid it. The list is read before the create removes Composer's value, so the fingerprint does not hold the user's `DATABASE_URL`, and the next deploy sees it as new. The same happens when an environment last deployed by 0.44.0 or earlier drops an entry in the deploy that upgrades Composer, because the old value is still on the branch when the list is read. After that one extra deployment nothing is replaced, and no Service keeps an old value.
-- Planning a deploy makes a request for each service, except a new one or one whose last deployment failed.
+- Planning a deploy makes a request for each service, except a new one or one whose last deployment failed. Each deployment it creates makes one more.
 
 ## Alternatives considered
 

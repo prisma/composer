@@ -344,7 +344,7 @@ another module creates new rows and deletes the old ones on the next deploy; for
 a database or a bucket, that deletes its data. Renaming a resource in the
 Console changes nothing.
 
-A Compute deployment keeps the variables it was created with. Composer sends a service's variables with the request that creates its deployment, so a changed value gives the service a new deployment, and changing a variable on the platform has no effect on a deployment that is already running: [deploy again](#changing-a-variable). Prisma Cloud stores the variables on that one service: no other service receives them. A service's input document is not an environment variable: the deploy writes it into the service's artifact, in `compute.bootstrap.json`, so it is not limited to a variable's 8 KB, and changing it gives the service a new artifact and a new deployment.
+A Compute deployment keeps the variables it was created with. Composer sends a service's variables with the request that creates its deployment, so a changed value gives the service a new deployment, and changing a variable on the platform has no effect on a deployment that is already running: [deploy again](#changing-a-variable). Prisma Cloud stores the variables Composer sends on that one service: no other service receives those. A service's input document is not an environment variable: the deploy writes it into the service's artifact, in `compute.bootstrap.json`, so it is not limited to a variable's 8 KB, and changing it gives the service a new artifact and a new deployment.
 
 **A service can have at most 50 variables**, which is Prisma Cloud's limit. A service written in code rarely comes near it, but a template Service can, because it receives one for each Service, two for each database and four for each bucket. A deploy that would set more than 50 on one service stops before it changes any resource, with the service's address and the count. If you are adding entries, leave some of them out. If the app was already over the limit, keep it on the Composer version it uses now: there is no safe way to get it under the limit. Contact us if this affects you, because Prisma Cloud will stop accepting the branch overrides that version uses for preview environments. Do not make room with a database or bucket that is already deployed: removing its entry, or moving it to another app, deletes it with its data.
 
@@ -479,15 +479,21 @@ prisma project variable update 'STRIPE_KEY=<value>' --project '<project id>' --g
 prisma deploy
 ```
 
-To remove one, run `prisma project variable delete STRIPE_KEY --project '<project id>' --group production --confirm STRIPE_KEY`, then deploy. If your app declares the variable, first remove the declaration and what reads it, or the deploy stops when a service requires the variable.
+To remove one:
 
-If you are replacing a leaked key, revoke the old one at its provider once the deploy has finished. Only that makes it harmless: a service that was not redeployed can still have it.
+1. If your app declares it, take the declaration out of your code, with everything that reads it. Otherwise the deploy stops when a service requires the variable.
+2. Run `prisma project variable delete STRIPE_KEY --project '<project id>' --group production --confirm STRIPE_KEY`.
+3. Deploy once, with both changes.
 
-Which services it redeploys depends on your app:
+In an app written in code, this doesn't clear the variable everywhere. Every deployment holds every variable its environment had when it was created, also in services that never read it. A service that the deploy leaves alone drops the variable at its next new deployment, for example after a change to its code.
+
+So if you are replacing a leaked key, revoke the old one at its provider once the deploy has finished. Only that makes it harmless.
+
+Which services a deploy redeploys for a changed variable depends on your app:
 
 - **An app of [template Services](#template-services)**: every Service, because any of them may read the variable.
-- **An app written in code**, with `appRoot()` and `compute()`: the services whose input the variable is passed to. A service that only reads the variable from `process.env` is not redeployed, also when another service gets it through its input. It keeps the old value, also a removed one, until something else redeploys it, such as changed code. Declare the variable in the app root and [pass it to every service that reads it](building-an-app.md#platform-variables).
-- **A variable you set on one service in the Console** redeploys only that service, and later deploys keep the value.
+- **An app written in code**, with `appRoot()` and `compute()`: the services whose input the variable is passed to. A service that only reads the variable from `process.env` is not redeployed, also when another service gets it through its input. It keeps the old value, even after you remove the variable, until something else redeploys it, such as changed code. Declare the variable in the app root and [pass it to every service that reads it](building-an-app.md#platform-variables).
+- **A variable you set on one service in the Console** redeploys only that service, and later deploys keep the value. The exceptions are a name that Composer sets itself, such as a template variable, which gets Composer's value, and a name that starts with `COMPOSER_`, which is deleted.
 
 Setting a variable again to the same value counts as a change.
 
@@ -884,9 +890,14 @@ In versions newer than 0.47.0, a deploy applies more of the variables you change
 - **An app written in code:** as before, the variables it declares and passes to a service. A service that only reads a variable from `process.env` still keeps the old value after a deploy that says `Deployed`, until something else redeploys it: [pass it through the service's input](#changing-a-variable). Apps made from the starter are written in code.
 - **Every app:** a variable you set on one service in the Console now survives the next deploys.
 
-The first deploy to each environment gives services one new deployment, also when nothing changed, because Composer has no record of the variables the running one received. Each service that gets one also gets the current values of its variables. In an app written in code, a service is left alone when its code did not change, it gets no platform variable through its input and none is set on it.
+The first deploy to each environment gives these services one new deployment, also when no variable changed, because Composer has no record of the variables the running one received:
 
-Did you remove a variable from one service in the Console since your last `prisma deploy`? If that service is left alone, this deploy puts its earlier deployment, which still has the variable, back into service. To prevent that, set the variable on the service again with any value, deploy, remove it, and deploy again.
+- **An app of template Services, or a folder with no `deploy` section:** every service.
+- **An app written in code:** each service that gets a platform variable through its input, that has a variable set on it, or whose code changed. A new Composer version usually changes the build output of a service that bundles Composer, and that counts as changed code. Any other service is left alone.
+
+A service that gets a new deployment also gets the current values of its variables.
+
+Did you remove a variable from one service in the Console since your last `prisma deploy`? If that service is left alone, this deploy puts its earlier deployment, which still has the variable, back into service. To prevent that, set a variable that your code doesn't use on the service in the Console, such as `REDEPLOY=1`, before you deploy. The service then gets a new deployment without the removed variable. You can delete `REDEPLOY` later.
 
 ## Upgrading to jobs that follow the clock
 
