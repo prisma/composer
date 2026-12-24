@@ -13,6 +13,9 @@ type Run = Parameters<Parameters<typeof runScheduler>[0]['call']>[0];
 
 const at = (iso: string) => Date.parse(iso);
 
+// Each simulated minute converts time zones; a week of them takes over 10 s on a slow CI machine.
+const SIMULATION_TIMEOUT_MS = 60_000;
+
 function start(clock: FakeClock, jobs: Record<string, string | DailyTime>, runs: Run[]) {
   const process = clock.startProcess();
   runScheduler({
@@ -40,40 +43,47 @@ describe('runScheduler()', () => {
     ]);
   });
 
-  test('daily jobs run exactly once a day when the scheduler is replaced every few hours', () => {
-    const clock = new FakeClock(at('2026-03-05T15:10:00Z'));
-    const runs: Run[] = [];
-    const jobs = { cleanup: '24h', sendReminders: { daily: '02:00', timeZone: 'America/Chicago' } };
+  test(
+    'daily jobs run exactly once a day when the scheduler is replaced every few hours',
+    () => {
+      const clock = new FakeClock(at('2026-03-05T15:10:00Z'));
+      const runs: Run[] = [];
+      const jobs = {
+        cleanup: '24h',
+        sendReminders: { daily: '02:00', timeZone: 'America/Chicago' },
+      };
 
-    // Seven days, across the clock change on 2026-03-08, with a new scheduler every 5 hours.
-    let running = start(clock, jobs, runs);
-    while (clock.now < at('2026-03-12T15:10:00Z')) {
-      clock.advanceTo(clock.now + 5 * 3_600_000);
-      running.stop();
-      running = start(clock, jobs, runs);
-    }
+      // Seven days, across the clock change on 2026-03-08, with a new scheduler every 5 hours.
+      let running = start(clock, jobs, runs);
+      while (clock.now < at('2026-03-12T15:10:00Z')) {
+        clock.advanceTo(clock.now + 5 * 3_600_000);
+        running.stop();
+        running = start(clock, jobs, runs);
+      }
 
-    const instantsOf = (jobId: string) =>
-      runs.filter((run) => run.jobId === jobId).map((run) => run.scheduledAt.slice(0, 16));
-    expect(instantsOf('cleanup')).toEqual([
-      '2026-03-06T00:00',
-      '2026-03-07T00:00',
-      '2026-03-08T00:00',
-      '2026-03-09T00:00',
-      '2026-03-10T00:00',
-      '2026-03-11T00:00',
-      '2026-03-12T00:00',
-    ]);
-    expect(instantsOf('sendReminders')).toEqual([
-      '2026-03-06T08:00',
-      '2026-03-07T08:00',
-      '2026-03-08T08:00',
-      '2026-03-09T07:00',
-      '2026-03-10T07:00',
-      '2026-03-11T07:00',
-      '2026-03-12T07:00',
-    ]);
-  });
+      const instantsOf = (jobId: string) =>
+        runs.filter((run) => run.jobId === jobId).map((run) => run.scheduledAt.slice(0, 16));
+      expect(instantsOf('cleanup')).toEqual([
+        '2026-03-06T00:00',
+        '2026-03-07T00:00',
+        '2026-03-08T00:00',
+        '2026-03-09T00:00',
+        '2026-03-10T00:00',
+        '2026-03-11T00:00',
+        '2026-03-12T00:00',
+      ]);
+      expect(instantsOf('sendReminders')).toEqual([
+        '2026-03-06T08:00',
+        '2026-03-07T08:00',
+        '2026-03-08T08:00',
+        '2026-03-09T07:00',
+        '2026-03-10T07:00',
+        '2026-03-11T07:00',
+        '2026-03-12T07:00',
+      ]);
+    },
+    SIMULATION_TIMEOUT_MS,
+  );
 
   test('a scheduler that starts exactly on a slot, or just after it, does not make that run', () => {
     for (const startedAt of ['2026-12-23T00:00:00.000Z', '2026-12-23T00:00:00.500Z']) {
