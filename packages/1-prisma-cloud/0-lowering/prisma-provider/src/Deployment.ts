@@ -168,9 +168,9 @@ export interface DeploymentProps {
   removableVariables?: { prefix: string; names: readonly string[] };
   /**
    * Replace the deployment when variables that the App receives from the
-   * platform differ from the ones it received at the create, or when those were
-   * not recorded. `names` says which to compare. A variable stored on the App
-   * is always compared, and one with `removableVariables.prefix` never.
+   * platform differ from the ones it received at the create, or when none were
+   * recorded and there is something to compare. `names` says which to compare,
+   * beside the ones the user stored on the App.
    */
   receivedVariables?: { names: "all" | readonly string[] };
 }

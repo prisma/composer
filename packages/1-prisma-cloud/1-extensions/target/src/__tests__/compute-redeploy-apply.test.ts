@@ -705,7 +705,7 @@ describe('a variable the user sets on Prisma Cloud', () => {
     expect(await countsAfterTwoDeploys(platform, templateApp)).toEqual([4, 4]);
   });
 
-  test('replaces nothing in an app in Composer code when no service reads it through its input', async () => {
+  test('replaces nothing in an app written in code when no service reads it through its input', async () => {
     const platform = fakePlatform();
     await platform.deploy(program());
 

@@ -23,6 +23,7 @@ import { provisionedEdges } from '../provisioned-edges.ts';
 import { resourceId } from '../resource-ids.ts';
 import { encode, type InputDocumentRow, paramEntries, serializeInput } from '../serializer.ts';
 import { declareServiceVariableNames } from '../service-variable-names.ts';
+import { isTemplateApp } from '../template-variables.ts';
 import { COMPOSER_NAME_PREFIX } from '../variable-name.ts';
 import {
   asOwnRow,
@@ -307,12 +308,10 @@ export function computeDescriptor(
                 prefix: COMPOSER_NAME_PREFIX,
                 names: (yield* declareServiceVariableNames(address, Object.keys(variables))).names,
               },
-              // Code written with Composer's model reads only its input; a template Service may read any variable (ADR-0075).
               receivedVariables: {
-                names:
-                  Object.keys(template.variables).length > 0
-                    ? ('all' as const)
-                    : [...serialized.platformVariables, ...leftOutVariableNames(address)],
+                names: isTemplateApp(graph)
+                  ? ('all' as const)
+                  : [...serialized.platformVariables, ...leftOutVariableNames(address)],
               },
             };
         const app = graph.root.id;

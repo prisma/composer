@@ -15,14 +15,14 @@ Which of the variables count depends on how the app is written:
 
 | App | Variables that count for a service |
 | --- | --- |
-| A template app: `config()` with a list of Services, or the same app written out as files | Every variable the service receives |
-| An app in Composer code | The ones the service reads through its input, and the ones set on the service itself |
+| A template app: `config()` with a list of Services, or the same app that a tool wrote out as files with `urlVariable()` | Every variable the service receives |
+| An app written in code: its root is built with `appRoot()` and its services with `compute()` | The ones the service reads through its input, and the ones set on the service itself |
 
-In an app in Composer code, a change to any other variable replaces nothing. There is no option, command or output for this.
+In an app written in code, a change to any other variable replaces nothing. There is no option, command or output for this.
 
 ## Reasoning
 
-**A changed variable must not keep its old value without a word.** Before this decision a template app kept the old value after a deploy that said it had succeeded, unless the config declared the variable. When the change replaced a leaked key, the old key stayed in use.
+**A template app must not keep an old value after a deploy that says it succeeded.** Before this decision a template app kept the old value after a deploy that said it had succeeded, unless the config declared the variable. When the change replaced a leaked key, the old key stayed in use.
 
 **A template Service may read any variable.** It is the user's own unmodified code and reads its configuration from `process.env`. Composer cannot know which variables it reads, so a change to one that Composer sets already replaces every Service ([ADR-0069](ADR-0069-template-services-read-their-configuration-from-the-environment.md)). The same holds for the variables the user sets.
 
@@ -41,7 +41,7 @@ Composer keeps a fingerprint of the names and times of the variables that count 
 
 Composer reads the list just before it creates a deployment. If the user changes a variable between the two, the next deploy replaces the deployment once more, and no change is missed. A deploy that keeps the deployment keeps its fingerprint.
 
-When no fingerprint is recorded, as on the first deploy with the release that adds it, Composer cannot know what the deployment received, so it replaces it. The exception is a service in an app in Composer code that reads no platform variable through its input and has none set on it: it is left alone, because there is nothing to compare. That includes the servers of Composer's own modules.
+When no fingerprint is recorded, as on the first deploy with the release that adds it, Composer cannot know what the deployment received, so it replaces it. The exception is a service in an app written in code that reads no platform variable through its input and has none set on it: it is left alone, because there is nothing to compare. That includes the servers of Composer's own modules.
 
 When the list of a service cannot be read, the deploy stops before it changes anything. The exception is a new service, or one whose last deployment failed: its list is first read when its deployment is created, and other resources may have changed by then.
 
@@ -49,8 +49,9 @@ When the list of a service cannot be read, the deploy stops before it changes an
 
 ## Consequences
 
-- In an app in Composer code, a service that reads a variable only from `process.env` keeps the old value, and the deploy does not say so. The app has to declare the variable and pass it to that service.
-- A variable that was removed from a service before the first deploy with this release can stay in its deployment, when the exception for a missing fingerprint applies. Nothing on the service shows that it was ever there. The next new deployment of the service drops it.
+- In an app written in code, a change to a variable that a service reads only from `process.env` does not replace that service. It keeps the old value, also a removed one, until something else gives it a new deployment, such as changed code, and the deploy does not say so. The app has to declare the variable and pass it to that service.
+- A variable that the user removed from one service in the Console can come back on the first deploy with this release. The Console gives the service a new deployment without the variable. When that service has nothing to compare and its code did not change, the deploy puts the deployment it has on record, which still has the variable, back into service. Earlier releases did the same on every deploy. A new deployment of the service ends it.
+- `prisma deploy` generates a `module.ts` for a Next.js app with no start script and no Composer code. Until the Prisma CLI provisions `urlVariable()` in that file, such an app counts as written in code, so a changed variable alone does not replace its service.
 - Setting a variable again to the value it had counts as a change, because Composer sees only the time.
 - A template Service can be replaced once more on the deploy after one that dropped a value. The user has `DATABASE_URL` in the group, and the app drops the database entry whose value hid it. The list is read before the create removes Composer's value, so the fingerprint does not hold the user's `DATABASE_URL`, and the next deploy sees it as new. The same happens when an environment last deployed by 0.44.0 or earlier drops an entry in the deploy that upgrades Composer, because the old value is still on the branch when the list is read. After that one extra deployment nothing is replaced, and no Service keeps an old value.
 - Planning a deploy makes a request for each service, except a new one or one whose last deployment failed.
@@ -58,9 +59,9 @@ When the list of a service cannot be read, the deploy stops before it changes an
 
 ## Alternatives considered
 
-- **Replace every service for a variable that no service reads through its input, in an app in Composer code too.** Rejected for the principle: Composer would support reading global configuration in code that must not do it. The variable would also work once deployed and be missing under `prisma dev`. And every such change would replace the servers of Composer's modules, which never read it.
+- **Replace every service for a variable that no service reads through its input, in an app written in code too.** Rejected for the principle: Composer would support reading global configuration in code that must not do it. And every such change would replace the servers of Composer's modules, which never read it.
 - **Compare the variables of the branch, which the check before the deploy already reads.** Composer did this for the variables that services read through their input. It misses a variable set on one service.
-- **Print a message that the running version lacks the value.** For a template app it tells the user about a problem that the deploy can fix. For an app in Composer code, Composer cannot tell whether any code reads the variable.
+- **Print a message that the running version lacks the value.** For a template app it tells the user about a problem that the deploy can fix. For an app written in code it could help, and [ADR-0074](ADR-0074-assembly-leaves-env-files-out-of-the-bundle.md) prints a warning although Composer cannot tell there either whether the code reads the variable. But a list of every variable that no input reads would name all the ones the app does not use, on every deploy. A useful message needs a design of its own, so it is deferred and not rejected.
 
 ## Related
 

@@ -218,10 +218,11 @@ prisma project variable update 'STRIPE_KEY=<value>' --project '<project id>' --g
 prisma deploy
 ```
 
-- In a template app any changed variable redeploys every Service. In an app in Composer code it redeploys the services whose input it is passed to.
-- In an app in Composer code, a variable that a service only reads from `process.env` does not reach it through a deploy, also when another service gets it through its input. Declare it once in the app root and pass it to every service that reads it.
+- In a template app any changed variable redeploys every Service. In an app written in code (`appRoot()` and `compute()`) it redeploys the services whose input it is passed to.
+- In an app written in code, a change does not redeploy a service that only reads the variable from `process.env`, also when another service gets it through its input. It keeps the old value, also a removed one, until something else redeploys it. Declare the variable once in the app root and pass it to every service that reads it.
 - A variable set on one service in the Console redeploys only that service, and later deploys keep the value.
-- After replacing a leaked key, revoke the old one at its provider once the deploy has finished.
+- To remove a variable: `prisma project variable delete STRIPE_KEY --project '<project id>' --group production --confirm STRIPE_KEY`, then deploy. Remove its declaration from the app first, or the deploy stops when a service requires it.
+- After replacing a leaked key, revoke the old one at its provider once the deploy has finished. A service that was not redeployed can still have it.
 
 ## Contracts and RPC
 
@@ -398,7 +399,7 @@ Upgrading an app from before `targetRef` was required: add `targetRef` to each `
 ## Deploy model: converge, don't script
 
 Deploy compares the declared topology against recorded deploy state and
-applies only the difference. Re-deploying with nothing changed is a no-op (a changed variable counts, see Changing a variable);
+applies only the difference. Re-deploying with nothing changed is a no-op (a changed variable can count as a change, see Changing a variable);
 removing a node removes its deployed resource. `prisma deploy` needs a signed-in
 identity: `prisma auth login` stores a session on a developer machine, and
 `PRISMA_SERVICE_TOKEN` overrides it in CI. The `/control` operations, and so
@@ -484,7 +485,7 @@ never creates anything:
 destroying a
 never-deployed environment fails rather than standing one up.
 
-**Upgrading to deploys that apply changed variables.** With a version newer than 0.47.0, the first deploy to each environment gives services one new deployment, also when nothing changed. A variable changed since the last deployment goes live then.
+**Upgrading to deploys that apply changed variables.** With a version newer than 0.47.0, the first deploy to each environment gives services one new deployment, also when nothing changed. In an app written in code it leaves a service alone whose code did not change, that gets no platform variable through its input and has none set on it. There, a service that reads a changed variable only from `process.env` does not get the new value by itself, and a variable removed from a service in the Console since the last deploy can come back: set it there again with any value, deploy, remove it, and deploy again.
 
 **Upgrading to deploys without `.env` files.** After 0.47.0 the deploy no longer uploads `.env` and `.env.*` files from the build output. Before upgrading, set each value the service read from one on the platform, but not a development `DATABASE_URL`. Upgrade `prisma` with the Composer packages: an older `prisma` leaves the files out without listing the variables. Deploy first to an environment other than production, and read the list.
 
@@ -796,7 +797,7 @@ today the blocks above plus your own Modules are the whole set, so verify a
     exposes its own operator route that makes that call.
 11. **`prisma deploy` stops at `ERR_UNKNOWN_FILE_EXTENSION` naming the app's own `.ts` entry.** Node is too old to strip TypeScript types. Composer supports Node.js 22.18 or newer on the 22 line, 24.11 or newer on the 24 line, or 26 or newer, with the npm that Node release ships (npm 10 on Node 22); its packages declare `engines.node` as `^22.18.0 || ^24.11.0 || >=26.0.0`. Upgrade Node.
 12. **A variable set in `preview` is missing in one environment.** The environment receives a custom variable group, which replaces `preview`. Add the variable to that group and deploy again (see Values that differ per environment).
-13. **A service in Composer code still uses an old value after a deploy.** It reads the variable from `process.env`. Declare it in the app root and pass it to this service's input (see Changing a variable).
+13. **A service written in code still uses an old value after a deploy.** It reads the variable from `process.env`. Declare it in the app root and pass it to this service's input (see Changing a variable).
 
 ## What Composer doesn't do yet
 
