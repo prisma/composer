@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import type { type as arkType2, Type } from 'arktype';
+import type { ArkErrors, type as arkType2, Type } from 'arktype';
 import type * as helpers from '../arktype.ts';
 import { isPlainPointer, POINTER } from '../pointer.ts';
 import { issuesText } from '../schema-issues.ts';

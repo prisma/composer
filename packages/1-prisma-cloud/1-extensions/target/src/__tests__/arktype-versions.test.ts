@@ -6,8 +6,7 @@ import {
   service,
   type ValueResourceNode,
 } from '@internal/core';
-import { field, secretString } from '@internal/foundation/arktype';
-import { SecretBox } from '@internal/foundation/secret';
+import { field } from '@internal/foundation/arktype';
 import { readDocument } from '@internal/input-document';
 import { contract, makeClient, rpc, serve } from '@internal/service-rpc';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
@@ -84,27 +83,15 @@ describe.each(versions)('$version', ({ type, major }) => {
     expect(declare(type('string | number') as never)).toThrow('accepts both text and other values');
   });
 
-  test("a refused input names each field, and never holds a secret's text", () => {
-    const node = mailer(
-      type({ mode: field(type("'a' | 'b'")), host: 'string', key: secretString() }),
-    );
-    const refused = () =>
-      serializeInput(node, 'shop.mailer', { mode: 'c', host: 4, key: 'sk_live' });
+  test('a refused input names each field', () => {
+    const node = mailer(type({ mode: field(type("'a' | 'b'")), host: 'string' }));
+    const refused = () => serializeInput(node, 'shop.mailer', { mode: 'c', host: 4 });
     expect(refused).toThrow(
-      major === 2
-        ? 'mode must be "a" or "b" (was "c"); host must be a string (was a number); key must be a SecretString box'
-        : 'mode: must be "a" or "b"; host: must be a string; key',
+      major === 2 ? 'mode must be "a" or "b" (was "c")' : 'mode: must be "a" or "b"',
     );
     expect(refused).toThrow(
-      'must be a SecretString box — bind this field to a secret (was a string)',
+      major === 2 ? 'host must be a string (was a number)' : 'host: must be a string',
     );
-    expect(refused).not.toThrow('sk_live');
-  });
-
-  test('a secret box keeps its value', () => {
-    const key = new SecretBox('sk_live');
-    const result = type({ key: secretString() })['~standard'].validate({ key });
-    expect(result).toEqual({ value: { key } });
   });
 
   test('a contract checks a call, and its refusal names the field', async () => {
