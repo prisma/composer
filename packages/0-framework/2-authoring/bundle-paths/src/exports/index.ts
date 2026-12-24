@@ -1,4 +1,4 @@
-/** Public surface. Implementation lives in `../bundle-paths.ts` and `../env-files.ts`. */
+/** Public surface. Implementation lives in the files it names. */
 export {
   assertBundleSymlinksStayInside,
   bundleLinkStrategy,
@@ -8,3 +8,4 @@ export {
   repairWindowsDirectorySymlinks,
 } from '../bundle-paths.ts';
 export { isEnvFileName, leaveOutEnvFiles } from '../env-files.ts';
+export { runEsbuild } from '../esbuild-program.ts';

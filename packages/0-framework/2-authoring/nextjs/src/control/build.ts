@@ -37,6 +37,7 @@ import {
   isWithin,
   leaveOutEnvFiles,
   repairWindowsDirectorySymlinks,
+  runEsbuild,
 } from '@internal/bundle-paths';
 import type { BuildAdapter } from '@internal/core';
 import type { ExtensionDescriptor } from '@internal/core/config';
@@ -327,15 +328,17 @@ export async function assemble(input: AssembleInput): Promise<Bundle> {
   // Our wrapper, bundled to main.mjs at the working-dir root (unambiguously
   // ESM). run()'s `import("./bundle/<server>")` resolves from here.
   const serviceModule = fileURLToPath(buildDescriptor.module);
-  await build({
-    entryPoints: { main: serviceModule },
-    outdir: workDir,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    external: ['bun', 'bun:*'],
-    outExtension: { '.js': '.mjs' },
-  });
+  await runEsbuild(() =>
+    build({
+      entryPoints: { main: serviceModule },
+      outdir: workDir,
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      external: ['bun', 'bun:*'],
+      outExtension: { '.js': '.mjs' },
+    }),
+  );
   if (!fs.existsSync(path.join(workDir, 'main.mjs'))) {
     throw new Error(`esbuild produced no main.mjs in ${workDir}`);
   }

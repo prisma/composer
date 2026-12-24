@@ -5,7 +5,8 @@
 //   `@esbuild/*` packages are not the ones that version asks for;
 // - the install runs into a package with an install script, which pnpm 11 and later refuse;
 // - the app gets the `esbuild` package;
-// - a service that imports a module that doesn't exist is assembled anyway.
+// - a service that imports a module that doesn't exist is assembled anyway;
+// - an install without esbuild's program does not say so.
 //
 // Requires @prisma/composer to be built, and network access to the npm registry.
 //
@@ -98,13 +99,20 @@ const assemble = (service) =>
   });
 strictEqual(assemble('api'), 'api is api\n');
 strictEqual(assemble('web'), 'web is web\n');
-let failure = '';
-try {
-  assemble('missing');
-} catch (error) {
-  failure = error.stderr;
+const failureOf = (service) => {
+  try {
+    assemble(service);
+  } catch (error) {
+    return error.stderr;
+  }
+  return 'it was assembled';
+};
+match(failureOf('missing'), /Could not resolve "\.\/not-there\.ts"/);
+
+for (const name of virtualStore.filter((entry) => entry.startsWith('@esbuild+'))) {
+  rmSync(join(app, 'node_modules/.pnpm', name), { recursive: true });
 }
-match(failure, /Could not resolve "\.\/not-there\.ts"/);
+match(failureOf('api'), /esbuild's program for \S+ is not installed/);
 
 rmSync(work, { recursive: true, force: true, maxRetries: 5 });
 console.log(
