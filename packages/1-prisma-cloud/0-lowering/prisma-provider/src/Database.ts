@@ -1069,7 +1069,9 @@ const ProviderLive = () =>
           const successor = live.get(fqn);
           const isLive = [...live.values()].some((current) => current.databaseId === databaseId);
           const isOlderInProject =
-            successor?.projectId === output.projectId && !replacedInProject.has(fqn);
+            successor !== undefined &&
+            successor.projectId === output.projectId &&
+            !replacedInProject.has(fqn);
           if (isLive || isOlderInProject) {
             if (reportedAsKept.has(databaseId)) return;
             reportedAsKept.add(databaseId);

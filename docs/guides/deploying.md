@@ -875,11 +875,13 @@ In 0.47.0 and earlier, a deploy with another region than a database's replaced t
 
 There is nothing to change in your app. If an earlier deploy stopped in the middle of such a replacement, the next deploy goes on with the live database and says that it dropped the replacement. Three other messages can appear:
 
-- **A warning that an earlier deploy began to replace a database.** It names two databases. The app uses the newer one, and the older one was not deleted, so it can still hold the app's earlier data. If you need that data, copy it from the older database into the newer one. Don't delete the newer one: the next deploy would create another empty database, and not go back to the older one. The warning appears only once, so note both ids.
+- **A warning that an earlier deploy began to replace a database.** It names two databases. The app uses the newer one, and the older one was not deleted, so it can still hold the app's earlier data. If you need that data, copy it from the older database into the newer one. Don't delete the newer one: the next deploy would create another empty database, and not go back to the older one. The warning appears only once, so note both ids. The older database also stays when the `destroy` operation removes the environment; only deleting the Project deletes it too. The Branch of a preview can't be deleted while it holds a database, so destroying that preview fails at its last step until you delete the older database in the [Prisma Console](https://console.prisma.io).
 - **`There are two Prisma databases for '<address>'`.** The deploy stopped, because an interrupted deploy had created a second database. The message says which one the app has used until now, and what to do.
 - **`has no deploy state, but already holds 1 resource(s)`, after you destroyed the app or an environment.** The interrupted deploy had created a second database that it never recorded, so the destroy didn't know of it. If that database holds nothing you need, delete it in the [Prisma Console](https://console.prisma.io) and deploy again.
 
 A database that was deleted on Prisma Cloud, by such a deploy or in the Console, is now created again by the next deploy, empty. The deploy warns that the earlier database no longer exists, with the ids of both.
+
+When Prisma Cloud builds and deploys your app after a push and the build succeeds, its output is not kept, so nobody sees these warnings there: look in the Console for a second database of the app, or for one that is new and empty.
 
 ## Upgrading to deploys without `.env` files
 

@@ -309,6 +309,6 @@ test('a delete-first replacement whose delete the platform refused goes back to 
   };
   expect(liveDatabaseRow({ ...replacing(live), deleteFirst: true })).toMatchObject({
     row: { status: 'updating', instanceId: OLDER_INSTANCE, attr: { databaseId: 'db_1' } },
-    olderDatabases: [],
+    replacement: { database: 'db_1', olderDatabases: [] },
   });
 });
