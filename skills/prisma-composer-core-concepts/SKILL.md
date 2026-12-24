@@ -206,7 +206,7 @@ The graph is the same in every environment; only configuration may differ.
 
 To see what a deployed environment receives: `prisma project variable list --branch staging` names its group and each variable with its source.
 
-`prisma project variable update 'KEY=<value>' --group staging` changes a value. After you add, change or remove a variable, run `prisma deploy` again; no code change is needed. A variable that services declare redeploys those services. One that no service declares redeploys every service. Declare a variable in every service that reads it: one that only reads it from `process.env` keeps the old value when another service declares it.
+`prisma project variable update 'KEY=<value>' --group staging` changes a value. After you add, change or remove a variable, run `prisma deploy` again; no code change is needed. A variable passed to the input of one or more services redeploys those services. Any other variable redeploys every service. Declare a variable once in the app root and pass it to every service that reads it: a service that only reads it from `process.env` keeps the old value when the variable is passed to another service.
 
 For one service to have its own value, declare a second variable (`BILLING_STRIPE_KEY`), pass it to that service, and set it in every group (`prisma project variable group list` names them).
 

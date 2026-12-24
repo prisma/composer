@@ -478,7 +478,7 @@ Prisma Cloud copies the variables into a deployment when it creates it, so a cha
 - **A variable that no service declares** redeploys every service, because any of them may read it from `process.env`.
 - **A variable you set on one service in the Console** redeploys that service.
 
-Declare a variable in every service that reads it. If `billing` declares `STRIPE_KEY` and `web` reads `process.env.STRIPE_KEY` without declaring it, a new value redeploys only `billing`, and `web` keeps the old one.
+Declare a variable once in the app root and pass it to every service that reads it. If you pass `STRIPE_KEY` to `billing` only and `web` reads `process.env.STRIPE_KEY`, a new value redeploys only `billing`, and `web` keeps the old one.
 
 Setting a variable again to the same value counts as a change. A change to a variable that Prisma Cloud manages itself does not.
 
