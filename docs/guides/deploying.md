@@ -639,7 +639,7 @@ newer than 8.0.0-rc.28.
 **Deleting a service, database or bucket this way does not remove it from the app.** The deploy state still records it, so a deploy does not bring it back. After you delete a service, or a database with migrations, every deploy that still has it in its code fails with `DEPLOY.ENGINE_FAILED`.
 
 - **To remove it for good,** remove it from the app's code and deploy.
-- **To get it back,** remove it and whatever uses it from the app's code, deploy, put them back, and deploy again. A service that you take out and put back gets a new URL, and a database or bucket comes back empty. Everything else stays as it is.
+- **To get it back,** remove it and whatever uses it from the app's code, deploy, put them back, and deploy again. A service that you take out and put back gets a new URL, and a database or bucket comes back empty. Deleting a service also deletes the variables you added to it yourself and disconnects the hostnames you added to it outside the app's code, for example with `prisma service domain add`. Add both to the new service again; a deleted variable's value cannot be recovered. The app's other resources stay as they are.
 
 ## Removing an app or an environment
 
