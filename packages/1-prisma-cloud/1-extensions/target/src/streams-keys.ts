@@ -23,12 +23,20 @@
  */
 import type { ProvisionNeed } from '@internal/core';
 import { provisionNeed } from '@internal/core';
+import { brand } from '@internal/foundation/brand';
 import { type } from 'arktype';
 import { configKey } from './config-key.ts';
 import type { ProviderParamEntry } from './serializer.ts';
 
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:streams/api-key': unique symbol;
+  }
+}
+
 /** ADR-0031's need brand for the streams module's bearer key — control.ts registers the provisioner under this. */
-export const STREAMS_API_KEY: unique symbol = Symbol.for('prisma:streams/api-key');
+export const STREAMS_API_KEY: PrismaComposerBrands['prisma:streams/api-key'] =
+  brand('prisma:streams/api-key');
 
 /**
  * The provisioning need `durableStreams()`'s `apiKey` param declares: an

@@ -10,8 +10,9 @@ instance secret is platform-minted.
 
 Three ports, one service behind them — least privilege is a WIRING choice:
 
-- **`api`** (a raw HTTP port, `rawHttpContract` from `@prisma/composer/http`) — the public Better Auth surface (`/api/auth/*`): signup, login, logout, self-service account deletion, JWKS, token minting. Publicly reachable, with no service key (unlike the rpc ports) — it IS the authentication: Better Auth authenticates each request itself (account deletion needs a signed-in session) and rate limits it (see Rate limits below). Two consumer dependencies bind to it:
-  - `rawHttp()` from `@prisma/composer/http` → `{ url, fetch }` — what `authProxy()` consumes. Any raw HTTP slot accepts this port, so a test double or another auth server can fill the same slot.
+- **`api`** (a raw HTTP port, `rawHttpContract` from `@prisma/composer/http`) — the public Better Auth surface (`/api/auth/*`): signup, login, logout, self-service account deletion, JWKS, token minting. Publicly reachable, and it needs no service key (unlike the rpc ports) — it IS the authentication: Better Auth authenticates each request itself (account deletion needs a signed-in session) and rate limits it (see Rate limits below). Three consumer dependencies bind to it:
+  - `authProxy()` → `(request: Request) => Promise<Response>` — the handler for your app's `/api/auth/*` route. The deploy issues it a service key, with which it tells the auth service each visitor's address. The key is a credential in your service's environment: whoever has it can choose the address they are counted by, and so get past the rate limits, use up another visitor's, or put a false address into `session.ipAddress` of a session they start. The `session` and `admin` ports refuse it.
+  - `rawHttp()` from `@prisma/composer/http` → `{ url, fetch }` — for calls your server makes itself, such as [reading who is signed in](#who-is-signed-in-in-a-page-rendered-on-the-server). Any raw HTTP slot accepts this port, so a test double or another auth server can fill the same slot.
   - `jwtVerifier()` → `verify(token)` — stateless JWT verification over the instance's JWKS (jose remote JWKS, 30 s clock tolerance). Resolves `null` for ANY invalid token content; throws only on operational errors (JWKS unreachable). No DB access — that is its whole value.
 - **`session`** (rpc) — consumer-facing online checks: `getSession(token)`
   (null for unknown/expired/banned-owner — one shape, no error; a revoked
@@ -70,7 +71,7 @@ export default appRoot('app', { input: appInput }, ({ environment, input, provis
   });
   provision(apiService, {
     id: 'api',
-    deps: { db, authApi: identity.api, verifier: identity.api, session: identity.session },
+    deps: { db, authProxy: identity.api, verifier: identity.api, session: identity.session },
   });
 });
 ```
@@ -81,11 +82,10 @@ Every deploy migrates the database to its `targetRef`. Here `prisma dev` migrate
 
 ```ts
 // src/api/service.ts: the app service declares its dependencies
-import { rawHttp } from '@prisma/composer/http';
 import node from '@prisma/composer/node';
 import { rpc } from '@prisma/composer/service-rpc';
 import { compute } from '@prisma/composer-prisma-cloud';
-import { authSessionContract, jwtVerifier } from '@prisma/composer-prisma-cloud/auth';
+import { authProxy, authSessionContract, jwtVerifier } from '@prisma/composer-prisma-cloud/auth';
 import { postgres } from '@prisma/composer-prisma-cloud/orm';
 import { appContract } from '../contract.ts';
 
@@ -93,7 +93,7 @@ export default compute({
   name: 'api',
   deps: {
     db: postgres(appContract),
-    authApi: rawHttp(),
+    authProxy: authProxy(),
     verifier: jwtVerifier(),
     session: rpc(authSessionContract),
   },
@@ -103,11 +103,8 @@ export default compute({
 
 ```ts
 // in the app service: first-party cookies via the proxy (the browser golden path)
-import { authProxy } from '@prisma/composer-prisma-cloud/auth';
-
-const { authApi, verifier } = service.load();
-const proxy = authProxy(authApi);
-// route /api/auth/* → proxy(request); verify API calls with verifier.verify(<bearer>)
+const { authProxy, verifier } = service.load();
+// route /api/auth/* → authProxy(request); verify API calls with verifier.verify(<bearer>)
 ```
 
 The database is a BOUNDARY dependency: the root decides dedicated vs shared. `baseUrl` is the public origin browsers see (scheme+host, no trailing slash, no path) — bind it with `serviceOrigin('<app>.<service>')`, the service's full address, so each environment trusts its own URL, or a field of the root's input, such as `input.AUTH_BASE_URL`, for a custom domain. The instance secret is platform-minted inside the module; rotation is unsupported in v1 (rotating would invalidate every session and the encrypted jwks rows).
@@ -116,7 +113,7 @@ The database is a BOUNDARY dependency: the root decides dedicated vs shared. `ba
 
 ## Who is signed in, in a page rendered on the server
 
-The browser sends your app only a signed cookie. `session.getSession(token)` takes the token inside it, which your app can't check, so pass the cookie to the auth service through the `authApi` dependency:
+The browser sends your app only a signed cookie. `session.getSession(token)` takes the token inside it, which your app can't check, so pass the cookie to the auth service. That takes a dependency of its own beside `authProxy`, on the same port: `authApi: rawHttp()` (from `@prisma/composer/http`) in the service, wired with `authApi: identity.api`.
 
 ```ts
 import { type } from 'arktype';
@@ -136,7 +133,7 @@ A visitor who isn't signed in gets `200` with `null`. Any other status means the
 
 ## Rate limits
 
-Better Auth counts requests per path and client address, in the memory of each running instance. Behind `authProxy()` the auth service sees your app's address, not the visitor's, so **all visitors who come through the app share each limit**:
+Better Auth counts requests per path and client address, in the memory of each running instance. On a deployed app `authProxy()` tells the auth service each visitor's address, so **each visitor has their own counters**:
 
 | Path under `/api/auth` | Limit |
 | --- | --- |
@@ -150,7 +147,18 @@ Attempts less than ten seconds apart keep adding up, so the fourth sign-in is re
 
 The four paths without a limit are the ones apps call routinely for every visitor, so their number grows with your traffic. The only secret any of them accepts is a random 32-character session token, which can't practically be guessed. Anyone who calls the auth service directly can also send these without limit, and most cost a database query.
 
-**One person can lock everybody out.** Because the counters are shared, someone who keeps attempting sign-ins through your app keeps everybody else from signing in, and the same goes for every other limited path.
+Some visitors still share a counter, and one of them can use up the limit for the others:
+
+- People behind one address, such as an office. IPv6 addresses count per `/64` network.
+- Everybody, when a CDN or a gateway stands between the visitors and your app. Your app then sees only the address of the CDN or the gateway. There is no setting for this yet, so don't put the CDN in front of `/api/auth/*`. For example, serve only your static files through it, from a hostname of their own.
+- Everybody your server signs in itself, for example with `authApi.fetch('/api/auth/sign-in/email', …)`. Those requests carry your app's address. Send sign-ins through `authProxy()` instead.
+- Everybody under `prisma dev`, where nothing reports a visitor's address.
+
+The limits slow down one address. Somebody who guesses from many addresses gets a counter for each.
+
+The auth service believes a visitor's address only from a caller with a service key that the deploy issued, so nobody gets a fresh counter by sending an address themselves, through your app or directly. Whoever calls the auth service directly is counted by the address they connect from.
+
+**The visitor's address is stored.** Better Auth keeps the address a session was started from in `session.ipAddress`, and `getSession` and `listSessions` return it. For sign-ins through `authProxy()` it is the visitor's address, which is personal data. For direct calls it is the caller's, so a sign-in that your server makes with `authApi.fetch` stores your app's address. For IPv6 only the `/64` network is stored, such as `2001:0db8:0001:0002:0000:0000:0000:0000`, so a search for the full address finds nothing. Behind a CDN or a gateway it is the address of the CDN or the gateway.
 
 ## Provisioning accounts
 
@@ -280,6 +288,31 @@ Upgrade procedure: bump this package → `prisma migration plan` (the new
 shipped migrations materialise) → deploy. The deploy preflight fails loudly
 when a wired database's config is missing the pack or is at a stale head.
 A version whose section below says otherwise needs those steps instead.
+
+### Upgrading from `authProxy(api)`
+
+**Run your type check (`tsc`) before you deploy.** It reports the old call. A bundler such as `bun build` doesn't check types, so without it your app builds and deploys, and the service then fails when it starts, or at the first request to `/api/auth/*`, depending on where your code makes the call. The error shows the lines to change.
+
+`authProxy()` is now a dependency. The earlier form took the hydrated `api` port, and all visitors shared each rate limit, so one person could keep everybody else from signing in. Change these lines; the migrations and the database stay as they are:
+
+```ts
+// service.ts, the service that forwards /api/auth/*
+import { authProxy } from '@prisma/composer-prisma-cloud/auth';
+deps: { authProxy: authProxy() },          // was: authApi: rawHttp()
+
+// module.ts, where that service is provisioned
+deps: { authProxy: identity.api },         // was: authApi: identity.api
+
+// server.ts
+const { authProxy } = service.load();      // was: const proxy = authProxy(authApi)
+// route /api/auth/* → authProxy(request)  // was: proxy(request)
+```
+
+In tests that boot the service with `bootstrapService`, rename the input too: `authProxy: { url: auth.url }`. Tests that mock its dependencies pass a handler, `(request) => Promise<Response>`. Without a deploy there is no key, so all requests in a test share the limits: a fourth sign-in within ten seconds gets `429`.
+
+If the service also calls `authApi.fetch(…)`, keep `authApi: rawHttp()` and its wiring beside the new dependency. Otherwise remove them, with the import of `rawHttp`. If your code names the type `AuthProxyTarget`, remove that too: it is gone.
+
+`session.ipAddress` changes with this version. It held an address of the platform, and now, for sign-ins through `authProxy()`, holds the visitor's address or IPv6 network, which is personal data ([what exactly is stored](#rate-limits)). Sessions that already exist keep what they have.
 
 ### Upgrading to Prisma ORM 8.0.1
 

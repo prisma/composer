@@ -1,8 +1,8 @@
 /**
  * `@internal/auth`'s authoring barrel: the rpc port contracts, the wire
- * record schemas, the `jwtVerifier()` dependency, the email templates, and
- * the `auth()` module. The `api` port is a raw HTTP port: a consumer wires it
- * with `rawHttp()` from `@internal/http`. The
+ * record schemas, the `jwtVerifier()` and `authProxy()` dependencies, the
+ * email templates, and the `auth()` module. The `api` port is a raw HTTP
+ * port: `rawHttp()` from `@internal/http` can also wire it. The
  * runtime engine (store, handlers, entrypoint) stays OUT of this barrel, so
  * a consumer graph that imports this module never bundles a `node:`/`bun`
  * token. The pack has its own subpath (`./pack`).
@@ -24,7 +24,6 @@ export {
   sessionRecord,
   userRecord,
 } from '../contract.ts';
-export type { AuthProxyTarget } from '../proxy.ts';
 export { authProxy } from '../proxy.ts';
 export type { AuthTemplates } from '../templates.ts';
 export { authTemplates } from '../templates.ts';

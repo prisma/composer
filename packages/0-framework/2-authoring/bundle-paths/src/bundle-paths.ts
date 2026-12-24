@@ -11,7 +11,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { isEnvFileName } from './env-file-name.ts';
+import { isEnvFileName } from './env-files.ts';
 
 export type BundleLinkStrategy = 'symlink' | 'junction' | 'symlink-with-copy-fallback';
 

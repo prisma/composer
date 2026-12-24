@@ -848,6 +848,9 @@ importers:
       '@internal/core':
         specifier: workspace:0.47.0
         version: link:../../1-core/core
+      '@internal/foundation':
+        specifier: workspace:0.47.0
+        version: link:../../0-foundation/foundation
     devDependencies:
       '@internal/tsdown-config':
         specifier: workspace:0.47.0
@@ -1001,9 +1004,6 @@ importers:
         specifier: 4.1.0
         version: 4.1.0
     devDependencies:
-      '@internal/node':
-        specifier: workspace:0.47.0
-        version: link:../../2-authoring/node
       '@internal/tsdown-config':
         specifier: workspace:0.47.0
         version: link:../../0-foundation/tsdown-config

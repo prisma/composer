@@ -298,6 +298,21 @@ jobs:
       - name: Check the published source maps
         run: pnpm check:published-source-maps
 
+  schema-library-versions:
+    name: Two versions of ArkType in one app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build the public packages
+        run: pnpm turbo run build --filter=@prisma/composer --filter=@prisma/composer-prisma-cloud
+      - name: Check the packed packages in apps with two versions of ArkType
+        run: pnpm check:schema-library-versions
+
   # Its own job, so a branch that develops against an engine preview build still runs every other
   # check, while this one stays red until the engine is released and pinned.
   cli-engine-released:

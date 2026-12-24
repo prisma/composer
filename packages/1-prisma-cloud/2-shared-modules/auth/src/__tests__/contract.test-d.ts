@@ -29,6 +29,7 @@ import {
   type VerifiedSession,
 } from '../contract.ts';
 import packContractJson from '../pack/contract.json' with { type: 'json' };
+import { authProxy } from '../proxy.ts';
 import type { AuthTemplates } from '../templates.ts';
 
 const build = node({ module: import.meta.url, entry: '../dist/x.mjs' });
@@ -60,6 +61,11 @@ test("auth()'s input is baseUrl, a wrapped string field", () => {
 test('the dependency factories hydrate to their pinned binding types', () => {
   expectTypeOf(rawHttp()).toExtend<DependencyEnd<RawHttpClient, typeof rawHttpContract>>();
   expectTypeOf(jwtVerifier()).toExtend<DependencyEnd<JwtVerifier, typeof rawHttpContract>>();
+  expectTypeOf(authProxy()).toExtend<
+    DependencyEnd<(request: Request) => Promise<Response>, typeof rawHttpContract>
+  >();
+  // @ts-expect-error authProxy(api) is retired
+  authProxy({ url: 'https://auth.example' });
   expectTypeOf(authDb()).toExtend<DependencyEnd<{ url: string }, PostgresContract>>();
 });
 
@@ -100,12 +106,22 @@ test('the module ports wire into their consumer slots; a wrong-kind port is reje
     provision(
       compute({
         name: 'app',
-        deps: { authApi: rawHttp(), verifier: jwtVerifier(), session: rpc(authSessionContract) },
+        deps: {
+          authApi: rawHttp(),
+          authProxy: authProxy(),
+          verifier: jwtVerifier(),
+          session: rpc(authSessionContract),
+        },
         build,
       }),
       {
         id: 'app',
-        deps: { authApi: identity.api, verifier: identity.api, session: identity.session },
+        deps: {
+          authApi: identity.api,
+          authProxy: identity.api,
+          verifier: identity.api,
+          session: identity.session,
+        },
       },
     );
     return {};

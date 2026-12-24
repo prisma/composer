@@ -1,5 +1,6 @@
 import { type AppRootContext, appRoot, type EnvironmentFacts, type Value } from '@internal/core';
 import type { ExtensionDescriptor, PrismaAppConfig } from '@internal/core/config';
+import { brand } from '@internal/foundation/brand';
 import { COMMANDS_BUILD_TYPE, type CommandsBuildAdapter } from '@internal/lowering/compute';
 import { nodeBuild } from '@internal/node/control';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
@@ -44,7 +45,16 @@ interface ServiceCommonOptions {
   readonly port?: number;
 }
 
-const SERVICE_TEMPLATE: unique symbol = Symbol.for('prisma:prisma-cloud-service-template');
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:prisma-cloud-service-template': unique symbol;
+    readonly 'prisma:prisma-cloud-resource-template': unique symbol;
+  }
+}
+
+const SERVICE_TEMPLATE: PrismaComposerBrands['prisma:prisma-cloud-service-template'] = brand(
+  'prisma:prisma-cloud-service-template',
+);
 
 /** One entry of `config()`: a Service and the commands that build and start it. */
 export interface ServiceTemplate {
@@ -142,7 +152,9 @@ function isServiceTemplate(value: unknown): value is ServiceTemplate {
   );
 }
 
-const RESOURCE_TEMPLATE: unique symbol = Symbol.for('prisma:prisma-cloud-resource-template');
+const RESOURCE_TEMPLATE: PrismaComposerBrands['prisma:prisma-cloud-resource-template'] = brand(
+  'prisma:prisma-cloud-resource-template',
+);
 
 /** What a value of `config()` that differs per environment receives, as an app body does. */
 export interface TemplateContext {

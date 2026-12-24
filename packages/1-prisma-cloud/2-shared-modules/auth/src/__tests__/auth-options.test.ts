@@ -131,6 +131,7 @@ describe('buildAuthOptions — pinned values', () => {
       enabled: true,
       customRules: { '/get-session': false, '/token': false, '/jwks': false, '/sign-out': false },
     });
+    expect(options.advanced?.ipAddress?.ipAddressHeaders).toEqual(['prisma-connecting-ip']);
   });
 
   test('NO generateId override (spec erratum): Better Auth generates the text ids', () => {

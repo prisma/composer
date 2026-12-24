@@ -11,17 +11,31 @@
  * public shape still matches the platform's own `secrecy` type
  * (pdp-control-plane).
  */
+import { brand } from './brand.ts';
 import { blindCast } from './casts.ts';
 
 const REDACTED = '[REDACTED]';
 
-// Symbol.for, so a box built by a duplicated copy of this module in a bundle
-// carries the identical key and still answers to `isSecretString`.
-const SECRET_BOX: unique symbol = blindCast<never, 'unique-symbol brand for a secret box'>(
-  Symbol.for('prisma:secret-box'),
-);
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:secret-box': unique symbol;
+  }
+}
 
-export class SecretBox<T> {
+const SECRET_BOX: PrismaComposerBrands['prisma:secret-box'] = brand('prisma:secret-box');
+
+// An interface, because a class with a private field is a different type in every installed copy.
+export interface SecretBox<T> {
+  readonly [SECRET_BOX]: true;
+  /** The sole explicit door to the wrapped value. */
+  expose(): T;
+  toString(): string;
+  toJSON(): string;
+  valueOf(): string;
+  [Symbol.toPrimitive](): string;
+}
+
+export const SecretBox: new <T>(value: T) => SecretBox<T> = class SecretBox<T> {
   readonly [SECRET_BOX] = true;
 
   readonly #value: T;
@@ -30,7 +44,6 @@ export class SecretBox<T> {
     this.#value = value;
   }
 
-  /** The sole explicit door to the wrapped value. */
   expose(): T {
     return this.#value;
   }
@@ -54,7 +67,7 @@ export class SecretBox<T> {
   [Symbol.for('nodejs.util.inspect.custom')](): string {
     return REDACTED;
   }
-}
+};
 
 /** The common case: a secret string. */
 export type SecretString = SecretBox<string>;

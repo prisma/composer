@@ -20,13 +20,13 @@ import { rawHttpContract } from '@internal/http';
 import node from '@internal/node';
 import { compute } from '@internal/prisma-cloud';
 import { serve } from '@internal/service-rpc';
-import { composeServiceFetch } from '@internal/service-rpc/compose-fetch';
 import { betterAuth } from 'better-auth';
 import { buildAuthOptions } from '../auth-options.ts';
 import { authAdminContract, authSessionContract, type SignUpMode } from '../contract.ts';
 import { createAuthHandlers } from '../handlers.ts';
 import { createPgAuthStore } from '../pg-auth-store.ts';
 import { type AuthTemplates, authTemplates } from '../templates.ts';
+import { authFetchHandler } from './auth-fetch.ts';
 import { ensureLocalAuthSchema } from './local-schema.ts';
 
 /** One captured email touchpoint — `url` is the live link (verification/reset/magic). */
@@ -135,10 +135,7 @@ export async function startLocalAuthServer(opts: {
       signUp: opts.signUp ?? 'open',
     }),
   );
-  fetchHandler = composeServiceFetch({
-    rpcHandler,
-    publicHandler: { pathPrefix: '/api/auth', handler: auth.handler },
-  });
+  fetchHandler = authFetchHandler({ rpcHandler, authHandler: auth.handler });
 
   return {
     url,
