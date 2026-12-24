@@ -1,5 +1,7 @@
 # ADR-0054: Raw HTTP is the untyped tier of service-to-service connections
 
+Amended 2026-12-24: a module that ships both ends of a connection may put a service key on it. The auth module's `authProxy()` dependency requires `rawHttpContract` and carries a key that the auth module's own server checks. It is a kind of key of its own, which opens no rpc method ([ADR-0030](ADR-0030-rpc-callers-verified-with-an-auto-provisioned-service-key.md)). `rawHttp()` still has no service key, and `rawHttpContract` still promises nothing about one: the port accepts callers without a key, and the provider decides what a key is worth.
+
 ## Decision
 
 `@prisma/composer/http` ships `rawHttp()` and `rawHttpContract`: a

@@ -11,6 +11,7 @@ import type {
 } from '@internal/core/config';
 import type { ProvisionerDescriptor } from '@internal/core/deploy';
 import { blindCast } from '@internal/foundation/casts';
+import { HTTP_CONNECTION_KEY } from '@internal/http/connection-key';
 import * as Prisma from '@internal/lowering';
 /** The Prisma Cloud–hosted deploy state store; its implementation lives in @internal/lowering. */
 import { prismaStateLayer } from '@internal/lowering/state';
@@ -58,7 +59,7 @@ import { STREAMS_API_KEY } from '../streams-keys.ts';
 import { serializeDeployPreflightPayload } from './preflight-payload.ts';
 
 /**
- * ADR-0031's registered provisioner for RPC_PEER_KEY: mints one `ServiceKey`
+ * ADR-0031's registered provisioner for RPC_PEER_KEY and HTTP_CONNECTION_KEY: mints one `ServiceKey`
  * resource per edge (ADR-0030) and forwards its value as the opaque ref core
  * writes into the consumer's `serviceKey` param. The resource is renamed from
  * its legacy ID, so an existing deploy's keys are kept, not re-minted. Defined here, not in service-keys.ts:
@@ -103,6 +104,14 @@ const asKeyOutputs = (refs: readonly unknown[]): Output.Output<string>[] =>
  */
 const rpcAcceptedKeysValue: ProviderParam['value'] = (refs) =>
   refs.length > 0 ? Output.all(...asKeyOutputs(refs)) : [];
+
+/**
+ * The accepted keys of raw HTTP connections. Zero consumers emits NOTHING,
+ * unlike rpc's "[]": an absent set accepts no key, and most services have no
+ * connection that asks for one.
+ */
+const httpAcceptedKeysValue: ProviderParam['value'] = (refs) =>
+  refs.length > 0 ? Output.all(...asKeyOutputs(refs)) : undefined;
 
 /**
  * ADR-0031's registered provisioner for STREAMS_API_KEY — the same `ServiceKey`
@@ -206,6 +215,7 @@ function asProvidersLayer<A, E, R>(layer: Layer.Layer<A, E, R>): Layer.Layer<nev
  */
 const PROVISIONERS: ReadonlyMap<symbol, ProvisionerDescriptor> = new Map([
   [RPC_PEER_KEY, serviceKeyProvisioner],
+  [HTTP_CONNECTION_KEY, serviceKeyProvisioner],
   [STREAMS_API_KEY, streamsApiKeyProvisioner],
 ]);
 
@@ -233,6 +243,7 @@ const PROVIDER_PARAM_VALUES: ReadonlyMap<symbol, ProviderParamValue> = new Map<
   ProviderParamValue
 >([
   [RPC_PEER_KEY, { value: rpcAcceptedKeysValue }],
+  [HTTP_CONNECTION_KEY, { value: httpAcceptedKeysValue }],
   [STREAMS_API_KEY, { value: streamsApiKeyValue }],
   // The service's own App domain, verbatim, written for every compute service whether it exposes anything or not.
   [SELF_ORIGIN, { valueForService: endpointDomainOf }],

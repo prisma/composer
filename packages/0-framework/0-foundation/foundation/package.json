@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Foundation utilities: the audited cast helpers, runtime assertions, the redacting secret box, pointers, and their opt-in ArkType and Zod spellings.",
   "exports": {
+    "./accepted-keys": "./dist/accepted-keys.mjs",
     "./arktype": "./dist/arktype.mjs",
     "./assertions": "./dist/assertions.mjs",
     "./brand": "./dist/brand.mjs",

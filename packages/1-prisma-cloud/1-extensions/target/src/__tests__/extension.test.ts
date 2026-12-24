@@ -2,11 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import type { ConfigDeclaration, Contract, SecretBox } from '@internal/core';
 import { configOf, hydrateSync, isNode, number, param, service, string } from '@internal/core';
 import { secretString } from '@internal/foundation/arktype';
+import { HTTP_ACCEPTED_KEYS_ENV } from '@internal/http/connection-key';
 import { RPC_ACCEPTED_KEYS_ENV } from '@internal/service-rpc';
 import { type } from 'arktype';
 import { configKey } from '../config-key.ts';
 import { compute, rawPostgres, rawPostgresContract } from '../exports/index.ts';
 import { bootstrapService } from '../exports/testing.ts';
+import { HTTP_ACCEPTED_KEYS_PARAM } from '../http-keys.ts';
 import { deserialize, encode } from '../serializer.ts';
 import { RPC_ACCEPTED_KEYS_PARAM } from '../service-keys.ts';
 import { STREAMS_API_KEY_ENV, STREAMS_API_KEY_PARAM } from '../streams-keys.ts';
@@ -568,6 +570,10 @@ describe('compute().run(address, boot) → load() — the round trip', () => {
 
   test("the RPC reserved provider param's address-free key is @internal/service-rpc's RPC_ACCEPTED_KEYS_ENV — writer and reader cannot drift", () => {
     expect(providerParamKey('', RPC_ACCEPTED_KEYS_PARAM.name)).toBe(RPC_ACCEPTED_KEYS_ENV);
+  });
+
+  test('the same holds for the accepted keys of raw HTTP connections', () => {
+    expect(providerParamKey('', HTTP_ACCEPTED_KEYS_PARAM.name)).toBe(HTTP_ACCEPTED_KEYS_ENV);
   });
 });
 
