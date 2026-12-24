@@ -253,6 +253,10 @@ A function in the `config` list of the `deploy` section. It receives the environ
 
 A function in the `secrets` list of the `deploy` section, with the same shape as a config adapter. Both lists use the `ConfigAdapter` type. What the secrets adapters return merges into the app secrets; every value must be text. Composer reads only the values under the secrets keys the graph names, and redacts those.
 
+### Brand
+
+A property that marks an object as something Composer or an extension made, such as a node, a [value](#value), a pointer or a secret box. Its key is a symbol registered with `Symbol.for`, typed on the global interface `PrismaComposerBrands`, so every installed copy of Composer recognises the object and gives it the same type. See [ADR-0076](../90-decisions/ADR-0076-a-brand-is-one-type-in-every-installed-copy.md).
+
 ### Topology
 
 The graph of Modules and Resources wired together through their dependencies and exposed interfaces.
