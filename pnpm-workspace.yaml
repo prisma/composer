@@ -25,6 +25,9 @@ minimumReleaseAgeExclude:
 catalog:
   # A dev build until a prisma release on engine 0.12.5 exists, with the root
   # overrides in package.json pointing its ORM packages at the workspace's pin.
+  # This host depends on @prisma/compute-sdk 0.53.0: the root override
+  # prisma>@prisma/compute-sdk gives it the workspace's pin, and can go once the
+  # host depends on that version itself.
   prisma: 8.0.0-rc.45-dev.267
   # alchemy's own @alchemy.run/* packages move with it, at one release. The two
   # @distilled.cloud packages move together: @distilled.cloud/prisma depends on
