@@ -876,14 +876,14 @@ footguns with diagnoses, kept current as we hit them.
 
 ## Upgrading to jobs that follow the clock
 
-`cron` jobs used to count their interval from the moment the scheduler last started. A `'24h'` job ran at whatever time of day that was, and each change of the schedule, Composer upgrade or restart moved it and could skip a day. Jobs now run at fixed times ([When jobs run](building-an-app.md#when-jobs-run)), and a job can name a time of day.
+`cron` jobs used to count their interval from the moment the scheduler last started. A `'24h'` job ran at whatever time of day that was, and each change of the schedule, Composer upgrade or restart moved it and could skip a day. Jobs now run at fixed times ([When jobs run](building-an-app.md#when-jobs-run)), and a job can take a cron expression with a time zone.
 
-- **Your existing jobs run at different times.** `'24h'` now runs at midnight UTC, `'1h'` on the hour, `'5m'` at :00, :05, :10. If a job must run at another time of day, change it, for example to `{ daily: '02:00', timeZone: 'America/Chicago' }`.
+- **Your existing jobs run at different times.** `'24h'` now runs at midnight UTC, `'1h'` on the hour, `'5m'` at :00, :05, :10. If a job must run at another time of day, change it, for example to `{ cron: '0 2 * * *', timeZone: 'America/Chicago' }`.
 - **`defineSchedule` rejects an interval that is not valid**, such as `'24 hours'`. It used to fail only when the deployed scheduler started.
 - **During the first deploy with this version a job can run twice**, because the old scheduler does not say which run it is triggering.
 - **Handlers get a second argument**, `{ scheduledAt }`. Handlers that take only `deps` need no change.
 - **If you call `runScheduler` in a test**, `call` now receives `{ jobId, scheduledAt }` instead of the job id, and `setTimer` is a one-shot timer such as `setTimeout`, with `now` beside it for the clock.
-- **If you read `schedule.jobs`**, an entry has either `every`, or `daily` and `timeZone`.
+- **If you read `schedule.jobs`**, an entry has either `every`, or `cron` and `timeZone`.
 
 ## Upgrading to deploys without `.env` files
 

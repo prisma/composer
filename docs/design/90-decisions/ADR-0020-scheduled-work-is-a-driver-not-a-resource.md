@@ -8,14 +8,14 @@ Cron is modelled as a **driver**: a scheduler service that *depends on* the endp
 // The app declares its jobs:
 export const schedule = defineSchedule({
   refresh: '5m',
-  deleteOldSessions: { daily: '02:00', timeZone: 'America/Chicago' },
+  deleteOldSessions: { cron: '0 2 * * *', timeZone: 'America/Chicago' },
 });
 
 // The reusable scheduler depends on what it calls and receives the jobs as input:
 compute({
   name: 'scheduler',
   deps: { trigger: rpc(triggerContract) }, // trigger({ jobId, scheduledAt }): the ONE call edge
-  input: /* { jobs: [{ jobId, every } | { jobId, daily, timeZone }, …] } */,
+  input: /* { jobs: [{ jobId, every } | { jobId, cron, timeZone }, …] } */,
   listens: false,
   build: /* the scheduler's own entrypoint */,
 });
@@ -27,7 +27,7 @@ provision(cron({ schedule, runner: myRunner }), { deps: { ingest: ingest.rpc } }
 
 The user's runner implements `trigger` and dispatches each job id to real work; the scheduler stays generic. Its deployment keeps one instance always running, because it is the clock.
 
-A **slot** is an instant at which a job is due. An interval has a slot at every whole multiple of itself since the Unix epoch, and a daily job has one per calendar day in its time zone. Every trigger carries its slot as `scheduledAt`, and the runner runs its handler once per job and slot.
+A **slot** is an instant at which a job is due. An interval has a slot at every whole multiple of itself since the Unix epoch, and a cron expression has one at each time it names in its time zone. Every trigger carries its slot as `scheduledAt`, and the runner runs its handler once per job and slot.
 
 ## Reasoning
 
@@ -39,7 +39,11 @@ Seen that way, no new machinery is needed. A caller is an ordinary consumer of t
 
 **Due times come from the clock, not from the scheduler's start.** A deploy that changes only the app's code leaves the scheduler running, but a change to the schedule or a Composer version that changes the scheduler replaces it, and the platform can restart it. If it counted 24 hours from its own start, a `'24h'` job would run at whatever time of day that was, the first time a full day later. Each replacement or restart would move that time and could skip a day, and nothing would report it. A slot computed from the clock is the same whichever scheduler computes it, however often it is replaced, so nothing has to be stored to make a job run on time.
 
-A person who wants something to happen every night means a time of day where they are, so a daily job names one, and a time zone. The zone is required: a default of UTC would give people a time they had not asked for. The clock changes twice a year in many zones. A time that is skipped runs later by the length of the gap (02:30 becomes 03:30), and a time that happens twice runs at the first, as RFC 5545 and Temporal's `compatible` rule both have it. So each calendar day gets one run.
+A person who wants something to happen every night means a time of day where they are, so a job can take a cron expression and a time zone. Both are what people already know: Vercel, Kubernetes, Trigger.dev and Convex take five-field expressions, and Kubernetes puts an IANA `timeZone` beside one. The zone is required: a default of UTC would give people a time they had not asked for. The clock changes twice a year in many zones. A time that is skipped runs later by the length of the gap (02:30 becomes 03:30), and a time that happens twice runs at the first, as RFC 5545 and Temporal's `compatible` rule both have it. So each time an expression names gets one run.
+
+That is wrong for an expression that repeats through the day, such as `*/15 * * * *`: it would bunch up after a gap and stop for the repeated hour. An expression that allows all 24 hours therefore follows elapsed time, with nothing extra for skipped times and runs in both passes of a repeated hour. Every other expression names fixed times. Crontab draws the line at jobs that run at least hourly too. We decide it from the hours the expression allows and not from how it is written, so `0 0-23 * * *` and `0 * * * *` behave the same.
+
+The syntax is standard five-field cron, and only what cron implementations agree on. Six fields, macros such as `@daily`, and `L`, `W` and `#` are refused. So is a step such as `*/2` in one day field when the other is restricted too: crontab then requires both to match, and Kubernetes either one. A form that is refused can be allowed later; one that is accepted can't change its meaning.
 
 **A scheduler starts with the first slot after its process started, and never looks back further.** A new scheduler can't know whether the previous one made the last run, so making it again at boot could repeat it each time the scheduler is replaced or restarted. The cost is that a run due while no scheduler is running is missed. A deploy does not normally cause that, because when it replaces the scheduler it starts the new one before it stops the old one. What the deploy waits for is that the platform reports the new scheduler as running, which can be before its code runs, so the scheduler counts from the start of its process. When a running scheduler was paused or woke late, it knows what it has done, so it makes the latest due run and skips the older ones.
 
@@ -62,16 +66,16 @@ export default serveSchedule(service, schedule, {
 
 `defineSchedule` produces the scheduler's job list; `serveSchedule` produces the runner's `trigger` handler. The job ids have one source of truth, checked by the compiler. `defineSchedule` also checks every interval, time and time zone when it is called, so a mistake fails on the author's machine and not when the deployed scheduler boots.
 
-**Native later is a realization swap, not an app change.** The runner only speaks the `trigger` interface, and the schedule is static data that says when each job runs without reference to our scheduler. A native realization lowers the same job list into platform triggers that call the runner directly, and the always-on service disappears. Nothing the app authored moves. Two things are asked of such a platform. It must send the slot as `scheduledAt`, not the time it fired, or two triggers for one run are no longer recognized. And it must run intervals at whole multiples since the epoch: a five-field cron expression can't say `'30s'`, which is shorter than a minute, or `'7m'`, `'36h'` and `'10d'`, which do not divide an hour, a day or a week evenly.
+**Native later is a realization swap, not an app change.** The runner only speaks the `trigger` interface, and the schedule is static data that says when each job runs without reference to our scheduler. A native realization lowers the same job list into platform triggers that call the runner directly, and the always-on service disappears. A platform cron can take the expression and the time zone as they are. Three things are asked of such a platform. It must send the slot as `scheduledAt`, not the time it fired, or two triggers for one run are no longer recognized. And it must run intervals at whole multiples since the epoch: a five-field cron expression can't say `'30s'`, which is shorter than a minute, or `'7m'`, `'36h'` and `'10d'`, which do not divide an hour, a day or a week evenly. And it must treat clock changes as described above, or runs near one move: implementations differ here.
 
 ## Consequences
 
 - **Cron composes from existing primitives.** A service depending on a sibling's exposed endpoint, wrapped with a runner in a module, is nothing new in the composition model. If an implementation reaches for a new primitive, that is a signal the design is being misread.
 - **The scheduler holds no state.** The schedule is input and the slots are arithmetic. A run history, catch-up after downtime, exactly-once execution and schedules registered at runtime are excluded; they are a different, stateful feature.
-- **A run that keeps failing is lost until the next slot.** Only the RPC client retries, up to five times, which takes a few seconds when each attempt fails quickly. So when something a daily job needs is down for longer than that at its time, that night is lost. The scheduler does not try for longer, for three reasons. Each retry repeats whatever the failing handler had already done. How long a late run is still useful differs per job: a reminder for eight in the morning is useless at three in the afternoon. And an app that must not lose a run needs nothing from the scheduler: it runs the job more often than needed and claims the period, such as the local date, in the same transaction as the work.
+- **A run that keeps failing is lost until the next slot.** Only the RPC client retries, up to five times, which takes a few seconds when each attempt fails quickly. So when something a nightly job needs is down for longer than that at its time, that night is lost. The scheduler does not try for longer, for three reasons. Each retry repeats whatever the failing handler had already done. How long a late run is still useful differs per job: a reminder for eight in the morning is useless at three in the afternoon. And an app that must not lose a run needs nothing from the scheduler: it runs the job more often than needed and claims the period, such as the local date, in the same transaction as the work.
 - **A run is one request.** The platform ends a request after about a minute. The RPC client's retries then wait for the run in progress for a few minutes, and a failure in that time runs the handler again; after that nothing does. A longer job records its work and returns.
-- **Jobs fire together.** Every app's `'24h'` job is due at midnight UTC, and all jobs that share a slot reach one runner at the same moment. That is accepted as the price of predictable times; `daily` is how an author moves a job away from the peak.
-- **An interval does not run at a chosen time of day.** `'24h'` is midnight UTC. A job that needs another time uses `daily`.
+- **Jobs fire together.** Every app's `'24h'` job is due at midnight UTC, and all jobs that share a slot reach one runner at the same moment. That is accepted as the price of predictable times; an expression is how an author moves a job away from the peak.
+- **An interval does not run at a chosen time of day.** `'24h'` is midnight UTC. A job that needs another time uses an expression.
 - **The emulated realization keeps one instance always on**, because the platform offers no timer and scales idle services to zero. One standing instance per app is the accepted cost; a platform timer primitive would eliminate it.
 - **Cron and resources do not share a mould.** Object storage is a resource (you load a client and call it); cron is a driver (it calls you). Modelling them identically would force one of them through the wrong shape.
 
@@ -80,7 +84,9 @@ export default serveSchedule(service, schedule, {
 - **Counting each interval from the scheduler's start.** Rejected: a job runs at a time of day nobody chose, and every change of the schedule, Composer upgrade or restart moves it and can skip a run.
 - **Looking back at boot for a run that was missed.** Rejected: without a record of what ran, the scheduler can't tell a missed run from one its predecessor made, so it would repeat runs whenever the scheduler is replaced or restarted, to cover rare downtime.
 - **Storing the last run of each job.** Rejected: it puts a database behind every app's scheduler. The clock already gives the right times, and a handler that needs a durable record can keep one beside its own data.
-- **Cron expressions** (`'0 2 * * *'`). They can express weekly and monthly jobs, which this can't. Set aside because they are easy to misread, and they need a time zone beside them anyway. An expression form can be added beside `daily` when weekly or monthly jobs are needed.
+- **A form of our own for a time of day,** such as `{ daily: '02:00', timeZone }`. It is easier to read. Rejected: no other scheduler uses it, it can't say weekdays, weekly or monthly, and expressions would have to be added beside it, leaving two ways to say the same thing.
+- **A default time zone.** Rejected for now: a default can be added later without breaking an app, and can't be removed.
+- **A library for the expressions.** `cron-parser`, `croner` and `cron-schedule` were compared with our code on expressions around clock changes. `cron-parser` needs a date library and fails on Lord Howe's half-hour change. `croner` drops the run of a day whose gap ends at midnight. `cron-schedule` has no dependencies, uses only `Intl` and loses no run, but its time zone support is new and it misreads some syntax without an error: `5#2` becomes every Friday. All three accept forms we refuse, so a strict parser of our own would stand in front of any of them. What a library would then save is under a hundred lines, and its next version could move the times of existing jobs.
 - **Deduplicating the two schedulers in service RPC.** Rejected: that layer would have to know what a job run is.
 - **A stateful cron server with runtime registration** (a `schedule(interval, jobId)` RPC). Rejected: the schedule dies with each stateless instance, the call edges vanish from the static graph, and the scheduler and the runner depend on each other in a cycle.
 - **One scheduler service per job.** Rejected on cost: every scheduler is an always-on instance. Job-id-as-data fans one clock out to any number of jobs.

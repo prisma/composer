@@ -696,7 +696,7 @@ provision exactly like your own:
 
 | Import | What it provisions | Exposes |
 | --- | --- | --- |
-| `cron` from `/cron` | An always-on scheduler that runs your jobs on your runner service, daily or on an interval ([below](#scheduled-jobs)) | nothing |
+| `cron` from `/cron` | An always-on scheduler that runs your jobs on your runner service, on a cron expression or an interval ([below](#scheduled-jobs)) | nothing |
 | `storage` from `/storage` | An S3-backed blob store (own Postgres + minted credentials) | `store` |
 | `streams` from `/streams` | Durable append-only event streams over a `store` | `streams` |
 | `auth` from `/auth` | Signup, login, sessions, and JWT verification (Better Auth in one service). Its dependencies are `db`, a database of its own or one shared with your tables, and `email`, the `send` port of `email()`. `auth({ signUp: 'closed' })` makes Better Auth refuse self-service sign-up; operator-created accounts go through `admin.createUser({ email, name, password?, emailVerified? })` from a service wired to `admin` (it throws on a duplicate email and sends no mail); a signed-in user deletes their own account with Better Auth's `POST /api/auth/delete-user` through the proxy (password, or a session < 24 h old); operators delete with `admin.removeUser({ userId })`; either way your own rows follow your `auth:auth.User` FK's `onDelete` (`Cascade` deletes them, `Restrict` refuses the deletion). All visitors who come through `authProxy()` share every rate limit (3 password sign-ins in 10 seconds, 5 magic-link requests in 60, then `429`), so one person can block everybody's sign-in; session checks have no limit. Bind `input: { baseUrl }`, the public app origin: `serviceOrigin('<app>.<service>')`, a root input field or a literal. | `api`, `session`, `admin` |
@@ -713,7 +713,7 @@ shape-compatible with `/storage`'s `s3()` dependency, so a service wired to
 // service.ts: the runner
 export const schedule = defineSchedule({
   refresh: '5m',
-  deleteOldSessions: { daily: '02:00', timeZone: 'America/Chicago' },
+  deleteOldSessions: { cron: '0 2 * * *', timeZone: 'America/Chicago' },
 });
 export default compute({
   name: 'runner',
@@ -735,10 +735,10 @@ provision(cron({ schedule, runner }), { deps: { worker: worker.rpc } });
 
 `cron`, `defineSchedule`, `serveSchedule` and `triggerContract` come from `@prisma/composer-prisma-cloud/cron`. A runner with an `input` schema takes its binding as `input` on `cron()`.
 
-- **Times.** `daily` is 24-hour `HH:MM`, and `timeZone` is required: an IANA name or `'UTC'`. A time the clocks skip runs later by the gap, and one that happens twice runs once. Intervals line up with UTC; use `daily` for a time of day. Deploys don't move them.
+- **Times.** `cron` is five fields (minute, hour, day of month, month, day of week) with `*`, lists, ranges, steps and names; no seconds, `@daily`, `L`, `W` or `#`. `timeZone` is required: an IANA name or `'UTC'`. A time the clocks skip runs later by the gap, and one that happens twice runs once, unless the expression allows every hour. Intervals (`'30s'`, `'5m'`, `'2h'`) line up with UTC. Deploys don't move them.
 - **A run can be lost.** One that keeps failing is tried six times and then dropped until the job's next time. One due while no scheduler runs is missed.
 - **A handler can run twice** for the same `scheduledAt` (a `Date`, when the run was due).
-- **For work that must not be lost or repeated, or is weekly or monthly**, run the job more often (`'15m'`). Return until the time in the job's zone has reached the hour you want (well before midnight, when it stops trying), then claim the local date, week or month under a unique key, in the same transaction as the work; stop if it is already claimed. A first deploy may run a weekly or monthly job at once. For email, write the messages in the transaction and let an interval job send them, with an idempotency key for the provider, as a sender can stop between sending and marking as sent.
+- **For work that must not be lost or repeated**, run the job more often (`'15m'`). Return until the time in the job's zone has reached the hour you want (well before midnight, when it stops trying), then claim the local date, week or month under a unique key, in the same transaction as the work; stop if it is already claimed. A first deploy may run a weekly or monthly job at once. For email, write the messages in the transaction and let an interval job send them, with an idempotency key for the provider, as a sender can stop between sending and marking as sent.
 - **A job longer than about a minute** should record its work and return, for an interval job to do in steps.
 
 An extension (a package bringing its own Modules, resources, or deploy

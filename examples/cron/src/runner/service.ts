@@ -12,7 +12,7 @@ export const schedule = defineSchedule({
   tick: '2s',
   mrr: '5s',
   heartbeat: '5m',
-  deleteOldSessions: { daily: '02:00', timeZone: 'America/Chicago' },
+  deleteOldSessions: { cron: '0 2 * * *', timeZone: 'America/Chicago' },
 });
 
 export default compute({
