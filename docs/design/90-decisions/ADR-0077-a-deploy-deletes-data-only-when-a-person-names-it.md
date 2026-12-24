@@ -60,8 +60,9 @@ An extension with `providers` and without `dataResources` is refused with `DEPS.
 
 ## Consequences
 
-- **A hosted build can't be given a flag.** The owner puts the address back and pushes, or somebody runs `prisma deploy --delete` once from a checkout. With neither, they delete the database by hand and start the build again. Deleting by hand counts as naming it. Its cost is that the live app loses the database at once, so the refusal says that beside the command.
-- **The refusal is written to stand alone.** A hosted build shows only the failure's message. So the message holds the cause, the ways to keep the data and the commands, in that order, and the operation writes it, not the command.
+- **A hosted build can't be given a flag.** The owner puts the address back and pushes, or somebody runs `prisma deploy --delete` once from a checkout. With neither, they delete the database by hand and start the build again. Deleting by hand counts as naming it. Its cost is that the database is gone at once, while the running app may still use it, so the refusal says that before the command.
+- **The refusal is written to stand alone.** A hosted build shows only the failure's message. So the message holds the cause, the ways to keep the data and the commands, in that order, and the operation writes it, not the command. The command only says which addresses were named, and a refusal of the CLI engine that it can't read counts as naming none.
+- **A database that a replacement left behind may still be in use.** Alchemy deletes the old one last, so after a replacement that stopped halfway the running app can still depend on it. The deploy compares only with its own plan and can't see that. So the message says it, asks the reader to check, and doesn't call the database unused.
 - **A flag left in a CI workflow is noticed.** Once the resource is gone, the next run fails with `CLI.CONSENT_UNUSED`.
 - **A deploy that deleted and then failed is repeated without the flag.**
 - **Previews ask too.** Core compares no environment's name with `production` ([ADR-0059](ADR-0059-a-deployment-environment-is-called-an-environment.md)), and a shared staging database matters as well. A preview whose database was renamed between two pushes stops.

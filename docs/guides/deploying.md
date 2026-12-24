@@ -424,24 +424,24 @@ A deploy never deletes a database or a bucket unless you name it. When the plan 
 ✘ [CLI.CONSENT_REQUIRED] This deploy would delete a database and all its data, so it stopped before changing any resource (environment: production):
 - database shop.catalog (db_123)
 
-The code of this deploy has nothing at the address shop.catalog. …
+The code of this deploy has no entry at the address shop.catalog. …
 ```
 
-This happens when you rename a database or bucket in the code, move it into another module or take it out, and when you deploy another folder, repository or branch than the live app. Composer can't move data to a new address: a database at a new address starts empty.
+This happens when you rename a database or bucket in the code, move it into another module or take it out, and when you deploy another folder, repository or branch than the live app. At any other address the deploy creates a new, empty database. Composer can't move data.
 
-**To keep the data**, make the code declare the old address again and deploy. To use a new name in the code, keep the old one as the `id`:
+**To keep the data** when you renamed an entry, keep the new name and give the entry its old id. An address joins the app's name, any modules, and the entry's id, or its name or key if it has no id:
 
 ```ts
-// config(): the key changed from `catalog` to `products`
+// in a config() object: the key changed from `catalog` to `products`
 products: prismaPostgres({ id: 'catalog' }),
 
-// in code
+// with provision()
 provision(rawPostgres({ name: 'products' }), { id: 'catalog' });
 ```
 
-The `id` keeps the address only in the same module.
+If you renamed a module, give the module its old id, not the database in it. `storage()` and `email()` are modules with a database of their own, so a renamed `storage()` keeps its database `shop.storage.db` with `provision(storage(), { id: 'storage' })`. An entry that you moved to another module, or removed by mistake, goes back where it was. If you deployed the wrong folder, repository or branch to this environment, deploy the right one.
 
-**To delete the data for good**, name each address. Repeat the flag for more than one:
+**To delete the data for good**, name each address the message lists. Repeat the flag for more than one:
 
 ```bash
 prisma deploy --delete shop.catalog
@@ -451,8 +451,8 @@ In a terminal, `prisma deploy` asks instead, one question per address, and you a
 
 - **A flag that names something the deploy would not delete** fails with `CLI.CONSENT_UNUSED`, before anything is deployed. So don't leave `--delete` in a CI workflow: the run after the deletion fails. In CI, a deploy that needs it fails with `CLI.CONSENT_REQUIRED`; run the command it prints once, from your own computer.
 - **If a deploy deleted the database and then failed**, repeat it without the flag.
-- **A hosted build can't be given a flag.** Put the address back and push, or run the printed command from a checkout. Without a checkout, delete the database with the printed `prisma postgres delete` command and start the build again. The live app loses that database at once, before the new version is up.
-- **A replacement asks too.** The message says which setting changed, or that a database is left over from an earlier replacement.
+- **A hosted build can't be given a flag.** Put the address back and push, or run the printed command from a checkout. Without a checkout, delete the database with the printed `prisma postgres delete` command and start the build again. The command deletes the database at once, while the running app may still use it.
+- **A replacement asks too.** The message says which setting changed. If a replacement started and didn't finish, it names the old database. The running app may still use that one, so check it before you agree.
 - **Event streams** are stored in the bucket or database you give `streams()`. Losing that asks.
 - **Services, variables and access keys** hold no data, so a deploy deletes them without asking. That includes the secrets Composer generates: when you move or rename the `auth()` module, its service gets new ones, so everybody is signed out and stored signing keys can't be read any more.
 - **`destroy` and `prisma dev` don't ask.** `destroy` deletes everything in the environment you name.
