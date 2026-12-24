@@ -472,7 +472,7 @@ prisma project variable add 'EMAIL_API_KEY=<value>' --project '<project id>' --g
 
 ### Changing a variable
 
-Prisma Cloud copies the variables into a deployment when it creates it, so a change reaches a running service only through a new deployment. Change the variable, then deploy again, also when your code is the same:
+Prisma Cloud copies the variables into a deployment when it creates it, so a change reaches a running service only through a new deployment. Change the variable, then deploy again:
 
 ```sh
 prisma project variable update 'STRIPE_KEY=<value>' --project '<project id>' --group production
@@ -487,7 +487,7 @@ To remove one:
 
 In an app written in code, this doesn't clear the variable everywhere. Every deployment holds every variable its environment had when it was created, also in services that never read it. A service that the deploy leaves alone drops the variable at its next new deployment, for example after a change to its code.
 
-So if you are replacing a leaked key, revoke the old one at its provider once the deploy has finished. Only that makes it harmless.
+If you are replacing a leaked key, only revoking the old one at its provider makes it harmless. First make sure that every service that uses the key was redeployed with the new one, then revoke the old one. In an app written in code, a service that only reads the key from `process.env` still runs with the old key after the deploy, so revoking it breaks that service. Pass the key to the service through its input and deploy before you revoke.
 
 Which services a deploy redeploys for a changed variable depends on your app:
 

@@ -212,7 +212,7 @@ For one service to have its own value, declare a second variable (`BILLING_STRIP
 
 ### Changing a variable
 
-A running deployment keeps the values it was created with, so deploy again after you add, change or remove a variable; no code change is needed (`prisma project list` gives the project id):
+A running deployment keeps the values it was created with, so deploy again after you add, change or remove a variable (`prisma project list` gives the project id):
 
 ```sh
 prisma project variable update 'STRIPE_KEY=<value>' --project '<project id>' --group production
@@ -223,7 +223,7 @@ prisma deploy
 - In an app written in code, a change does not redeploy a service that only reads the variable from `process.env`, also when another service gets it through its input. It keeps the old value, even after you remove the variable, until something else redeploys it, such as changed code. Declare the variable once in the app root and pass it to every service that reads it.
 - A variable set on one service in the Console redeploys only that service, and later deploys keep the value, unless Composer sets that name itself or it starts with `COMPOSER_`.
 - To remove a variable: take its declaration and everything that reads it out of the code, run `prisma project variable delete STRIPE_KEY --project '<project id>' --group production --confirm STRIPE_KEY`, then deploy once. Every deployment holds every variable of its environment, also in services that never read it, so in an app written in code a service that is not redeployed still has it until its next new deployment.
-- After replacing a leaked key, revoke the old one at its provider once the deploy has finished: a service that was not redeployed can still have it.
+- To replace a leaked key: first make sure that every service that uses the key was redeployed with the new one, then revoke the old one at its provider. In an app written in code, a service that only reads the key from `process.env` still runs with the old key after the deploy, so revoking it breaks that service: pass the key to it through its input and deploy first.
 
 ## Contracts and RPC
 
