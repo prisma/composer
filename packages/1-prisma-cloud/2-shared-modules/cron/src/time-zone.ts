@@ -32,7 +32,7 @@ export function parseTimeZone(timeZone: string): string {
     }
   }
   throw new Error(
-    `${JSON.stringify(timeZone)} is not a valid "timeZone". Use an IANA name such as "America/Chicago" or "Asia/Kolkata", or "UTC".`,
+    `${JSON.stringify(timeZone)} is not a valid "timeZone". Use an "Area/City" name such as "America/Chicago" or "Asia/Kolkata", or "UTC".`,
   );
 }
 

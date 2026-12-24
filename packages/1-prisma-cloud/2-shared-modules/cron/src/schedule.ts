@@ -5,7 +5,7 @@ import { DAY_MS, parseTimeZone } from './time-zone.ts';
 export interface CronTime {
   /** Five fields: minute, hour, day of month, month, day of week. `'0 2 * * *'` is 02:00 every day. */
   readonly cron: string;
-  /** An IANA time zone name such as `'America/Chicago'`, or `'UTC'`. */
+  /** An `Area/City` time zone name such as `'America/Chicago'`, or `'UTC'`. */
   readonly timeZone: string;
 }
 

@@ -555,11 +555,13 @@ provision(cron({ schedule, runner: ingestService, input: { token } }), {
 
 Jobs follow the clock, so a deploy or a restart does not move them.
 
-- **A cron expression** runs at the times it names in `timeZone`: `'0 2 * * *'` is 02:00 every day, `'0 9 * * MON-FRI'` is 09:00 on weekdays, `'0 8 1 * *'` is 08:00 on the first of each month. Its five fields are minute, hour, day of month, month and day of week (0 or 7 is Sunday). They take `*`, lists, ranges, month and weekday names, and steps on `*` or a range (`5-59/15`, not `5/15`). Seconds, `@daily`, `L`, `W` and `#` are refused. If both day fields are restricted, a day that matches either one counts. For the last day of a month, use `28-31` and return unless tomorrow is the 1st in the job's time zone. `timeZone` is required: an IANA name such as `'America/Chicago'`, or `'UTC'`.
-- **An interval** is a whole number and `s`, `m`, `h` or `d`. It lines up with UTC: `'5m'` runs at :00, :05, :10, and `'24h'` at midnight UTC.
+- **A cron expression** runs at the times it names in `timeZone`: `'0 2 * * *'` is 02:00 every day, `'0 9 * * MON-FRI'` is 09:00 on weekdays, `'0 8 1 * *'` is 08:00 on the first of each month. Its five fields are minute, hour, day of month, month and day of week (0 or 7 is Sunday). They take `*`, lists, ranges, month and weekday names, and steps on `*` or a range (`5-59/15`, not `5/15`). Seconds, `@daily`, `L`, `W` and `#` are refused. If both day fields are restricted, a day that matches either one counts. For the last day of a month, use `28-31` and return unless tomorrow is the 1st in the job's time zone. `timeZone` is required: an `Area/City` name such as `'America/Chicago'`, or `'UTC'`.
+- **An interval** is a whole number and `s`, `m`, `h` or `d`. It lines up with UTC: `'5m'` runs at :00, :05, :10, and `'24h'` at midnight UTC. `'7d'` runs on Thursdays at midnight UTC, because intervals count from 1 January 1970, a Thursday. For weekly work, use an expression such as `'0 9 * * MON'`.
 - **When the clocks change**, an expression still runs once at each time it names. A time that is skipped runs later by the length of the gap (02:30 becomes 03:30), and one that happens twice runs at the first. An expression that allows every hour, such as `'*/15 * * * *'`, keeps its rhythm instead, like an interval.
 
 `defineSchedule` throws when an interval, expression or time zone is not valid.
+
+To try a nightly job without waiting for the night, give it a short interval such as `'30s'` while you run the app with `prisma dev`.
 
 #### Missed and repeated runs
 

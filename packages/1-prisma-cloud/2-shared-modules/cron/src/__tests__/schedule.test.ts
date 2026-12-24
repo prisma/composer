@@ -110,11 +110,11 @@ describe('defineSchedule()', () => {
   });
 
   // Node accepts 'PST' and both runtimes accept '+05:30' and 'EST', which has no summer time.
-  test.each(['Mars/Base', 'PST', 'EST', '+05:30', ''])(
+  test.each(['Mars/Base', 'PST', 'EST', 'GMT', 'Japan', '+05:30', ''])(
     'rejects the time zone %p, naming the job, the value and what is accepted',
     (timeZone) => {
       expect(() => defineSchedule({ report: { cron: '0 2 * * *', timeZone } })).toThrow(
-        `defineSchedule(): job "report": ${JSON.stringify(timeZone)} is not a valid "timeZone". Use an IANA name such as "America/Chicago"`,
+        `defineSchedule(): job "report": ${JSON.stringify(timeZone)} is not a valid "timeZone". Use an "Area/City" name such as "America/Chicago"`,
       );
     },
   );
