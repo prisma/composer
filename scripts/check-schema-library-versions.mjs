@@ -398,6 +398,8 @@ async function checkShape(shape, tarballs) {
   if (checkLibraries) {
     const libraries = await typecheck(app, '--project', 'tsconfig.entries.json');
     if (!libraries.ended) fail(`[${name}] tsc did not end:\n${libraries.output}`);
+    if (!libraries.ok && !/error TS\d+/.test(libraries.output))
+      fail(`[${name}] tsc failed without naming an error:\n${libraries.output}`);
     const ours = libraries.output.split('\n').filter((line) => OUR_ERROR.test(line));
     if (ours.length > 0)
       fail(`[${name}] the type check of our declaration files failed:\n${ours.join('\n')}`);
