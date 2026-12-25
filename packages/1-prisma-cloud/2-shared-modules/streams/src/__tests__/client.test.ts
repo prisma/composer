@@ -10,6 +10,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StreamsClient } from '../client.ts';
@@ -75,6 +76,38 @@ const startCountingProxy = (
   };
 };
 
+/** Answers the first request on each connection, and drops the connection when a second one arrives on it. */
+async function serverThatDropsReusedConnections() {
+  let connections = 0;
+  const appends: { connection: number; body: string }[] = [];
+  const server = createServer((socket) => {
+    const connection = ++connections;
+    let answered = false;
+    let received = '';
+    socket.on('error', () => {});
+    socket.on('data', (chunk) => {
+      received += chunk.toString();
+      const [head = '', body] = received.split('\r\n\r\n');
+      const length = Number(/content-length: (\d+)/i.exec(head)?.[1] ?? 0);
+      if (body === undefined || body.length < length) return;
+      received = '';
+      if (head.startsWith('POST')) appends.push({ connection, body });
+      if (answered) {
+        socket.destroy();
+        return;
+      }
+      answered = true;
+      socket.write('HTTP/1.1 201 Created\r\ncontent-length: 0\r\nstream-next-offset: 1\r\n\r\n');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    appends,
+    [Symbol.dispose]: () => void server.close(),
+  };
+}
+
 describe("the append contract's sharp edges (a counting proxy in front of the stand-in)", () => {
   // The wire client's DEFAULT behavior is the hazard these tests pin: its
   // shared backoff retries any non-4xx failure indefinitely — on every
@@ -121,6 +154,19 @@ describe("the append contract's sharp edges (a counting proxy in front of the st
     }
   }, 15_000);
 });
+
+test('an append arrives once, on a connection of its own, so a dead one cannot lose or repeat it', async () => {
+  using dropping = await serverThatDropsReusedConnections();
+  const handle = new StreamsClient({ url: dropping.url, apiKey: 'unused' }).stream('orders');
+
+  await handle.append({ n: 1 });
+  await handle.append({ n: 2 });
+
+  expect(dropping.appends).toEqual([
+    { connection: 2, body: '[{"n":1}]' },
+    { connection: 3, body: '[{"n":2}]' },
+  ]);
+}, 15_000);
 
 describe('StreamHandle ensure-create (against a counting proxy)', () => {
   test('repeated operations on the same handle issue exactly one create', async () => {

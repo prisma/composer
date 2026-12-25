@@ -783,7 +783,7 @@ today the blocks above plus your own Modules are the whole set, so verify a
    reconnect-friendly (`new SQL({ url, max: 1, idleTimeout: 10 })` for Bun)
    and the process logs `uncaughtException`/`unhandledRejection` instead of
    dying.
-4. **A call after a quiet minute can get `ECONNRESET`.** Bun's `fetch` reuses connections, and one can die while services sleep; the next `POST` on it fails or arrives twice. RPC calls, `rawHttp()` and `authProxy()` are safe from this. Pass `keepalive: false` to the app's own `fetch` for any request that must not fail or run twice, such as a payment. A service that is just starting can reset a new connection too: retry only calls that are safe to repeat.
+4. **A call after a quiet minute can get `ECONNRESET`.** Bun's `fetch` reuses connections, and one can die while services sleep; the next `POST` on it fails or arrives twice. RPC calls, `rawHttp()`, `authProxy()` and the `streams` client are safe from this. Pass `keepalive: false` to the app's own `fetch` for any request that must not fail or run twice, such as a payment. A service that is just starting can reset a new connection too: retry only calls that are safe to repeat.
 5. **Bind `0.0.0.0`, not loopback.** The platform routes external HTTP to
    the VM; a loopback-only listener is unreachable.
 6. **The ingress buffers streaming responses.** An open SSE tail delivers

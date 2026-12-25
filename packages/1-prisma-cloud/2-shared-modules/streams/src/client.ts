@@ -72,6 +72,12 @@ const IDEMPOTENT_BACKOFF = {
 /** The wire client retries network errors by default — appends must not be (no idempotency key). */
 const NO_RETRY_BACKOFF = { ...BackoffDefaults, maxRetries: 0 };
 
+// Bun reuses connections by default. One that died while the services slept loses the append, or makes Bun send it twice.
+const fetchOnNewConnection: typeof fetch = Object.assign(
+  (...[input, init]: Parameters<typeof fetch>) => fetch(input, { ...init, keepalive: false }),
+  { preconnect: fetch.preconnect },
+);
+
 const DEFAULT_TAIL_TIMEOUT_MS = 20_000;
 
 function isAlreadyExists(error: unknown): boolean {
@@ -136,6 +142,7 @@ export class StreamsClient {
         contentType: JSON_CONTENT_TYPE,
         batching: false,
         backoffOptions: NO_RETRY_BACKOFF,
+        fetch: fetchOnNewConnection,
       });
       this.writers.set(name, handle);
     }
