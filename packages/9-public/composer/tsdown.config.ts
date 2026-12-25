@@ -35,7 +35,7 @@ export default defineConfig({
   exports: false,
   clean: true,
   skipNodeModulesBundle: false,
-  // ADR-0077: esbuild's `lib/main.js` ships unchanged in `dist/esbuild`, copied there by
+  // ADR-0078: esbuild's `lib/main.js` ships unchanged in `dist/esbuild`, copied there by
   // scripts/copy-esbuild.mjs, and the chunks beside it import it by path.
   outputOptions: { paths: { esbuild: './esbuild/lib/main.js' } },
   // `@prisma/cli-engine` is external even though this library declares no

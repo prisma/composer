@@ -26,7 +26,7 @@ export async function bundleBootWrapper(serviceModule: string, workDir: string):
 }
 
 /**
- * The error for a program of esbuild that is missing, or that stops, as one of another version does (ADR-0077). esbuild's own
+ * The error for a program of esbuild that is missing, or that stops, as one of another version does (ADR-0078). esbuild's own
  * errors are about the package `esbuild`, which the app does not have. Any other error is returned as it is.
  */
 export function explainProgramFailure(error: unknown): unknown {

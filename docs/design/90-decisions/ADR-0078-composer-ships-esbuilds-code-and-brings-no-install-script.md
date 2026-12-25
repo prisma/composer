@@ -1,4 +1,4 @@
-# ADR-0077: Composer ships esbuild's code and brings no install script
+# ADR-0078: Composer ships esbuild's code and brings no install script
 
 ## Decision
 
