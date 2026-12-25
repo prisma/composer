@@ -387,7 +387,7 @@ await docs.fetch("/guides/intro")          // resolved against docs.url
 with it fills any `rawHttp()` slot. TypeScript and Load both reject a bare service
 reference and a port of another kind. That is all the framework checks: the
 consumer takes on knowing which paths, methods and headers the provider accepts.
-A `rawHttp()` dependency has no service key, retry or idempotency key, because the provider is the app's own server and the framework cannot enforce anything on its side.
+A `rawHttp()` dependency has no service key, retry or idempotency key, because the provider is the app's own server and the framework cannot enforce anything on its side. Under Bun, each call opens its own connection unless the caller passes `keepalive: true`, so a call never fails on, or is repeated because of, a kept connection that has died.
 
 A module that ships both ends can do more. Its own dependency on a raw HTTP port may ask for a key with `httpConnectionKey()`, and the deploy then issues one for that connection, which the module's server checks. These keys are a kind of their own, stored apart from service RPC's, so neither kind is accepted in place of the other. The auth module's `authProxy()` does this to prove the visitor's address it reports. The port stays an ordinary `rawHttpContract` port that also answers callers without a key.
 

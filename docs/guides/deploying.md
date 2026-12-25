@@ -830,8 +830,13 @@ What deployed apps actually run into, and what to do about it:
   connected to it — so it's turned away, and a provider with no consumers turns
   away everyone. Reach it through a consumer instead.
 - **The `COMPOSER_*` variables on your services belong to the deploy.** Ports, connection settings, generated values and service keys all land there, each on the service that reads it. A deploy that creates a new deployment sets them again and removes the ones the app no longer uses, so a change made by hand doesn't survive, and a `COMPOSER_` variable you add is deleted. A variable you add to the service under any other name is left alone, unless your app uses the same name for a template variable. A service's input document is not among them: it travels in the service's artifact.
-- **Calls into a sleeping service can get `ECONNRESET`** while it cold-starts.
-  Retry them.
+- **A call after a quiet minute can get `ECONNRESET`.** Bun's `fetch` keeps connections open and reuses them, and one can die while your services sleep. The next `POST` on it fails, or reaches the other side twice, depending on the version of Bun. Composer handles this for the connections it gives you: RPC calls are repeated safely, and `rawHttp()` and `authProxy()` open a new connection for each call. For your own `fetch`, such as a call to a payment provider, pass `keepalive: false`:
+
+  ```ts
+  await fetch('https://api.payments.example/charges', { method: 'POST', body, keepalive: false });
+  ```
+
+  A new connection makes each call slightly slower, by about two round trips. For very frequent calls that are safe to repeat, you can pass `keepalive: true` to `rawHttp()`'s `fetch` and reuse connections. A service that is just starting can also close a new connection. Retry a failed call only if running it twice does no harm.
 - **The `cron` scheduler stays awake on purpose.** It holds Compute's
   keep-awake guard for its whole lifetime, so it never scales to zero: one warm
   instance per app is the cost of the clock. Every other service, the runner

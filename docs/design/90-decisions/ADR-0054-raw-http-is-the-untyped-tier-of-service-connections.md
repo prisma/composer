@@ -70,6 +70,8 @@ because the framework generates the server that checks them. A raw HTTP
 provider is the app's own server, so the framework cannot enforce anything on
 the far end. Authentication, if the provider wants it, is the app's concern.
 
+**Under Bun, each call opens its own connection.** `rawHttp()` and `authProxy()` pass `keepalive: false` to `fetch`, because a kept connection can die while the services sleep, and Bun then fails the next `POST` or, in 1.3, sends it twice. A `rawHttp()` caller can opt out with `keepalive: true`.
+
 **Contracts describe interfaces, not providers.** The auth module used to
 expose Better Auth's endpoints under its own kind, `auth-api`, which was a raw
 HTTP contract with a different label. A label named after the provider makes
