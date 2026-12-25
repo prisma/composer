@@ -98,8 +98,7 @@ call, and there's no key for you to supply.
 ### Calls retry safely for you
 
 You don't do anything for this either. A provider that has scaled to zero has
-to boot before it answers, and a first call can be dropped mid-connection
-while it does. The client absorbs that: every call carries an **idempotency
+to boot before it answers, and the first call after a pause can fail. The client absorbs that: every call carries an **idempotency
 key**, a dropped call is retried with a backoff, and the provider runs one
 call per key — a retry that arrives after the first already ran gets the first
 answer back instead of running your handler twice. So `await auth.verify(...)`
