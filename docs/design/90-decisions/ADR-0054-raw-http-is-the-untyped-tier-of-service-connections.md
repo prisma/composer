@@ -2,6 +2,8 @@
 
 Amended 2026-12-24: a module that ships both ends of a connection may put a service key on it. The auth module's `authProxy()` dependency requires `rawHttpContract` and carries a key that the auth module's own server checks. It is a kind of key of its own, which opens no rpc method ([ADR-0030](ADR-0030-rpc-callers-verified-with-an-auto-provisioned-service-key.md)). `rawHttp()` still has no service key, and `rawHttpContract` still promises nothing about one: the port accepts callers without a key, and the provider decides what a key is worth.
 
+Amended 2026-12-25: under Bun, `rawHttp()` opens a new connection for each call, unless the caller passes `keepalive: true`.
+
 ## Decision
 
 `@prisma/composer/http` ships `rawHttp()` and `rawHttpContract`: a
@@ -70,7 +72,7 @@ because the framework generates the server that checks them. A raw HTTP
 provider is the app's own server, so the framework cannot enforce anything on
 the far end. Authentication, if the provider wants it, is the app's concern.
 
-**Under Bun, each call opens its own connection.** `rawHttp()` and `authProxy()` pass `keepalive: false` to `fetch`, because a kept connection can die while the services sleep, and Bun then fails the next `POST` or, in 1.3, sends it twice. A `rawHttp()` caller can opt out with `keepalive: true`.
+**Nor does the runtime repeat or lose a call on a connection that died.** Under Bun, `rawHttp()` opens a connection for each call, because Bun keeps connections for reuse and one can die while the services sleep. The next `POST` on it then fails, or Bun 1.3 sends it again, which is the repeat this tier promises not to make. The price, measured locally over https, is about 1 ms more for each call, and a median of 22 ms instead of 1.5 ms for 50 calls at once. A caller with many calls that are safe to repeat, such as a gateway's `GET`s, passes `keepalive: true`.
 
 **Contracts describe interfaces, not providers.** The auth module used to
 expose Better Auth's endpoints under its own kind, `auth-api`, which was a raw
@@ -126,6 +128,9 @@ port's contract instead of keeping a list of kind names in the deploy target.
 - **Add `http` to the deploy target's list of request/response kinds.** One
   line, but every new kind would have to remember to add itself, and raw HTTP
   is not necessarily request/response.
+- **Reuse connections and retry a call that fails on a dead one.** Rejected: the framework can't know whether the first request arrived, or whether running it twice does harm.
+- **Open a new connection only for `POST`.** It would spare a gateway's `GET`s the cost. Rejected: it relies on Bun repeating a `GET` on a dead connection, which we have seen but not found documented. The caller can choose reuse with `keepalive: true`.
+- **Give up a connection after a few idle seconds.** `fetch` has no option for it that we know of.
 
 ## Related
 

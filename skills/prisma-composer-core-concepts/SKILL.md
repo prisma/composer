@@ -246,17 +246,7 @@ be reimplemented:
 
 ## Raw HTTP connections
 
-For a server Composer does not generate (a reverse proxy's upstreams, a
-Next.js app, a static file server), import `rawHttp` and `rawHttpContract`
-from `@prisma/composer/http`. The provider declares
-`expose: { http: rawHttpContract }`; the caller declares
-`deps: { site: rawHttp() }`; the Module wires
-`provision(gateway, { deps: { site: siteRef.http } })`. `gateway.load().site`
-is `{ url, fetch(path, init) }`, where `fetch` resolves `path` against `url`.
-The client never leaves its provider's origin by itself: `fetch` rejects a
-path that resolves to another host (`//other.example/x`, an absolute URL), and
-returns redirects to the caller instead of following them, unless `init` sets
-`redirect: 'follow'`.
+For a server Composer does not generate (a reverse proxy's upstreams, a Next.js app, a static file server), import `rawHttp` and `rawHttpContract` from `@prisma/composer/http`. The provider declares `expose: { http: rawHttpContract }`; the caller declares `deps: { site: rawHttp() }`; the Module wires `provision(gateway, { deps: { site: siteRef.http } })`. `gateway.load().site` is `{ url, fetch(path, init) }`, where `fetch` resolves `path` against `url`. The client never leaves its provider's origin by itself: `fetch` rejects a path that resolves to another host (`//other.example/x`, an absolute URL), and returns redirects to the caller instead of following them, unless `init` sets `redirect: 'follow'`. Each call opens a new connection; for frequent calls that are safe to repeat, such as a gateway's `GET`s, pass `keepalive: true`.
 
 Composer checks only that the provider declared an HTTP port: TypeScript and
 Load reject a bare service ref or a port of another kind. The caller is
@@ -783,7 +773,7 @@ today the blocks above plus your own Modules are the whole set, so verify a
    reconnect-friendly (`new SQL({ url, max: 1, idleTimeout: 10 })` for Bun)
    and the process logs `uncaughtException`/`unhandledRejection` instead of
    dying.
-4. **A call after a quiet minute can get `ECONNRESET`.** Bun's `fetch` reuses connections, and one can die while services sleep; the next `POST` on it fails or arrives twice. RPC calls, `rawHttp()`, `authProxy()` and the `streams` client are safe from this. Pass `keepalive: false` to the app's own `fetch` for any request that must not fail or run twice, such as a payment. A service that is just starting can reset a new connection too: retry only calls that are safe to repeat.
+4. **A call after a quiet minute can get `ECONNRESET`.** Bun's `fetch` reuses connections, and one can die while services sleep; the next `POST` on it can fail. RPC calls, `rawHttp()`, `authProxy()` and the `streams` client are safe from this. In the app's own `fetch`, pass `keepalive: false`. A call can still fail for other reasons without the app knowing whether it arrived, so for a payment also send the provider's idempotency key and retry with the same key. A provider's SDK opens its own connections: check that it retries with an idempotency key.
 5. **Bind `0.0.0.0`, not loopback.** The platform routes external HTTP to
    the VM; a loopback-only listener is unreachable.
 6. **The ingress buffers streaming responses.** An open SSE tail delivers
