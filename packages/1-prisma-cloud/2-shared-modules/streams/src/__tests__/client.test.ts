@@ -168,6 +168,29 @@ test('an append arrives once, on a connection of its own, so a dead one cannot l
   ]);
 }, 15_000);
 
+test.each([
+  ['PUT', 'creating a stream'],
+  ['GET', 'reading it'],
+])(
+  'a 502 to the first %s is retried: %s rides out a service that is still starting',
+  async (method) => {
+    const proxy = startCountingProxy(server.exports.http.url, {
+      method,
+      intercept: (n) => (n === 1 ? new Response('starting', { status: 502 }) : undefined),
+    });
+    try {
+      const handle = new StreamsClient({ url: proxy.url, apiKey: 'unused' }).stream(
+        `502-${method}`,
+      );
+      expect((await handle.read()).events).toEqual([]);
+      expect(proxy.count()).toBe(2);
+    } finally {
+      proxy.stop();
+    }
+  },
+  15_000,
+);
+
 describe('StreamHandle ensure-create (against a counting proxy)', () => {
   test('repeated operations on the same handle issue exactly one create', async () => {
     // Every operation calls the handle's ensure-create first; the memo is
