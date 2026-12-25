@@ -188,9 +188,7 @@ core mints nothing and knows nothing about RPC.
 
 ### The binding retries safely, so a dropped request is not a lost call
 
-A network-bound provider may have scaled to zero and has to boot before it can
-answer; a caller's first request can be dropped while that happens. The generated
-client absorbs this: every call carries an `Idempotency-Key` header, and a call
+A network-bound provider may have scaled to zero and has to boot before it can answer, and the first call after a pause can fail. The generated client absorbs this: every call carries an `Idempotency-Key` header, and a call
 whose request is dropped — a thrown network error, a `429`, or any `5xx` — is
 retried with a bounded, jittered backoff. Any other `4xx` is not retried: a
 malformed or unauthorized request stays wrong on a second attempt.

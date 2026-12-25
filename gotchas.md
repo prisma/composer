@@ -387,13 +387,15 @@ pool.on("error", (err) => console.error("pg pool idle client error", err));
 
 **Symptom.** The first request from one Compute service to another after a pause fails, and the next one works. There are two faces: a thrown `ECONNRESET` ("The socket connection was closed unexpectedly"), and a `502 Bad Gateway` page.
 
-**Cause of the `ECONNRESET`: a kept connection that died.** Bun's `fetch` keeps connections and reuses them. While the services sleep, one can die, and the caller isn't told. Bun 1.4.5 and 1.5.0 fail the next `POST` on it; Bun 1.3.13 sends it again, so the provider can receive it twice. The evidence, measured in us-east-1 on 2026-12-25:
+**Cause of the `ECONNRESET`: a kept connection that died.** Bun's `fetch` keeps connections and reuses them. During a pause one can die, and the caller isn't told. Bun 1.4.5 and 1.5.0 fail the next `POST` on it; Bun 1.3.13 sends it again, so the provider can receive it twice. The evidence, measured in us-east-1 on 2026-12-25:
 
 - After 61 s of silence, 4 of 6 `POST`s on a kept connection were reset, and 0 of 6 with `keepalive: false`. After 3 s and 20 s, none.
 - `examples/auth`: 5 of 10 sign-ins failed after such a silence, and 0 of 10 once `authProxy()` opened a connection for each call.
-- Appends in `examples/streams`, 60 s apart, each to a freshly promoted streams service: 0 of 14 were reset once each append had its own connection. Before that, five of five CI runs read from 2026-12-24 were reset on their first sample.
+- Appends in `examples/streams`, 60 s apart, each to a freshly promoted streams service: 0 of 28 were reset once each append had its own connection (14 by hand, and 14 in CI run 51696874156). Without that, CI run 51695871970, on the same branch about twelve minutes earlier, was reset on its first sample, and so were all eight runs read from 2026-12-24.
 
-**Cause of the 502 page: the target is still starting.** The ingress usually holds a request until the service listens, but not always. It answered 1 of those 14 appends with its own 502 page, about a second before the service listened. The same page has been seen at a sign-in (TML-4321).
+That the sleep is what kills it is inferred: we didn't test 61 s with the services awake, and didn't record Compute's version of Bun.
+
+**The 502 page: seen while the target starts, cause not established.** The ingress usually holds a request until the service listens, but not always. It answered 1 of those 28 appends with its own 502 page, about a second before the service listened. It also answered a sign-in 11 s after the same services had last answered (TML-4321).
 
 **What was observed in July 2026, before the cause was known.** Resets came about 400 ms after the first touch. Services took 3.3 to 21.9 s to boot. Samples about 4 s apart were never reset (20 of 20 held), and samples 60 s apart often were (3 of 5, and 4 of 4). No 502 from the ingress was seen. This was read as "the ingress closes connections during long boots", but it fits a connection that died in the pause. One observation is not explained: the `PUT` that creates a stream was reset too, although Bun 1.3.13 and 1.5.0 repeat a `PUT` by themselves. So a reset by the ingress is unproven, not ruled out.
 

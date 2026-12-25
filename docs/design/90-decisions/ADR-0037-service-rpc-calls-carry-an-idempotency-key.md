@@ -21,7 +21,7 @@ POST /rpc/placeOrder                     POST /rpc/placeOrder
 Idempotency-Key: 9f2c…e1                 Idempotency-Key: 9f2c…e1   ← same key, a retry
 Authorization: Bearer <service key>
                                          provider: this key already ran →
-  ✗ connection dropped mid-boot                    replay its answer, don't
+  ✗ no answer: the connection died                 replay its answer, don't
                                                     run the handler again
 ```
 

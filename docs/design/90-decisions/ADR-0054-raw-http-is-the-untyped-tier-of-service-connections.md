@@ -72,7 +72,7 @@ because the framework generates the server that checks them. A raw HTTP
 provider is the app's own server, so the framework cannot enforce anything on
 the far end. Authentication, if the provider wants it, is the app's concern.
 
-**Nor does the runtime repeat or lose a call on a connection that died.** Under Bun, `rawHttp()` opens a connection for each call, because Bun keeps connections for reuse and one can die while the services sleep. The next `POST` on it then fails, or Bun 1.3 sends it again, which is the repeat this tier promises not to make. The price, measured locally over https, is about 1 ms more for each call, and a median of 22 ms instead of 1.5 ms for 50 calls at once. A caller with many calls that are safe to repeat, such as a gateway's `GET`s, passes `keepalive: true`.
+**Under Bun, the runtime doesn't repeat or lose a call on a connection that died either.** `rawHttp()` opens a connection for each call, because Bun keeps connections for reuse and one can die while the services sleep. The next `POST` on it then fails, or Bun 1.3 sends it again, which is the repeat this tier promises not to make. The price, measured locally over https, is about 1 ms more for each call, and a median of 22 ms instead of 1.5 ms for 50 calls at once. A caller with many calls that are safe to repeat, such as a gateway's `GET`s, passes `keepalive: true`. Under Node the setting has no effect.
 
 **Contracts describe interfaces, not providers.** The auth module used to
 expose Better Auth's endpoints under its own kind, `auth-api`, which was a raw
