@@ -196,12 +196,14 @@ This `service()` is not the `service()` that `@prisma/composer` exports: that on
 | Option | Meaning |
 | --- | --- |
 | `build` | Required. The command that builds the Service, or `null` when the Service has no build step. |
-| `start` | The command that starts the built Service. It runs in a shell, so `$PORT` expands, and it must listen on the port in `PORT`. On Compute the shell is Bun's, and `node` runs Bun. A Service sets `start` or `static`, not both. |
+| `start` | The command that starts the built Service. It runs in a shell, so `$PORT` and `${PORT:-3000}` expand, and it must listen on the port in `PORT`. On Compute the shell is Bun's, and `node` runs Bun. A Service sets `start` or `static`, not both. |
 | `static` | A folder of static files to serve, relative to the Service folder, such as Vite's `dist`. Use it in place of `start` for a site with no server of its own. |
 | `install` | Required. The command that installs dependencies before the build, such as `npm ci`, or `null` when the Service has nothing to install. With `null`, the deploy refuses the Service when the Compute SDK would pick an install command for its folder. |
 | `id` | The Service's provision id, letters and digits only. Defaults to the entry's key. |
 | `dir` | The Service folder, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. |
 | `port` | The port the Service listens on. Defaults to 3000. |
+
+On Compute, `start` and the `package.json` scripts it runs use Bun's shell, which knows less than the `sh` that `prisma dev` uses. `$PORT`, `${PORT:-3000}`, `&&` and `||` work. Much else doesn't, such as `[`, `test`, `set -e`, loops, `&` for the background and a default with a space. A condition with `[` counts as false, so `[ -n "$SKIP_RESET" ] || npm run reset` always resets. Put conditions in a JavaScript file that reads `process.env`.
 
 `prisma deploy` runs the install, then `build`, in each Service folder, through the Compute SDK the prisma CLI's own deploy uses. `install`, `build` and `start` run word for word. A failing command stops the deploy with the end of its output. The deploy ships what the build produced, and Compute runs `start` in it. The Compute SDK follows the imports of the server that `start` runs, so the deploy ships the Service's files and only the files of `node_modules` that the server loads. A server whose imports it cannot follow ships the whole Service folder, and a server that imports files from outside the Service folder stops the deploy. With `static`, the deploy ships only that folder, and Compute serves its files: a path that names a folder gets its `index.html`, and an unknown path gets `404.html` or, without one, `index.html`. Composer never works out an install, build or start command of its own. The build writes its output to `.prisma/` in each Service folder; add `.prisma/` to your `.gitignore`. The `destroy` operation from `@prisma/composer/control` runs the same install and build before it removes anything, so the app must build for it to remove an environment (see [Removing an app or an environment](#removing-an-app-or-an-environment)).
 

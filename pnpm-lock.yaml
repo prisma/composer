@@ -35,7 +35,7 @@ overrides:
   '@prisma/composer': workspace:*
   '@prisma/composer-cli': workspace:*
   '@prisma/composer-prisma-cloud': workspace:*
-  prisma>@prisma/compute-sdk: 0.54.0
+  prisma>@prisma/compute-sdk: 0.55.0
   prisma>@prisma/management-api-sdk: ^1.126.0
   '@prisma/orm-family-sql': 8.0.1
   '@prisma/orm-framework': 8.0.1
@@ -1167,8 +1167,8 @@ importers:
         specifier: workspace:0.47.0
         version: link:../prisma-provider
       '@prisma/compute-sdk':
-        specifier: 0.54.0
-        version: 0.54.0(@prisma/management-api-sdk@1.126.0)
+        specifier: 0.55.0
+        version: 0.55.0(@prisma/management-api-sdk@1.126.0)
       '@prisma/management-api-sdk':
         specifier: ^1.126.0
         version: 1.126.0
@@ -1771,8 +1771,8 @@ importers:
         specifier: workspace:*
         version: link:../composer
       '@prisma/compute-sdk':
-        specifier: 0.54.0
-        version: 0.54.0(@prisma/management-api-sdk@1.126.0)
+        specifier: 0.55.0
+        version: 0.55.0(@prisma/management-api-sdk@1.126.0)
       '@prisma/dev':
         specifier: ^0.27.1
         version: 0.27.1(typescript@6.0.3)(vite@8.1.7(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -2764,8 +2764,8 @@ packages:
     peerDependencies:
       '@prisma/management-api-sdk': ^1.55.0
 
-  '@prisma/compute-sdk@0.54.0':
-    resolution: {integrity: sha512-0mfaxFL0qj4q7fQrfXYT8vRPmlm/Pl3oW16fy06PrcnWMEbzBj8OwEOypcH4pSnnVz+7E/YP5G68YT+vHwHU1g==}
+  '@prisma/compute-sdk@0.55.0':
+    resolution: {integrity: sha512-f84m7hNdgLdICLMV2Mqzkk4vFhu74uD2QuAV/ouHaHG+7WBoGLk8qfRQ8qUAhYabC56+SMNX+trcYv4555qRQQ==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       '@prisma/management-api-sdk': ^1.69.0
@@ -6670,7 +6670,7 @@ snapshots:
     transitivePeerDependencies:
       - magicast
 
-  '@prisma/compute-sdk@0.54.0(@prisma/management-api-sdk@1.126.0)':
+  '@prisma/compute-sdk@0.55.0(@prisma/management-api-sdk@1.126.0)':
     dependencies:
       '@prisma/management-api-sdk': 1.126.0
       '@vercel/nft': 1.11.18
@@ -8956,7 +8956,7 @@ snapshots:
       '@prisma/composer': link:packages/9-public/composer
       '@prisma/composer-cli': link:packages/9-public/composer-cli
       '@prisma/composer-prisma-cloud': link:packages/9-public/composer-prisma-cloud
-      '@prisma/compute-sdk': 0.54.0(@prisma/management-api-sdk@1.126.0)
+      '@prisma/compute-sdk': 0.55.0(@prisma/management-api-sdk@1.126.0)
       '@prisma/management-api-sdk': 1.126.0
       '@prisma/orm-family-sql': 8.0.1(@prisma/orm-framework@8.0.1(typescript@6.0.3))(@prisma/orm-toolchain@8.0.1(@prisma/cli-engine@0.12.5(@prisma/management-api-sdk@1.126.0))(@prisma/orm-framework@8.0.1(typescript@6.0.3))(typescript@6.0.3))(typescript@6.0.3)
       '@prisma/orm-framework': 8.0.1(typescript@6.0.3)
