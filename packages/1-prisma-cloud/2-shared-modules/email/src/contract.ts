@@ -10,8 +10,10 @@ import type { DependencyEnd } from '@internal/core';
 import { dependency, string } from '@internal/core';
 import { assertDefined } from '@internal/foundation/assertions';
 import { blindCast } from '@internal/foundation/casts';
+import { issuesText } from '@internal/foundation/errors';
 import { contract, makeClient, perBindingToken, rpc } from '@internal/service-rpc';
-import { type Type, type } from 'arktype';
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+import { type } from 'arktype';
 
 /** What a template's render produces. `text` is optional; `html` is required. */
 export interface RenderedEmail {
@@ -21,17 +23,19 @@ export interface RenderedEmail {
 }
 
 /**
- * One template's data schema and its render function. `render` may be
+ * One template's data schema, from any Standard Schema library, and its render
+ * function. `In` is what the sender passes and the schema checks, and `D` is
+ * the schema's output, which `render` gets. `render` may be
  * synchronous or async — the sender method awaits its result either way, so
  * react-email's/jsx-email's async `render()` works directly (spec's
  * `TemplateDef` amendment, 2026-07-22).
  */
-export interface TemplateDef<D> {
-  readonly data: Type<D>;
+export interface TemplateDef<D, In = D> {
+  readonly data: StandardSchemaV1<In, D>;
   readonly render: (data: D) => RenderedEmail | Promise<RenderedEmail>;
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: width-only bound for a heterogeneous map of TemplateDef<D>, one D per key — matches RpcFns's own `any` bound (service-rpc/src/contract.ts). `never` does not work here: arktype's `Type<D>` carries D in a covariant position internally, so `TemplateDef<never>` rejects every concrete template when checked as a generic constraint or type instantiation.
+// biome-ignore lint/suspicious/noExplicitAny: width-only bound for a heterogeneous map of TemplateDef<D>, one D per key — matches RpcFns's own `any` bound (service-rpc/src/contract.ts). `never` does not work here: the schema carries D as its output, so `TemplateDef<never>` rejects every concrete template when checked as a generic constraint or type instantiation.
 export type TemplateDefs = Record<string, TemplateDef<any>>;
 
 /**
@@ -121,7 +125,7 @@ export const emailOutboxContract = contract({
 export type EmailSender<T extends TemplateDefs> = {
   readonly [K in keyof T]: (input: {
     readonly to: string | readonly string[];
-    readonly data: T[K] extends TemplateDef<infer D> ? D : never;
+    readonly data: StandardSchemaV1.InferInput<T[K]['data']>;
     readonly cc?: readonly string[] | undefined;
     readonly bcc?: readonly string[] | undefined;
     readonly replyTo?: string | undefined;
@@ -169,10 +173,10 @@ export function emailSender<T extends TemplateDefs>(
             `email.${templateId}(): unreachable — key came from Object.keys(templates).`,
           );
           sender[templateId] = async (input) => {
-            const validated = def.data(input.data);
-            if (validated instanceof type.errors) {
+            const validated = await def.data['~standard'].validate(input.data);
+            if (validated.issues !== undefined) {
               throw new Error(
-                `email.${templateId}(): data does not match the template schema: ${validated.summary}`,
+                `email.${templateId}(): data does not match the template schema: ${issuesText(validated.issues)}`,
               );
             }
 
@@ -180,7 +184,7 @@ export function emailSender<T extends TemplateDefs>(
             // throws or rejects propagates to the caller exactly as a
             // throwing sync render does: no send-op call, no outbox row,
             // since nothing was ever handed to the wire.
-            const rendered = await def.render(validated);
+            const rendered = await def.render(validated.value);
             const to = Array.isArray(input.to) ? [...input.to] : [input.to];
             if (to.length === 0) {
               throw new Error(`email.${templateId}(): "to" must contain at least one recipient.`);

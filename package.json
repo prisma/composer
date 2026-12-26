@@ -18,6 +18,7 @@
     "lint:rules:symlinks": "node scripts/sync-agent-rules.mjs --check",
     "check:publish-deps": "node scripts/check-publish-deps.mjs",
     "check:npm-effect-resolution": "node scripts/check-npm-effect-resolution.mjs",
+    "check:schema-library-versions": "node scripts/check-schema-library-versions.mjs",
     "check:cli-engine-pin": "node scripts/check-cli-engine-pin.mjs",
     "check:cli-engine-released": "node scripts/check-cli-engine-released.mjs",
     "check:skill-packaging": "node scripts/check-skill-packaging.mjs",

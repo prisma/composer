@@ -5,13 +5,19 @@ import {
   paramSource,
   type RuntimeValue,
 } from '@internal/core';
+import { brand } from '@internal/foundation/brand';
 import { blindCast } from '@internal/foundation/casts';
 import type { SecretString } from '@internal/foundation/secret';
 
-const PRISMA_CLOUD_GENERATED_PARAM_SOURCE: unique symbol = blindCast<
-  never,
-  'unique-symbol brand for the prisma-cloud generatedParam payload'
->(Symbol.for('prisma:prisma-cloud-generated-param-source'));
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:prisma-cloud-generated-param-source': unique symbol;
+    readonly 'prisma:prisma-cloud-origin-param-source': unique symbol;
+  }
+}
+
+const PRISMA_CLOUD_GENERATED_PARAM_SOURCE: PrismaComposerBrands['prisma:prisma-cloud-generated-param-source'] =
+  brand('prisma:prisma-cloud-generated-param-source');
 
 /** The Prisma Cloud generated param source payload: the generation parameters, under a brand only `generatedParam` sets. */
 export interface GeneratedParamPayload {
@@ -87,9 +93,8 @@ export function isGeneratedParamSource(
   return isParamSource(value) && isGeneratedParamPayload(value.payload);
 }
 
-const PRISMA_CLOUD_ORIGIN_PARAM_SOURCE: unique symbol = Symbol.for(
-  'prisma:prisma-cloud-origin-param-source',
-);
+const PRISMA_CLOUD_ORIGIN_PARAM_SOURCE: PrismaComposerBrands['prisma:prisma-cloud-origin-param-source'] =
+  brand('prisma:prisma-cloud-origin-param-source');
 
 export interface OriginParamPayload {
   readonly [PRISMA_CLOUD_ORIGIN_PARAM_SOURCE]: true;

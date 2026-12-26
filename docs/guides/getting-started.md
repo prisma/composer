@@ -95,6 +95,8 @@ them rather than committing them.
 }
 ```
 
+When you upgrade later: a type error on `[COMPOSER_VERSION]`, or one that says `[NODE]` is missing, means that `@prisma/composer` and `@prisma/composer-prisma-cloud` have different versions. List both at the version your `prisma` includes, which is under `dependencies` in `node_modules/prisma/package.json`, also when that means going back a version.
+
 Within your entry graph you may write relative imports as `./service.js` or
 extensionless `./service` — both forms resolve correctly under both runtimes.
 The CLI maps `.js`/extensionless specifiers to the matching `.ts` source under

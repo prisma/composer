@@ -56,6 +56,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # A preview keeps the version of the last release, so the type that tells two versions of
+      # Composer apart (ADR-0076) gets the commit as well.
+      - name: Stamp the version type with the commit
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          file=packages/0-framework/1-core/core/src/composer-version.ts
+          sed -i -E "s/^(export type ComposerVersion = '[^']*)'/\1+${COMMIT}'/" "$file"
+          grep -F "+${COMMIT}'" "$file"
+
       - name: Build packages
         run: pnpm build
 

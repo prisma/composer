@@ -18,12 +18,19 @@
  * service's bundle (the deploy-side value function lives in control.ts, the
  * control-plane-only entry).
  */
+import { brand } from '@internal/foundation/brand';
 import { type } from 'arktype';
 import { ORIGIN_KEY_NAME } from './config-key.ts';
 import type { ProviderParamEntry } from './serializer.ts';
 
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:self-origin': unique symbol;
+  }
+}
+
 /** ADR-0031's brand for the service's own origin — control.ts registers the deploy-side value function under this. */
-export const SELF_ORIGIN: unique symbol = Symbol.for('prisma:self-origin');
+export const SELF_ORIGIN: PrismaComposerBrands['prisma:self-origin'] = brand('prisma:self-origin');
 
 /**
  * The reserved provider param for the origin row: the var name is `ORIGIN`,
