@@ -94,6 +94,11 @@ export function templateVariables(graph: Graph): readonly TemplateVariable[] {
   return [...urls, ...details];
 }
 
+/** Whether the app is a template app: its Services read their configuration from the environment, so any variable may matter to any of them (ADR-0069). */
+export function isTemplateApp(graph: Graph): boolean {
+  return templateVariables(graph).length > 0;
+}
+
 /**
  * The variable by which releases before 0.45.0 marked the variable `name`, stored on the branch, as written by Composer. The double underscore keeps it
  * apart from every key `composerKey` derives, whose segments never start with one.

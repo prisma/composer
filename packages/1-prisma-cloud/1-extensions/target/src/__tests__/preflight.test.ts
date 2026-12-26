@@ -54,7 +54,6 @@ interface Group {
 
 interface ReceivedVariable {
   readonly key: string;
-  readonly updatedAt?: string;
   readonly isManagedBySystem?: boolean;
   /** Set on the branch itself instead of in its group. */
   readonly override?: boolean;
@@ -95,7 +94,7 @@ const answerOf = (state: FakeState, path: string): unknown => {
     data: state.variables.map((variable) => ({
       key: variable.key,
       isManagedBySystem: variable.isManagedBySystem ?? false,
-      updatedAt: variable.updatedAt ?? DEFAULT_UPDATED_AT,
+      updatedAt: DEFAULT_UPDATED_AT,
       source:
         variable.override === true ? { type: 'override' } : { type: 'group', group: group.name },
     })),
@@ -244,7 +243,7 @@ const preflightWith = async (
   deps?: Parameters<typeof runPreflight>[1],
 ) => {
   let findings: PreflightFindings = { unset: [] };
-  const payload = await runPreflight(
+  await runPreflight(
     {
       ...input,
       ...read,
@@ -255,7 +254,7 @@ const preflightWith = async (
     },
     deps,
   );
-  return { ...payload, findings };
+  return { findings };
 };
 
 /** Sets the app configuration and the app secrets preflight reads for the duration of `fn`. */
@@ -321,42 +320,17 @@ describe('the deploy check reads which variables the branch receives and sets no
         'Deploy failed. 1 platform variable a service needs has no value:\n  - STRIPE_SECRET_KEY',
       );
     });
-
-    test('a changed value is handed back with the time the platform reports, unchanged', async () => {
-      state.variables = [{ key: 'STRIPE_SECRET_KEY', updatedAt: '2026-05-05T12:00:00.123Z' }];
-
-      const { updatedAt } = await preflightWith(
-        { graph: secretGraph(), ...target },
-        { client: fakeClient(state) },
-      );
-
-      expect([...updatedAt]).toEqual([['STRIPE_SECRET_KEY', '2026-05-05T12:00:00.123Z']]);
-    });
   });
 
-  test('a variable set by an override on the branch is set, and its time is handed back', async () => {
-    state.variables = [
-      { key: 'STRIPE_SECRET_KEY', override: true, updatedAt: '2026-07-07T12:00:00.000Z' },
-    ];
+  test('a variable set by an override on the branch is set', async () => {
+    state.variables = [{ key: 'STRIPE_SECRET_KEY', override: true }];
 
-    const { updatedAt, findings } = await preflightWith(
+    const { findings } = await preflightWith(
       { graph: requiredSecretGraph(), ...preview },
       { client: fakeClient(state) },
     );
 
     expect(findings).toEqual({ unset: [] });
-    expect([...updatedAt]).toEqual([['STRIPE_SECRET_KEY', '2026-07-07T12:00:00.000Z']]);
-  });
-
-  test('a variable the app does not declare has no time, and neither has a missing one', async () => {
-    state.variables = [{ key: 'ANOTHER_KEY' }];
-
-    const { updatedAt } = await preflightWith(
-      { graph: secretGraph(), ...preview },
-      { client: fakeClient(state) },
-    );
-
-    expect(updatedAt.size).toBe(0);
   });
 
   test('production asks about the default branch of the project', async () => {
@@ -458,7 +432,6 @@ describe('the deploy check reads which variables the branch receives and sets no
         },
       ],
     });
-    expect(result.updatedAt.size).toBe(0);
   });
 
   test('production sets the variable for preview when its default branch receives the preview group', async () => {
@@ -563,14 +536,14 @@ describe('the deploy check reads which variables the branch receives and sets no
     ]);
   });
 
-  test('a graph with no platform variable makes no platform call and returns nothing', async () => {
+  test('a graph with no platform variable makes no platform call and reports nothing', async () => {
     const result = await preflightWith(
       { graph: noSecretGraph(), ...production },
       { client: fakeClient(state) },
     );
 
     expect(state.reads).toEqual([]);
-    expect(result).toEqual({ updatedAt: new Map(), findings: { unset: [] } });
+    expect(result).toEqual({ findings: { unset: [] } });
   });
 
   test('a value Composer generates needs no platform check', async () => {
@@ -773,7 +746,7 @@ describe('the deploy check reads which variables the branch receives and sets no
       ),
     );
 
-    expect(JSON.stringify({ ...result, updatedAt: [...result.updatedAt] })).not.toContain(sentinel);
+    expect(JSON.stringify(result)).not.toContain(sentinel);
     expect(message).not.toContain(sentinel);
   });
 });
@@ -978,7 +951,7 @@ describe('the deploy check of platform variable nodes', () => {
     ]);
   });
 
-  test('a node with a value passes and the time it last changed is handed back', async () => {
+  test('a node with a value passes', async () => {
     state.variables = [{ key: 'EMAIL_FROM' }, { key: 'EMAIL_KEY' }];
 
     const result = await preflightWith(
@@ -987,7 +960,6 @@ describe('the deploy check of platform variable nodes', () => {
     );
 
     expect(result.findings.unset).toEqual([]);
-    expect([...result.updatedAt.keys()].sort()).toEqual(['EMAIL_FROM', 'EMAIL_KEY']);
   });
 
   test('an unread plain node, an unread secret node and a secret node only a module receives are each listed once, named by their node', async () => {

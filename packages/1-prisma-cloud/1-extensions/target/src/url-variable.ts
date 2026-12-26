@@ -25,6 +25,7 @@ export const urlNodeId = (entry: string): string => `${entry.toLowerCase()}Url`;
 /**
  * Gives every Service of a template app the URL of the Service with the provision id `service`, as `config()` does.
  * `key` names the variable, by default `service`: `web` gives `WEB_URL`.
+ * An app with one such node is a template app: a change to any variable on the platform redeploys every service.
  * For tools that write a template app out as code. In your own code, use the service's `origin()` for its own URL and a connection for another's.
  */
 export function urlVariable(opts: { service: string; key?: string }): UrlVariableNode {

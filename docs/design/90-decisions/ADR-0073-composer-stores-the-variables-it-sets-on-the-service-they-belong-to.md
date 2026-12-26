@@ -35,7 +35,7 @@ The variables of the branch are then the user's alone. If the user has set `DATA
 
 The platform accepts service variables only in the request that creates a deployment. So Composer records a salted fingerprint of the values it sent, and replaces the deployment when the fingerprint differs or when there is none. An update would keep the running deployment, and the new value would never reach the platform. An unchanged deploy has the same fingerprint and replaces nothing.
 
-The values are the Deployment resource's `variables`, separate from its `triggers`. The triggers hold only the time each platform variable that the service reads was last changed, because the platform never returns a value. A missing fingerprint of the triggers is recorded without replacing the deployment, which would be wrong for values that must be sent.
+The variables the user sets are compared as well, in another way: [a deploy replaces a service whose variables changed on the platform](ADR-0075-a-deploy-replaces-a-service-whose-variables-changed-on-the-platform.md).
 
 ### A value the app no longer needs is removed
 
@@ -54,7 +54,7 @@ After several failed deploys in a row the list holds the names of all of them, a
 
 The list is a resource of its own, `PrismaCloud.ServiceVariableNames`, one for each service. That is what stops an older Composer from deploying the environment, as described below. Deploy state keeps the type's name, so it cannot be renamed after a release. `prisma dev` has no list, because nothing outlives a local deployment.
 
-A removal alone does not replace a deployment. The names that may be removed are not part of the fingerprint, so dropping a value replaces the deployment once, and the next deploy replaces nothing.
+A removal alone does not replace a deployment. The names that may be removed are not part of the fingerprint, so dropping a value replaces the deployment once. The next deploy replaces nothing, unless the dropped value had hidden a variable of the user ([ADR-0075](ADR-0075-a-deploy-replaces-a-service-whose-variables-changed-on-the-platform.md)).
 
 ### The platform stores at most 50 variables on a service
 
@@ -98,6 +98,7 @@ An older Composer must not deploy the environment afterwards. It would store its
 
 ## Related
 
+- [A deploy replaces a service whose variables changed on the platform](ADR-0075-a-deploy-replaces-a-service-whose-variables-changed-on-the-platform.md): the variables the user sets.
 - [The input document travels in the artifact](ADR-0065-a-compute-services-input-document-travels-in-its-artifact.md), so it is not one of these variables.
 - [An app declares its platform variables in its root](ADR-0064-an-app-declares-its-platform-variables-in-its-root-and-the-deploy-copies-no-local-values.md): the variables the user sets.
 - [How Composer uses the Prisma Cloud resources](ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md), and [why it has its own copy of them](ADR-0071-composer-owns-its-prisma-cloud-resources.md).

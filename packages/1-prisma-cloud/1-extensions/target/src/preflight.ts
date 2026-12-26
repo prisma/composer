@@ -15,7 +15,6 @@ import {
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { prismaCloudContainerOf } from './container.ts';
-import type { DeployPreflightPayload } from './control/preflight-payload.ts';
 import {
   addReader,
   missingVariableNames,
@@ -188,7 +187,7 @@ function serviceNodeAt(graph: Graph, address: string): ServiceNode {
 export async function runPreflight(
   input: PrismaCloudPreflightInput,
   deps?: { readonly client?: ManagementApiClient },
-): Promise<DeployPreflightPayload> {
+): Promise<void> {
   checkPublicUrls(input.graph);
   const { projectId, branchId, defaultBranchId } = prismaCloudContainerOf(input.container);
 
@@ -206,7 +205,7 @@ export async function runPreflight(
   ];
   if (names.length === 0) {
     input.report?.({ checked: 0, unset: [] });
-    return { updatedAt: new Map() };
+    return;
   }
 
   const client = composerClientOf(input.credentials) ?? deps?.client ?? (await managementClient());
@@ -215,7 +214,6 @@ export async function runPreflight(
   const received = new Map(
     (await readBranchVariables(client, deployBranchId)).map((variable) => [variable.key, variable]),
   );
-  const updatedAt = new Map<string, string>();
   const unset = new Set<string>();
   const managedBySystem: string[] = [];
   for (const name of names) {
@@ -224,19 +222,18 @@ export async function runPreflight(
       unset.add(name);
       continue;
     }
-    updatedAt.set(name, variable.updatedAt);
     if (variable.isManagedBySystem) managedBySystem.push(name);
   }
   if (managedBySystem.length > 0) throw managedBySystemError(managedBySystem);
-  const leftByTemplate = [...updatedAt.keys()].filter((name) =>
-    received.has(templateVariableMarkerKey(name)),
+  const leftByTemplate = names.filter(
+    (name) => received.has(name) && received.has(templateVariableMarkerKey(name)),
   );
   if (leftByTemplate.length > 0) {
     throw composerWroteVariableError(leftByTemplate, projectId, branchId, input.environment);
   }
   if (unset.size === 0) {
     input.report?.({ checked: names.length, unset: [] });
-    return { updatedAt };
+    return;
   }
 
   const readers = new Map<string, PlatformVariableReader[]>();
@@ -271,7 +268,6 @@ export async function runPreflight(
     commands: [setCommand(name, projectId, group)],
   }));
   input.report?.({ checked: names.length, unset: findings });
-  return { updatedAt };
 }
 
 /**

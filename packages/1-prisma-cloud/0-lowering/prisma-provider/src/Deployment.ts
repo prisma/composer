@@ -1,4 +1,4 @@
-// Modified by Prisma: adds `variables` and `removableVariables`, which set and remove the variables stored on the App.
+// Modified by Prisma: adds `variables` and `removableVariables`, which set and remove the variables stored on the App, and `receivedVariables`.
 import { Retry } from "@distilled.cloud/prisma";
 import {
   type GetServiceDeploymentsResponse,
@@ -16,7 +16,7 @@ import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import type { App } from "./App.ts";
-import { PrismaClient } from "./Client.ts";
+import { isNotFound, PrismaClient } from "./Client.ts";
 import {
   destroyDeployment,
   PrismaDeploymentWaitTimeout,
@@ -45,6 +45,7 @@ import {
 } from "./internal/Refs.ts";
 import { tailDeploymentLogs } from "./PrismaLogs.ts";
 import type { Providers } from "./Providers.ts";
+import type { ReceivedVariable } from "./Types.ts";
 
 export class DeploymentConflict extends Data.TaggedError("DeploymentConflict")<{
   readonly message: string;
@@ -165,6 +166,13 @@ export interface DeploymentProps {
    * not replace the deployment.
    */
   removableVariables?: { prefix: string; names: readonly string[] };
+  /**
+   * Replace the deployment when variables that the App receives from the
+   * platform differ from the ones it received at the create, or when none were
+   * recorded and there is something to compare. `names` says which to compare,
+   * beside the ones the user stored on the App.
+   */
+  receivedVariables?: { names: "all" | readonly string[] };
 }
 
 export interface Deployment extends Resource<
@@ -211,6 +219,12 @@ export interface Deployment extends Resource<
      * Names of the `variables` this deployment was created with, sorted.
      */
     variableNames?: readonly string[];
+    /**
+     * Fingerprint of the names and update times of the variables the App
+     * received from the platform just before this deployment was created.
+     * Absent when `receivedVariables` was unset.
+     */
+    receivedVariablesHash?: string;
     /**
      * Stable App endpoint domain after promotion.
      */
@@ -318,6 +332,7 @@ const attrsFrom = (
     triggersHash?: Redacted.Redacted<string>;
     variablesHash?: Redacted.Redacted<string>;
     variableNames?: readonly string[];
+    receivedVariablesHash?: string;
     appEndpointDomain?: string;
   },
 ): Deployment["Attributes"] => ({
@@ -330,6 +345,7 @@ const attrsFrom = (
   triggersHash: extra?.triggersHash,
   variablesHash: extra?.variablesHash,
   variableNames: extra?.variableNames,
+  receivedVariablesHash: extra?.receivedVariablesHash,
   appEndpointDomain: extra?.appEndpointDomain,
   createdAt: deployment.createdAt,
 });
@@ -514,6 +530,37 @@ const requestVariables = (variables: NonNullable<DeploymentProps["variables"]>) 
     ]),
   );
 
+const isRemovable = (
+  { key, source }: ReceivedVariable,
+  removable: DeploymentProps["removableVariables"],
+) =>
+  removable !== undefined &&
+  source.type === "service" &&
+  (key.startsWith(removable.prefix) || removable.names.includes(key));
+
+type ComparedVariables = Pick<DeploymentProps, "variables" | "removableVariables"> &
+  NonNullable<DeploymentProps["receivedVariables"]>;
+
+const comparedVariables = (
+  received: readonly ReceivedVariable[],
+  { variables = {}, removableVariables, names }: ComparedVariables,
+) =>
+  received
+    .filter(({ isManagedBySystem }) => !isManagedBySystem)
+    .filter(({ key }) => !Object.hasOwn(variables, key))
+    .filter(
+      ({ key, source }) => names === "all" || names.includes(key) || source.type === "service",
+    )
+    .filter(
+      ({ key }) => removableVariables === undefined || !key.startsWith(removableVariables.prefix),
+    )
+    .filter((variable) => !isRemovable(variable, removableVariables));
+
+const receivedVariablesHashOf = (compared: readonly ReceivedVariable[]) =>
+  sha256Object({
+    receivedVariables: Object.fromEntries(compared.map(({ key, updatedAt }) => [key, updatedAt])),
+  });
+
 export const uploadArtifact = (
   uploadUrl: string,
   artifact: Uint8Array | ArtifactFile,
@@ -553,20 +600,43 @@ const ProviderLive = () =>
     Effect.gen(function* () {
       const client = yield* PrismaClient;
 
-      // The platform also limits how many removals one request holds, so names
-      // the App does not store are left out of it.
-      const variablesToRemove = Effect.fn(function* (
-        appId: string,
-        { variables, removableVariables }: Pick<DeploymentProps, "variables" | "removableVariables">,
+      const listReceivedVariables = (id: string, appId: string) =>
+        client.listServiceVariables(appId).pipe(
+          Effect.catchIf(
+            (error) => !isNotFound(error),
+            (cause) => {
+              const status = "status" in cause && cause.status > 0 ? `HTTP ${cause.status}` : undefined;
+              const answer = status === undefined ? "failed" : `answered ${status}`;
+              const reason = cause.message === status ? "" : `: ${cause.message}`;
+              return Effect.fail(
+                new DeploymentOperationFailed({
+                  message: `Composer could not check which variables the service receives for '${id}' (service ID '${appId}'): ${cause.method} ${cause.path} ${answer}${reason}`,
+                  cause,
+                }),
+              );
+            },
+          ),
+        );
+
+      const receivedVariablesChanged = Effect.fn(function* (
+        received: readonly ReceivedVariable[] | undefined,
+        { removableVariables, ...rest }: ComparedVariables,
+        recorded: string | undefined,
       ) {
-        if (variables === undefined || removableVariables === undefined) return [];
-        const { prefix, names } = removableVariables;
-        const received = yield* client.listServiceVariables(appId);
-        return received
-          .filter(({ source }) => source.type === "service")
-          .map(({ key }) => key)
-          .filter((key) => !Object.hasOwn(variables, key))
-          .filter((key) => key.startsWith(prefix) || names.includes(key));
+        if (received === undefined) return true;
+        const compared = comparedVariables(received, {
+          ...rest,
+          // Unresolved while the list is changing. The last create removed the
+          // names it no longer sends, so one stored now is the user's.
+          removableVariables: removableVariables && {
+            prefix: removableVariables.prefix,
+            names: isResolved(removableVariables.names) ? removableVariables.names : [],
+          },
+        });
+        if (recorded === undefined) {
+          return rest.names === "all" || rest.names.length > 0 || compared.length > 0;
+        }
+        return (yield* receivedVariablesHashOf(compared)) !== recorded;
       });
 
       return {
@@ -574,11 +644,19 @@ const ProviderLive = () =>
         // App deletion cascades deployments. AppProvider is the single nuke
         // enumerator so a deployment is never deleted twice during teardown.
         list: () => Effect.succeed([]),
-        diff: Effect.fn(function* ({ olds, news, output }) {
+        diff: Effect.fn(function* ({ id, olds, news, output }) {
           if (!isInputObject(news)) return undefined;
           if (isPrismaDevId(output?.deploymentId)) {
             return { action: "update" } as const;
           }
+          // Listed before every return below, so that a refused list fails the
+          // plan and not the apply.
+          const received =
+            news.receivedVariables === undefined || output === undefined
+              ? undefined
+              : yield* listReceivedVariables(id, output.appId).pipe(
+                  Effect.catchIf(isNotFound, () => Effect.undefined),
+                );
           // `deploymentId` is stable and Foundry's failed status is terminal.
           // Route drift recovery through the engine's create-before-delete
           // replacement lifecycle instead of trying to restart the failed
@@ -593,6 +671,21 @@ const ProviderLive = () =>
             return { action: "replace" } as const;
           }
           if (yield* variablesChanged(news.variables, output?.variablesHash)) {
+            return { action: "replace" } as const;
+          }
+          // Unresolved `variables` were replaced above.
+          const { variables, removableVariables, receivedVariables } = news as Pick<
+            DeploymentProps,
+            "variables" | "removableVariables" | "receivedVariables"
+          >;
+          if (
+            receivedVariables !== undefined &&
+            (yield* receivedVariablesChanged(
+              received,
+              { variables, removableVariables, names: receivedVariables.names },
+              output?.receivedVariablesHash,
+            ))
+          ) {
             return { action: "replace" } as const;
           }
           const replacementContent = {
@@ -665,7 +758,7 @@ const ProviderLive = () =>
           }
           return deployment ? attrsFrom(deployment, appId, output) : undefined;
         }),
-        reconcile: Effect.fn(function* ({ news, output }) {
+        reconcile: Effect.fn(function* ({ id, news, output }) {
           if (
             news.portMapping?.http !== undefined &&
             news.portMapping.http !== null &&
@@ -726,6 +819,7 @@ const ProviderLive = () =>
           }
           let variablesHash = output?.variablesHash;
           let variableNames = output?.variableNames;
+          let receivedVariablesHash = output?.receivedVariablesHash;
           const { variables } = news;
           // An earlier create may have removed these, so they count even when this one removes nothing.
           const namesNoLongerSet =
@@ -762,7 +856,28 @@ const ProviderLive = () =>
               : Effect.fail(error);
 
           if (!deployment) {
-            const toRemove = yield* variablesToRemove(appId, news);
+            // Read before the create, so that a change made in between replaces
+            // the deployment on the next deploy and is not missed.
+            const received =
+              news.receivedVariables !== undefined ||
+              (variables !== undefined && news.removableVariables !== undefined)
+                ? yield* listReceivedVariables(id, appId)
+                : [];
+            // The platform also limits how many removals one request holds, so
+            // names the App does not store are left out of it.
+            const toRemove =
+              variables === undefined
+                ? []
+                : received
+                    .filter((variable) => isRemovable(variable, news.removableVariables))
+                    .map(({ key }) => key)
+                    .filter((key) => !Object.hasOwn(variables, key));
+            receivedVariablesHash =
+              news.receivedVariables === undefined
+                ? undefined
+                : yield* receivedVariablesHashOf(
+                    comparedVariables(received, { ...news, ...news.receivedVariables }),
+                  );
             const created = yield* createServiceDeployment({
               serviceId: appId,
               ...(news.portMapping === undefined ? {} : { portMapping: news.portMapping }),
@@ -866,6 +981,7 @@ const ProviderLive = () =>
             triggersHash,
             variablesHash,
             variableNames,
+            receivedVariablesHash,
             appEndpointDomain,
           });
         }),
@@ -906,6 +1022,7 @@ const ProviderLocal = () =>
     triggersHash: undefined,
     variablesHash: undefined,
     variableNames: undefined,
+    receivedVariablesHash: undefined,
     appEndpointDomain: undefined,
     createdAt: DEV_TIMESTAMP,
   }));

@@ -23,6 +23,7 @@ import { provisionedEdges } from '../provisioned-edges.ts';
 import { resourceId } from '../resource-ids.ts';
 import { encode, type InputDocumentRow, paramEntries, serializeInput } from '../serializer.ts';
 import { declareServiceVariableNames } from '../service-variable-names.ts';
+import { isTemplateApp } from '../template-variables.ts';
 import { COMPOSER_NAME_PREFIX } from '../variable-name.ts';
 import {
   asOwnRow,
@@ -64,7 +65,7 @@ export interface ComputeProvisioned {
 export interface ComputeSerialized {
   /** The `COMPOSER_` variables the service reads at boot. One with no value is left out. */
   readonly variables: Readonly<Record<string, VariableValue>>;
-  /** Platform variables the service reads and Composer does not write; each joins the triggers as `<name>:updatedAt`. */
+  /** Platform variables the service reads through its input. A change to one replaces its deployment. */
   readonly platformVariables: readonly string[];
   /** The port the service listens on, which its deployment routes to. */
   readonly port: number;
@@ -291,13 +292,24 @@ export function computeDescriptor(
         if (count > MAX_SERVICE_VARIABLES && !branchless) {
           throw tooManyVariablesError(address, count);
         }
-        // `prisma dev` stores no variables on a service, so it has none to remove.
-        const removable = branchless
-          ? {}
+        // `prisma dev` stores no variables on a service, so it has none to remove, and it compares the values it was given.
+        const redeployment = branchless
+          ? {
+              // The key name is historical: the member holds an HMAC of the value.
+              triggers: Object.fromEntries(
+                serialized.platformVariables.map((name) => [
+                  `${name}:updatedAt`,
+                  platformVariableVersion(name) ?? '?',
+                ]),
+              ),
+            }
           : {
               removableVariables: {
                 prefix: COMPOSER_NAME_PREFIX,
                 names: (yield* declareServiceVariableNames(address, Object.keys(variables))).names,
+              },
+              receivedVariables: {
+                names: isTemplateApp(graph) ? ('all' as const) : serialized.platformVariables,
               },
             };
         const app = graph.root.id;
@@ -310,17 +322,8 @@ export function computeDescriptor(
           // the provider sends this as the upload's Content-Type and folds it into
           // the fingerprint that decides whether a new deployment is needed.
           artifactContentType: ARTIFACT_CONTENT_TYPE,
-          // The key name is historical: under `prisma dev` the member holds an
-          // HMAC of the value, and renaming it would redeploy every hosted
-          // deployment once.
-          triggers: Object.fromEntries(
-            serialized.platformVariables.map((name) => [
-              `${name}:updatedAt`,
-              platformVariableVersion(name) ?? '?',
-            ]),
-          ),
           variables,
-          ...removable,
+          ...redeployment,
           // Route to the port the app actually binds (the service's `port`
           // param, resolved by serialize) — not a hardcoded constant.
           portMapping: { http: serialized.port },

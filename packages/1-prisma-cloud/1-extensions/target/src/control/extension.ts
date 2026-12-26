@@ -56,7 +56,6 @@ import { S3CredentialsProvider } from '../s3-credentials-resource.ts';
 import type { ProviderParamEntry } from '../serializer.ts';
 import { ServiceVariableNamesProvider } from '../service-variable-names.ts';
 import { STREAMS_API_KEY } from '../streams-keys.ts';
-import { serializeDeployPreflightPayload } from './preflight-payload.ts';
 
 /**
  * ADR-0031's registered provisioner for RPC_PEER_KEY and HTTP_CONNECTION_KEY: mints one `ServiceKey`
@@ -357,8 +356,7 @@ export const prismaCloud = (opts: PrismaCloudOptions = {}): ExtensionDescriptor 
       ),
 
     // The annotation recovers this extension's client type from the framework's erased one.
-    preflight: (input: PrismaCloudPreflightInput) =>
-      runPreflight(input).then(serializeDeployPreflightPayload),
+    preflight: (input: PrismaCloudPreflightInput) => runPreflight(input).then(() => undefined),
 
     // Records the deploy as a Build so it appears in the Console, and passes
     // the build's id into the apply so the state store can report what the

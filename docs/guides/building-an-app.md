@@ -746,10 +746,30 @@ export default appRoot('shop', ({ provision }) => {
   const from = provision(variable({ name: 'EMAIL_FROM' }));
   const deliveryCredential = provision(variable.secret({ name: 'EMAIL_DELIVERY_CREDENTIAL' }));
   provision(mailer, { input: { from, deliveryCredential } });
+  provision(digest, { input: { from } });
 });
 ```
 
-Here `mailer` is a service of the app whose input schema declares `from: field(type('string'))` and `deliveryCredential: secretString()`.
+Here `mailer` and `digest` are services of the app. `mailer`'s input schema declares `from: field(type('string'))` and `deliveryCredential: secretString()`, and `digest`'s service file declares only `from`:
+
+```ts
+export default compute({
+  name: 'digest',
+  deps: {},
+  input: type({ from: field(type('string')) }),
+  build: node({ module: import.meta.url, entry: '../../dist/digest/server.mjs' }),
+});
+```
+
+Its server reads the value from the input, not from `process.env`:
+
+```ts
+import service from './service.ts';
+
+const { from } = service.input();
+```
+
+Pass the value to every service that reads it: when the variable changes, the next deploy does not redeploy a service that only reads it from `process.env` ([Deploying § Changing a variable](deploying.md#changing-a-variable)).
 
 - **`variable({ name })`** declares a plain value. Its value is the variable's text, and fits a text field wrapped with `field()`, such as `field(type('string'))`. To receive a number, a boolean or an object instead, give the variable a `schema` ([A typed platform variable](#a-typed-platform-variable)). A platform variable's value goes into a field of a service's or a module's `input` only: a service's per-key params, such as a compute service's reserved `port`, take a literal or a root input field, because the deploy needs the port before the service exists.
 - **`variable.secret({ name })`** declares a **platform secret**, for credentials, with one rule: **the value never enters framework config**. Its value fits a `secretString()` field only. What your code gets is a `SecretString` box that redacts on logging, rendering, and JSON-serialization — leaking it takes a deliberate `.expose()`:
