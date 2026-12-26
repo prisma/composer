@@ -1,7 +1,7 @@
 /**
  * Local compute-cluster providers: `Prisma.App` and
  * `Prisma.Deployment` become clients of the machine-scoped Compute emulator;
- * `Prisma.EnvironmentVariable` becomes a row in the dev env store;
+ * `Prisma.EnvironmentVariable` becomes a row in the app's env store;
  * `Prisma.Project` is an identity stand-in. Attributes match the hosted provider's
  * shapes; fields the emulator cannot answer are left absent, and both
  * `appEndpointDomain`s carry the emulator's local URL. Nothing here reads
@@ -29,10 +29,11 @@ import * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
 import * as Predicate from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
+import { artifactDirOf, envStore } from './app-files.ts';
 import { appScopeOf } from './app-name.ts';
 import { extractComputeArtifact } from './artifact-extract.ts';
-import { envStore } from './dev-store.ts';
 import {
+  type AppScope,
   deleteNodeInstance,
   ensureServiceInstance,
   liveServiceInstance,
@@ -205,17 +206,13 @@ export function processEnv(
 
 /** The environment of a service that runs a dev server, which has no deployment: its variables and input document come from `env.json` (ADR-0056). */
 export async function devServerEnv(
-  devDir: string,
+  scope: AppScope,
   address: string,
   port: number,
   platform: PlatformVariableValues,
 ): Promise<Record<string, string>> {
-  const variables = scopedEnvRows(await envStore(devDir).read(), address);
+  const variables = scopedEnvRows(await envStore(scope).read(), address);
   return processEnv(address, port, variables, inputDocumentIn(variables, address), platform);
-}
-
-function artifactDirOf(devDir: string, artifactHash: string): string {
-  return path.join(devDir, 'artifacts', artifactHash);
 }
 
 function localUrl(port: number): string {
@@ -275,7 +272,7 @@ export function LocalAppProvider(
   return Provider.effect(App, Effect.succeed(service));
 }
 
-/** `Prisma.EnvironmentVariable` → a key/value row in `<devDir>/env.json`. The provider's value is `Redacted`; env.json holds the plain string the child process is given. */
+/** `Prisma.EnvironmentVariable` → a key/value row in the app's `env.json`. The provider's value is `Redacted`; env.json holds the plain string the child process is given. */
 export function LocalEnvironmentVariableProvider(
   input: LocalTargetProvidersInput,
 ): Layer.Layer<Provider.Provider<EnvironmentVariable>> {
@@ -284,7 +281,7 @@ export function LocalEnvironmentVariableProvider(
     reconcile: ({ news }) =>
       Effect.tryPromise({
         try: async () => {
-          await envStore(input.devDir).update((current) => ({
+          await envStore(appScopeOf(input)).update((current) => ({
             ...current,
             [news.key]: Redacted.value(news.value),
           }));
@@ -303,10 +300,25 @@ export function LocalEnvironmentVariableProvider(
         },
         catch: toProviderError,
       }),
+    // The app's file can lack a value that Alchemy's state holds, or hold
+    // another one: it was deleted, edited, or never written by this release.
+    // A right value returns undefined, not `noop`, so that Alchemy still
+    // compares the properties and applies a changed value.
+    diff: ({ output }) =>
+      Effect.tryPromise({
+        try: async () => {
+          if (output === undefined) return undefined;
+          const stored = (await envStore(appScopeOf(input)).read())[output.key];
+          return stored === Redacted.value(output.value)
+            ? undefined
+            : { action: 'update' as const };
+        },
+        catch: toProviderError,
+      }),
     delete: ({ output }) =>
       Effect.tryPromise({
         try: async () => {
-          await envStore(input.devDir).update((current) => {
+          await envStore(appScopeOf(input)).update((current) => {
             const next = { ...current };
             delete next[output.key];
             return next;
@@ -350,7 +362,7 @@ export function LocalDeploymentProvider(
           }
           const artifactHash = await artifactSha256(news.artifactPath);
 
-          const artifactDir = artifactDirOf(input.devDir, artifactHash);
+          const artifactDir = artifactDirOf(appScopeOf(input), artifactHash);
           if (!fs.existsSync(artifactDir)) {
             extractComputeArtifact(news.artifactPath, artifactDir);
           }
@@ -395,7 +407,7 @@ export function LocalDeploymentProvider(
     // An instance that no longer runs this deployment — re-created after the
     // emulator lost it, or never deployed — needs the deployment again, even
     // when nothing in the app changed, and so does an artifact no longer
-    // unpacked in the environment's folder. Otherwise the deployment changes
+    // unpacked in the app's folder. Otherwise the deployment changes
     // only when what it runs changes. `app` is left out, as the hosted
     // provider leaves it out: it carries the deployment's ordering edges,
     // which are unresolved while planning, and a local App's id never moves.
@@ -407,7 +419,8 @@ export function LocalDeploymentProvider(
           const { artifactHash } = output;
           if (live?.artifactHash !== artifactHash) return { action: 'update' as const };
           const unpacked =
-            artifactHash === undefined || fs.existsSync(artifactDirOf(input.devDir, artifactHash));
+            artifactHash === undefined ||
+            fs.existsSync(artifactDirOf(appScopeOf(input), artifactHash));
           if (!unpacked) return { action: 'update' as const };
           if (Output.isOutput(news) || Effect.isEffect(news)) return { action: 'update' as const };
           const next = {
@@ -430,8 +443,8 @@ export function LocalDeploymentProvider(
         },
         catch: toProviderError,
       }),
-    // Content-addressed, cheap to leave unpacked; `--fresh` removes the whole
-    // dev dir, and deleting the App deletes the emulator's instance.
+    // Content-addressed, cheap to leave unpacked; `--fresh` removes the
+    // app's folder, and deleting the App deletes the emulator's instance.
     delete: () => Effect.void,
   };
   return Provider.effect(Deployment, Effect.succeed(service));

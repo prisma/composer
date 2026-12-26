@@ -7,6 +7,7 @@ import { appRoot, isSecretPointer, Load, module, resolve, type ServiceNode } fro
 import { isSecretString } from '@internal/foundation/secret';
 import { rawHttpContract } from '@internal/http';
 import { MAX_DEPTH, readVariableText } from '@internal/input-document';
+import { removeAppDevState } from '@internal/local-target';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
 import { type } from 'arktype';
 import { z } from 'zod';
@@ -24,8 +25,9 @@ const build = {
   entry: 'server.js',
 };
 
+const APP_NAME = 'app';
 const fakeContainer = (environment = 'dev') =>
-  new PrismaCloudContainer({ appName: 'app', environment }, 'local', undefined, undefined, true);
+  new PrismaCloudContainer({ appName: APP_NAME, environment }, 'local', undefined, undefined, true);
 
 /** Passes when every field named in `required` holds a secret: a secret box or a secret pointer. */
 const requiresSecrets = (...required: string[]): StandardSchemaV1<unknown, unknown> => ({
@@ -197,6 +199,10 @@ const preflight = async (graph: ReturnType<typeof Load>, environment = 'dev') =>
 /** The folder `prisma dev --environment <name>` keeps its local copy in. */
 const environmentDir = (cwd: string, folder = 'dev') =>
   path.join(cwd, '.prisma-composer', 'dev', folder);
+
+/** The folder of the app the preflight runs for, within an environment's. */
+const appDir = (cwd: string, folder = 'dev') =>
+  path.join(environmentDir(cwd, folder), 'apps', APP_NAME);
 
 async function preflightError(graph: ReturnType<typeof Load>): Promise<string> {
   const error: unknown = await preflight(graph).catch((e: unknown) => e);
@@ -385,7 +391,7 @@ describe('prisma dev preflight', () => {
 
   test('the fingerprint key is created once, readable only by its owner, and reused', async () => {
     configuration['APP_PORT'] = '3000';
-    const keyPath = path.join(environmentDir(cwd), 'fingerprint.key');
+    const keyPath = path.join(appDir(cwd), 'fingerprint.key');
 
     const first = devPayload(await preflight(portGraph()));
     const key = fs.readFileSync(keyPath);
@@ -399,7 +405,7 @@ describe('prisma dev preflight', () => {
 
   test('a lost fingerprint key only changes the fingerprints', async () => {
     configuration['APP_PORT'] = '3000';
-    const keyPath = path.join(environmentDir(cwd), 'fingerprint.key');
+    const keyPath = path.join(appDir(cwd), 'fingerprint.key');
 
     const first = devPayload(await preflight(portGraph()));
     fs.rmSync(keyPath);
@@ -429,25 +435,33 @@ describe('prisma dev preflight', () => {
 
   test('a damaged fingerprint key stops dev with the file and how to fix it', async () => {
     configuration['APP_PORT'] = '3000';
-    const devDir = environmentDir(cwd);
-    fs.mkdirSync(devDir, { recursive: true });
-    fs.writeFileSync(path.join(devDir, 'fingerprint.key'), 'short');
+    const keyPath = path.join(appDir(cwd), 'fingerprint.key');
+    fs.mkdirSync(path.dirname(keyPath), { recursive: true });
+    fs.writeFileSync(keyPath, 'short');
 
     const message = await preflightError(portGraph());
 
-    expect(message).toContain(path.join('.prisma-composer', 'dev', 'dev', 'fingerprint.key'));
+    expect(message).toContain(
+      path.join('.prisma-composer', 'dev', 'dev', 'apps', APP_NAME, 'fingerprint.key'),
+    );
     expect(message).toContain('Delete the file or run `prisma dev --fresh`');
+
+    await removeAppDevState({ devDir: environmentDir(cwd), app: APP_NAME });
+    expect(await preflight(portGraph())).toBeDefined();
   });
 
-  test('a secrets file left by an older prisma dev is deleted', async () => {
+  test('a start deletes the secrets file of an earlier release and leaves its other files', async () => {
     const devDir = environmentDir(cwd);
     fs.mkdirSync(devDir, { recursive: true });
     fs.writeFileSync(path.join(devDir, 'secrets.json'), '{"STRIPE_SECRET_KEY":"sk_live_old"}');
-    fs.writeFileSync(path.join(devDir, 'env.json'), '{}');
+    const left = ['alchemy.run.ts', 'artifacts', 'env.json', 'fingerprint.key'];
+    for (const entry of left) fs.writeFileSync(path.join(devDir, entry), 'x');
+    configuration['APP_PORT'] = '3000';
 
-    await preflight(Load(appRoot('app', () => {})));
+    await preflight(portGraph());
 
-    expect(fs.readdirSync(devDir)).toEqual(['env.json']);
+    expect(fs.readdirSync(devDir).sort()).toEqual(['alchemy.run.ts', 'apps', ...left.slice(1)]);
+    for (const entry of left) expect(fs.readFileSync(path.join(devDir, entry), 'utf8')).toBe('x');
   });
 
   test('a secrets file a release before environments wrote is deleted, not moved into dev', async () => {
@@ -476,7 +490,7 @@ describe('prisma dev preflight', () => {
 
     expect(new Set(versions).size).toBe(3);
     for (const folder of ['dev', 'test', 'feature%2Fx']) {
-      expect(fs.existsSync(path.join(environmentDir(cwd, folder), 'fingerprint.key'))).toBe(true);
+      expect(fs.existsSync(path.join(appDir(cwd, folder), 'fingerprint.key'))).toBe(true);
     }
   });
 
@@ -498,7 +512,7 @@ describe('prisma dev preflight', () => {
     process.env['STRIPE_SECRET_KEY'] = 'sk_shell';
     try {
       const payload = devPayload(await preflight(billingGraph(requiresSecrets('stripeKey'))));
-      const key = fs.readFileSync(path.join(environmentDir(cwd), 'fingerprint.key'));
+      const key = fs.readFileSync(path.join(appDir(cwd), 'fingerprint.key'));
 
       expect(payload.platformVariableVersions.get('STRIPE_SECRET_KEY')).toBe(
         createHmac('sha256', key).update('sk_pool').digest('hex'),

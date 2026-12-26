@@ -167,7 +167,7 @@ deployed environment.
 The framework checks only that the provider declared an HTTP port: TypeScript
 and Load both reject a bare service reference or a port of another kind.
 Which paths, methods and headers the provider accepts is your code's
-business. A raw HTTP connection has no service key, retry or idempotency
+business. A `rawHttp()` connection has no service key, retry or idempotency
 key, and exposing the port adds nothing to the provider's server.
 
 Each dependency appears as a call from the gateway to the upstream in the
@@ -321,7 +321,7 @@ needs no extensions.
 
 The pack works with the ORM release it was published in and later 8.x ones. With a pack newer than the app's ORM, npm refuses the install, and pnpm, Yarn and Bun warn and install it anyway; the client may then reject or mishandle the runtime extension without a clear error. A pack that is still early access has its own number in the same ORM release, such as 8.0.1-ea.0.
 
-If the `auth` module's tables share a database with your own, `db.client` throws for the same reason: build the client with the module's runtime extension, as [its README](../../packages/1-prisma-cloud/2-shared-modules/auth/README.md#the-pack) shows. All visitors who come through `authProxy()` share each of its [rate limits](../../packages/1-prisma-cloud/2-shared-modules/auth/README.md#rate-limits), such as 3 password sign-ins in 10 seconds or 5 magic-link requests in 60, and get `429` beyond them; session checks have no limit.
+If the `auth` module's tables share a database with your own, `db.client` throws for the same reason: build the client with the module's runtime extension, as [its README](../../packages/1-prisma-cloud/2-shared-modules/auth/README.md#the-pack) shows. To forward `/api/auth/*`, declare `authProxy: authProxy()` and wire it to the module's `api` port; `service.load().authProxy` is the request handler. Each visitor who comes through it has their own [rate limits](../../packages/1-prisma-cloud/2-shared-modules/auth/README.md#rate-limits), such as 3 password sign-ins in 10 seconds or 5 magic-link requests in 60, and gets `429` beyond them; session checks have no limit. Visitors behind one address share a counter, and so does everybody when a CDN or a gateway stands in front of your app. `session.ipAddress` holds the visitor's address, or their `/64` network for IPv6, which is personal data.
 
 ## Reusable Modules
 

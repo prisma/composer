@@ -10,8 +10,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DevServer } from '@internal/core/deploy';
-import { EMULATORS_DIR_ENV, ensureDaemon, stopDaemon } from '@internal/dev-emulators';
-import { deleteAppInstances, ensureServiceInstance } from '@internal/local-target';
+import {
+  computeClient,
+  EMULATORS_DIR_ENV,
+  ensureDaemon,
+  stopDaemon,
+} from '@internal/dev-emulators';
+import { deleteAppInstances, ensureServiceInstance, envStore } from '@internal/local-target';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { compute } from '../compute.ts';
 import { localTargetDescriptor } from '../local-target/descriptor.ts';
@@ -56,14 +61,10 @@ describe.skipIf(process.platform === 'win32')('serving a dev server on an instan
     const entry = fileURLToPath(import.meta.resolve('@internal/dev-emulators/compute-main'));
     await ensureDaemon('compute', entry, { registryRoot: path.join(root, 'emulators') });
     devDir = path.join(root, 'app', '.prisma-composer', 'dev', 'dev');
-    fs.mkdirSync(devDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(devDir, 'env.json'),
-      JSON.stringify({
-        COMPOSER_GATEWAY_INPUT: '{"apiKey":{"$platform":{"name":"STRIPE_KEY","secret":true}}}',
-        COMPOSER_OTHER_ROW: 'a sibling service row',
-      }),
-    );
+    await envStore({ devDir, app: APP }).update(() => ({
+      COMPOSER_GATEWAY_INPUT: '{"apiKey":{"$platform":{"name":"STRIPE_KEY","secret":true}}}',
+      COMPOSER_OTHER_ROW: 'a sibling service row',
+    }));
     secrets = { STRIPE_KEY: 'sk_real' };
     serverDir = path.join(root, 'app', 'gateway');
     fs.mkdirSync(serverDir, { recursive: true });
@@ -163,10 +164,9 @@ describe.skipIf(process.platform === 'win32')('serving a dev server on an instan
       });
 
     await serve();
-    fs.writeFileSync(
-      path.join(devDir, 'env.json'),
-      JSON.stringify({ COMPOSER_GATEWAY_INPUT: '{"apiKey":"changed"}' }),
-    );
+    await envStore({ devDir, app: APP }).update(() => ({
+      COMPOSER_GATEWAY_INPUT: '{"apiKey":"changed"}',
+    }));
     const changed = await serve();
 
     expect(changed?.restarted).toBe(true);
@@ -219,6 +219,33 @@ describe.skipIf(process.platform === 'win32')('serving a dev server on an instan
     });
 
     expect([first?.restarted, same?.restarted, changed?.restarted]).toEqual([true, false, true]);
+  });
+
+  test('a stopped dev server waits for serve, which starts it again with the same command and environment', async () => {
+    const attachment = await attach();
+    const { instance } = await ensureServiceInstance(
+      { devDir, app: APP, environment: 'dev' },
+      'gateway',
+    );
+    const serve = () =>
+      attachment.serve?.({
+        address: 'gateway',
+        node: gateway,
+        server: server(['bun', 'server.js']),
+        configuration: {},
+        secrets,
+      });
+    await serve();
+    await attachment.stopApp();
+
+    await attachment.startServices();
+    const waiting = await computeClient().getInstance(instance.id);
+    const served = await serve();
+
+    expect(waiting?.status).toBe('stopped');
+    expect(served?.restarted).toBe(true);
+    const env = await (await fetch(`http://127.0.0.1:${String(instance.port)}`)).json();
+    expect(env).toMatchObject({ STRIPE_KEY: 'sk_real' });
   });
 
   test('logs({ addresses }) follows the dev server', async () => {

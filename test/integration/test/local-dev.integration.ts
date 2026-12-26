@@ -552,7 +552,7 @@ async function main(): Promise<void> {
     // The port variable is the emulator's, not the one the deployment carries, so it is
     // checked through the fixture's own /health response (captured above).
     assertEqual(
-      fs.existsSync(path.join(devDir, 'env.json')),
+      fs.existsSync(path.join(devDir, 'apps', APP_NAME, 'env.json')),
       false,
       'env.json is not written when no service runs a dev server',
     );

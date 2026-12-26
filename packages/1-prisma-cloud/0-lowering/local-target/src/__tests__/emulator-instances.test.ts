@@ -20,9 +20,9 @@ import { App, Deployment } from '@internal/prisma-provider';
 import * as Output from 'alchemy/Output';
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
+import { envStore } from '../app-files.ts';
 import { ensureAppInstances } from '../app-instances.ts';
 import { LocalAppProvider, LocalDeploymentProvider } from '../compute.ts';
-import { envStore } from '../dev-store.ts';
 import {
   type AppInstances,
   deleteAppInstances,
@@ -370,7 +370,7 @@ describe.skipIf(process.platform === 'win32')('against a real Compute emulator',
     test("a deployment's environment is its variables and the platform variables its artifact's input document names, and nothing from env.json", async () => {
       const { directory, devDir } = projectDir('artifact-input');
       await ensureServiceInstances(container, devDir, [QUOTES]);
-      await envStore(devDir).update(() => ({
+      await envStore({ devDir, app: APP }).update(() => ({
         COMPOSER_SHARED_APP_QUOTES_INPUT: JSON.stringify({
           old: { $platform: { name: 'OLD_SECRET', secret: true } },
         }),
@@ -515,12 +515,12 @@ describe.skipIf(process.platform === 'win32')('against a real Compute emulator',
       ).toEqual({ action: 'update' });
     }, 30_000);
 
-    test("a deployment whose artifact is no longer unpacked in the environment's folder is deployed again", async () => {
+    test("a deployment whose artifact is no longer unpacked in the app's folder is deployed again", async () => {
       const { devDir } = projectDir('unpacked');
       await ensureServiceInstances(container, devDir, [QUOTES]);
       const deployed = await deploy(devDir, QUOTES, 'v1');
 
-      fs.rmSync(path.join(devDir, 'artifacts'), { recursive: true, force: true });
+      fs.rmSync(path.join(devDir, 'apps', APP, 'artifacts'), { recursive: true, force: true });
 
       expect(await deploymentDiff(devDir, deployed)).toEqual({ action: 'update' });
     }, 30_000);

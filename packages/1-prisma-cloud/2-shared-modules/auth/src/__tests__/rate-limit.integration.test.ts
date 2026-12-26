@@ -24,18 +24,18 @@ const EMAIL = 'ada@example.com';
 const PASSWORD = 'correct-horse-battery';
 const BLANKET_LIMIT = 100;
 
-describe.skipIf(pgServer === undefined)('rate limits when all visitors share one address', () => {
+describe.skipIf(pgServer === undefined)('rate limits for visitors who share one address', () => {
   if (pgServer === undefined) return;
   let db: TestDatabase;
   let server: LocalAuthServer;
   let cookie: string;
 
-  // One address for all requests, as when an app proxies its visitors.
+  // One address for all requests, as for visitors behind a CDN.
   const send = (path: string, init: RequestInit, address = '10.10.0.20') =>
     fetch(`${server.url}/api/auth${path}`, {
       ...init,
       headers: {
-        'x-forwarded-for': address,
+        'prisma-connecting-ip': address,
         origin: server.url,
         ...(init.headers as Record<string, string>),
       },

@@ -61,11 +61,13 @@ registry). What we deliberately didn't do:
   third-party extensions ever land, both SPIs publish together.
 - **Security: a service with no accepted-keys variable accepts every caller.**
   `serve()` reads `COMPOSER_RPC_ACCEPTED_KEYS` straight from the environment
-  (`packages/0-framework/2-authoring/service-rpc/src/serve.ts`,
-  `acceptedKeys()`). Absent or empty means "unprovisioned: local or test", and
+  (`packages/0-framework/2-authoring/service-rpc/src/serve.ts`; the set is read
+  by `checkAcceptedKey()` in
+  `packages/0-framework/0-foundation/foundation/src/accepted-keys.ts`). Absent or empty means "unprovisioned: local or test", and
   every request passes; `"[]"` means "deployed with no wired callers", and
   every request is refused. So a target that forgets to set the variable
   ships a service that accepts anyone, instead of one that refuses everyone.
+  Keys of raw HTTP connections already refuse when their variable is absent.
   Mock/in-memory bindings rely on the same pass-through today, because a mock
   binding has no edge and no minted key. Fix: make enforcement the default
   and have local/test runs opt out explicitly, then design the mock-bindings
@@ -98,6 +100,7 @@ registry). What we deliberately didn't do:
     at `provision()`, like a platform secret. A surface with no binding, public or
     in-graph, is not served. For auth, the recommended wiring gives the auth
     service no public surface at all; the storefront proxies to it.
+  - `authProxy()` needs two changes with it. Its key is a kind of its own already (`httpConnectionKey()`, stored in `HTTP_ACCEPTED_KEYS`), so it opens no rpc method; when each port has its own keys, that set becomes the `api` port's, and the check that proves a visitor's address (`authFetchHandler` in the auth module) moves to the router. And the proxy overwrites the whole path of `url` with the visitor's, so it would drop a path prefix minted into `url`.
   Rationale in `docs/design/10-domains/auth-module.md`. The full design
   record (spec, rejected alternatives) is on branch
   `claude/wired-egress-project` under `.drive/projects/wired-egress/`.
@@ -164,7 +167,9 @@ These are changes to our own copy, `packages/1-prisma-cloud/0-lowering/prisma-pr
 - **`composeServiceFetch` matches the public prefix as a plain string.**
   `/api/auth` also matches `/api/authorize`. Match on a path-segment boundary
   (`packages/0-framework/2-authoring/service-rpc/src/compose-fetch.ts`).
-- **All visitors who come through the app share every rate limit, so one person can keep everybody from signing in.** Behind `authProxy()` the auth service sees the app's address, so all visitors count against the same limits: sign-in, sign-up, password reset, magic links and the blanket one. Three sign-in attempts every ten seconds, by anyone, refuse everybody else's. The four paths without a limit (`/get-session`, `/token`, `/jwks`, `/sign-out`) are open to direct callers too, and most cost a database query; per-visitor counters would allow a limit there again. Giving each visitor their own counter needs an address the auth service can trust. The service is public, so an address forwarded by `authProxy()` could be forged to get around the limit, and a raw HTTP port has no service key to prove the sender (ADR-0054). It needs a design first: a way for the auth service to know that a request came from the app. Found 2026-12-23 while exempting session checks from the blanket limit.
+- **Behind a CDN or a gateway, all visitors still share every auth rate limit, so one person can keep everybody from signing in.** `authProxy()` reports whoever connected to the app, which is then the CDN or the gateway (ADR-0054's own example of a gateway included). The intended form is an option that names the visitor's address, `authProxy({ clientAddress })`. It has to settle how the app knows that a request came through the CDN: the app's own public URL stays reachable, and a header such as `CF-Connecting-IP` can be forged there.
+- **There is no sign-in limit per account.** Somebody who guesses one account's password from many addresses gets a counter for each. A limit per account would be an addition, not a replacement for the one per address: alone, it would let one visitor try many accounts, and lock a chosen person out.
+- **The four auth paths without a rate limit could have one again.** `/get-session`, `/token`, `/jwks` and `/sign-out` are open to direct callers without limit, and most cost a database query. They lost their limit when all visitors who came through an app shared one counter. Each visitor now has their own, except behind a CDN or a gateway and for calls the app's server makes itself, such as reading a session for a page; a new limit must not refuse those.
 
 # Forcing-function apps — deferred at shelving (2026-07)
 
@@ -196,7 +201,7 @@ ADR-0053 (the commands). What we deliberately didn't do:
 - **A deployment that arrives while its instance is being deleted can start a
   process the emulator no longer tracks.** Same race as an app delete in the
   Compute emulator.
-- **`env.json` in `.prisma-composer/dev/` is shared by every app run from a directory, and `--fresh` wipes it.** One app's `--fresh` can drop rows another app in the same directory needs on its next redeploy. Making it per app, like bucket objects (`buckets/<app>/<bucket>/`), would fix it.
+- **App names that differ only in case share local state on a file system that ignores case.** `prisma dev --name shop` and `--name Shop` from one directory on macOS use one folder in `.alchemy/state/` and one in `.prisma-composer/dev/<environment>/apps/` and `buckets/`. Environment names that differ only in case are refused with `DEV.ENVIRONMENT_NAME_MISMATCH`; app names are not.
 - **`[dev]` notices bypass the CLI engine's output.** The emulators hook
   writes `[dev] compute emulator ready`, the port-change line and the
   app-switch line with `console.log` to stdout, so they land among a piped
