@@ -13,4 +13,4 @@ Each Composer release has a file here, `v<version>.md`, written in its release p
 
 List every change since the previous release that can break an app, and what the user does about it. Say when an environment must be destroyed and deployed again. Write "None." when there is none. CI's `check:release-notes` step fails the release pull request while the file is missing, has no text under its headings, or still holds the placeholder.
 
-A pull request whose change users have to prepare for may start the next release's file. It puts its entry above the placeholder, which stays until the release pull request lists every other change. `pnpm bump-minor` keeps a file that exists.
+A pull request may start the next release's file when users should know something before they upgrade that is not a breaking change, or that whoever makes the release could miss. It leaves the placeholder in place. CI refuses only the release pull request, the one that raises the version, while the placeholder is there.
