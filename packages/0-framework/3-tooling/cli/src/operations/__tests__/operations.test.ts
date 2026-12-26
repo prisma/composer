@@ -1458,8 +1458,9 @@ describe('deploy() step events', () => {
           onEvent: (event) => events.push(event),
         },
         {
-          runAssembler: async (node, _address, _cwd, report) => {
+          runAssembler: async (node, _address, _cwd, report, warn) => {
             report?.({ strategy: 'traced', filesTraced: 975 });
+            warn?.('the whole Service folder ships');
             report?.({ bytes: 4096 });
             return fakeAssembler(node);
           },
@@ -1474,6 +1475,7 @@ describe('deploy() step events', () => {
       'finished prepare ok',
       'started assemble',
       'started assemble-service:hello-steps.app',
+      'message hello-steps.app: the whole Service folder ships',
       'finished assemble-service:hello-steps.app ok',
       'finished assemble ok',
       'started connect',
@@ -1856,6 +1858,34 @@ describe('destroy()', () => {
     } finally {
       Reflect.deleteProperty(globalThis, 'resolvedEnvironments');
     }
+  });
+
+  test("destroy does not report a build's warnings, because it uploads nothing", async () => {
+    const app = makeAppDir('hello-destroy-warning');
+    const events: DestroyEvent[] = [];
+
+    const result = await silently(() =>
+      destroyWithDeps(
+        {
+          config: composerConfig(fakeConfig()),
+          entry: app.entryPath,
+          environment: 'staging',
+          cwd: app.dir,
+          onEvent: (event) => events.push(event),
+        },
+        {
+          runAssembler: async (node, _address, _cwd, _report, warn) => {
+            warn?.('the whole Service folder ships');
+            return fakeAssembler(node);
+          },
+          appConvergeEntry: appConvergeEntry(applied),
+        },
+      ),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(events.map(stepLine).join('\n')).not.toContain('the whole Service folder ships');
+    expect(events.map(stepLine)).toContain('finished assemble ok');
   });
 
   test('destroy locates the container for the environment it names', async () => {
