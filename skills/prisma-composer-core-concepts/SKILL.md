@@ -19,8 +19,9 @@ description: >-
 A **Prisma App** is a tree of typed declarations composed in TypeScript and
 handed to the `prisma` CLI, whose two main Composer commands are `prisma deploy`
 and `prisma dev`. Removing a whole app is `prisma project delete`. Removing
-one environment and reading logs are not commands; they are the `destroy` and `log`
-operations of `@prisma/composer/control`, called from a script.
+one environment, and reading the logs of an app under `prisma dev`, are not commands; they are
+the `destroy` and `log` operations of `@prisma/composer/control`, called from a script.
+`prisma service logs` reads a deployed service's log.
 This file covers structures, hierarchies, relationships, and workflows: the
 concepts you cannot observe from the code or the CLI's help output. It is not
 a CLI reference; discover each command's flags with `prisma <command> --help`
@@ -757,6 +758,8 @@ provision(cron({ schedule, runner }), { deps: { worker: worker.rpc } });
 `cron`, `defineSchedule`, `serveSchedule` and `triggerContract` come from `@prisma/composer-prisma-cloud/cron`. A runner with an `input` schema takes its binding as `input` on `cron()`.
 
 - **Times.** `cron` is five fields (minute, hour, day of month, month, day of week). If both day fields are restricted, a day that matches either one counts. For the last day of a month, use `28-31` and return unless tomorrow is the 1st in the job's time zone. `timeZone` is required: an `Area/City` name or `'UTC'`. A time the clocks skip runs later by the gap, and one that happens twice runs once; an expression that allows every hour keeps its rhythm instead. Intervals (`'30s'`, `'5m'`, `'2h'`) line up with UTC; `'7d'` is Thursday at midnight UTC, so for weekly work use an expression such as `'0 9 * * MON'`.
+- **Did it run, and when is it due next?** The scheduler logs each job's next due time when it starts, and one line after each run: `cron: job "<job>" due at <UTC time> ran, next due at <UTC time>`, or `failed` once all attempts have failed. `ran` means that the handler returned; the cause of a failure is in the log of `@<app>.cron.runner`. Read it with `prisma service logs @<app>.cron.scheduler --from-start | grep '"<job>"'` (`@<environment>:<app>.cron.scheduler` outside production). Without `--from-start` you get the last 100 lines, which a frequent job fills. A deploy that replaces the scheduler deletes its log, so if the first due time is later than the run you look for, the log can't say whether it was made. `cron` is the Module's default id. Under `prisma dev`, use the `log` operation.
+- **To do the work now**, call the job's function from the app's own code. Nothing outside the app can start a job.
 - **A run can be lost.** One that keeps failing is tried six times and then dropped until the job's next time. One due while no scheduler runs is missed.
 - **A handler can run twice** for the same `scheduledAt` (a `Date`, when the run was due).
 - **For work that must not be lost or repeated**, make the job due more often than needed, such as `'*/15 2-5 * * *'`, and claim the date of `scheduledAt` in the job's time zone under a unique key in the same transaction as the work; stop if it is already claimed. Keep the hours within one date, because the date is what is claimed: `22-23`, not `22-23,0-2`. For monthly work, use `'*/15 9-21 1-3 * *'` and claim the month. For email, write the messages in the transaction and let an interval job send them, with an idempotency key for the provider, as a sender can stop between sending and marking as sent.
@@ -829,10 +832,10 @@ today the blocks above plus your own Modules are the whole set, so verify a
 
 Name the gap instead of inventing an API:
 
-1. **No `prisma` command for removing one environment, or for logs.** Remove a whole
+1. **No `prisma` command for removing one environment, or for the logs of an app under `prisma dev`.** Remove a whole
    app with `prisma project delete <id> --confirm <id>`. For one environment and for
-   logs, use the `destroy` and `log` operations of `@prisma/composer/control`
-   from a script. A destroy script
+   local logs, use the `destroy` and `log` operations of `@prisma/composer/control`
+   from a script. `prisma service logs` reads a deployed service. A destroy script
    cannot use the `prisma auth login` session; it needs `PRISMA_SERVICE_TOKEN`
    and `PRISMA_WORKSPACE_ID` as environment variables.
 2. **No in-memory contract bindings.** A dependency can't yet be wired to a
