@@ -281,13 +281,14 @@ describe('the values a command learns are secrets', () => {
 });
 
 describe('redacting what a command returns', () => {
-  test('redactError removes known values from the summary, why, fix and meta, and keeps the code, severity and where', () => {
+  test('redactError removes known values from the summary, why, fix, meta and docs link, and keeps the code, severity and where', () => {
     const error = new CliStructuredError('CONFIG.ADAPTER_FAILED', 'summary hunter2', {
       severity: 'warn',
       why: 'why hunter2',
       fix: 'fix hunter2',
       where: { path: '/app/prisma.config.ts', line: 3 },
       meta: { nested: { list: ['hunter2 inside'] }, count: 2 },
+      docsUrl: 'https://docs.example/hunter2',
       cause: new Error('cause hunter2'),
     });
 
@@ -298,6 +299,7 @@ describe('redacting what a command returns', () => {
     expect(redacted.severity).toBe(error.severity);
     expect(redacted.where).toEqual(error.where);
     expect(redacted.meta).toEqual({ nested: { list: ['[redacted] inside'] }, count: 2 });
+    expect(redacted.docsUrl).toBe('https://docs.example/[redacted]');
     expect(redacted.cause).toBeUndefined();
   });
 

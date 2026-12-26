@@ -163,6 +163,29 @@ const resolveProject = (
   });
 
 /**
+ * The other Projects in the workspace of `projectId` that a deploy of `appName`
+ * could go to. An empty result proves nothing: the listing holds only Projects
+ * the caller has access to.
+ */
+export const otherProjectsNamed = (
+  client: ManagementApiClient,
+  projectId: string,
+  appName: string,
+): Effect.Effect<readonly { readonly id: string; readonly name: string }[], PrismaApiError> =>
+  listAllProjects(client).pipe(
+    Effect.map((projects) => {
+      const own = projects.find((p) => p.id === projectId);
+      if (own === undefined) return [];
+      return projects.filter(
+        (p) =>
+          p.id !== projectId &&
+          bareWorkspaceId(p.workspace.id) === bareWorkspaceId(own.workspace.id) &&
+          (p.logicalId === appName || p.name === appName),
+      );
+    }),
+  );
+
+/**
  * The project's implicit default Branch — every live Project owns exactly
  * one (a platform invariant). The list endpoint has no `isDefault` filter,
  * so this pages through the Branches (bounded — drivePages) and returns as

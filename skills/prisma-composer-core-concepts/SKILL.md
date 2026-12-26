@@ -443,10 +443,24 @@ a `prisma` CLI release that includes it; 8.0.0-rc.26 does not.
 **Using an address with platform commands.** A `prisma project|service|postgres|bucket`
 command takes `@<environment>:<address>` in place of the platform ID
 (`prisma service logs @pr-42:shop.api`); no environment means production. It
-acts on that one row. Deleting a service, database or bucket this way leaves
-the deploy state alone, so the next deploy recreates it; deleting the Project
+acts on that one row. Deleting the Project
 removes its deploy state too. It needs a `prisma` CLI release newer than
 8.0.0-rc.28.
+
+**Never delete a service, database or bucket of an app by its address.** To remove one for good, remove it from the app's code and deploy. That deletes it, with its data, in every environment you then deploy that code to; a plain `prisma deploy` is production.
+
+**If a service, or a database with migrations, was deleted by its address,** every deploy that still has it in its code fails with `DEPLOY.ENGINE_FAILED`. Getting it back takes two deploys, and the first one deletes whatever its code leaves out. Before you start:
+
+- Work only in the environment where it was deleted: `prisma deploy --environment <name>`, both times. Don't merge or push the version without it.
+- Leave everything that it uses in the code, such as a service's database. A database or bucket that you take out is deleted with its data, also inside a module that you take out.
+- Ask the app's owner first if it is in `email()` or `storage()`, which hold their own database, or if other services use it. Every service that you take out, healthy ones included, loses its URL and the variables and hostnames added to it outside the code. A variable's value can't be recovered, so get the values first.
+
+Then:
+
+1. Check out the commit that the environment runs: a resource missing from your checkout is deleted too.
+2. Take out only the deleted resource and what uses it, and deploy to that environment.
+3. Put them back and deploy to it again. Services have new URLs, a database or bucket is empty.
+4. Add the lost variables and hostnames again.
 
 **Removing an app** with every environment is a platform command: find the Project
 id with `prisma project list`, then `prisma project delete <id> --confirm <id>`,
@@ -458,8 +472,23 @@ app's services are running. Don't write a script for this.
 without it fails with `DEPLOY.ENVIRONMENT_REQUIRED`:
 
 ```ts
-await destroy({ entry: 'module.ts', environment: 'pr-42', config });
-await destroy({ entry: 'module.ts', environment: 'production', config });
+// destroy-pr-42.ts, beside prisma.config.ts
+import { fileURLToPath } from 'node:url';
+import { destroy } from '@prisma/composer/control';
+import prismaConfig from './prisma.config.ts';
+
+const result = await destroy({
+  environment: 'pr-42', // or 'production'
+  config: {
+    value: prismaConfig.deploy, // prismaConfig.composer if the config names the section `composer`
+    file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
+  },
+});
+if (!result.ok) {
+  const { message, why, fix } = result.failure;
+  for (const text of [message, why, fix]) if (text !== undefined) console.error(text);
+  process.exitCode = 1;
+}
 ```
 
 Destroying any environment other than production
@@ -529,9 +558,9 @@ never look for a config file, but refuse what the CLI refuses before any work
 starts (`CONFIG.FIELD_UNKNOWN` for the whole export instead of its `deploy`
 property, `CONFIG.FILE_RETIRED`, `CONFIG.FILE_MISSING`); the deploy re-imports
 `file`, so `value` must be its `deploy` property. Failures come back as
-`{ ok: false, failure }` with a dotted `failure.code` from a closed registry
+`{ ok: false, failure }` with a dotted `failure.code` from Composer's closed registry, or an extension's own code
 (e.g. `ASSEMBLE.BUILD_FAILED`, `DEPLOY.ENGINE_FAILED`,
-`DEPS.EXECUTOR_UNLOADABLE`); branch on the code, not the message. A
+`DEPS.EXECUTOR_UNLOADABLE`); branch on the code, not the message. A failure is returned, not thrown or printed: print `message`, `why` and `fix` (the last two when set) and set `process.exitCode = 1`, as the `destroy` example does. A
 non-structured rejection out of an operation is a bug in composer, not an
 expected failure.
 

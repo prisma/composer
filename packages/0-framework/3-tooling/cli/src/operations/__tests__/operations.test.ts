@@ -6143,6 +6143,42 @@ describe('no known secret is printed', () => {
     }
   }, 15_000);
 
+  test("a known secret in the docs link of an extension's own error reaches neither the failure nor the report", async () => {
+    const app = makeSecondProcessAppDir();
+    const reportPath = path.join(app.dir, 'report.json');
+
+    const result = await silently(() =>
+      deployWithDeps(
+        {
+          config: composerConfig({
+            ...fakeConfig({
+              preflight: async () => {
+                throw new CliStructuredError('ACME.QUOTA_REACHED', 'The quota is used up.', {
+                  docsUrl: `https://acme.example/quota?account=${SENTINEL}`,
+                });
+              },
+            }),
+            config: [
+              () => ({ GREETING: 'hello', APP_ORIGIN: 'https://origin.example', UNUSED: 'x' }),
+            ],
+            secrets: [() => ({ S13_SECRET: SENTINEL })],
+          }),
+          entry: app.entryPath,
+          environment: 'staging',
+          cwd: app.dir,
+          reportPath,
+        },
+        { runAssembler: fakeAssembler, appConvergeEntry: appConvergeEntry(applied) },
+      ),
+    );
+
+    if (result.ok) throw new Error('the deploy should fail');
+    const docsUrl = 'https://acme.example/quota?account=[redacted]';
+    expect(result.failure.code).toBe('ACME.QUOTA_REACHED');
+    expect(result.failure.docsUrl).toBe(docsUrl);
+    expect(JSON.parse(fs.readFileSync(reportPath, 'utf8')).failure.docsUrl).toBe(docsUrl);
+  });
+
   test.each([
     ['a secret source in a binding names it', 'binding'],
     ['a secret value resource no binding reads names it', 'unbound node'],

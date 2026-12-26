@@ -10,7 +10,16 @@ export interface FakeBranchResource {
   logicalId?: string | null;
 }
 
+export interface FakeProject {
+  id: string;
+  name: string;
+  logicalId?: string | null;
+  workspace: { id: string };
+}
+
 export interface FakeState {
+  /** Unset makes GET /v1/projects fail. */
+  projects?: FakeProject[];
   apps: FakeBranchResource[];
   databases: FakeBranchResource[];
   buckets: FakeBranchResource[];
@@ -87,6 +96,12 @@ export const fakeClient = (state: FakeState): ManagementApiClient => {
     }
     if (path === '/v1/databases') return Promise.resolve(singlePage(state.databases, query));
     if (path === '/v1/buckets') return Promise.resolve(singlePage(state.buckets, query));
+    if (path === '/v1/projects' && state.projects !== undefined) {
+      const data = state.projects.map((p) => ({ createdAt: '2026-01-01T00:00:00Z', ...p }));
+      return Promise.resolve(
+        okResponse({ data, pagination: { nextCursor: null, hasMore: false } }),
+      );
+    }
     throw new Error(`fakeClient: unexpected GET ${path}`);
   };
 

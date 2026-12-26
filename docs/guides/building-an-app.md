@@ -608,7 +608,7 @@ deploy target — the same mechanism `@prisma/composer-prisma-cloud` itself
 uses. The convention is an npm package named `prisma-composer-*`, which is
 how you and your agent find one; an extension is installed like any
 dependency and enters the deploy through the `extensions` array in the
-`composer` section of `prisma.config.ts`.
+`deploy` section of `prisma.config.ts`.
 
 The ecosystem is new. Today the Modules that ship with Composer plus the ones you
 write are the whole set, so treat `prisma-composer-*` as the place to look rather
@@ -971,13 +971,13 @@ Turning a platform variable's value into text in a module body, such as `` `${st
 
 ```ts
 // prisma.config.ts
-import { defineConfig as composer, dotenv, environmentVariables } from '@prisma/composer/config';
+import { defineConfig, dotenv, environmentVariables } from '@prisma/composer/config';
 import { nodeBuild } from '@prisma/composer/node/control';
 import { prismaCloud, prismaState } from '@prisma/composer-prisma-cloud/control';
 import { definePrismaConfig } from 'prisma/config';
 
 export default definePrismaConfig({
-  composer: composer({
+  deploy: defineConfig({
     entry: './module.ts',
     extensions: [prismaCloud(), nodeBuild()],
     state: prismaState(),

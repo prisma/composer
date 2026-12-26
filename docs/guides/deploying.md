@@ -613,10 +613,28 @@ prisma postgres delete @storefront-auth.auth.database --confirm @storefront-auth
 ```
 
 The command finds the row whose `logicalId` is the address, then acts exactly
-as it does when given the ID. Deleting a service, database or bucket this way
-leaves the deploy state alone, so the next deploy recreates it. Deleting the
+as it does when given the ID. Deleting the
 Project removes the deploy state with it, as described below. This needs a `prisma` CLI release
 newer than 8.0.0-rc.28.
+
+**Deleting a service, database or bucket this way does not remove it from the app.** The deploy state still records it, so a deploy does not bring it back. After you delete a service, or a database with migrations, every deploy that still has it in its code fails with `DEPLOY.ENGINE_FAILED`. After a deleted service, the error says "Prisma Management API request failed (resource-not-found)".
+
+**To remove it for good,** remove it from the app's code and deploy. That deletes it, with its data, in every environment you then deploy that code to, and a plain `prisma deploy` is production.
+
+**To get it back,** let one deploy forget it and the next one create it again. The first deploy deletes whatever its code leaves out, so before you start:
+
+- **Work only in the environment where the resource was deleted.** Pass its name to both deploys, `prisma deploy --environment <name>`: a plain `prisma deploy` acts on production, and would delete the healthy resource there. Don't merge or push the version without the resource, because that deploys it to other environments, production included.
+- **Leave everything that the resource uses in the code,** such as a service's database. A database or bucket that you take out is deleted with its data, also when it is inside a module that you take out.
+- **A module such as `email()` or `storage()` holds its own database,** so you can't take out only its service. Getting such a module back this way deletes its data. An agent asks the app's owner first.
+- **Every service that you take out, healthy ones included, loses its URL,** the variables you added to it yourself, and the hostnames you added to it outside the app's code, for example with `prisma service domain add`. A deleted variable's value cannot be recovered, so note the values first, where somebody still has them.
+
+Then:
+
+1. Check out the commit that the environment runs. A resource that is missing from your checkout is deleted too.
+2. Run `prisma deploy list --environment <name>` to see what is still there.
+3. Take out only the deleted resource and what uses it, and deploy to that environment.
+4. Put them back, and deploy to that environment again. The services get new URLs, and a database or bucket comes back empty.
+5. Add the variables and hostnames from outside the code to the new services again.
 
 ## Removing an app or an environment
 
@@ -647,12 +665,13 @@ import prismaConfig from './prisma.config.ts';
 const result = await destroy({
   environment: 'staging', // or 'production'
   config: {
-    value: prismaConfig.deploy ?? prismaConfig.composer,
+    value: prismaConfig.deploy, // prismaConfig.composer if your config names the section `composer`
     file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
   },
 });
 if (!result.ok) {
-  console.error(result.failure.message);
+  const { message, why, fix } = result.failure;
+  for (const text of [message, why, fix]) if (text !== undefined) console.error(text);
   process.exitCode = 1;
 }
 ```
@@ -981,13 +1000,15 @@ recreates the instances with full addresses, and deletes their local data.
 
 ## Upgrading from an older state store
 
+This section is only for an environment whose error names the database `prisma-composer-state`. If the error lists resources **under another app name** or **with its name**, don't delete anything because of this section: follow the error.
+
 Older framework versions stored deploy state differently: first in a workspace-level `prisma-composer-state` project, later in a small `prisma-composer-state` database on each environment's Branch. The current version stores state behind the platform's API and never reads either legacy store — there is no automated migration. The cutover is the same for both generations: destroy, upgrade, redeploy.
 
 An app, database or bucket without a `logicalId`, such as one made in the Console or by another deploy tool, does not get in the way: a first deploy into that Project leaves it alone, and prints its name when the deploy goes ahead. The deploy sets a `logicalId` on every row it creates, so any row that has one counts as a deploy's, whoever set it. The one exception is a database named `prisma-composer-state`, which the deploy takes for a legacy state database (below).
 
-Deploying over a live legacy environment is refused up front. The deploy finds no API-hosted state but sees resources that belong to a deploy (an app, database or bucket with a `logicalId`, or a legacy `prisma-composer-state` database) already on the Branch, and stops with an error saying the environment has no deploy state but its Branch already holds resources — instead of blindly recreating every resource and failing halfway. Cut over per app:
+Deploying over a live legacy environment is refused up front. The deploy finds no API-hosted state but a legacy `prisma-composer-state` database on the Branch, and stops with an error that names it, instead of blindly recreating every resource and failing halfway. Cut over per app:
 
-1. On the **old** framework version, destroy every environment: each named one, then production. (Equivalent: delete the environment's Branch — or the whole Project, for production — in the Console or via the Management API.)
+1. On the **old** framework version, destroy every environment: each named one, then production. This deletes the data in their databases and buckets. (If you cannot, delete the environment's Branch — or the whole Project, for production — in the Console or via the Management API, which deletes the data too. Deleting the Project deletes **every** environment in it, not only production, with all their data and all variables.)
 2. Upgrade the framework packages.
 3. Deploy again — each environment starts fresh, hosted behind the platform state API.
 
@@ -1176,7 +1197,7 @@ import prismaConfig from './prisma.config.ts';
 const result = await deploy({
   environment: 'pr-42',
   config: {
-    value: prismaConfig.composer,
+    value: prismaConfig.deploy, // prismaConfig.composer if your config names the section `composer`
     file: fileURLToPath(new URL('./prisma.config.ts', import.meta.url)),
   },
 });
@@ -1185,7 +1206,9 @@ if (result.ok) {
   // address and entities) and the platform variables with no value
   // (`findings`).
 } else {
-  console.error(result.failure.message); // same fix-naming text the CLI prints
+  const { message, why, fix } = result.failure;
+  for (const text of [message, why, fix]) if (text !== undefined) console.error(text);
+  process.exitCode = 1;
 }
 ```
 
@@ -1202,7 +1225,7 @@ What to know before embedding it:
   `CONFIG.FIELD_UNKNOWN` that says so), a `prisma-composer.config.*` beside
   `file` (`CONFIG.FILE_RETIRED`), or a `file` that does not exist
   (`CONFIG.FILE_MISSING`). The deploy imports `file` again while it runs and
-  uses its `deploy` property, so `value` must be that export. `log` reads only
+  uses its `deploy` property, so `value` must be that export. If your config still names the section `composer`, its former name, pass `prismaConfig.composer` instead. `log` reads only
   `value`.
 - **Inputs mirror the flags, but typed.** A bare `deploy` deploys
   `production`, exactly like the CLI. The entry is the section's `entry`; an `entry` input
@@ -1211,10 +1234,10 @@ What to know before embedding it:
   `DEPLOY.ENVIRONMENT_REQUIRED` instead of tearing down production.
 - **Failures are results, not throws.** Every operation resolves to
   `{ ok: true, value }` or `{ ok: false, failure }`. `failure` is a structured
-  error with a dotted `code` from a closed registry — for example
+  error with a dotted `code` from Composer's closed registry, or an extension's own code — for example
   `CONFIG.FIELD_INVALID`, `ASSEMBLE.BUILD_FAILED`, `DEPLOY.ENGINE_FAILED`, or
-  `DEPS.EXECUTOR_UNLOADABLE` when the deploy engine cannot be imported — and
-  the same fix-naming `message` the CLI prints; branch on `code`. When the
+  `DEPS.EXECUTOR_UNLOADABLE` when the deploy engine cannot be imported; branch on `code`.
+  `message` says what went wrong. `why`, the reason, and `fix`, what to do about it, are separate fields that a failure may leave out. `message` does not repeat them, so print all three, as the example does. When the
   deploy engine ran and failed (`DEPLOY.ENGINE_FAILED`), the message ends with
   the engine's own errors, whole, with every secret Composer knows redacted. An error that was structured, such as the ORM's, is shown in the layout the CLI prints errors in: its code and summary, its `why`, one `→` line per next action and its docs link, with the structured error it was caused by indented under it. `failure.meta.reasons` holds each of those errors as data, with the same fields, its next actions as `{ kind, label, command?, commands?, url?, reason? }` objects, and its `cause`; the `--report` file carries them as `failure.meta.reasons` too, and `prisma dev`'s `converge-failed` events as `reasons`. A deploy reporting to Prisma Cloud also records the message on the build, which holds at most 5000 characters: when it is longer, the middle of the longest `why` is cut out, so the next actions at the end survive. A `deploy` stopped by its `signal` fails with `DEPLOY.INTERRUPTED`, after it has released the environment's lease. A `destroy` stopped by its `signal` fails the same way. Importing the module executes nothing until you call an operation.
 - Composer replaces every secret it knows with `[redacted]` in the deploy engine's output: the value under the name of each platform secret your app declares, in your `config` and `secrets` lists, however short. Other values in those lists, such as the shell's, are printed as they are, apart from values that look like credentials, such as a long value under a name containing `TOKEN` or `KEY`. `deploy` and `destroy` redact each engine event and log line before `onEvent` receives it.
