@@ -295,7 +295,7 @@ Installed weight, largest first:
 - **Our published source maps, 24 MB of the 36 MB `@prisma/composer-prisma-cloud` (0.43.0).** They are deliberate: [#447](https://github.com/prisma/composer/pull/447) made them lead from a stack trace in an installed package to our TypeScript, with the source embedded, and `scripts/check-published-source-maps.mjs` fails when one is missing. Before removing any, find out who relies on them, and whether declaration maps or the embedded sources can go without losing readable stack traces.
 - **`@prisma/dev` ships PGlite files that `@electric-sql/pglite` also ships**, about 14.5 MB. That is an earlier count, not re-measured. The fix belongs in `@prisma/dev`'s packaging.
 - **`prettier`, 11.4 MB.** It is installed because the Prisma ORM toolchain imports it eagerly. The fix is a change in the ORM repository.
-- **`esbuild`, 10.6 MB.** Composer uses it only to build the boot wrapper. Switching to rolldown would pin rolldown to the version Alchemy uses; not decided.
+- **esbuild, 10.6 MB.** Composer uses it only to build the boot wrapper, and ships a copy of its JavaScript with `@esbuild/*` as optional dependencies, because the `esbuild` package has an install script. Switching to rolldown would pin rolldown to the version Alchemy uses, and rolldown only warns about an import it cannot find; not planned.
 - **`redis`, about 5 MB.** It is a required peer of `@effect/platform-node`. The fix is upstream in Effect.
 
 Not install weight, but found in the same work:

@@ -35,10 +35,9 @@ export default defineConfig({
   exports: false,
   clean: true,
   skipNodeModulesBundle: false,
-  // esbuild's JS API refuses to run once bundled into another file (it
-  // checks __filename/__dirname against its own package layout and throws
-  // "The esbuild JavaScript API cannot be bundled" otherwise) — it must stay
-  // a real import, not inlined like the rest of node_modules.
+  // ADR-0078: esbuild's `lib/main.js` ships unchanged in `dist/esbuild`, copied there by
+  // scripts/copy-esbuild.mjs, and the chunks beside it import it by path.
+  outputOptions: { paths: { esbuild: './esbuild/lib/main.js' } },
   // `@prisma/cli-engine` is external even though this library declares no
   // engine relationship: the workspace has the engine installed (for
   // @prisma/composer-cli), so without this entry an accidental engine import

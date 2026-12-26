@@ -3,9 +3,10 @@
   "version": "0.47.0",
   "private": true,
   "type": "module",
-  "description": "What the build adapters share to stage a bundle: path containment, copying and symlink validation (ADR-0047), and leaving env files out (ADR-0074).",
+  "description": "What the build adapters share to stage a bundle: path containment, copying and symlink validation (ADR-0047), leaving env files out (ADR-0074), and bundling the boot wrapper (ADR-0008).",
   "exports": {
     ".": "./dist/index.mjs",
+    "./boot-wrapper": "./dist/boot-wrapper.mjs",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -13,6 +14,9 @@
     "build": "tsdown",
     "clean": "rm -rf dist",
     "test": "bun test"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2"
   },
   "devDependencies": {
     "typescript": "^6.0.3",

@@ -25,10 +25,6 @@ export default defineConfig({
   exports: false,
   clean: true,
   skipNodeModulesBundle: false,
-  // esbuild's JS API refuses to run once bundled into another file (it
-  // checks __filename/__dirname against its own package layout and throws
-  // "The esbuild JavaScript API cannot be bundled" otherwise) — it must stay
-  // a real import, not inlined like the rest of node_modules.
   // `@prisma/cli-engine` is the CLI front door this command family mounts
   // into, and it is a peerDependency here: the host that installs this
   // package supplies the one engine everyone shares. It must stay a real
@@ -37,6 +33,6 @@ export default defineConfig({
   // fail every cross-package instanceof. scripts/check-cli-engine-pin.mjs
   // enforces both that and the exact-version agreement between the
   // manifests.
-  external: ['esbuild', '@prisma/cli-engine'],
+  external: ['@prisma/cli-engine'],
   noExternal: [/^@internal\//],
 });

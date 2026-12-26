@@ -38,10 +38,10 @@ import {
   leaveOutEnvFiles,
   repairWindowsDirectorySymlinks,
 } from '@internal/bundle-paths';
+import { bundleBootWrapper } from '@internal/bundle-paths/boot-wrapper';
 import type { BuildAdapter } from '@internal/core';
 import type { ExtensionDescriptor } from '@internal/core/config';
 import type { AssembleInput, Bundle, DevServer, ServeInput } from '@internal/core/deploy';
-import { build } from 'esbuild';
 import type { NextjsBuildAdapter } from '../nextjs.ts';
 
 export type { AssembleInput, Bundle } from '@internal/core/deploy';
@@ -327,18 +327,7 @@ export async function assemble(input: AssembleInput): Promise<Bundle> {
   // Our wrapper, bundled to main.mjs at the working-dir root (unambiguously
   // ESM). run()'s `import("./bundle/<server>")` resolves from here.
   const serviceModule = fileURLToPath(buildDescriptor.module);
-  await build({
-    entryPoints: { main: serviceModule },
-    outdir: workDir,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    external: ['bun', 'bun:*'],
-    outExtension: { '.js': '.mjs' },
-  });
-  if (!fs.existsSync(path.join(workDir, 'main.mjs'))) {
-    throw new Error(`esbuild produced no main.mjs in ${workDir}`);
-  }
+  await bundleBootWrapper(serviceModule, workDir);
 
   return {
     dir: workDir,

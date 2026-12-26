@@ -103,6 +103,7 @@ while every other property still held.
 
 ## Related
 
+- [`ADR-0078`](ADR-0078-composer-ships-esbuilds-code-and-brings-no-install-script.md) — how Composer brings the bundler, esbuild, without its install script.
 - [`ADR-0005`](ADR-0005-users-build-the-framework-assembles.md) — the wrapper and
   the assembly boundary it lives behind.
 - [`ADR-0003`](ADR-0003-deploy-derives-everything-from-the-root-node.md) —

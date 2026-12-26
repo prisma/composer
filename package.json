@@ -27,6 +27,7 @@
     "contracts:emit": "node scripts/emit-contracts.mjs",
     "check:contracts-emitted": "node scripts/emit-contracts.mjs --check",
     "check:family-static-graph": "node scripts/check-family-static-graph.mjs",
+    "check:packed-assembly": "node scripts/check-packed-assembly.mjs",
     "check:floor-imports": "node scripts/check-floor-imports.mjs",
     "check:published-source-maps": "node scripts/check-published-source-maps.mjs",
     "check:release-notes": "node scripts/check-release-notes.ts",
