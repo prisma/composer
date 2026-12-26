@@ -46,9 +46,10 @@ undisturbed.
    minor (`0.2.0` → `0.3.0`), stamps every workspace `package.json` in
    lockstep (rewriting internal `workspace:` deps to the new version),
    regenerates `pnpm-lock.yaml` to match, and writes
-   `docs/releases/v<version>.md` with a placeholder.
-3. **Write the release notes** in `docs/releases/v<version>.md`, replacing the
-   placeholder. Composer is `0.x`, so any release may break users, and the notes
+   `docs/releases/v<version>.md` with a placeholder, if that file doesn't exist yet.
+3. **Write the release notes** in `docs/releases/v<version>.md`. The file may
+   already hold entries that earlier pull requests added: keep them, and replace
+   only the placeholder. Composer is `0.x`, so any release may break users, and the notes
    are the only place they learn what to do (ADR-0072). Read every pull request
    merged since the previous tag (`git log v<previous>..HEAD --oneline`), and
    list each breaking change: what changed, what a user does about it, and

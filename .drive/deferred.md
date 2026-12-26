@@ -201,7 +201,7 @@ ADR-0053 (the commands). What we deliberately didn't do:
 - **A deployment that arrives while its instance is being deleted can start a
   process the emulator no longer tracks.** Same race as an app delete in the
   Compute emulator.
-- **`env.json` in `.prisma-composer/dev/` is shared by every app run from a directory, and `--fresh` wipes it.** One app's `--fresh` can drop rows another app in the same directory needs on its next redeploy. Making it per app, like bucket objects (`buckets/<app>/<bucket>/`), would fix it.
+- **App names that differ only in case share local state on a file system that ignores case.** `prisma dev --name shop` and `--name Shop` from one directory on macOS use one folder in `.alchemy/state/` and one in `.prisma-composer/dev/<environment>/apps/` and `buckets/`. Environment names that differ only in case are refused with `DEV.ENVIRONMENT_NAME_MISMATCH`; app names are not.
 - **`[dev]` notices bypass the CLI engine's output.** The emulators hook
   writes `[dev] compute emulator ready`, the port-change line and the
   app-switch line with `console.log` to stdout, so they land among a piped

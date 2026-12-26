@@ -55,7 +55,7 @@ A database can also start empty while its instance stays. When `@prisma/dev` mov
 
 Two copies of a service never run at once. A new version of a service replaces one that is still starting, and waits for the old process to exit. A second request to start the same version waits for the first. If a service crashes later, the emulator restarts it after a delay, and gives up when it keeps crashing.
 
-Restarting an app needs one step that a deploy does not. When `prisma dev` ends, it stops the app's processes, but nothing about the app's resources has changed. At the next start Alchemy finds nothing to do, and the services would stay stopped. So `prisma dev` also asks the emulators to start every stopped service and database of the app.
+Restarting an app needs one step that a deploy does not. When `prisma dev` ends, it stops the app's processes, but nothing about the app's resources has changed. At the next start Alchemy finds nothing to do, and the services would stay stopped. So `prisma dev` also asks the emulators to start every stopped database of the app and every stopped service that runs its artifact. Dev servers are started afterwards, each with its current environment. They start together, and each waits only for the dev servers it depends on, as in a deploy. One is never started with the environment stored at an earlier session, which can be out of date ([ADR-0056](../90-decisions/ADR-0056-prisma-dev-runs-a-service-with-its-build-adapters-dev-server.md)).
 
 ## Ending a session stops the app and keeps its data
 

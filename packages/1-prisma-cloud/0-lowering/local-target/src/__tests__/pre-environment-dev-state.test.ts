@@ -21,7 +21,6 @@ import {
 import { Client as PgClient } from 'pg';
 import { ensureAppInstances } from '../app-instances.ts';
 import { currentApp } from '../current-app.ts';
-import { envStore } from '../dev-store.ts';
 import {
   type AppScope,
   deleteAppInstances,
@@ -56,7 +55,7 @@ describe('moving the folder', () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  test("moves the record, environment variables and bucket objects into dev's folder, records its name as dev, and drops what is regenerated or stored secret values", async () => {
+  test("moves the record, the shared env.json and bucket objects into dev's folder, records its name as dev, and drops what is regenerated or stored secret values", async () => {
     fs.cpSync(FIXTURE, root, { recursive: true });
 
     movePreEnvironmentDevState(directory);
@@ -80,7 +79,7 @@ describe('moving the folder', () => {
         },
       },
     });
-    expect(await envStore(dev).read()).toEqual({
+    expect(JSON.parse(fs.readFileSync(path.join(dev, 'env.json'), 'utf8'))).toEqual({
       COMPOSER_SHOP_API_CATALOG_URL: 'postgres://localhost:51300/catalog',
     });
   });

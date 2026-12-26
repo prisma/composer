@@ -9,8 +9,13 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DEV_ENVIRONMENT_NAME_FILE } from '@internal/core/config';
+import { APPS_DIR, appFilesDir } from './app-files.ts';
 import { BUCKETS_DIR } from './bucket.ts';
-import { EMULATOR_INSTANCES_FILE } from './emulator-instances.ts';
+import {
+  type AppScope,
+  EMULATOR_INSTANCES_FILE,
+  readEmulatorInstances,
+} from './emulator-instances.ts';
 
 /** `fs.rm(..., { recursive: true, force: true })` for every given path — tolerates absence. */
 export function removeLocalPaths(paths: readonly string[]): void {
@@ -35,22 +40,34 @@ export function removeAlchemyStage(stageDir: string): void {
   if (entries.every((entry) => !entry.isDirectory())) fs.rmdirSync(stageDir);
 }
 
+/** What an environment's folder holds in this release. Anything else in it is from an earlier one. */
+const CURRENT_ENTRIES: ReadonlySet<string> = new Set([
+  DEV_ENVIRONMENT_NAME_FILE,
+  EMULATOR_INSTANCES_FILE,
+  APPS_DIR,
+  BUCKETS_DIR,
+]);
+
 /**
- * Removes an environment folder's contents for `--fresh`, except the
- * environment's recorded name and what other apps run in the environment
- * still use: the record of their emulator instances and their buckets'
- * objects. This app's objects go.
+ * Removes the app's own files for `--fresh`: its folder and its buckets'
+ * objects. Other apps' files always stay, also those of an app the record does
+ * not hold yet. Earlier releases shared some files between the apps of an
+ * environment. Nothing says whose they are, so they go only when the record
+ * holds no other app.
  */
-export function removeAppDevState(devDir: string, app: string): void {
+export async function removeAppDevState(scope: Pick<AppScope, 'devDir' | 'app'>): Promise<void> {
+  const { devDir, app } = scope;
+  removeLocalPaths([appFilesDir(scope), path.join(devDir, BUCKETS_DIR, app)]);
+
+  const recorded = Object.keys((await readEmulatorInstances(devDir))?.apps ?? {});
+  if (recorded.some((other) => other !== app)) return;
   let entries: string[];
   try {
     entries = fs.readdirSync(devDir);
   } catch {
     return;
   }
-  const kept = new Set([DEV_ENVIRONMENT_NAME_FILE, EMULATOR_INSTANCES_FILE, BUCKETS_DIR]);
-  removeLocalPaths([
-    ...entries.filter((entry) => !kept.has(entry)).map((entry) => path.join(devDir, entry)),
-    path.join(devDir, BUCKETS_DIR, app),
-  ]);
+  removeLocalPaths(
+    entries.filter((entry) => !CURRENT_ENTRIES.has(entry)).map((entry) => path.join(devDir, entry)),
+  );
 }

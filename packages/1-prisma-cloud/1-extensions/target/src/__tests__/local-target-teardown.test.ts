@@ -32,10 +32,13 @@ mock.module('@internal/local-target', () => ({
     events.push(`delete instances of ${app}`);
     if (deleteFails) throw new Error('delete failed');
   }),
-  removeAppDevState: fake(RealLocalTarget.removeAppDevState, (devDir: string, app: string) => {
-    events.push(`remove dev state of ${app}`);
-    removed.push(devDir);
-  }),
+  removeAppDevState: fake(
+    RealLocalTarget.removeAppDevState,
+    async ({ devDir, app }: { devDir: string; app: string }) => {
+      events.push(`remove dev state of ${app}`);
+      removed.push(devDir);
+    },
+  ),
   removeAlchemyStage: fake(RealLocalTarget.removeAlchemyStage, (stageDir: string) => {
     events.push('remove alchemy stage');
     removed.push(stageDir);
@@ -72,7 +75,7 @@ test("starts the emulators holding the app's instances before deleting them, so 
   ]);
 });
 
-test("removes only the environment's folder and its Alchemy state", async () => {
+test("removes the app's local state in only the environment it runs in", async () => {
   await runDevTeardown({ container, environment: 'feature/x' });
 
   expect(removed).toEqual([

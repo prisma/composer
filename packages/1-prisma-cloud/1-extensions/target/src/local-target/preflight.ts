@@ -19,6 +19,7 @@ import {
   removeRetiredSecretsFile,
 } from '@internal/local-target';
 import { configurationText } from '../configuration-text.ts';
+import { prismaCloudContainerOf } from '../container.ts';
 import { serializeDevPreflightPayload } from '../control/preflight-payload.ts';
 import { addReader, missingVariablesText } from '../missing-variables-text.ts';
 import { platformVariableNodes } from '../platform-variable.ts';
@@ -175,7 +176,10 @@ export async function runDevPreflight(input: PreflightInput): Promise<DevPreflig
   }
   const key = await crypto.subtle.importKey(
     'raw',
-    await readOrCreateFingerprintKey(devDir),
+    await readOrCreateFingerprintKey({
+      devDir,
+      app: prismaCloudContainerOf(input.container).input.appName,
+    }),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign'],

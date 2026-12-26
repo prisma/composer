@@ -114,7 +114,8 @@ reports the app ready. Fixed in #164: `LocalTargetAttachment` carries a
 session-resume call, `startServices()`, which the dev command invokes on
 every attachment after each converge, before printing the front door — so
 a warm start restarts stopped services independent of Alchemy's props
-diff. Details in [local-dev.md](../10-domains/local-dev.md). A detached
+diff. *(Amended by ADR-0056: it leaves out dev servers, which the serve step
+starts.)* Details in [local-dev.md](../10-domains/local-dev.md). A detached
 mode (services keep serving with no session, full platform parity) is a
 designed extension, not v1. *(Amended by ADR-0053: `prisma dev --detach`.)*
 

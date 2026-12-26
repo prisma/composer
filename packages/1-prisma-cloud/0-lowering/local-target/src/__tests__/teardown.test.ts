@@ -15,38 +15,81 @@ function filesUnder(dir: string): string[] {
     .sort();
 }
 
-test("keeps the environment's name, the record and other apps' bucket objects, and removes the rest", () => {
+/** Files of the environment itself, of the apps `shop` and `other`, and of earlier releases, whose owner nothing says. */
+const SHARED = [DEV_ENVIRONMENT_NAME_FILE, EMULATOR_INSTANCES_FILE];
+const filesOf = (app: string) => [
+  path.join('apps', app, 'env.json'),
+  path.join('apps', app, 'fingerprint.key'),
+  path.join('apps', app, 'artifacts', 'abc123', 'bootstrap.js'),
+  path.join('buckets', app, 'uploads', 'object.txt'),
+];
+const EARLIER_RELEASES = [
+  'env.json',
+  'fingerprint.key',
+  'alchemy.run.ts',
+  'something-else.json',
+  path.join('artifacts', 'abc123', 'bootstrap.js'),
+];
+
+/** An environment's folder that holds `files`, and a record of `apps`. */
+function environmentFolder(files: readonly string[], apps: readonly string[]): string {
   const devDir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-target-teardown-'));
-  const files = [
-    DEV_ENVIRONMENT_NAME_FILE,
-    EMULATOR_INSTANCES_FILE,
-    'env.json',
-    'secrets.json',
-    'alchemy.run.ts',
-    path.join('artifacts', 'abc123', 'bootstrap.js'),
-    path.join('buckets', 'shop', 'uploads', 'mine.txt'),
-    path.join('buckets', 'other', 'uploads', 'theirs.txt'),
-  ];
   for (const file of files) {
     fs.mkdirSync(path.dirname(path.join(devDir, file)), { recursive: true });
     fs.writeFileSync(path.join(devDir, file), 'x');
   }
-
-  removeAppDevState(devDir, 'shop');
-
-  expect(filesUnder(devDir)).toEqual(
-    [
-      DEV_ENVIRONMENT_NAME_FILE,
-      EMULATOR_INSTANCES_FILE,
-      path.join('buckets', 'other', 'uploads', 'theirs.txt'),
-    ].sort(),
+  fs.writeFileSync(
+    path.join(devDir, EMULATOR_INSTANCES_FILE),
+    JSON.stringify({
+      formatVersion: 3,
+      apps: Object.fromEntries(apps.map((app) => [app, { nodes: {} }])),
+    }),
   );
+  return devDir;
+}
+
+test("removes only the app's own files while another app is recorded", async () => {
+  const devDir = environmentFolder(
+    [...SHARED, ...filesOf('shop'), ...filesOf('other'), ...EARLIER_RELEASES],
+    ['shop', 'other'],
+  );
+
+  await removeAppDevState({ devDir, app: 'shop' });
+
+  expect(filesUnder(devDir)).toEqual([...SHARED, ...filesOf('other'), ...EARLIER_RELEASES].sort());
 });
 
-test('a dev state directory that does not exist is nothing to remove', () => {
-  expect(() =>
-    removeAppDevState(path.join(os.tmpdir(), 'never-created-dev-dir'), 'shop'),
-  ).not.toThrow();
+// A failed delete of an instance leaves the app's own entry in the record.
+for (const recorded of [['shop'], []]) {
+  test(`also removes the files of earlier releases when the record holds ${recorded.length === 0 ? 'no app' : 'only the app'}, and keeps those of an app it does not hold`, async () => {
+    const devDir = environmentFolder(
+      [...SHARED, ...filesOf('shop'), ...filesOf('other'), ...EARLIER_RELEASES],
+      recorded,
+    );
+
+    await removeAppDevState({ devDir, app: 'shop' });
+
+    expect(filesUnder(devDir)).toEqual([...SHARED, ...filesOf('other')].sort());
+  });
+}
+
+test('an app named like an entry of the folder removes nothing of the others', async () => {
+  const devDir = environmentFolder(
+    [...SHARED, ...filesOf('buckets'), ...filesOf('apps'), ...filesOf('other')],
+    ['buckets', 'apps', 'other'],
+  );
+
+  await removeAppDevState({ devDir, app: 'buckets' });
+  await removeAppDevState({ devDir, app: 'apps' });
+
+  expect(filesUnder(devDir)).toEqual([...SHARED, ...filesOf('other')].sort());
+});
+
+test('a dev state directory that does not exist is nothing to remove', async () => {
+  await removeAppDevState({
+    devDir: path.join(os.tmpdir(), 'never-created-dev-dir'),
+    app: 'shop',
+  });
 });
 
 test('removing the Alchemy stage feature keeps the state of the stage feature/x nested in its folder', () => {
