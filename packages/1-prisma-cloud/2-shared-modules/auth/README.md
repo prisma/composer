@@ -26,8 +26,7 @@ Three ports, one service behind them — least privilege is a WIRING choice:
   accounts below), `setEmailVerified`, `removeUser` (see Deleting
   accounts below).
 
-Wire each port only where it belongs: the app gets `api` + `session`; the
-back office alone gets `admin`.
+Wire each port only where it belongs: the app gets `api` + `session`; the back office alone gets `admin`. An app with one service is its own back office, so that service gets `admin` too, and the email module's `outbox` if operators hand over password links. When it shares its database with auth, it already holds the connection string of the accounts' tables, so a second service would protect little. What protects the accounts there is a check at the start of every operators' action, as the skill's [`signing-in.md`](../../../../skills/prisma-composer-core-concepts/signing-in.md) shows.
 
 `/api/auth/*` is the browser surface. Better Auth checks the origin of any request other than a `GET` that carries a cookie, and of sign-in and sign-up requests that look like they came from a browser because they carry an `Origin`, a `Referer` or any `Sec-Fetch-*` header. It refuses a missing `Origin` with `403 MISSING_OR_NULL_ORIGIN`. Node's built-in `fetch` sends `Sec-Fetch-Mode` on every request, so a Node script that signs in or up (directly or through `authProxy`) is refused unless it sends an `Origin` that is in `trustedOrigins` (the module's `baseUrl`). Server-to-server work belongs on the rpc ports instead, except reading a visitor's session from their cookie ([below](#who-is-signed-in-in-a-page-rendered-on-the-server)).
 

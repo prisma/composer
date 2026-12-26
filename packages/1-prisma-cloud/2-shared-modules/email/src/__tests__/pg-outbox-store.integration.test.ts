@@ -9,6 +9,8 @@
  * if none is available (see pg-harness.ts).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { SQL } from 'bun';
 import type { NewEmailRow, OutboxStore } from '../outbox-store.ts';
 import { createPgOutboxStore } from '../pg-outbox-store.ts';
 import { createTestDatabase, startTestPostgres, type TestDatabase } from './pg-harness.ts';
@@ -181,5 +183,28 @@ suite('pg-outbox-store integration (local Postgres)', () => {
     });
     expect(page3.hasMore).toBe(false);
     expect(page3.rows.map((r) => r.id)).toEqual(expectedIds.slice(4, 5));
+  });
+
+  test("the query in the skill's signing-in.md, an owner's only way back in, finds an address's newest link", async () => {
+    const page = readFileSync(
+      new URL(
+        '../../../../../../skills/prisma-composer-core-concepts/signing-in.md',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    const query = /"(select [^"]* from emails [^"]*)"/.exec(page)?.[1];
+    if (query === undefined) throw new Error('signing-in.md has no query on the emails table');
+
+    const to = ['locked-out@example.com'];
+    await store.insert(row({ to, text: 'https://app.example/old' }));
+    await Bun.sleep(5);
+    await store.insert(row({ to, text: 'https://app.example/new' }));
+    await store.insert(row({ to: ['other@example.com'], text: 'https://app.example/other' }));
+
+    const sql = new SQL({ url: db.url, max: 1 });
+    const found = await sql.unsafe(query, to);
+    await sql.close();
+    expect([...found]).toEqual([{ text: 'https://app.example/new' }]);
   });
 });

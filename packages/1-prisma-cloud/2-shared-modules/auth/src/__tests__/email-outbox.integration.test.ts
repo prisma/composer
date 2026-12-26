@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { emailOutboxContract, emailSender } from '@internal/email';
 import { type LocalEmailServer, startLocalEmailServer } from '@internal/email/testing';
 import { makeClient } from '@internal/service-rpc';
+import { authAdminContract } from '../contract.ts';
 import { type LocalAuthServer, startLocalAuthServer } from '../execution/testing.ts';
 import { authTemplates } from '../templates.ts';
 import {
@@ -122,6 +123,42 @@ describe.skipIf(pgServer === undefined)(
       const complete = await fetch(link, { redirect: 'manual' });
       expect([200, 302]).toContain(complete.status);
       expect(complete.headers.get('set-cookie') ?? '').toContain('better-auth.session_token=');
+    });
+
+    test('with sign-up closed, an account made without a password gets one through the stored link, once', async () => {
+      const email = await emailSender(authTemplates).connection.hydrate({ url: mailServer.url });
+      const closed = await startLocalAuthServer({ databaseUrl: db.url, email, signUp: 'closed' });
+      try {
+        const post = (path: string, body: unknown) =>
+          fetch(
+            `${closed.url}/api/auth${path}`,
+            json(body, { 'prisma-connecting-ip': '10.10.0.6' }),
+          );
+        const to = 'added@example.com';
+        const admin = makeClient(authAdminContract, closed.url);
+        await admin.createUser({ email: to, name: 'Added', emailVerified: true });
+
+        const request = crypto.randomUUID();
+        const redirectTo = `/choose-password?request=${request}`;
+        expect((await post('/request-password-reset', { email: to, redirectTo })).status).toBe(200);
+
+        const { emails } = await outbox.listEmails({ to, templateId: 'passwordReset' });
+        const link = emails.find(({ text }) => text?.includes(request))?.text ?? '';
+        expect(new URL(link).origin).toBe(closed.url);
+
+        const opened = await fetch(link, { redirect: 'manual' });
+        expect(opened.status).toBe(302);
+        const landing = new URL(opened.headers.get('location') ?? '');
+        expect(landing.pathname).toBe('/choose-password');
+        const token = landing.searchParams.get('token');
+
+        const chosen = { token, newPassword: PASSWORD };
+        expect((await post('/reset-password', chosen)).status).toBe(200);
+        expect((await post('/sign-in/email', { email: to, password: PASSWORD })).status).toBe(200);
+        expect((await post('/reset-password', chosen)).status).toBe(400);
+      } finally {
+        await closed.stop();
+      }
     });
   },
 );
