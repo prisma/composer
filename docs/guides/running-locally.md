@@ -253,7 +253,7 @@ Keep `@prisma/composer-prisma-cloud` on the same Composer version as the
 `prisma` CLI: an older one would put every environment in one copy, so
 `prisma dev` refuses it with `DEPS.EXTENSION_INCOMPATIBLE`.
 
-**Upgrading from 0.47.0 or earlier with several apps in one directory.** These apps shared one file of environment variable values. A dev server could start with the `DATABASE_URL`, bucket variables or Service URLs of another app, if both were written as `config('shop', { ... })`. `--fresh` on one app also deleted the values of the others. Now each app gets its own values again the next time you run `prisma dev` for it, without `--fresh`. Do that also for an app that you left running with `--detach`.
+**Upgrading from 0.47.0 or earlier with several apps in one directory.** These apps shared one file of environment variable values. A dev server could start with the `DATABASE_URL`, bucket variables or Service URLs of another app, if that one was written as `config('shop', { ... })`. `--fresh` on one app also deleted the values of the others. Now each app gets its own values again the next time you run `prisma dev` for it, without `--fresh`. Do that also for an app that you left running with `--detach`.
 
 If rows or objects then seem to be missing, the app wrote them to the other app's database or bucket. Copy them before you run `--fresh` on the other app, which deletes them. Start the other app, and `prisma dev url <other app>.<database>` prints the URL of its database. The objects are files in `.prisma-composer/dev/<environment>/buckets/<other app>/`.
 
