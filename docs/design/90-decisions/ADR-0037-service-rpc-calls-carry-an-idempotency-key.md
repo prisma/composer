@@ -4,6 +4,8 @@
 
 Accepted
 
+Amended 2026-12-25: a call can also be lost on an existing connection that died while the services slept, and then the caller can't tell whether it arrived. So the keys are what makes the repeat safe, also in the case this record first called safe without them. The decision is unchanged.
+
 ## Decision
 
 Every call the generated service-RPC client makes carries an `Idempotency-Key`
@@ -19,7 +21,7 @@ POST /rpc/placeOrder                     POST /rpc/placeOrder
 Idempotency-Key: 9f2c…e1                 Idempotency-Key: 9f2c…e1   ← same key, a retry
 Authorization: Bearer <service key>
                                          provider: this key already ran →
-  ✗ connection dropped mid-boot                    replay its answer, don't
+  ✗ no answer: the connection died                 replay its answer, don't
                                                     run the handler again
 ```
 
@@ -41,8 +43,7 @@ serve(service, {
 ## Reasoning
 
 A service that has scaled to zero must boot before it can answer, and the
-caller's first request can be dropped while it does — the connection is closed
-during establishment, before any handler runs. The repair is for the client to
+caller's first request after a pause can fail. The repair is for the client to
 retry; the objection is that a retried `POST` might run a write twice. The key
 is what turns the retry from dangerous into safe.
 
@@ -84,11 +85,7 @@ belong to one application's topology, not because they share a network, and
 robustness is justified per edge against the named failure modes of the targets
 carrying it.
 
-The failure this guards is a request dropped while its target boots. That
-happens before a handler runs, so nothing was applied and a retry cannot
-duplicate work — the keys are not what make *that* case safe. What the keys add
-is the narrower case where a handler did run and its answer was lost on the way
-back: the retry finds the recorded answer instead of running the work twice.
+The failure this guards is a call that fails after its services slept. It can go into an existing connection that has died, or the platform can answer it with a `502` while the target starts. In neither case can the caller tell whether the call arrived, so the keys are what makes the repeat safe: if the handler did run, the retry finds the recorded answer instead of running the work twice.
 
 The provider's memory of answers lives in the serving process, so it cannot
 cover a retry that reaches a *different* instance than the one that did the work

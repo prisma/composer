@@ -76,8 +76,7 @@ export interface ColdConnectResult {
 /**
  * How many all-success samples it takes before `bug-gone` is claimed. The
  * rejection is intermittent, so a short unanimous streak is the expected
- * outcome of a run that is too small, not evidence of a fix. Same figure as
- * the cold-start canary's hold requirement (gotchas.md, PRO-217).
+ * outcome of a run that is too small, not evidence of a fix.
  *
  * This number alone does NOT carry the confidence it looks like it does. It
  * was justified as "at a conservative 20% rejection rate, 0.8^14 ≈ 4.4%

@@ -98,8 +98,7 @@ call, and there's no key for you to supply.
 ### Calls retry safely for you
 
 You don't do anything for this either. A provider that has scaled to zero has
-to boot before it answers, and a first call can be dropped mid-connection
-while it does. The client absorbs that: every call carries an **idempotency
+to boot before it answers, and the first call after a pause can fail. The client absorbs that: every call carries an **idempotency
 key**, a dropped call is retried with a backoff, and the provider runs one
 call per key — a retry that arrives after the first already ran gets the first
 answer back instead of running your handler twice. So `await auth.verify(...)`
@@ -155,14 +154,7 @@ export default appRoot('web', ({ provision }) => {
 });
 ```
 
-In the gateway, `gateway.load()` returns `{ site, docs }`. Each has a `url`,
-to hand to your proxy library, and `fetch(path, init)`, which resolves `path`
-against that `url`. The client never leaves its provider's origin by itself:
-`fetch` rejects a path that resolves to another host, such as
-`//other.example/x` or an absolute URL, and it returns a redirect to you
-instead of following it. Pass `redirect: 'follow'` in `init` to follow
-redirects. The framework fills in the right origin locally and in each
-deployed environment.
+In the gateway, `gateway.load()` returns `{ site, docs }`. Each has a `url`, to hand to your proxy library, and `fetch(path, init)`, which resolves `path` against that `url`. The client never leaves its provider's origin by itself: `fetch` rejects a path that resolves to another host, such as `//other.example/x` or an absolute URL, and it returns a redirect to you instead of following it. Pass `redirect: 'follow'` in `init` to follow redirects. Each call opens a new connection; for frequent calls that are safe to repeat, such as a gateway's `GET`s, pass `keepalive: true` to reuse connections. A proxy library that you hand `url` to makes its own calls, so under Bun a `POST` through it can still fail on a connection that died after [a quiet minute](deploying.md#production-behavior); turn off its reuse of connections if it lets you. The framework fills in the right origin locally and in each deployed environment.
 
 The framework checks only that the provider declared an HTTP port: TypeScript
 and Load both reject a bare service reference or a port of another kind.

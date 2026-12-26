@@ -72,6 +72,8 @@ function forwardTo(url: string, serviceKey: string | undefined): Forward {
         // POST/PUT/PATCH bodies whether it runs on Bun or a Node/Next origin.
         ...(hasBody ? { body: request.body, duplex: 'half' } : {}),
         redirect: 'manual',
+        // Bun reuses connections by default. One that died while the services slept fails the request, or makes Bun send it twice.
+        keepalive: false,
       });
       return new Response(upstream.body, {
         status: upstream.status,

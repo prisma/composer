@@ -1,7 +1,36 @@
 import { describe, expect, test } from 'bun:test';
+import { type AddressInfo, createServer } from 'node:net';
 import { isNode, Load, module, string } from '@internal/core';
 import { rawHttp, rawHttpContract } from '../raw-http.ts';
 import { consumer, otherContract, provider } from './fixtures.ts';
+
+const BODY = 'the-whole-body';
+
+/** Answers the first request on each connection, and drops the connection when a second one arrives on it. */
+async function serverThatDropsReusedConnections() {
+  let connections = 0;
+  const connectionOfEachRequest: number[] = [];
+  const server = createServer((socket) => {
+    const connection = ++connections;
+    let received = '';
+    socket.on('error', () => {});
+    socket.on('data', (chunk) => {
+      received += chunk.toString();
+      if (!received.includes(BODY)) return;
+      received = '';
+      const reused = connectionOfEachRequest.includes(connection);
+      connectionOfEachRequest.push(connection);
+      if (reused) socket.destroy();
+      else socket.write('HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    connectionOfEachRequest,
+    [Symbol.dispose]: () => void server.close(),
+  };
+}
 
 describe('rawHttpContract', () => {
   test('has kind http and declares no style', () => {
@@ -62,6 +91,27 @@ describe('rawHttp()', () => {
       provider.stop(true);
       other.stop(true);
     }
+  });
+
+  test('a POST arrives once, on a connection of its own, so a dead one cannot fail or repeat it', async () => {
+    using server = await serverThatDropsReusedConnections();
+    const client = await rawHttp().connection.hydrate({ url: server.url });
+    const post = async () => (await client.fetch('/orders', { method: 'POST', body: BODY })).text();
+
+    expect(await post()).toBe('ok');
+    expect(await post()).toBe('ok');
+    expect(server.connectionOfEachRequest).toEqual([1, 2]);
+  });
+
+  test('a caller can still ask to reuse the connection', async () => {
+    using server = await serverThatDropsReusedConnections();
+    const client = await rawHttp().connection.hydrate({ url: server.url });
+    const post = async () =>
+      (await client.fetch('/orders', { method: 'POST', body: BODY, keepalive: true })).text();
+
+    expect(await post()).toBe('ok');
+    await post().catch(() => {});
+    expect(server.connectionOfEachRequest.slice(0, 2)).toEqual([1, 1]);
   });
 
   test("refuses a protocol-relative path or an absolute URL that leaves the provider's origin", async () => {
