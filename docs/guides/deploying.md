@@ -25,7 +25,9 @@ differently:
   `PRISMA_WORKSPACE_ID`, the workspace's id, shown in the same settings. `dev`
   and `log` read neither, because they never reach the platform.
 
-The first deploy of an app also needs a region, because it creates the app's Project in Prisma Cloud. Set the environment variable `PRISMA_REGION` to a region id, such as `us-east-1`, or pass it in `prisma.config.ts` as `prismaCloud({ region: 'us-east-1' })`; the option wins over the variable. Without either, that deploy stops with "no deploy region is configured". Prisma Cloud refuses an id it does not know when it creates the Project; in `prisma.config.ts` the type check refuses it first. Only the first deploy needs a region. When one is set, every deploy also creates the app's services and databases in it; when none is set, they take the Project's region. Do not change the region after the first deploy: a database in another region than the one set is replaced by a new, empty database, and a service's deploy fails, because a service cannot move region. `prisma dev` needs no region.
+The first deploy of an app also needs a region, because it creates the app's Project in Prisma Cloud. Set the environment variable `PRISMA_REGION` to a region id, such as `us-east-1`, or pass it in `prisma.config.ts` as `prismaCloud({ region: 'us-east-1' })`; the option wins over the variable. Without either, that deploy stops with "no deploy region is configured". Prisma Cloud refuses an id it does not know when it creates the Project; in `prisma.config.ts` the type check refuses it first. Only the first deploy needs a region, so you can leave `PRISMA_REGION` out after that. A new service or database is created in the region that is set, or else in the Project's region.
+
+A database or service that exists never moves to another region, and no region setting makes a deploy replace it. When no region is set, each one keeps its own. When a region is set and a database or service is in another one, the deploy stops before it changes anything. The error names the database or service, its region, the region that was asked for, and whether that came from `PRISMA_REGION` or from `prismaCloud({ region })`. Run the same command again without that setting. `prisma dev` needs no region.
 
 A fresh checkout with credentials in place, and a region for the first deploy, deploys successfully: the CLI finds or creates everything else. Keep token values out of the repo (an `.env` you source at deploy time, or CI secrets).
 
@@ -866,6 +868,20 @@ footguns with diagnoses, kept current as we hit them.
 - **Handlers get a second argument**, `{ scheduledAt }`. Handlers that take only `deps` need no change.
 - **If you call `runScheduler` in a test**, `call` now receives `{ jobId, scheduledAt }` instead of the job id, and `setTimer` is a one-shot timer such as `setTimeout`, with `now` beside it for the clock.
 - **If you read `schedule.jobs`**, an entry has either `every`, or `cron` and `timeZone`.
+
+## Upgrading to databases that keep their region
+
+In 0.47.0 and earlier, a deploy with another region than a database's replaced the database with a new, empty one. That could also happen with no region set, when the Project's region was another one. Now the database stays ([Credentials](#credentials)). Upgrade every place you deploy from, CI included: an older version can still replace a database.
+
+There is nothing to change in your app. If an earlier deploy stopped in the middle of such a replacement, the next deploy goes on with the live database and says that it dropped the replacement. Three other messages can appear:
+
+- **A warning that an earlier deploy began to replace a database.** It names two databases. The app uses the newer one, and the older one was not deleted, so it can still hold the app's earlier data. If you need that data, copy it from the older database into the newer one. Don't delete the newer one: the next deploy would create another empty database, and not go back to the older one. The warning appears only once, so note both ids. The older database also stays when the `destroy` operation removes the environment; only deleting the Project deletes it too. The Branch of a preview can't be deleted while it holds a database, so destroying that preview fails at its last step until you delete the older database in the [Prisma Console](https://console.prisma.io).
+- **`There are two Prisma databases for '<address>'`.** The deploy stopped, because an interrupted deploy had created a second database. The message says which one the app has used until now, and what to do.
+- **`has no deploy state, but already holds 1 resource(s)`, after you destroyed the app or an environment.** The interrupted deploy had created a second database that it never recorded, so the destroy didn't know of it. If that database holds nothing you need, delete it in the [Prisma Console](https://console.prisma.io) and deploy again.
+
+A database that was deleted on Prisma Cloud, by such a deploy or in the Console, is now created again by the next deploy, empty. The deploy warns that the earlier database no longer exists, with the ids of both.
+
+When Prisma Cloud builds and deploys your app after a push and the build succeeds, its output is not kept, so nobody sees these warnings there: look in the Console for a second database of the app, or for one that is new and empty.
 
 ## Upgrading to deploys without `.env` files
 

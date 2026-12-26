@@ -1,4 +1,4 @@
-// Modified by Prisma: imports resolve in this copy, and the tests and steps for Branch, SourceRepository, Compute and Connect, which are not part of this copy, are removed; the fake API answers a service's RoutingUrls, which CustomDomain's delete lists.
+// Modified by Prisma: imports resolve in this copy, and the tests and steps for Branch, SourceRepository, Compute and Connect, which are not part of this copy, are removed; the fake API answers a service's RoutingUrls, which CustomDomain's delete lists; a database's region change plans no replacement, and an App's is refused with our text.
 import { App as PrismaApp, AppProvider } from "../../App.ts";
 import { PrismaApiError, PrismaClient } from "../../Client.ts";
 import type { PrismaManagementClient } from "../../Client.ts";
@@ -817,7 +817,7 @@ describe("Prisma resource providers", { tags: ["unit", "provider:prisma", "local
               { project: Output.asOutput("project-1"), name: "main", region: "us-west-2" },
             ),
           ),
-        ).toEqual({ action: "replace", deleteFirst: true });
+        ).toBeUndefined();
         expect(
           yield* databaseProvider.diff!(
             diffInput(
@@ -830,7 +830,7 @@ describe("Prisma resource providers", { tags: ["unit", "provider:prisma", "local
               },
             ),
           ),
-        ).toEqual({ action: "replace", deleteFirst: true });
+        ).toBeUndefined();
 
         expect(
           yield* connectionProvider.diff!(
@@ -913,7 +913,7 @@ describe("Prisma resource providers", { tags: ["unit", "provider:prisma", "local
         for (const change of appRegionChanges) {
           expect(Result.isFailure(change)).toBe(true);
           if (Result.isFailure(change)) {
-            expect(String(change.failure)).toContain("cannot atomically move");
+            expect(String(change.failure)).toContain("can't move to another region");
           }
         }
 

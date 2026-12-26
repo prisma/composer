@@ -1,3 +1,4 @@
+// Modified by Prisma: the error that refuses another region names where the region was set.
 import { Retry } from "@distilled.cloud/prisma";
 import {
   type GetServicesResponse,
@@ -29,6 +30,7 @@ import {
 } from "./internal/Refs.ts";
 import type { Project } from "./Project.ts";
 import type { Providers } from "./Providers.ts";
+import { RegionSetting, regionRefused } from "./RegionSetting.ts";
 import type { PrismaRegionId } from "./Types.ts";
 
 export class AppConflict extends Data.TaggedError("AppConflict")<{
@@ -292,6 +294,7 @@ const ProviderLive = () =>
   Provider.effect(
     App,
     Effect.gen(function* () {
+      const regionSetting = yield* RegionSetting;
       return {
         stables: ["appId"],
         list: () => listApps().pipe(Effect.map((apps) => apps.map(attrsFrom))),
@@ -310,8 +313,12 @@ const ProviderLive = () =>
           if (isResolved(news.regionId) && news.regionId !== undefined) {
             const currentRegionId = output?.regionId ?? olds.regionId;
             if (currentRegionId !== undefined && news.regionId !== currentRegionId) {
-              return yield* new AppInvalidProps({
-                message: `Prisma App region is immutable and the Management API cannot atomically move an App without deleting its serving endpoint first. Create a second App with a different display name in the target region, cut traffic over, then remove this App.`,
+              return yield* regionRefused(regionSetting, {
+                kind: "service",
+                address: isResolved(news.logicalId) ? (news.logicalId ?? fqn) : fqn,
+                region: currentRegionId,
+                requested: news.regionId,
+                planning: true,
               });
             }
           }
