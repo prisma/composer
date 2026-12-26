@@ -3,14 +3,16 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { readDocument } from '@internal/input-document';
+import { envStore } from '../app-files.ts';
 import { devServerEnv, processEnv } from '../compute.ts';
-import { envStore } from '../dev-store.ts';
 
 const NAMES = ['STRIPE_SECRET_KEY', 'APP_ORIGIN'];
 let devDir: string;
+let scope: { devDir: string; app: string; environment: string };
 
 beforeEach(() => {
   devDir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-target-materialize-env-'));
+  scope = { devDir, app: 'shop', environment: 'dev' };
 });
 
 afterEach(() => {
@@ -19,7 +21,7 @@ afterEach(() => {
 });
 
 async function writeRows(rows: Record<string, string>): Promise<void> {
-  await envStore(devDir).update(() => rows);
+  await envStore(scope).update(() => rows);
 }
 
 test('each service gets the current values of only the variables its own rows point at', async () => {
@@ -39,11 +41,11 @@ test('each service gets the current values of only the variables its own rows po
     UNRELATED_SECRET: 'not for any service',
   };
 
-  const billing = await devServerEnv(devDir, 'billing', 4000, {
+  const billing = await devServerEnv(scope, 'billing', 4000, {
     configuration: {},
     secrets: secrets,
   });
-  const mailer = await devServerEnv(devDir, 'mailer', 4001, {
+  const mailer = await devServerEnv(scope, 'mailer', 4001, {
     configuration: {},
     secrets: secrets,
   });
@@ -62,12 +64,12 @@ test('a value changed in the app secrets reaches the service on the next materia
       stripeKey: { $platform: { name: 'STRIPE_SECRET_KEY', secret: true } },
     }),
   });
-  await devServerEnv(devDir, 'billing', 4000, {
+  await devServerEnv(scope, 'billing', 4000, {
     configuration: {},
     secrets: { STRIPE_SECRET_KEY: 'sk_test_old' },
   });
 
-  const billing = await devServerEnv(devDir, 'billing', 4000, {
+  const billing = await devServerEnv(scope, 'billing', 4000, {
     configuration: {},
     secrets: { STRIPE_SECRET_KEY: 'sk_test_new' },
   });
@@ -83,7 +85,7 @@ test('a platform variable that is unset or empty is not given to the service', a
     }),
   });
 
-  const billing = await devServerEnv(devDir, 'billing', 4000, {
+  const billing = await devServerEnv(scope, 'billing', 4000, {
     configuration: {},
     secrets: { MAILER_KEY: '' },
   });
@@ -102,7 +104,7 @@ test('a dev server takes its secrets from the app secrets and its plain platform
   process.env['STRIPE_SECRET_KEY'] = 'shell';
   process.env['APP_ORIGIN'] = 'shell';
 
-  const billing = await devServerEnv(devDir, 'billing', 4000, {
+  const billing = await devServerEnv(scope, 'billing', 4000, {
     configuration: { APP_ORIGIN: 'https://pool.example' },
     secrets: { STRIPE_SECRET_KEY: 'sk_pool' },
   });
@@ -116,7 +118,7 @@ test('a plain platform variable whose value is not text is left out', async () =
     COMPOSER_WEB_INPUT: JSON.stringify({ origin: { $platform: { name: 'APP_ORIGIN' } } }),
   });
 
-  const web = await devServerEnv(devDir, 'web', 4000, {
+  const web = await devServerEnv(scope, 'web', 4000, {
     configuration: { APP_ORIGIN: { host: 'x' } },
     secrets: {},
   });
@@ -130,7 +132,7 @@ test('a dev server reads a typed variable from its env.json document, schema inc
   });
   await writeRows({ COMPOSER_MAILER_INPUT: document });
 
-  const mailer = await devServerEnv(devDir, 'mailer', 4000, {
+  const mailer = await devServerEnv(scope, 'mailer', 4000, {
     configuration: { SMTP_PORT: '587' },
     secrets: {},
   });

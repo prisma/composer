@@ -159,7 +159,7 @@ export async function devAttach(input: LocalTargetAttachInput): Promise<LocalTar
     // stashed address-free as run() would, laid over the shell's own.
     serve: async ({ address, node, server, configuration, secrets }) => {
       const { instance } = await ensureServiceInstance(scope, address);
-      const materialized = await devServerEnv(input.devDir, address, instance.port, {
+      const materialized = await devServerEnv(scope, address, instance.port, {
         configuration,
         secrets,
       });

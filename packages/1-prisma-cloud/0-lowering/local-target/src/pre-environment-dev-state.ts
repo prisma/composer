@@ -1,9 +1,10 @@
 /**
  * Releases before each environment had its own folder kept local dev state
  * directly in `.prisma-composer/dev/`. That state is the environment `dev`'s:
- * the first run after an upgrade moves the record, the environment variable
- * values and the bucket objects into `dev`'s folder, so its databases and
- * objects are kept. Unpacked artifacts and the generated stack file are
+ * the first run after an upgrade moves the record and the bucket objects into
+ * `dev`'s folder, so its databases and objects are kept. The shared `env.json`
+ * moves too, for an app that still runs an older release, and is never read
+ * here. Unpacked artifacts and the generated stack file are
  * regenerated, and the old stored secret values must not be kept (ADR-0058),
  * so they are removed instead. Delete this file
  * once no such folder remains.

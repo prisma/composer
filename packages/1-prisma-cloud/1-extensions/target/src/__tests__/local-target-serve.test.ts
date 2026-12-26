@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DevServer } from '@internal/core/deploy';
 import { EMULATORS_DIR_ENV, ensureDaemon, stopDaemon } from '@internal/dev-emulators';
-import { deleteAppInstances, ensureServiceInstance } from '@internal/local-target';
+import { deleteAppInstances, ensureServiceInstance, envStore } from '@internal/local-target';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { compute } from '../compute.ts';
 import { localTargetDescriptor } from '../local-target/descriptor.ts';
@@ -56,14 +56,10 @@ describe.skipIf(process.platform === 'win32')('serving a dev server on an instan
     const entry = fileURLToPath(import.meta.resolve('@internal/dev-emulators/compute-main'));
     await ensureDaemon('compute', entry, { registryRoot: path.join(root, 'emulators') });
     devDir = path.join(root, 'app', '.prisma-composer', 'dev', 'dev');
-    fs.mkdirSync(devDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(devDir, 'env.json'),
-      JSON.stringify({
-        COMPOSER_GATEWAY_INPUT: '{"apiKey":{"$platform":{"name":"STRIPE_KEY","secret":true}}}',
-        COMPOSER_OTHER_ROW: 'a sibling service row',
-      }),
-    );
+    await envStore({ devDir, app: APP }).update(() => ({
+      COMPOSER_GATEWAY_INPUT: '{"apiKey":{"$platform":{"name":"STRIPE_KEY","secret":true}}}',
+      COMPOSER_OTHER_ROW: 'a sibling service row',
+    }));
     secrets = { STRIPE_KEY: 'sk_real' };
     serverDir = path.join(root, 'app', 'gateway');
     fs.mkdirSync(serverDir, { recursive: true });
@@ -163,10 +159,9 @@ describe.skipIf(process.platform === 'win32')('serving a dev server on an instan
       });
 
     await serve();
-    fs.writeFileSync(
-      path.join(devDir, 'env.json'),
-      JSON.stringify({ COMPOSER_GATEWAY_INPUT: '{"apiKey":"changed"}' }),
-    );
+    await envStore({ devDir, app: APP }).update(() => ({
+      COMPOSER_GATEWAY_INPUT: '{"apiKey":"changed"}',
+    }));
     const changed = await serve();
 
     expect(changed?.restarted).toBe(true);

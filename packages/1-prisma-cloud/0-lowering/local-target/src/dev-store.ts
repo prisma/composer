@@ -1,6 +1,6 @@
 /**
- * The shared dev-instance store (local-dev spec § 4): the JSON files under
- * `<devDir>/` every local provider reads or writes. Every write is
+ * The dev-instance store (local-dev spec § 4): the JSON files under
+ * `<devDir>/` the local providers read or write. Every write is
  * temp-then-rename; reads and writes on the SAME file are additionally
  * serialized behind one in-process async queue per absolute path, because the
  * local providers reconcile concurrently inside one converge and a
@@ -90,18 +90,4 @@ export function createStore<T>(
         return next;
       }),
   };
-}
-
-function isStringRecord(value: unknown): value is Record<string, string> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    Object.values(value).every((v) => typeof v === 'string')
-  );
-}
-
-/** `<devDir>/env.json` — every `EnvironmentVariable` row, key → value. Last write wins. */
-export function envStore(devDir: string): DevStore<Record<string, string>> {
-  return createStore(path.join(devDir, 'env.json'), isStringRecord, {});
 }
