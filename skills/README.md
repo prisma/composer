@@ -90,6 +90,10 @@ surface change lands in both. For anyone editing the skill:
   extensions. A new skill needs both keys, with any placeholder version.
 - **Folder name and frontmatter `name` must match** — the runtimes key on the
   frontmatter, humans on the folder.
+- **Keep the path `prisma-composer-core-concepts/SKILL.md` and two texts in it: the heading that begins with "Building blocks", and `provision(variable`.** `npm create prisma` makes new apps. From the release that includes prisma/create-prisma#175, it gives them an `AGENTS.md` that tells coding agents to open that file and search it for one of these exact texts. Nothing updates that `AGENTS.md`, but `prisma skills sync` replaces the skill after an upgrade, so a rename here breaks those apps for good. [`scripts/skill-names.test.ts`](../scripts/skill-names.test.ts) checks the path, the `metadata.library` and both texts.
+  - `Building blocks` is for sign-in, email, scheduled jobs and file uploads. If the content moves, leave a heading with these words that says where it went. If only one of the four jobs moves, say in that section where it is now.
+  - `provision(variable` is for a setting that can change without changing the code, and for a key for another service. The first `##` section that contains it has to explain how to declare and read such a value; its heading is free. Don't mention the text in an earlier section. If the explanation moves, leave a short section that shows the calls and says where it is now. If the call itself changes, keep the old text in that section as a pointer, such as "`provision(variable(…))` is now …", explain the new call there, and put the new calls in the test's list.
+  - If the whole file moves, leave a `SKILL.md` at that path with both, and with the same `metadata` in its frontmatter, because it doesn't ship without that.
 
 Maintainer-facing skills (release process, commit conventions) live in
 [`../skills-contrib/`](../skills-contrib/), not here.
