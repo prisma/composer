@@ -74,4 +74,53 @@ describe('authFetchHandler()', () => {
     expect(headers['prisma-connecting-ip']).toBe(APP);
     expectNoneOfOurs(headers);
   });
+
+  test.each<[string, Record<string, string>, string | null]>([
+    ['the wait of X-Retry-After', { 'X-Retry-After': '7' }, '7'],
+    ['its own value when it has one', { 'X-Retry-After': '7', 'Retry-After': '9' }, '9'],
+    ['nothing without X-Retry-After', {}, null],
+  ])('Retry-After holds %s; the rest of the answer stays', async (_, headers, retryAfter) => {
+    const handler = authFetchHandler({
+      rpcHandler: async () => new Response('rpc'),
+      authHandler: async () =>
+        new Response('refused', {
+          status: 429,
+          statusText: 'Too Many Requests',
+          headers,
+        }),
+    });
+    const answer = await handler(new Request('http://auth.internal/api/auth/sign-in/email'));
+    expect(answer.headers.get('retry-after')).toBe(retryAfter);
+    expect(answer.headers.get('x-retry-after')).toBe(headers['X-Retry-After'] ?? null);
+    expect([answer.status, answer.statusText, await answer.text()]).toEqual([
+      429,
+      'Too Many Requests',
+      'refused',
+    ]);
+  });
+
+  test('a served 429 gains Retry-After and no other header changes', async () => {
+    const betterAuth = async () => {
+      const headers = new Headers({ 'X-Retry-After': '7' });
+      headers.append('set-cookie', 'a=1');
+      headers.append('set-cookie', 'b=2');
+      return new Response('{"message":"Too many requests."}', { status: 429, headers });
+    };
+    const served = async (fetchHandler: (request: Request) => Promise<Response>) => {
+      const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: fetchHandler });
+      try {
+        const { headers } = await fetch(`http://127.0.0.1:${server.port}/api/auth/sign-in/email`);
+        return [...headers].filter(([name]) => name !== 'date').sort();
+      } finally {
+        server.stop(true);
+      }
+    };
+    const handler = authFetchHandler({
+      rpcHandler: async () => new Response('rpc'),
+      authHandler: betterAuth,
+    });
+    const before = await served(betterAuth);
+    const added: [string, string] = ['retry-after', '7'];
+    expect(await served(handler)).toEqual([...before, added].sort());
+  });
 });

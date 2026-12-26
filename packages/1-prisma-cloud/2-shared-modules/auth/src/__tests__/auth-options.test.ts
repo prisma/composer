@@ -11,7 +11,9 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import type { EmailSender } from '@internal/email';
+import { betterAuth } from 'better-auth';
 import pg from 'pg';
+import { AUTH_ACTIONS } from '../auth-actions.ts';
 import { buildAuthOptions } from '../auth-options.ts';
 import type { AuthTemplates } from '../templates.ts';
 
@@ -326,3 +328,11 @@ function baUser(email: string) {
     updatedAt: new Date(),
   };
 }
+
+test('AUTH_ACTIONS names the first path segment of every endpoint Better Auth serves, and nothing else', () => {
+  const { api } = betterAuth(buildAuthOptions({ ...inputs, email: fakeEmailSender().email }));
+  const served = Object.values(api as Record<string, { path?: string }>).flatMap(
+    ({ path }) => path?.split('/')[1] ?? [],
+  );
+  expect([...AUTH_ACTIONS].sort()).toEqual([...new Set(served)].sort());
+});

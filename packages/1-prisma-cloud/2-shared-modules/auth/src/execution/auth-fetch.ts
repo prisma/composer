@@ -17,6 +17,15 @@ function withProvenAddress(request: Request): Request {
   return new Request(request, { headers });
 }
 
+// Set on the response itself: a rebuilt one loses the content type that the server works out from the body.
+function withRetryAfter(response: Response): Response {
+  const wait = response.headers.get('x-retry-after');
+  if (wait !== null && !response.headers.has('retry-after')) {
+    response.headers.set('retry-after', wait);
+  }
+  return response;
+}
+
 /** The auth service's whole fetch surface: the deployed entrypoint and `startLocalAuthServer` both serve it. */
 export function authFetchHandler(parts: {
   readonly rpcHandler: FetchHandler;
@@ -27,7 +36,8 @@ export function authFetchHandler(parts: {
     rpcHandler: parts.rpcHandler,
     publicHandler: {
       pathPrefix: '/api/auth',
-      handler: (request) => parts.authHandler(withProvenAddress(request)),
+      handler: async (request) =>
+        withRetryAfter(await parts.authHandler(withProvenAddress(request))),
     },
   });
 }
