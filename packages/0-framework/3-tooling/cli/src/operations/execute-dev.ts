@@ -1004,6 +1004,8 @@ async function executeDevInner(
           endpoints: await mergedEndpoints(attachments, rePipeline.assembled.devServers),
         });
       } catch (error) {
+        // The stop ends dev servers that are still starting; that is no failure.
+        if (stopping) return;
         emit({ kind: 'rebuild-failed', message: failureMessage(error) });
       }
     };

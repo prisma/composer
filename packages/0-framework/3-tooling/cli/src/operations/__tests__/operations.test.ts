@@ -4993,24 +4993,30 @@ describe.skipIf(process.platform === 'win32')('dev() — dev servers (ADR-0056)'
     await started.value.stop();
   }, 20_000);
 
-  test('stopping the session while an edit restarts dev servers starts no further one', async () => {
-    const run = devServersRun(makeDevServersApp({ auth: [], web: ['auth'] }));
-    await run.starting('auth');
-    run.up('auth');
-    await run.starting('web');
-    run.up('web');
-    const started = await run.result;
-    if (!started.ok) throw started.failure;
-    run.change();
-    await run.starting('auth');
-    const before = run.order.length;
+  for (const settles of ['up', 'fail'] as const) {
+    test(`stopping the session while an edit restarts dev servers starts no further one and reports no failed rebuild, when the one in flight ${settles === 'up' ? 'comes up' : 'fails'} after the stop`, async () => {
+      const run = devServersRun(makeDevServersApp({ auth: [], web: ['auth'] }));
+      await run.starting('auth');
+      run.up('auth');
+      await run.starting('web');
+      run.up('web');
+      const started = await run.result;
+      if (!started.ok) throw started.failure;
+      run.change();
+      await run.starting('auth');
+      const before = run.order.length;
 
-    await started.value.stop();
-    run.up('auth');
-    await run.starting();
+      await started.value.stop();
+      run[settles]('auth');
+      await run.starting();
 
-    expect(run.order.slice(before)).toEqual(['stop', 'up auth']);
-  }, 20_000);
+      expect(run.order.slice(before)).toEqual([
+        'stop',
+        settles === 'up' ? 'up auth' : 'failed auth',
+      ]);
+      expect(run.events.filter((event) => event.kind === 'rebuild-failed')).toEqual([]);
+    }, 20_000);
+  }
 });
 
 const arktypeEntry = Bun.resolveSync('arktype', path.resolve(path.dirname(coreIndex), '..', '..'));
