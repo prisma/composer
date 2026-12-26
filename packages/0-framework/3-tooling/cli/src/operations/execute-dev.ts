@@ -30,6 +30,7 @@ import {
   type CliErrorEnvelope,
   CliStructuredError,
   InternalError,
+  quotedList,
 } from '@internal/foundation/errors';
 import { notOk, ok, type Result } from '@internal/foundation/result';
 import { loadAppConvergeEntry } from '../app-converge.ts';
@@ -113,6 +114,68 @@ function devServerNodes(
     if (server !== undefined && node.kind === 'service') found.push({ address: id, node, server });
   }
   return found;
+}
+
+/**
+ * The dev servers among `addresses` that `address` depends on, directly or through any other
+ * node: a service that runs its artifact can't answer before the dev server it calls does.
+ */
+function devServersBehind(
+  graph: Graph,
+  address: string,
+  addresses: ReadonlySet<string>,
+): readonly string[] {
+  const seen = new Set<string>([address]);
+  const pending = [address];
+  for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
+    for (const edge of graph.edges) {
+      if (edge.kind !== 'dependency' || edge.to !== at || seen.has(edge.from)) continue;
+      seen.add(edge.from);
+      pending.push(edge.from);
+    }
+  }
+  seen.delete(address);
+  return [...seen].filter((id) => addresses.has(id));
+}
+
+/** How starting one dev server ended. */
+type ServeOutcome =
+  | { readonly kind: 'served' }
+  | { readonly kind: 'failed'; readonly error: unknown }
+  | { readonly kind: 'not-tried'; readonly failedDependencies: readonly string[] }
+  | { readonly kind: 'interrupted' };
+
+/** One error that names every dev server that failed, and apart from them those not tried because of it; undefined when none failed. */
+function devServersFailure(
+  outcomes: ReadonlyMap<string, ServeOutcome>,
+): CliStructuredError | undefined {
+  const failed: { address: string; error: CliStructuredError }[] = [];
+  const notTried: string[] = [];
+  for (const [address, outcome] of outcomes) {
+    if (outcome.kind === 'failed') {
+      failed.push({ address, error: toStructured('DEV.SERVICE_START_FAILED', outcome.error) });
+    }
+    if (outcome.kind === 'not-tried') {
+      notTried.push(`- "${address}", which depends on ${quotedList(outcome.failedDependencies)}`);
+    }
+  }
+  const [first] = failed;
+  if (first === undefined) return undefined;
+  if (failed.length === 1 && notTried.length === 0) return first.error;
+  const { code, why, fix } = first.error;
+  const text = [
+    failed.length === 1 ? 'A dev server failed:' : `${String(failed.length)} dev servers failed:`,
+    ...failed.map(({ address, error }) => `- "${address}": ${error.message}`),
+    ...(notTried.length > 0
+      ? ['Not tried, because a dev server they depend on failed:', ...notTried]
+      : []),
+  ].join('\n');
+  return failed.every(({ error }) => error.code === code)
+    ? new CliStructuredError(code, text, {
+        ...(why === undefined ? {} : { why }),
+        ...(fix === undefined ? {} : { fix }),
+      })
+    : new CliStructuredError('DEV.SERVICE_START_FAILED', text);
 }
 
 function devServerUnsupported(
@@ -590,28 +653,42 @@ async function executeDevInner(
   };
 
   /**
-   * ADR-0056's serve step: run every dev server on its service's instance,
-   * in graph order. The emulator decides whether anything restarts; a
-   * restart is reported through `onRestarted`.
+   * ADR-0056's serve step: run every dev server on its service's instance.
+   * They start together, each once the dev servers it depends on accept
+   * connections. The emulator decides whether anything restarts; a restart is
+   * reported through `onRestarted`. Every start has settled when this returns
+   * or throws, so what the caller stops next stays stopped. Once `signal` is
+   * aborted, no further one starts.
    */
   const serveDevServers = async (
     graph: Graph,
     devServers: Readonly<Record<string, DevServer>>,
+    signal: AbortSignal | undefined,
     onRestarted?: (address: string, server: DevServer) => void,
   ): Promise<void> => {
-    for (const { address, node, server } of devServerNodes(graph, devServers)) {
-      const attachment = attachmentsById.get(node.extension);
-      if (attachment?.serve === undefined) {
-        throw devServerUnsupported(
-          address,
-          "its target's local attachment has no `serve`",
-          node.extension,
-        );
+    const nodes = devServerNodes(graph, devServers);
+    const addresses = new Set(nodes.map(({ address }) => address));
+    const serveOne = async (
+      { address, node, server }: (typeof nodes)[number],
+      dependencies: readonly (readonly [string, Promise<ServeOutcome>])[],
+    ): Promise<ServeOutcome> => {
+      const failedDependencies: string[] = [];
+      for (const [dependency, outcome] of dependencies) {
+        if ((await outcome).kind === 'failed') failedDependencies.push(dependency);
       }
-      const serve = attachment.serve.bind(attachment);
-      let restarted: boolean;
+      if (failedDependencies.length > 0) return { kind: 'not-tried', failedDependencies };
+      if (signal?.aborted === true) return { kind: 'interrupted' };
       try {
-        ({ restarted } = await withEmulatorRetry(() =>
+        const attachment = attachmentsById.get(node.extension);
+        if (attachment?.serve === undefined) {
+          throw devServerUnsupported(
+            address,
+            "its target's local attachment has no `serve`",
+            node.extension,
+          );
+        }
+        const serve = attachment.serve.bind(attachment);
+        const { restarted } = await withEmulatorRetry(() =>
           serve({
             address,
             node,
@@ -619,11 +696,35 @@ async function executeDevInner(
             configuration: pipeline.configuration,
             secrets: pipeline.secrets,
           }),
-        ));
+        );
+        if (restarted) onRestarted?.(address, server);
+        return { kind: 'served' };
       } catch (error) {
-        throw toStructured('DEV.SERVICE_START_FAILED', error);
+        return { kind: 'failed', error };
       }
-      if (restarted) onRestarted?.(address, server);
+    };
+
+    // `nodes` is in dependency order and Load refuses a circle, so each
+    // dependency's start is already in the map.
+    const starts = new Map<string, Promise<ServeOutcome>>();
+    for (const entry of nodes) {
+      const dependencies = devServersBehind(graph, entry.address, addresses).flatMap((id) => {
+        const start = starts.get(id);
+        return start === undefined ? [] : [[id, start] as const];
+      });
+      starts.set(entry.address, serveOne(entry, dependencies));
+    }
+    const outcomes = new Map<string, ServeOutcome>();
+    for (const [address, start] of starts) outcomes.set(address, await start);
+
+    const failure = devServersFailure(outcomes);
+    if (failure !== undefined) throw failure;
+    if ([...outcomes.values()].some(({ kind }) => kind === 'interrupted')) {
+      throw new CliStructuredError(
+        'DEV.INTERRUPTED',
+        'dev was interrupted while the dev servers started.',
+        { why: 'It started no further dev server.', fix: 'Run dev again.' },
+      );
     }
   };
 
@@ -731,7 +832,7 @@ async function executeDevInner(
   const stopBeforeExit = (): void => {
     for (const attachment of attachments) attachment.stopAppBeforeExit?.();
   };
-  // Interrupts a rebuild's converge when the session stops.
+  // Interrupts a rebuild's converge, and its serve step, when the session stops.
   const stopController = new AbortController();
   const convergeSignal = stopController.signal;
   try {
@@ -749,7 +850,7 @@ async function executeDevInner(
     }
     // Dev servers run on their instances once the converge and the resume
     // are done, so the environment they are given is the converged one.
-    await serveDevServers(pipeline.graph, pipeline.assembled.devServers);
+    await serveDevServers(pipeline.graph, pipeline.assembled.devServers, input.signal);
     let endpoints: readonly ServiceEndpoint[];
     try {
       endpoints = await mergedEndpoints(attachments, pipeline.assembled.devServers);
@@ -894,6 +995,7 @@ async function executeDevInner(
         await serveDevServers(
           rePipeline.graph,
           rePipeline.assembled.devServers,
+          convergeSignal,
           (address, server) =>
             emit({ kind: 'dev-server-restarted', address, command: server.display }),
         );

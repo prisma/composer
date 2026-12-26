@@ -4740,6 +4740,277 @@ describe.skipIf(process.platform === 'win32')('dev() — dev servers (ADR-0056)'
     );
     expect(stops).toBe(1);
   }, 15_000);
+
+  /**
+   * An app `shop` with a dev server per name in `servers`, and the services it depends on. A
+   * name in `artifacts` runs its artifact instead. `inner` sits in the module `shop.sub`, which
+   * forwards the dependency to it.
+   */
+  function makeDevServersApp(
+    servers: Readonly<Record<string, readonly string[]>>,
+    artifacts: readonly string[] = [],
+  ): { dir: string; entryPath: string } {
+    const app = makeAppDir('shop');
+    const provisions = Object.entries(servers).map(([name, dependencies]) => {
+      const deps = dependencies.map((dep) => `${dep}: refs.${dep}`).join(', ');
+      return name === 'inner'
+        ? `  provision(module('sub', { deps: { ${dependencies.map((dep) => `${dep}: end()`).join(', ')} } }, ({ deps, provision }) => { provision(svc('inner', ${JSON.stringify(dependencies)}), { id: 'inner', deps }); return {}; }), { id: 'sub', deps: { ${deps} } });`
+        : `  refs.${name} = provision(svc('${name}', ${JSON.stringify(dependencies)}), { id: '${name}', deps: { ${deps} } });`;
+    });
+    fs.writeFileSync(
+      app.entryPath,
+      [
+        `import { appRoot, dependency, module, service, string } from ${JSON.stringify(coreIndex)};`,
+        "const end = () => dependency({ type: 'fake/http', connection: { params: { url: string() }, hydrate: (v) => v } });",
+        `const artifacts = ${JSON.stringify(artifacts)};`,
+        'const svc = (name, deps) => service({',
+        "  name, extension: 'fixture-extension', type: 'fixture/compute', params: {},",
+        '  inputs: Object.fromEntries(deps.map((dep) => [dep, end()])),',
+        "  build: { extension: 'fixture-build', type: 'node', module: import.meta.url, entry: artifacts.includes(name) ? 'artifact.js' : 'dev.js' },",
+        '});',
+        "export default appRoot('shop', ({ provision }) => {",
+        '  const refs = {};',
+        ...provisions,
+        '});',
+        '',
+      ].join('\n'),
+    );
+    return app;
+  }
+
+  /** Runs dev on the app with a `serve` that each test answers by hand. */
+  function devServersRun(
+    app: { dir: string; entryPath: string },
+    input: { readonly signal?: AbortSignal; readonly detach?: boolean } = {},
+  ) {
+    const order: string[] = [];
+    const events: DevEvent[] = [];
+    const inFlight = new Map<string, { up: (restarted?: boolean) => void; fail: () => void }>();
+    let change: () => void = () => undefined;
+    const attachment: LocalTargetAttachment = {
+      startServices: () => Promise.resolve(),
+      stopApp: async () => void order.push('stop'),
+      endpoints: () => Promise.resolve([]),
+      logs: async function* () {},
+      serve: ({ address }) => {
+        const name = address.slice('shop.'.length);
+        order.push(`start ${name}`);
+        return new Promise((resolve, reject) => {
+          inFlight.set(name, {
+            up: (restarted = true) => {
+              inFlight.delete(name);
+              order.push(`up ${name}`);
+              resolve({ restarted });
+            },
+            fail: () => {
+              inFlight.delete(name);
+              order.push(`failed ${name}`);
+              reject(new Error(`service "${address}" exited (code 1)`));
+            },
+          });
+        });
+      },
+    };
+    const base = devServerConfigWith(attachment);
+    const config: PrismaAppConfig = {
+      ...base,
+      extensions: base.extensions.map((extension) => {
+        const build = extension.nodes['node'];
+        if (extension.id !== 'fixture-build' || build?.kind !== 'build') return extension;
+        const { serve } = build;
+        return {
+          ...extension,
+          nodes: {
+            node: {
+              ...build,
+              serve: async (served) =>
+                served.build.entry === 'artifact.js' ? undefined : serve?.(served),
+            },
+          },
+        };
+      }),
+    };
+    const result = silently(() =>
+      devInThisThread(
+        {
+          config: composerConfig(config),
+          entry: app.entryPath,
+          cwd: app.dir,
+          onEvent: (event) => void events.push(event),
+          ...input,
+        },
+        {
+          runAssembler: fakeAssembler,
+          appConvergeEntry: appConvergeEntry(async () => APPLIED),
+          watch: (targets, onChange) => {
+            if (targets.some((target) => target.paths.includes(app.entryPath))) change = onChange;
+            return { ready: Promise.resolve(), stop: () => undefined };
+          },
+        },
+      ),
+    );
+    return {
+      order,
+      events,
+      result,
+      change: () => change(),
+      /** Waits until exactly these servers are starting. */
+      starting: async (...names: string[]) => {
+        await until(() => names.every((name) => inFlight.has(name)));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect([...inFlight.keys()].sort()).toEqual([...names].sort());
+      },
+      up: (name: string, restarted?: boolean) => inFlight.get(name)?.up(restarted),
+      fail: (name: string) => inFlight.get(name)?.fail(),
+    };
+  }
+
+  const failureOf = async (result: ReturnType<typeof devServersRun>['result']) => {
+    const settled = await result;
+    if (settled.ok) throw new Error('expected dev to fail');
+    return settled.failure;
+  };
+
+  test('dev servers start together, and each waits only for those it depends on, also through a module and a service that runs its artifact', async () => {
+    const run = devServersRun(
+      makeDevServersApp(
+        { auth: [], cms: [], api: ['auth'], web: ['api'], inner: ['cms'], admin: ['auth', 'cms'] },
+        ['api'],
+      ),
+    );
+
+    await run.starting('auth', 'cms');
+    run.up('cms');
+    await run.starting('auth', 'sub.inner');
+    run.up('auth');
+    await run.starting('sub.inner', 'web', 'admin');
+    for (const name of ['sub.inner', 'web', 'admin']) run.up(name);
+
+    const started = await run.result;
+    if (!started.ok) throw started.failure;
+    await started.value.stop();
+  }, 15_000);
+
+  test('when two dev servers fail, both are named, the ones behind them are listed as not tried, and everything is stopped only once every start has settled', async () => {
+    const run = devServersRun(
+      makeDevServersApp({ auth: [], cms: [], slow: [], api: ['auth'], web: ['api', 'cms'] }),
+    );
+    await run.starting('auth', 'cms', 'slow');
+
+    run.fail('auth');
+    run.fail('cms');
+    await run.starting('slow');
+    expect(run.order).not.toContain('stop');
+    run.up('slow');
+
+    const failure = await failureOf(run.result);
+    expect(failure.code).toBe('DEV.SERVICE_START_FAILED');
+    expect(failure.message).toBe(
+      [
+        '2 dev servers failed:',
+        '- "shop.auth": service "shop.auth" exited (code 1)',
+        '- "shop.cms": service "shop.cms" exited (code 1)',
+        'Not tried, because a dev server they depend on failed:',
+        '- "shop.api", which depends on "shop.auth"',
+        '- "shop.web", which depends on "shop.cms" and "shop.auth"',
+      ].join('\n'),
+    );
+    expect(run.order.slice(-2)).toEqual(['up slow', 'stop']);
+  }, 15_000);
+
+  test('when one dev server fails and none waits for it, the error is its own', async () => {
+    const run = devServersRun(makeDevServersApp({ auth: [], cms: [] }));
+    await run.starting('auth', 'cms');
+
+    run.fail('cms');
+    run.up('auth');
+
+    const failure = await failureOf(run.result);
+    expect(failure.code).toBe('DEV.SERVICE_START_FAILED');
+    expect(failure.message).toBe('service "shop.cms" exited (code 1)');
+  }, 15_000);
+
+  for (const detach of [false, true]) {
+    test(`an aborted signal while dev servers start${detach ? ' with --detach' : ''} starts no further one, and stops the app once those in flight have settled`, async () => {
+      const interrupt = new AbortController();
+      const run = devServersRun(makeDevServersApp({ auth: [], cms: [], web: ['auth'] }), {
+        signal: interrupt.signal,
+        detach,
+      });
+      await run.starting('auth', 'cms');
+
+      interrupt.abort();
+      run.up('auth');
+      await run.starting('cms');
+      run.up('cms');
+
+      expect((await failureOf(run.result)).code).toBe('DEV.INTERRUPTED');
+      expect(run.order).toEqual(['start auth', 'start cms', 'up auth', 'up cms', 'stop']);
+      expect(run.events.some((event) => event.kind === 'ready')).toBe(false);
+    }, 15_000);
+  }
+
+  test('after an edit, dev servers restart in the same order, a failure names every one that failed, and the session goes on', async () => {
+    const run = devServersRun(makeDevServersApp({ auth: [], cms: [], web: ['auth'] }));
+    await run.starting('auth', 'cms');
+    run.up('auth');
+    run.up('cms');
+    await run.starting('web');
+    run.up('web');
+    const started = await run.result;
+    if (!started.ok) throw started.failure;
+
+    run.change();
+    await run.starting('auth', 'cms');
+    run.fail('auth');
+    run.fail('cms');
+    await until(() => run.events.some((event) => event.kind === 'rebuild-failed'));
+
+    expect(run.events.filter((event) => event.kind === 'rebuild-failed')).toEqual([
+      {
+        kind: 'rebuild-failed',
+        message: [
+          '2 dev servers failed:',
+          '- "shop.auth": service "shop.auth" exited (code 1)',
+          '- "shop.cms": service "shop.cms" exited (code 1)',
+          'Not tried, because a dev server they depend on failed:',
+          '- "shop.web", which depends on "shop.auth"',
+        ].join('\n'),
+      },
+    ]);
+    expect(run.order).not.toContain('stop');
+
+    run.change();
+    await run.starting('auth', 'cms');
+    run.up('auth');
+    run.up('cms', false);
+    await run.starting('web');
+    run.up('web');
+    await until(() => run.events.filter((event) => event.kind === 'ready').length === 2);
+    expect(
+      run.events.flatMap((event) => (event.kind === 'dev-server-restarted' ? [event.address] : [])),
+    ).toEqual(['shop.auth', 'shop.web']);
+    await started.value.stop();
+  }, 20_000);
+
+  test('stopping the session while an edit restarts dev servers starts no further one', async () => {
+    const run = devServersRun(makeDevServersApp({ auth: [], web: ['auth'] }));
+    await run.starting('auth');
+    run.up('auth');
+    await run.starting('web');
+    run.up('web');
+    const started = await run.result;
+    if (!started.ok) throw started.failure;
+    run.change();
+    await run.starting('auth');
+    const before = run.order.length;
+
+    await started.value.stop();
+    run.up('auth');
+    await run.starting();
+
+    expect(run.order.slice(before)).toEqual(['stop', 'up auth']);
+  }, 20_000);
 });
 
 const arktypeEntry = Bun.resolveSync('arktype', path.resolve(path.dirname(coreIndex), '..', '..'));

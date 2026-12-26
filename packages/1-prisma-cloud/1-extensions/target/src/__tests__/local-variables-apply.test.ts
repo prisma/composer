@@ -186,18 +186,22 @@ describe.skipIf(process.platform === 'win32')('variables under prisma dev', () =
       await runScratch(stack.deploy(program(appName, app)));
       const attachment = await target.attach({ container, devDir });
       await attachment.startServices();
-      const restarted: string[] = [];
-      for (const [service, runs] of Object.entries(app.services)) {
-        if (runs !== 'a dev server') continue;
-        const served = await attachment.serve?.({
-          address: `${appName}.${service}`,
-          node,
-          server: { cwd: root, argv: () => ['bun', 'dev-server.js'], display: 'dev-server' },
-          configuration: {},
-          secrets: {},
-        });
-        if (served?.restarted) restarted.push(service);
-      }
+      // Together, as `prisma dev` starts dev servers that don't depend on each other.
+      const restarted = (
+        await Promise.all(
+          Object.entries(app.services).map(async ([service, runs]) => {
+            if (runs !== 'a dev server') return [];
+            const served = await attachment.serve?.({
+              address: `${appName}.${service}`,
+              node,
+              server: { cwd: root, argv: () => ['bun', 'dev-server.js'], display: 'dev-server' },
+              configuration: {},
+              secrets: {},
+            });
+            return served?.restarted ? [service] : [];
+          }),
+        )
+      ).flat();
       const nodes = await nodeInstancesOf(scope, 'service');
       const urls = Object.fromEntries(
         nodes.map(({ address, instance }) => [

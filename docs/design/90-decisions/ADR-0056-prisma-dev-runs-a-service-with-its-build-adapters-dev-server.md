@@ -8,7 +8,7 @@ Amended by [ADR-0067](ADR-0067-prisma-dev-converges-in-a-worker-thread.md): `pri
 
 Amended 2026-10-23: `prisma dev` takes no positional entry; the entry is `entry` in the `composer` section of `prisma.config.ts`, or `--entry <path>` ([ADR-0050](ADR-0050-composer-runs-as-prisma-deploy-and-prisma-dev.md)).
 
-Amended 2026-12-26: when a session starts, the serve step alone starts the dev servers. `startServices` leaves out an instance whose stored deployment is a command. It used to start that command with the environment stored at the last session, before the serve step could replace it. A dev server that exits with the old environment, for example because its database's URL has changed, then failed every start. Stopped dev servers now start one after another, in the order of the serve step, as on a first start, and no longer all at once.
+Amended 2026-12-26: when a session starts, the serve step alone starts the dev servers. `startServices` leaves out an instance whose stored deployment is a command. It used to start that command with the environment stored at the last session, before the serve step could replace it. A dev server that exits with the old environment, for example because its database's URL has changed, then failed every start. The serve step starts the dev servers together, and each waits only for the dev servers it depends on, as `prisma deploy` orders its deployments. It used to start them one after another, so each one added its own start time.
 
 ## Decision
 
@@ -242,7 +242,11 @@ export default lower(app, config, {
 
 **Attach and resume.** `startServices` starts every stopped instance whose last deployment is an artifact. An instance whose last deployment is a command stays stopped until the serve step, whose put starts it even when the command and the environment are the same as before. A dev server that still runs, after `--detach`, is left alone by an identical put and restarted by a changed one.
 
-**Serve.** After `startServices` and before `endpoints()`, and again after every successful reconverge, core calls, for every address in `assembled.devServers`, in `graph.nodes` order:
+**Serve.** After `startServices` and before `endpoints()`, and again after every successful reconverge, core calls `serve` for every address in `assembled.devServers`. The calls run together, but each waits until the dev servers it depends on accept connections. Dependencies are the graph's `dependency` edges, followed through every node in between: a service that runs its artifact can't answer before the dev server it calls does. Load refuses a circle, so a start always comes to an end.
+
+When a dev server fails, those that depend on it are not tried, and all others still are. Core waits until every start has settled before it reports the failure, and before it stops the app at the start of a session, so none starts after the stop. The error names every dev server that failed and, apart from them, those not tried. Once the session's signal is aborted, no further dev server starts.
+
+The method:
 
 ```ts
 // @internal/core, control/app-config.ts
