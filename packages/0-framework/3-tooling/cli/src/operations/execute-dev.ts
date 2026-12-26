@@ -716,9 +716,9 @@ async function executeDevInner(
     );
   }
 
-  // Attach: start every stopped service (session resume — a no-op converge
-  // cannot restart what a previous session's Ctrl-C stopped), then report the
-  // front door. On ANY failure before the session is handed over — a partial
+  // Attach: start every stopped service that runs its artifact (session resume —
+  // a no-op converge cannot restart what a previous session's Ctrl-C stopped),
+  // then the dev servers, then report the front door. On ANY failure before the session is handed over — a partial
   // startServices, the endpoint merge, watch setup — put the machine back the
   // way a previous Ctrl-C left it: stop the watcher (if it started) and every
   // service that started, THEN surface the failure. A session that never began

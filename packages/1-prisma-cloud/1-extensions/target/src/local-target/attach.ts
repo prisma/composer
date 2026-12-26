@@ -138,10 +138,19 @@ export async function devAttach(input: LocalTargetAttachInput): Promise<LocalTar
   const client = computeClient();
 
   return {
+    // An instance whose stored deployment is a command waits for `serve`, which always
+    // follows. The environment stored with the command is the last session's, and a dev
+    // server that exits because of it would fail every start.
     startServices: async () => {
       const nodes = await nodeInstancesOf(scope, 'service');
+      const devServers = new Set(
+        (await client.listInstances()).flatMap(({ id, command }) =>
+          command === undefined ? [] : [id],
+        ),
+      );
+      const ids = nodes.map(({ instance }) => instance.id).filter((id) => !devServers.has(id));
       try {
-        await client.startInstances(nodes.map(({ instance }) => instance.id));
+        await client.startInstances(ids);
       } catch (error) {
         throw withServiceAddresses(error, nodes);
       }

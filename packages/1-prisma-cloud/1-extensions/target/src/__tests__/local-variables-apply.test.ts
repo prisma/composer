@@ -166,7 +166,7 @@ describe.skipIf(process.platform === 'win32')('variables under prisma dev', () =
     }) as Effect.Effect<void>;
   }
 
-  /** Converges as `prisma dev` does: the deploy, then the dev servers. Returns what each service reads from its environment, and what the run changed. */
+  /** Starts the app as `prisma dev` does: the deploy, then the services that run their artifact, then the dev servers. Returns what each service reads from its environment, and what the run changed. */
   async function session(appName = APP) {
     const scope = { devDir, app: appName, environment: ENVIRONMENT };
     const target = localTargetDescriptor();
@@ -185,6 +185,7 @@ describe.skipIf(process.platform === 'win32')('variables under prisma dev', () =
       );
       await runScratch(stack.deploy(program(appName, app)));
       const attachment = await target.attach({ container, devDir });
+      await attachment.startServices();
       const restarted: string[] = [];
       for (const [service, runs] of Object.entries(app.services)) {
         if (runs !== 'a dev server') continue;
@@ -210,6 +211,9 @@ describe.skipIf(process.platform === 'win32')('variables under prisma dev', () =
       }
       return {
         urls,
+        ids: Object.fromEntries(
+          nodes.map(({ address, instance }) => [address.slice(appName.length + 1), instance.id]),
+        ),
         reads,
         changed,
         restarted,
@@ -271,6 +275,42 @@ describe.skipIf(process.platform === 'win32')('variables under prisma dev', () =
       'COMPOSER_MIXED_API_PORT',
       'WEB_URL',
     ]);
+  }, 60_000);
+
+  test('stopped services start again, those that run their artifact and those that run a dev server', async () => {
+    const converge = await session();
+    const app: App = { services: { api: 'its artifact', web: 'a dev server' } };
+    const before = await converge(app);
+    await converge.stop();
+
+    const after = await converge(app);
+
+    expect(after.changed).toEqual([]);
+    expect(after.reads).toEqual(before.reads);
+    expect(after.ids).toEqual(before.ids);
+  }, 60_000);
+
+  test('a stopped service that last ran a dev server starts its artifact, also when its deployment is unchanged in the deploy state', async () => {
+    const converge = await session();
+    const app: App = { services: { api: 'its artifact' } };
+    const before = await converge(app);
+    // Another session's dev server, which this session's deploy state knows nothing about.
+    await computeClient().putDeployment(String(before.ids['api']), {
+      command: { cwd: root, argv: ['bun', 'dev-server.js'] },
+      env: {
+        PORT: new URL(String(before.urls['api'])).port,
+        PATH: process.env['PATH'] ?? '',
+      },
+      listens: true,
+    });
+    await converge.stop();
+
+    const after = await converge(app);
+
+    expect(after.reads).toEqual(before.reads);
+    const instance = await computeClient().getInstance(String(after.ids['api']));
+    expect(instance?.status).toBe('running');
+    expect(instance?.command).toBeUndefined();
   }, 60_000);
 
   test('removing one of two dev servers keeps the template variables the other reads', async () => {
@@ -469,6 +509,7 @@ describe.skipIf(process.platform === 'win32')('variables under prisma dev', () =
 
         expect(after.reads).toEqual(before.reads);
         expect(after.urls).toEqual(before.urls);
+        expect(after.ids).toEqual(before.ids);
         expect(filesIn(devDir)).toMatchObject(leftBehind);
       }, 60_000);
     }
@@ -494,6 +535,36 @@ describe.skipIf(process.platform === 'win32')('variables under prisma dev', () =
 
       expect(after.reads).toEqual(before.reads);
       expect(after.urls).toEqual(before.urls);
+      expect(after.ids).toEqual(before.ids);
+    }, 60_000);
+
+    test("the first start after the upgrade never runs a dev server with the other app's values, which the emulator still stores for it", async () => {
+      const a = await session('a');
+      const before = await a(DEV_SERVER_APP);
+      const { port } = new URL(String(before.urls['web']));
+      await computeClient().putDeployment(String(before.ids['web']), {
+        command: { cwd: root, argv: ['bun', 'dev-server.js'] },
+        env: { ...VALUES_OF_B, PORT: port, PATH: process.env['PATH'] ?? '' },
+        listens: true,
+      });
+      expect(await (await fetch(String(before.urls['web']))).json()).toEqual(VALUES_OF_B);
+      await a.stop();
+      fs.rmSync(path.join(devDir, 'apps'), { recursive: true });
+      writeFile(path.join(devDir, 'env.json'), JSON.stringify(VALUES_OF_B));
+      const boots = path.join(root, 'boots.txt');
+      fs.writeFileSync(
+        path.join(root, 'dev-server.js'),
+        `require('node:fs').appendFileSync(${JSON.stringify(boots)}, process.env['WEB_URL'] + '\\n');
+if (process.env['WEB_URL'] === ${JSON.stringify(VALUES_OF_B.WEB_URL)}) process.exit(1);
+${DEV_SERVER}`,
+      );
+
+      const after = await a(DEV_SERVER_APP);
+
+      expect(after.reads).toEqual(before.reads);
+      expect(after.urls).toEqual(before.urls);
+      expect(after.ids).toEqual(before.ids);
+      expect(fs.readFileSync(boots, 'utf8')).toBe(`${String(before.urls['web'])}\n`);
     }, 60_000);
 
     test('a missing and an altered value are put right by the next start, and the one after updates nothing', async () => {

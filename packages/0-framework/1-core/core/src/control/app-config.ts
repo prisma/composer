@@ -374,7 +374,7 @@ export interface LocalTargetAttachInput {
 }
 
 export interface LocalTargetAttachment {
-  /** Start every stopped service from its last deployment (the session-resume signal — a no-op converge cannot start anything). */
+  /** Start every stopped service that runs its artifact, from its last deployment (the session-resume signal — a no-op converge cannot start anything). A service that last ran a dev server is left to `serve`, which has its current environment. */
   startServices(): Promise<void>;
   /** Every service's local endpoint, for the front door. */
   endpoints(): Promise<readonly { readonly address: string; readonly url: string }[]>;

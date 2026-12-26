@@ -8,6 +8,8 @@ Amended by [ADR-0067](ADR-0067-prisma-dev-converges-in-a-worker-thread.md): `pri
 
 Amended 2026-10-23: `prisma dev` takes no positional entry; the entry is `entry` in the `composer` section of `prisma.config.ts`, or `--entry <path>` ([ADR-0050](ADR-0050-composer-runs-as-prisma-deploy-and-prisma-dev.md)).
 
+Amended 2026-12-26: when a session starts, the serve step alone starts the dev servers. `startServices` leaves out an instance whose stored deployment is a command. It used to start that command with the environment stored at the last session, before the serve step could replace it. A dev server that exits with the old environment, for example because its database's URL has changed, then failed every start. Stopped dev servers now start one after another, in the order of the serve step, as on a first start, and no longer all at once.
+
 ## Decision
 
 Under `prisma dev`, a service runs the dev server its build adapter declares, when it declares one, in place of its built artifact. `nextjs()` declares `next dev`. `node()` declares none unless the author writes one on it. The dev server runs on the local Compute emulator exactly as an artifact does: on the service's instance, on its port, with the environment a deployment would give it, under the emulator's readiness check, log, crash supervision and restart rules. There is no flag. `prisma dev module.ts` is the whole command.
@@ -75,7 +77,7 @@ What this decides:
 
 - **The build adapter declares the dev server.** A build descriptor gains a `serve` step beside `assemble`. The Next.js descriptor returns `next dev -p <port> -H <host>` in `appDir`, with the `next` binary resolved from the app's own dependencies. The Node descriptor returns the `dev` argv the author wrote, run in the authoring module's directory, or nothing.
 - **A service with a dev server is not assembled.** It needs no `next build` and no `.next/standalone`, and nothing of its build output is watched. Its environment, its instance, its port and the URL its dependents see are what they would be for the artifact.
-- **The emulator runs the dev server as a deployment.** A deployment on an instance is now either an artifact or a command. Readiness, the log, crash supervision, the restart on a changed environment, `--detach`, `dev stop`, session resume and `dev url` apply to a command as to an artifact.
+- **The emulator runs the dev server as a deployment.** A deployment on an instance is now either an artifact or a command. Readiness, the log, crash supervision, the restart on a changed environment, `--detach`, `dev stop` and `dev url` apply to a command as to an artifact. At the next start, a stopped artifact is started from its stored deployment, and a stopped command by the serve step, with its current environment.
 - **The session shows the dev servers' output.** `prisma dev` follows the log of every service that runs a dev server and prints it inline, each line prefixed with the service's address. Services that run artifacts are not streamed, as before.
 - **A topology edit still reconverges.** `prisma dev` watches the entry module and every service's authoring module, in addition to the built output it watched before, so an app whose services all run dev servers still picks up a change to `module.ts`.
 - **`dev url` says what runs.** Its JSON result gains `runs`, `"artifact"` or `"dev-server"`.
@@ -238,14 +240,14 @@ export default lower(app, config, {
 
 **Converge.** Unchanged. On a run where a service newly has a dev server, Alchemy deletes its `Deployment` resource; the local provider's `delete` is a no-op, so the instance and whatever it runs are untouched until the serve step replaces it. On a run where a service no longer has one, the `Deployment` is created again and its put replaces the command with the artifact.
 
-**Attach and resume.** Unchanged. `startServices` starts every stopped instance from its last deployment, which for a command instance is the command. On a warm start after Ctrl-C the dev server is therefore already starting before the serve step; the serve step's put is then identical and a no-op, or changed and a restart.
+**Attach and resume.** `startServices` starts every stopped instance whose last deployment is an artifact. An instance whose last deployment is a command stays stopped until the serve step, whose put starts it even when the command and the environment are the same as before. A dev server that still runs, after `--detach`, is left alone by an identical put and restarted by a changed one.
 
 **Serve.** After `startServices` and before `endpoints()`, and again after every successful reconverge, core calls, for every address in `assembled.devServers`, in `graph.nodes` order:
 
 ```ts
 // @internal/core, control/app-config.ts
 export interface LocalTargetAttachment {
-  // startServices, endpoints, logs, stopApp — unchanged
+  // startServices, endpoints, logs, stopApp
   /**
    * Runs a command on the service's instance in place of its artifact, with the environment the
    * service's deployment would get. Returns once the command accepts connections on the instance's port.

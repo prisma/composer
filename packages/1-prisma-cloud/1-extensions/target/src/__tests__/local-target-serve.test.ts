@@ -10,7 +10,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DevServer } from '@internal/core/deploy';
-import { EMULATORS_DIR_ENV, ensureDaemon, stopDaemon } from '@internal/dev-emulators';
+import {
+  computeClient,
+  EMULATORS_DIR_ENV,
+  ensureDaemon,
+  stopDaemon,
+} from '@internal/dev-emulators';
 import { deleteAppInstances, ensureServiceInstance, envStore } from '@internal/local-target';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { compute } from '../compute.ts';
@@ -214,6 +219,33 @@ describe.skipIf(process.platform === 'win32')('serving a dev server on an instan
     });
 
     expect([first?.restarted, same?.restarted, changed?.restarted]).toEqual([true, false, true]);
+  });
+
+  test('a stopped dev server waits for serve, which starts it again with the same command and environment', async () => {
+    const attachment = await attach();
+    const { instance } = await ensureServiceInstance(
+      { devDir, app: APP, environment: 'dev' },
+      'gateway',
+    );
+    const serve = () =>
+      attachment.serve?.({
+        address: 'gateway',
+        node: gateway,
+        server: server(['bun', 'server.js']),
+        configuration: {},
+        secrets,
+      });
+    await serve();
+    await attachment.stopApp();
+
+    await attachment.startServices();
+    const waiting = await computeClient().getInstance(instance.id);
+    const served = await serve();
+
+    expect(waiting?.status).toBe('stopped');
+    expect(served?.restarted).toBe(true);
+    const env = await (await fetch(`http://127.0.0.1:${String(instance.port)}`)).json();
+    expect(env).toMatchObject({ STRIPE_KEY: 'sk_real' });
   });
 
   test('logs({ addresses }) follows the dev server', async () => {
