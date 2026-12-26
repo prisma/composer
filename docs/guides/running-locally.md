@@ -234,7 +234,7 @@ prisma dev stop --environment test
 
 `--fresh` wipes only the environment it runs in. Everything local to one copy
 lives in `.prisma-composer/dev/<environment>/`: the record of its instances,
-its environment variable values, the key `prisma dev` hashes secret values with, the unpacked artifacts and the bucket objects. Apps that you run from one directory share the record, and each has its own files for the rest. The deploy engine keeps
+its environment variable values, the key `prisma dev` hashes secret values with, the unpacked artifacts and the bucket objects. Apps that you run from one directory share the record and the environment's name. Each has its own values, key and artifacts in `apps/<app>/`, and its bucket objects in `buckets/<app>/`. An `env.json` directly in the environment's folder is from Composer 0.47.0 or earlier, and is no longer read. The deploy engine keeps
 each copy's state in `.alchemy/state/<app>/<environment>`.
 
 Environment names are case-sensitive, but on a case-insensitive filesystem,
@@ -253,7 +253,9 @@ Keep `@prisma/composer-prisma-cloud` on the same Composer version as the
 `prisma` CLI: an older one would put every environment in one copy, so
 `prisma dev` refuses it with `DEPS.EXTENSION_INCOMPATIBLE`.
 
-**Upgrading when you run several apps from one directory.** Up to Composer 0.47.0, apps run from one directory shared one file of environment variable values, so a dev server could start with another app's `DATABASE_URL`. The first `prisma dev` after the upgrade gives each app its own values again, without `--fresh`. An app that had been using another app's database then uses its own, and the rows it wrote meanwhile are in the other app's database.
+**Upgrading from 0.47.0 or earlier with several apps in one directory.** These apps shared one file of environment variable values. A dev server could start with the `DATABASE_URL`, bucket variables or Service URLs of another app, if both were written as `config('shop', { ... })`. `--fresh` on one app also deleted the values of the others. Now each app gets its own values again the next time you run `prisma dev` for it, without `--fresh`. Do that also for an app that you left running with `--detach`.
+
+If rows or objects then seem to be missing, the app wrote them to the other app's database or bucket. Copy them before you run `--fresh` on the other app, which deletes them. Start the other app, and `prisma dev url <other app>.<database>` prints the URL of its database. The objects are files in `.prisma-composer/dev/<environment>/buckets/<other app>/`.
 
 ### Finding a running node, and stopping the app
 
