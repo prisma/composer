@@ -56,7 +56,7 @@ body:
       description: |
         Node version, OS, package manager, and anything else relevant.
       placeholder: |
-        - Node: 24.16.0
+        - Node: 24.24.0
         - OS: macOS 15.1 / Ubuntu 24.04 / Windows 11
         - Package manager: pnpm 10.27.0
     validations:

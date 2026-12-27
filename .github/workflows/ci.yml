@@ -193,7 +193,7 @@ jobs:
     # The published packages declare `engines.node: ^22.18.0 || ^24.11.0 || >=26.0.0`,
     # and 22.18.0 is its oldest release, but every suite
     # above runs under bun, which ignores `engines.node` entirely, and
-    # `.tool-versions` pins node 24.16.0 — so nothing else here ever executes
+    # `.tool-versions` pins node 24.24.0 — so nothing else here ever executes
     # the floor version. This job does. It covers what a Node user hits first:
     # the two runtime features the floor rests on, `node --test` over the
     # repo's TypeScript scripts, every published entrypoint of
@@ -209,19 +209,19 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      # Built on the toolchain `.tool-versions` pins (node 24.16.0) — the same
+      # Built on the toolchain `.tool-versions` pins (node 24.24.0) — the same
       # toolchain publish.yml builds the tarballs with. The floor is a claim
       # about CONSUMING that output, so node drops to 22.18.0 only after this.
       - name: Build packages
         run: pnpm build
       # mise is how this repo pins tools; there is no `actions/setup-node`
-      # anywhere in .github. `.tool-versions` stays on 24.16.0 — this prepends
+      # anywhere in .github. `.tool-versions` stays on 24.24.0 — this prepends
       # 22.18.0 to PATH for the steps below only.
       - name: Put node 22.18.0 first on PATH
         run: |
           mise install node@22.18.0
           echo "$(mise where node@22.18.0)/bin" >> "$GITHUB_PATH"
-      # If that PATH order ever flips back to mise's 24.16.0, every step below
+      # If that PATH order ever flips back to mise's 24.24.0, every step below
       # would quietly re-test the version CI already covers. Fail loudly here.
       - name: Confirm node is exactly the floor version
         run: |
