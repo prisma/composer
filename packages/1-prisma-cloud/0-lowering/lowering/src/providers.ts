@@ -49,7 +49,7 @@ const managementApiHttpLayer = (origin: string) =>
 
 /**
  * The live providers for the postgres family (Project,
- * Database, Connection), the compute family (App, Deployment,
+ * Database, Connection, ServiceConnection), the compute family (App, Deployment,
  * EnvironmentVariable, CustomDomain, RoutingUrl), and the bucket family (Bucket, BucketAccessKey),
  * over the provider package's management clients, configured by
  * {@link prismaEnvironment}.
@@ -65,6 +65,7 @@ const livePrismaProviders = (baseUrl: string, clientSupplied: boolean) =>
     Prisma.ProjectProvider(),
     Prisma.DatabaseProvider(),
     Prisma.ConnectionProvider(),
+    Prisma.ServiceConnectionProvider(),
     Prisma.AppProvider(),
     Prisma.DeploymentProvider(),
     Prisma.EnvironmentVariableProvider(),
@@ -93,6 +94,7 @@ export const providers = (credentials?: Pick<CallerCredentials<ManagementApiClie
             Prisma.Project,
             Prisma.Database,
             Prisma.Connection,
+            Prisma.ServiceConnection,
             Prisma.App,
             Prisma.Deployment,
             Prisma.EnvironmentVariable,

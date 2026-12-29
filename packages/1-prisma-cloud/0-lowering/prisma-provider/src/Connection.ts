@@ -1,3 +1,4 @@
+// Modified by Prisma: exports `isGeneratedPhysicalConnectionName`.
 import { Retry } from "@distilled.cloud/prisma";
 import {
   type GetConnectionsResponse,
@@ -400,7 +401,7 @@ const recoverGeneratedConnectionAfterConflict = (databaseId: string, expectedNam
 
 const physicalConnectionPrefix = (name: string) => `${name.trim().slice(0, 52)}-`;
 
-const isGeneratedPhysicalConnectionName = (physicalName: string, logicalName: string) => {
+export const isGeneratedPhysicalConnectionName = (physicalName: string, logicalName: string) => {
   const prefix = physicalConnectionPrefix(logicalName);
   return (
     physicalName.startsWith(prefix) && /^[0-9a-f]{12}$/i.test(physicalName.slice(prefix.length))

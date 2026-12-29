@@ -34,7 +34,7 @@ interface PlatformResource {
  * Two resources are deliberately absent. `Prisma.BucketAccessKey` has no
  * platform resource type to map onto. `PrismaCloud.ServiceKey` is a value
  * this deploy mints locally, not a platform resource at all — the platform's
- * `service_key` is what `Prisma.Connection` creates.
+ * `service_key` is what `Prisma.Connection` and `Prisma.ServiceConnection` create.
  *
  * Anything not listed — `PgWarm`, and every resource another extension
  * contributes — is not a Prisma Cloud resource and is not reported.
@@ -43,6 +43,11 @@ const PLATFORM_RESOURCES: Readonly<Record<string, PlatformResource>> = {
   'Prisma.Project': { type: 'project', idField: 'projectId', rowGoneOnceDeleted: true },
   'Prisma.Database': { type: 'database', idField: 'databaseId', rowGoneOnceDeleted: true },
   'Prisma.Connection': { type: 'service_key', idField: 'connectionId', rowGoneOnceDeleted: true },
+  'Prisma.ServiceConnection': {
+    type: 'service_key',
+    idField: 'connectionId',
+    rowGoneOnceDeleted: true,
+  },
   'Prisma.Bucket': { type: 'bucket', idField: 'bucketId' },
   'Prisma.App': { type: 'app', idField: 'appId' },
   'Prisma.Deployment': { type: 'deployment', idField: 'deploymentId' },

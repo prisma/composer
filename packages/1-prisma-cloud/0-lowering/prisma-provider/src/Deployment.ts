@@ -1,9 +1,8 @@
-// Modified by Prisma: adds `variables` and `removableVariables`, which set and remove the variables stored on the App.
+// Modified by Prisma: adds `variables`, `removableVariables` and `serviceConnections`, which set and remove the variables stored on the App.
 import { Retry } from "@distilled.cloud/prisma";
 import {
   type GetServiceDeploymentsResponse,
   getServiceDeployments,
-  createServiceDeployment,
 } from "@distilled.cloud/prisma/unstable/management";
 import { deepEqual, isResolved } from "alchemy/Diff";
 import * as ProviderLayer from "alchemy/Local/ProviderLayer";
@@ -22,6 +21,7 @@ import {
   PrismaDeploymentWaitTimeout,
   waitForDeploymentStatus,
 } from "./ComputeLifecycle.ts";
+import { isGeneratedPhysicalConnectionName } from "./Connection.ts";
 import { promoteAppObserved } from "./internal/AppPromotion.ts";
 import {
   inspectArtifactFile,
@@ -43,6 +43,7 @@ import {
   resolveAppId,
   unresolvedAppIdOf,
 } from "./internal/Refs.ts";
+import { createServiceDeployment, listServiceConnections } from "./internal/ServiceConnections.ts";
 import { tailDeploymentLogs } from "./PrismaLogs.ts";
 import type { Providers } from "./Providers.ts";
 
@@ -165,6 +166,13 @@ export interface DeploymentProps {
    * not replace the deployment.
    */
   removableVariables?: { prefix: string; names: readonly string[] };
+  /**
+   * The App's `Prisma.ServiceConnection`s, declared with this `name`. They
+   * fill `variables`, so a create neither sends nor removes those. A create
+   * takes every other variable that one of them still fills away from it, and
+   * leaves that Connection its key, which the running deployment may be using.
+   */
+  serviceConnections?: { name: string; variables: readonly string[] };
 }
 
 export interface Deployment extends Resource<
@@ -557,7 +565,12 @@ const ProviderLive = () =>
       // the App does not store are left out of it.
       const variablesToRemove = Effect.fn(function* (
         appId: string,
-        { variables, removableVariables }: Pick<DeploymentProps, "variables" | "removableVariables">,
+        {
+          variables,
+          removableVariables,
+          serviceConnections,
+        }: Pick<DeploymentProps, "variables" | "removableVariables" | "serviceConnections">,
+        filledVariables: readonly string[],
       ) {
         if (variables === undefined || removableVariables === undefined) return [];
         const { prefix, names } = removableVariables;
@@ -566,7 +579,11 @@ const ProviderLive = () =>
           .filter(({ source }) => source.type === "service")
           .map(({ key }) => key)
           .filter((key) => !Object.hasOwn(variables, key))
-          .filter((key) => key.startsWith(prefix) || names.includes(key));
+          .filter((key) => !serviceConnections?.variables.includes(key))
+          .filter(
+            (key) =>
+              key.startsWith(prefix) || names.includes(key) || filledVariables.includes(key),
+          );
       });
 
       return {
@@ -732,7 +749,9 @@ const ProviderLive = () =>
             variables === undefined
               ? []
               : (news.removableVariables?.names ?? []).filter(
-                  (name) => !Object.hasOwn(variables, name),
+                  (name) =>
+                    !Object.hasOwn(variables, name) &&
+                    !news.serviceConnections?.variables.includes(name),
                 );
           let removedVariables: readonly string[] = [];
           let createdDeploymentId: string | undefined;
@@ -762,7 +781,27 @@ const ProviderLive = () =>
               : Effect.fail(error);
 
           if (!deployment) {
-            const toRemove = yield* variablesToRemove(appId, news);
+            const connectionName = news.serviceConnections?.name;
+            const connections =
+              connectionName === undefined
+                ? []
+                : (yield* listServiceConnections({ serviceId: appId })).filter(({ name }) =>
+                    isGeneratedPhysicalConnectionName(name, connectionName),
+                  );
+            const toRemove = yield* variablesToRemove(
+              appId,
+              news,
+              connections.flatMap((connection) => connection.variables.map(({ key }) => key)),
+            );
+            const replaceConnectionIds = connections
+              .filter((connection) =>
+                connection.variables.some(
+                  ({ key }) =>
+                    toRemove.includes(key) ||
+                    (variables !== undefined && Object.hasOwn(variables, key)),
+                ),
+              )
+              .map(({ id }) => id);
             const created = yield* createServiceDeployment({
               serviceId: appId,
               ...(news.portMapping === undefined ? {} : { portMapping: news.portMapping }),
@@ -775,6 +814,7 @@ const ProviderLive = () =>
                       ...requestVariables(variables),
                     },
                   }),
+              ...(replaceConnectionIds.length === 0 ? {} : { replaceConnectionIds }),
             }).pipe(
               // A replayed create would make a second deployment; the retry
               // policy cannot see the request, so opt out explicitly.

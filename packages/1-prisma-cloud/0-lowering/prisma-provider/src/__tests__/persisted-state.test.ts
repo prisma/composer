@@ -71,6 +71,10 @@ const PERSISTED: Record<string, { type: string; attributes: string[] }> = {
       'user',
     ],
   },
+  serviceConnection: {
+    type: 'Prisma.ServiceConnection',
+    attributes: ['connectionId', 'connectionName', 'databaseId', 'serviceId'],
+  },
   app: {
     type: 'Prisma.App',
     attributes: [
@@ -266,7 +270,13 @@ const responses: Record<string, () => Response> = {
   'GET /v1/databases': () => page([]),
   'POST /v1/databases': () => data(database),
   'GET /v1/databases/db_1/connections': () => page([]),
-  'POST /v1/connections': () => data(secretConnection),
+  'GET /v1/connections': () => page([]),
+  'POST /v1/connections': () =>
+    data({
+      ...secretConnection,
+      service: ref('services', 'app_1'),
+      variables: [{ key: 'DATABASE_URL', endpoint: 'direct' }],
+    }),
   'GET /v1/services': () => page([]),
   'POST /v1/services': () => data(app),
   'GET /v1/services/app_1': () => data(app),
@@ -364,6 +374,7 @@ const providers = Layer.effect(
     Prisma.Project,
     Prisma.Database,
     Prisma.Connection,
+    Prisma.ServiceConnection,
     Prisma.App,
     Prisma.Deployment,
     Prisma.EnvironmentVariable,
@@ -378,6 +389,7 @@ const providers = Layer.effect(
       Prisma.ProjectProvider(),
       Prisma.DatabaseProvider(),
       Prisma.ConnectionProvider(),
+      Prisma.ServiceConnectionProvider(),
       Prisma.AppProvider(),
       Prisma.DeploymentProvider(),
       Prisma.EnvironmentVariableProvider(),
@@ -411,6 +423,12 @@ test('the type ids, attribute names and fingerprints in deploy state stay the sa
         const db = yield* Prisma.Database('database', { project, name: 'main' });
         yield* Prisma.Connection('connection', { database: db });
         const service = yield* Prisma.App('app', { project, displayName: 'web' });
+        yield* Prisma.ServiceConnection('serviceConnection', {
+          service: service.appId,
+          database: db.databaseId,
+          name: 'web',
+          variables: [{ key: 'DATABASE_URL', endpoint: 'direct' }],
+        });
         yield* Prisma.Deployment('deployment', {
           app: service,
           artifactPath: import.meta.path,
