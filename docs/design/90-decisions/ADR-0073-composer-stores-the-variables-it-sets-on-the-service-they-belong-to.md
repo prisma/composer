@@ -1,5 +1,7 @@
 # ADR-0073: Composer stores the variables it sets on the service they belong to, and nothing on the branch
 
+Amended by [ADR-0075](ADR-0075-a-service-gets-its-database-urls-through-a-connection-of-its-own.md): the variables that hold a database's connection string are not sent with the deployment. A Connection that belongs to the service fills them, and they are not on the list of names. The other variables work as described here.
+
 ## Decision
 
 When Composer deploys a service to Prisma Cloud, it sends the variables it sets for that service in the request that creates the service's deployment. The platform stores them on that service. Composer stores no variable on the branch or in a variable group.
@@ -11,7 +13,7 @@ When Composer deploys a service to Prisma Cloud, it sends the variables it sets 
   "variables": {
     "COMPOSER_SHOP_WEB_PORT": "3000",
     "API_URL": "https://…",
-    "DATABASE_URL": "postgres://…",
+    "UPLOADS_ENDPOINT": "https://…",
     "UPLOADS_BUCKET": null // set by an earlier deploy, and no longer part of the app
   }
 }
