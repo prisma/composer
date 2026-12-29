@@ -33,7 +33,7 @@ export function rawPostgresDescriptor(o: () => ResolvedCloudOptions): NodeDescri
       // same key means the opposite thing here as it does on compute.
       return {
         // A consumer's deployment waits on every output of its producers, so it waits for the migration.
-        outputs: { url, ...(migration !== undefined ? { migration } : {}) },
+        outputs: { url, databaseId, ...(migration !== undefined ? { migration } : {}) },
         entities: [{ kind: ENTITY_KINDS.postgresDatabase, id: databaseId }],
       };
     });

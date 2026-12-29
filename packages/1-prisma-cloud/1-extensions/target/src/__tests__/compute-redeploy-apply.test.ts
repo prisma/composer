@@ -2,9 +2,9 @@
 import { describe, expect, test } from 'bun:test';
 import * as path from 'node:path';
 import { appRoot, dependency, Load, string } from '@internal/core';
-import type { LowerContext } from '@internal/core/deploy';
+import type { LowerContext, LoweredResult } from '@internal/core/deploy';
 import { secretString } from '@internal/foundation/arktype';
-import type { ManagementApiClient } from '@internal/lowering';
+import { appAfter, type ManagementApiClient } from '@internal/lowering';
 import { migrateRowsOnRead } from '@internal/lowering/state';
 import * as Prisma from '@internal/prisma-provider';
 import {
@@ -16,6 +16,7 @@ import {
 } from '@internal/prisma-provider/testing';
 import * as Output from 'alchemy/Output';
 import * as Provider from 'alchemy/Provider';
+import { State } from 'alchemy/State';
 import { type } from 'arktype';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -29,6 +30,7 @@ import { compute } from '../compute.ts';
 import { PrismaCloudContainer } from '../container.ts';
 import { serializeDeployPreflightPayload } from '../control/preflight-payload.ts';
 import { computeDescriptor } from '../descriptors/compute.ts';
+import { rawPostgresDescriptor } from '../descriptors/raw-postgres.ts';
 import { legacyNodeResourceId } from '../legacy-resource-ids.ts';
 import { MigrateCommand } from '../migrate-command-resource.ts';
 import { PgWarm } from '../pg-warm-resource.ts';
@@ -36,9 +38,13 @@ import { variable } from '../platform-variable.ts';
 import { runPreflight } from '../preflight.ts';
 import { rawPostgresNode } from '../raw-postgres.ts';
 import { resourceId } from '../resource-ids.ts';
-import { ServiceVariableNamesProvider } from '../service-variable-names.ts';
+import {
+  declareServiceVariableNames,
+  ServiceVariableNamesProvider,
+} from '../service-variable-names.ts';
 import { resourceVariables, templateVariables } from '../template-variables.ts';
 import { urlVariable } from '../url-variable.ts';
+import { connectionStringOf, fakeServiceConnections } from './fake-service-connections.ts';
 import { secretVariable } from './variable-values.ts';
 
 const PROJECT_ID = 'proj_1';
@@ -54,6 +60,7 @@ interface FakePlatform {
   readonly created: { readonly serviceId: unknown; readonly variables: ServiceVariables }[];
   /** What is stored on each service, by service ID. */
   readonly stored: Map<string, Map<string, string>>;
+  readonly connections: ReturnType<typeof fakeServiceConnections>;
   /** What is stored on the branch or in a group. */
   readonly variables: Map<string, Record<string, unknown>>;
   readonly requests: string[];
@@ -82,6 +89,8 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
   const sent = record(body);
 
   if (method === 'PUT' && path.startsWith('/upload/')) return new Response(null);
+  const connectionResponse = platform.connections.respond(method, url, sent);
+  if (connectionResponse !== undefined) return connectionResponse;
 
   if (method === 'GET' && path === `/v1/projects/${PROJECT_ID}/branches`) {
     return page([
@@ -162,6 +171,12 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
     }
     if (method === 'POST' && action === '/deployments') {
       const variables = record(sent['variables']) as ServiceVariables;
+      const taken = platform.connections.takeVariables(
+        String(service['id']),
+        Object.keys(variables),
+        sent['replaceConnectionIds'],
+      );
+      if (taken !== undefined) return taken;
       platform.created.push({ serviceId: service['id'], variables });
       for (const [key, value] of Object.entries(variables)) {
         if (value === null) stored.delete(key);
@@ -179,6 +194,7 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
         status: 'new',
         previewDomain: null,
         createdAt: CREATED_AT,
+        environment: Object.fromEntries(stored),
       };
       platform.deployments.set(id, deployment);
       return data({ ...deployment, uploadUrl: `https://api.prisma.test/upload/${id}` });
@@ -273,14 +289,17 @@ const impatientClock = (): Clock.Clock => {
 };
 
 function fakePlatform() {
+  const stored: FakePlatform['stored'] = new Map();
+  const events: string[] = [];
   const platform: FakePlatform = {
     services: new Map(),
     deployments: new Map(),
     created: [],
-    stored: new Map(),
+    stored,
+    connections: fakeServiceConnections(stored, events),
     variables: new Map(),
     requests: [],
-    events: [],
+    events,
     authCreateWaitsForWeb: undefined,
     failStartOf: undefined,
     neverStop: new Set(),
@@ -313,7 +332,15 @@ function fakePlatform() {
         list: () => Effect.succeed([]),
         reconcile: ({ id }: { id: string }) =>
           Effect.succeed({ databaseId: id, databaseName: id, ...timestamps } as never),
-        delete: () => Effect.void,
+        delete: ({ output }) =>
+          Effect.suspend(() => {
+            const connected = [...platform.connections.connections.values()].some(
+              ({ database }) => database.id === output.databaseId,
+            );
+            if (connected) return Effect.die(new Error('a Service is connected to the database'));
+            events.push(`delete-database:${output.databaseId}`);
+            return Effect.void;
+          }),
       }),
     ),
     Provider.effect(
@@ -354,16 +381,14 @@ function fakePlatform() {
       }),
     ),
   );
-  const providers = Layer.effect(
-    Prisma.Providers,
-    Provider.collection([
-      Prisma.App,
-      Prisma.Deployment,
-      Prisma.EnvironmentVariable,
-      Prisma.Database,
-      Prisma.Connection,
-    ]),
-  ).pipe(
+  const collection = [
+    Prisma.App,
+    Prisma.Deployment,
+    Prisma.EnvironmentVariable,
+    Prisma.Database,
+    Prisma.Connection,
+  ];
+  const providersOf047 = Layer.effect(Prisma.Providers, Provider.collection(collection)).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         Prisma.AppProvider(),
@@ -375,10 +400,30 @@ function fakePlatform() {
     ),
     Layer.provideMerge(api),
   );
+  const providers = Layer.effect(
+    Prisma.Providers,
+    Provider.collection([...collection, Prisma.ServiceConnection]),
+  ).pipe(
+    Layer.provideMerge(Prisma.ServiceConnectionProvider()),
+    Layer.provideMerge(providersOf047),
+  );
   const stack = scratchStack(
     { providers, dev: false, wrapState: migrateRowsOnRead },
     'compute-redeploy',
   );
+  const stackOf047 = scratchStack(
+    {
+      providers: providersOf047,
+      dev: false,
+      wrapState: () => Effect.flatten(State).pipe(Effect.provide(stack.state)),
+    },
+    'compute-redeploy',
+  );
+  const failureOf = async (deploying: ReturnType<typeof stack.deploy<void, never>>) => {
+    const exit = await runScratch(Effect.exit(deploying));
+    if (Exit.isSuccess(exit)) throw new Error('expected the deploy to fail');
+    return Cause.pretty(exit.cause);
+  };
   const serviceIdOf = (address: string) =>
     [...platform.services.values()].find((s) => s['logicalId'] === address)?.['id'];
   /** The variables of each deployment created for the service, in order. */
@@ -397,11 +442,9 @@ function fakePlatform() {
     stack,
     deploy: (effect: Effect.Effect<void>) => runScratch(stack.deploy(effect)),
     /** Runs a deploy that must fail, and returns the failure's text. */
-    failToDeploy: async (effect: Effect.Effect<void>) => {
-      const exit = await runScratch(Effect.exit(stack.deploy(effect)));
-      if (Exit.isSuccess(exit)) throw new Error('expected the deploy to fail');
-      return Cause.pretty(exit.cause);
-    },
+    failToDeploy: (effect: Effect.Effect<void>) => failureOf(stack.deploy(effect)),
+    /** The same with the resources 0.47.0 knew, on the same deploy state. */
+    failToDeployWith047: (effect: Effect.Effect<void>) => failureOf(stackOf047.deploy(effect)),
     destroy: () => runScratch(stack.destroy()),
     savedNames: (address: string) =>
       stack.stored[stack.name]?.[stack.stage]?.[resourceId(address, 'service-variable-names')]
@@ -559,8 +602,8 @@ const authVariables = { COMPOSER_SHOP_AUTH_PORT: '3000' };
 const webVariables = { COMPOSER_SHOP_WEB_AUTH_URL: AUTH_URL, COMPOSER_SHOP_WEB_PORT: '3000' };
 const templateUrl = { AUTH_URL };
 const templateDatabase = {
-  DATABASE_URL: 'postgres://direct',
-  DATABASE_URL_POOLED: 'postgres://pooled',
+  DATABASE_URL: connectionStringOf('shop.database', 'direct'),
+  DATABASE_URL_POOLED: connectionStringOf('shop.database', 'pooled'),
 };
 
 test('each deployment is created with the variables its service reads, and nothing is stored on the branch or in a group', async () => {
@@ -766,18 +809,25 @@ test('the list of variable names of every service is in deploy state', async () 
 
 describe('a template app', () => {
   const template = [authUrl, ...database];
-  const everyTemplateVariable = { ...templateUrl, ...templateDatabase };
 
   test('every Service receives every template variable, with no marker', async () => {
-    const { deploy, sentTo } = fakePlatform();
+    const { deploy, sentTo, storedOn } = fakePlatform();
 
     await deploy(program({ template }));
     await deploy(program({ template }));
 
-    expect(sentTo('shop.auth')).toEqual([{ ...authVariables, ...everyTemplateVariable }]);
-    expect(sentTo('shop.web')).toEqual([
-      { COMPOSER_SHOP_WEB_PORT: '3000', ...everyTemplateVariable },
-    ]);
+    expect(sentTo('shop.auth')).toEqual([{ ...authVariables, ...templateUrl }]);
+    expect(sentTo('shop.web')).toEqual([{ COMPOSER_SHOP_WEB_PORT: '3000', ...templateUrl }]);
+    expect(storedOn('shop.auth')).toEqual({
+      ...authVariables,
+      ...templateUrl,
+      ...templateDatabase,
+    });
+    expect(storedOn('shop.web')).toEqual({
+      COMPOSER_SHOP_WEB_PORT: '3000',
+      ...templateUrl,
+      ...templateDatabase,
+    });
   });
 
   test("an entry's variables are removed from every Service when the entry goes, once", async () => {
@@ -1057,5 +1107,402 @@ describe('the upgrade from 0.44.0 or earlier, which stored every variable on the
     await destroy();
 
     expect(variableKeys()).toEqual([]);
+  });
+});
+
+describe('a Service that uses a database', () => {
+  type Databases = Readonly<Record<string, Readonly<Record<string, string>>>>;
+  interface DatabaseApp {
+    /** The database each input of a Service reads, by the Service's address. */
+    readonly databases: Databases;
+    readonly artifact?: typeof artifact;
+    readonly branchId?: string;
+  }
+  const webReadsMain = { 'shop.web': { db: 'shop.main' } };
+  const WEB_DB_URL = 'COMPOSER_SHOP_WEB_DB_URL';
+  const WEB_PORT = { COMPOSER_SHOP_WEB_PORT: '3000' };
+  const mainUrl = connectionStringOf('shop.main', 'direct');
+
+  const rawPostgresLowering = rawPostgresDescriptor(() => ({
+    workspaceId: 'ws_1',
+    providerParams: new Map(),
+  }));
+
+  /** The app's databases, as their own nodes lower them. */
+  const declareDatabases = (app: DatabaseApp) =>
+    Effect.gen(function* () {
+      const addresses = [...new Set(Object.values(app.databases).flatMap(Object.values<string>))];
+      const lowered = new Map<string, Readonly<Record<string, unknown>>>();
+      const ctx = {
+        graph: {
+          root: { id: 'shop' },
+          inputBindings: [],
+          nodes: [],
+          edges: Object.entries(app.databases).flatMap(([to, inputs]) =>
+            Object.entries(inputs).map(([input, from]) => ({
+              from,
+              to,
+              input,
+              kind: 'dependency',
+            })),
+          ),
+        },
+        application: applicationOf(app),
+        lowered,
+      };
+      for (const address of addresses) {
+        if (rawPostgresLowering.kind !== 'resource') throw new Error('expected a resource');
+        const node = rawPostgresNode(address, {});
+        const database = (yield* rawPostgresLowering({
+          ...ctx,
+          id: address,
+          address,
+          node,
+        } as unknown as LowerContext)) as LoweredResult;
+        lowered.set(address, database.outputs);
+      }
+      return ctx;
+    });
+
+  const databaseApp = (app: DatabaseApp) =>
+    Effect.gen(function* () {
+      const shared = yield* declareDatabases(app);
+      for (const [address, inputs] of Object.entries(app.databases)) {
+        const node = compute({
+          name: 'service',
+          deps: Object.fromEntries(Object.keys(inputs).map((input) => [input, urlDependency()])),
+          build,
+        });
+        const ctx = { ...shared, id: address, address, node } as unknown as LowerContext;
+        const provisioned = yield* descriptor.provision(ctx);
+        const serialized = yield* descriptor.serialize(ctx, provisioned, {
+          service: { port: 3000 },
+          inputs: Object.fromEntries(
+            Object.entries(inputs).map(([input, database]) => [
+              input,
+              { url: shared.lowered.get(database)?.['url'] },
+            ]),
+          ),
+        });
+        yield* descriptor.deploy(ctx, provisioned, app.artifact ?? artifact, serialized);
+      }
+    }) as Effect.Effect<void>;
+
+  /** What 0.47.0 declared: the connection string is one of the variables sent with the deployment. */
+  const databaseAppOf047 = (app: DatabaseApp) =>
+    Effect.gen(function* () {
+      const { lowered } = yield* declareDatabases(app);
+      for (const [address, inputs] of Object.entries(app.databases)) {
+        const { appId } = yield* Prisma.App(resourceId(address), {
+          project: PROJECT_ID,
+          displayName: address,
+          logicalId: address,
+          ...(app.branchId === undefined ? {} : { branchId: app.branchId }),
+        });
+        const key = address.replace('.', '_').toUpperCase();
+        const urls = Object.entries(inputs).map(
+          ([input, database]) =>
+            [
+              `COMPOSER_${key}_${input.toUpperCase()}_URL`,
+              lowered.get(database)?.['url'] as Output.Output<string>,
+            ] as const,
+        );
+        const variables = {
+          [`COMPOSER_${key}_PORT`]: Redacted.make('3000'),
+          ...Object.fromEntries(urls.map(([name, url]) => [name, Output.map(url, Redacted.make)])),
+        };
+        const { names } = yield* declareServiceVariableNames(address, Object.keys(variables));
+        yield* Prisma.Deployment(resourceId(address, 'deployment'), {
+          app: appAfter(
+            appId,
+            urls.map(([, url]) => url),
+          ),
+          artifactPath: (app.artifact ?? artifact).path,
+          artifactContentType: 'application/gzip',
+          triggers: {},
+          variables,
+          removableVariables: { prefix: 'COMPOSER_', names },
+          portMapping: { http: 3000 },
+          start: true,
+          promote: true,
+        });
+      }
+    }) as Effect.Effect<void>;
+
+  function databasePlatform() {
+    const fake = fakePlatform();
+    const { platform } = fake;
+    const connectionsOf = (address: string) => {
+      const id = [...platform.services.values()].find((s) => s['logicalId'] === address)?.['id'];
+      return [...platform.connections.connections.values()].filter(
+        ({ service }) => service.id === id,
+      );
+    };
+    return {
+      ...fake,
+      connectionsOf,
+      connected: (address: string) =>
+        connectionsOf(address)
+          .map(({ database, variables }) => ({ database: database.id, variables }))
+          .sort((a, b) => a.database.localeCompare(b.database)),
+      /** The variables of the deployment that serves the Service. */
+      running: (address: string) => {
+        const service = [...platform.services.values()].find((s) => s['logicalId'] === address);
+        return platform.deployments.get(String(service?.['latestDeploymentId']))?.['environment'];
+      },
+    };
+  }
+
+  test.each([undefined, 'br_preview'])(
+    'the first deploy connects it before its deployment is created, on the branch %p',
+    async (branchId) => {
+      const { platform, deploy, sentTo, connected, running, connectionsOf, stack } =
+        databasePlatform();
+
+      await deploy(
+        databaseApp({ databases: webReadsMain, ...(branchId === undefined ? {} : { branchId }) }),
+      );
+
+      expect(connected('shop.web')).toEqual([
+        { database: 'shop.main', variables: [{ key: WEB_DB_URL, endpoint: 'direct' }] },
+      ]);
+      expect(connectionsOf('shop.web')[0]?.name).toMatch(/^shop\.web-[0-9a-f]{12}$/);
+      expect(sentTo('shop.web')).toEqual([WEB_PORT]);
+      expect(running('shop.web')).toEqual({ ...WEB_PORT, [WEB_DB_URL]: mainUrl });
+      expect(platform.events).toEqual(['connect:shop.main', 'create:shop.web', 'promote:shop.web']);
+      const saved = stack.stored[stack.name]?.[stack.stage]?.['shop.web.connection.shop.main'];
+      expect(JSON.stringify(saved)).not.toContain('postgres://');
+    },
+  );
+
+  test('an unchanged deploy changes nothing', async () => {
+    const { platform, deploy, sentTo, connectionsOf } = databasePlatform();
+    await deploy(databaseApp({ databases: webReadsMain }));
+    const before = connectionsOf('shop.web');
+    platform.requests.length = 0;
+
+    await deploy(databaseApp({ databases: webReadsMain }));
+
+    expect(sentTo('shop.web')).toHaveLength(1);
+    expect(connectionsOf('shop.web')).toEqual(before);
+    expect(
+      platform.requests.filter((r) => /^(POST|DELETE) .*(connections|deployments$)/.test(r)),
+    ).toEqual([]);
+  });
+
+  test('a new artifact keeps the connection', async () => {
+    const { platform, deploy, sentTo, running } = databasePlatform();
+    await deploy(databaseApp({ databases: webReadsMain }));
+    platform.events.length = 0;
+
+    await deploy(databaseApp({ databases: webReadsMain, artifact: changedArtifact }));
+
+    expect(platform.events).not.toContain('connect:shop.main');
+    expect(sentTo('shop.web').at(-1)).toEqual(WEB_PORT);
+    expect(running('shop.web')).toEqual({ ...WEB_PORT, [WEB_DB_URL]: mainUrl });
+  });
+
+  test('the upgrade from 0.47.0 moves the variable to a connection with one new deployment, and keeps the database', async () => {
+    const { platform, deploy, sentTo, connected, running, storedOn } = databasePlatform();
+    await deploy(databaseAppOf047({ databases: webReadsMain }));
+    expect(storedOn('shop.web')).toEqual({ ...WEB_PORT, [WEB_DB_URL]: 'postgres://direct' });
+    platform.events.length = 0;
+
+    await deploy(databaseApp({ databases: webReadsMain }));
+
+    expect(platform.events).toEqual([
+      'connect:shop.main',
+      'create:shop.web',
+      'promote:shop.web',
+      'delete:shop.web',
+    ]);
+    expect(sentTo('shop.web').slice(1)).toEqual([WEB_PORT]);
+    expect(connected('shop.web')).toHaveLength(1);
+    expect(running('shop.web')).toEqual({ ...WEB_PORT, [WEB_DB_URL]: mainUrl });
+
+    await deploy(databaseApp({ databases: webReadsMain }));
+    expect(sentTo('shop.web')).toHaveLength(2);
+  });
+
+  test('an upgrade that fails before the new deployment is live keeps the old one, and the next deploy finishes it', async () => {
+    const { platform, deploy, failToDeploy, sentTo, running, connectionsOf } = databasePlatform();
+    await deploy(databaseAppOf047({ databases: webReadsMain }));
+    const before = running('shop.web');
+    platform.failStartOf = 'shop.web';
+
+    await failToDeploy(databaseApp({ databases: webReadsMain }));
+
+    expect(running('shop.web')).toEqual(before);
+    const [connection] = connectionsOf('shop.web');
+    platform.failStartOf = undefined;
+    await deploy(databaseApp({ databases: webReadsMain }));
+
+    expect(connectionsOf('shop.web')).toEqual([connection].flatMap((c) => c ?? []));
+    expect(sentTo('shop.web')).toHaveLength(3);
+    expect(running('shop.web')).toEqual({ ...WEB_PORT, [WEB_DB_URL]: mainUrl });
+  });
+
+  test('two Services that share a database get a connection each', async () => {
+    const { deploy, connectionsOf, running } = databasePlatform();
+
+    await deploy(
+      databaseApp({
+        databases: { 'shop.web': { db: 'shop.main' }, 'shop.auth': { db: 'shop.main' } },
+      }),
+    );
+
+    expect(connectionsOf('shop.web')).toHaveLength(1);
+    expect(connectionsOf('shop.auth')).toHaveLength(1);
+    expect(running('shop.auth')).toMatchObject({ COMPOSER_SHOP_AUTH_DB_URL: mainUrl });
+  });
+
+  test('one Service with two databases gets a connection to each, and two inputs on one database share one', async () => {
+    const { deploy, connected } = databasePlatform();
+
+    await deploy(
+      databaseApp({
+        databases: {
+          'shop.web': { db: 'shop.main', events: 'shop.events', copy: 'shop.main' },
+        },
+      }),
+    );
+
+    expect(connected('shop.web')).toEqual([
+      {
+        database: 'shop.events',
+        variables: [{ key: 'COMPOSER_SHOP_WEB_EVENTS_URL', endpoint: 'direct' }],
+      },
+      {
+        database: 'shop.main',
+        variables: [
+          { key: WEB_DB_URL, endpoint: 'direct' },
+          { key: 'COMPOSER_SHOP_WEB_COPY_URL', endpoint: 'direct' },
+        ],
+      },
+    ]);
+  });
+
+  test('two inputs that swap databases swap connections in one deploy', async () => {
+    const { deploy, sentTo, running, connected } = databasePlatform();
+    await deploy(databaseApp({ databases: { 'shop.web': { a: 'shop.one', b: 'shop.two' } } }));
+
+    await deploy(databaseApp({ databases: { 'shop.web': { a: 'shop.two', b: 'shop.one' } } }));
+
+    expect(sentTo('shop.web')).toHaveLength(2);
+    expect(connected('shop.web')).toHaveLength(2);
+    expect(running('shop.web')).toEqual({
+      ...WEB_PORT,
+      COMPOSER_SHOP_WEB_A_URL: connectionStringOf('shop.two', 'direct'),
+      COMPOSER_SHOP_WEB_B_URL: connectionStringOf('shop.one', 'direct'),
+    });
+  });
+
+  test('a removed database leaves the Service with a deployment that no longer has the variable, before its key is deleted', async () => {
+    const { platform, deploy, sentTo, running, connected } = databasePlatform();
+    const both = { 'shop.web': { db: 'shop.main', events: 'shop.events' } };
+    await deploy(databaseApp({ databases: both }));
+    platform.events.length = 0;
+
+    await deploy(databaseApp({ databases: webReadsMain }));
+
+    expect(platform.events.filter((event) => event !== 'delete:shop.web')).toEqual([
+      'create:shop.web',
+      'promote:shop.web',
+      'disconnect:shop.events',
+      'delete-database:shop.events',
+    ]);
+    expect(sentTo('shop.web').at(-1)).toEqual({ ...WEB_PORT, COMPOSER_SHOP_WEB_EVENTS_URL: null });
+    expect(running('shop.web')).toEqual({ ...WEB_PORT, [WEB_DB_URL]: mainUrl });
+    expect(connected('shop.web')).toHaveLength(1);
+
+    await deploy(databaseApp({ databases: webReadsMain }));
+    expect(sentTo('shop.web')).toHaveLength(2);
+  });
+
+  test('when the deployment without a removed database fails, the running one keeps its key, and putting the database back connects it again', async () => {
+    const { platform, deploy, failToDeploy, connectionsOf, running } = databasePlatform();
+    const both = { 'shop.web': { db: 'shop.main', events: 'shop.events' } };
+    await deploy(databaseApp({ databases: both }));
+    const before = running('shop.web');
+    platform.failStartOf = 'shop.web';
+
+    await failToDeploy(databaseApp({ databases: webReadsMain }));
+
+    expect(running('shop.web')).toEqual(before);
+    expect(connectionsOf('shop.web')).toHaveLength(2);
+    expect(platform.events).not.toContain('disconnect:shop.events');
+
+    platform.failStartOf = undefined;
+    await deploy(databaseApp({ databases: both }));
+
+    expect(running('shop.web')).toEqual(before);
+    expect(connectionsOf('shop.web')).toHaveLength(2);
+    expect(platform.events).not.toContain('delete-database:shop.events');
+  });
+
+  test('a connection that was deleted by hand is made again, with a new deployment', async () => {
+    const { platform, deploy, sentTo, connectionsOf, running } = databasePlatform();
+    await deploy(databaseApp({ databases: webReadsMain }));
+    platform.connections.respond(
+      'DELETE',
+      new URL(
+        `https://api.prisma.test/v1/connections/${connectionsOf('shop.web')[0]?.id}?redeploy=false`,
+      ),
+      {},
+    );
+
+    await deploy(databaseApp({ databases: webReadsMain }));
+
+    expect(sentTo('shop.web')).toHaveLength(2);
+    expect(running('shop.web')).toEqual({ ...WEB_PORT, [WEB_DB_URL]: mainUrl });
+  });
+
+  test('a variable that a connection made by hand fills is not taken over', async () => {
+    const { platform, deploy, failToDeploy, connectionsOf } = databasePlatform();
+    await deploy(databaseApp({ databases: { 'shop.web': {} } }));
+    platform.connections.respond('POST', new URL('https://api.prisma.test/v1/connections'), {
+      databaseId: 'db_user',
+      serviceId: 'svc_1',
+      name: 'mine',
+      variables: [{ key: WEB_DB_URL, endpoint: 'direct' }],
+      redeploy: false,
+    });
+
+    expect(await failToDeploy(databaseApp({ databases: webReadsMain }))).toContain(
+      'The Connection mine fills the variable.',
+    );
+    expect(connectionsOf('shop.web').map(({ name }) => name)).toEqual(['mine']);
+  });
+
+  test('a destroy deletes the deployment, then the connection, then the database', async () => {
+    const { platform, deploy, destroy } = databasePlatform();
+    await deploy(databaseApp({ databases: webReadsMain }));
+    platform.events.length = 0;
+
+    await destroy();
+
+    expect(platform.events).toEqual([
+      'delete:shop.web',
+      'disconnect:shop.main',
+      'delete-database:shop.main',
+    ]);
+    expect(platform.connections.connections.size).toBe(0);
+    expect(platform.services.size).toBe(0);
+  });
+
+  test('0.47.0 stops while planning when it deploys the app afterwards, and changes nothing', async () => {
+    const { platform, deploy, failToDeployWith047, running } = databasePlatform();
+    await deploy(databaseApp({ databases: webReadsMain }));
+    const before = running('shop.web');
+    platform.requests.length = 0;
+
+    expect(
+      await failToDeployWith047(
+        databaseAppOf047({ databases: webReadsMain, artifact: changedArtifact }),
+      ),
+    ).toContain("No provider is registered for resource type 'Prisma.ServiceConnection'");
+
+    expect(platform.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
+    expect(running('shop.web')).toEqual(before);
   });
 });

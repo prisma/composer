@@ -58,6 +58,7 @@ const recorded: {
   envVar: Array<[string, unknown]>;
   db: Array<[string, unknown]>;
   conn: Array<[string, unknown]>;
+  serviceConn: Array<[string, unknown]>;
   warm: Array<[string, unknown]>;
   svc: Array<[string, unknown]>;
   deploy: Array<[string, unknown]>;
@@ -77,6 +78,7 @@ const recorded: {
   envVar: [],
   db: [],
   conn: [],
+  serviceConn: [],
   warm: [],
   svc: [],
   deploy: [],
@@ -214,6 +216,10 @@ mock.module('@internal/prisma-provider', () => ({
       `Database ${id}`,
       Effect.succeed({ databaseId: `${id}#cloud-id`, databaseName: id }),
     );
+  },
+  ServiceConnection: (id: string, props: unknown) => {
+    recorded.serviceConn.push([id, props]);
+    return Effect.succeed({ connectionId: `${id}#cloud-id` });
   },
   Connection: (id: string, props: unknown) => {
     recorded.conn.push([id, props]);
@@ -652,7 +658,10 @@ describe("prismaCloud().nodes['raw-postgres'] — the resource descriptor", () =
 
     const result = run<LoweredResult>(resourceDescriptorOf(target, 'raw-postgres')(ctx));
 
-    expect(result.outputs).toEqual({ url: 'postgres://shop.data.connection' });
+    expect(result.outputs).toEqual({
+      url: 'postgres://shop.data.connection',
+      databaseId: 'shop.data#cloud-id',
+    });
     // The entity carries NO `url`: a connection string is not a public
     // endpoint. The outputs above still carry one — same key, opposite
     // meaning, which is exactly why only the descriptor can decide.
@@ -1677,7 +1686,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     ]);
   });
 
-  test("deploy sends serialize's variables with the deployment, and its triggers are only the platform variables' timestamps", () => {
+  test("deploy sends serialize's variables with the deployment, and its triggers are the platform variables' timestamps and the connections' IDs", () => {
     const target = prismaCloud({ workspaceId: 'ws_1' });
     const ctx = {
       id: 'shop.auth',
@@ -1694,7 +1703,15 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     };
     const artifact = { path: '/tmp/auth.tar.gz', sha256: 'sha-auth' };
     const serialized = {
-      variables: { COMPOSER_AUTH_DB_URL: Redacted.make('postgres://real-db') },
+      variables: { COMPOSER_AUTH_PORT: Redacted.make('8080') },
+      databaseVariables: [
+        {
+          key: 'COMPOSER_AUTH_DB_URL',
+          address: 'shop.db',
+          databaseId: 'shop.db#cloud-id',
+          endpoint: 'direct' as const,
+        },
+      ],
       // The input document points at an operator-owned platform variable; its
       // preflight `updatedAt` must join the triggers under `<name>:updatedAt`.
       platformVariables: ['STRIPE_SECRET_KEY'],
@@ -1706,6 +1723,17 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
       serviceDescriptorOf(target, 'compute').deploy(ctx, provisioned, artifact, serialized),
     );
 
+    expect(recorded.serviceConn).toEqual([
+      [
+        'shop.auth.connection.shop.db',
+        {
+          service: 'auth-svc#cloud-id',
+          database: 'shop.db#cloud-id',
+          name: 'shop.auth',
+          variables: [{ key: 'COMPOSER_AUTH_DB_URL', endpoint: 'direct' }],
+        },
+      ],
+    ]);
     // '?' — no preflight ran here.
     expect(recorded.deploy).toEqual([
       [
@@ -1715,12 +1743,16 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
           artifactPath: '/tmp/auth.tar.gz',
           artifactContentType: 'application/gzip',
           portMapping: { http: 8080 },
-          triggers: { 'STRIPE_SECRET_KEY:updatedAt': '?' },
+          triggers: {
+            'STRIPE_SECRET_KEY:updatedAt': '?',
+            'shop.db:connection': 'shop.auth.connection.shop.db#cloud-id',
+          },
           variables: serialized.variables,
           removableVariables: {
             prefix: 'COMPOSER_',
-            names: ['names-of:shop.auth', 'COMPOSER_AUTH_DB_URL'],
+            names: ['names-of:shop.auth', 'COMPOSER_AUTH_PORT'],
           },
+          serviceConnections: { name: 'shop.auth', variables: ['COMPOSER_AUTH_DB_URL'] },
           start: true,
           promote: true,
         },
@@ -1760,6 +1792,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
             variables: Object.fromEntries(
               Array.from({ length: 51 }, (_, i) => [`COMPOSER_${i}`, Redacted.make('x')]),
             ),
+            databaseVariables: [],
             platformVariables: [],
             port: 3000,
           },
@@ -1788,6 +1821,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const artifact = { path: '/tmp/auth.tar.gz', sha256: 'sha-auth' };
     const serialized = {
       variables: {},
+      databaseVariables: [],
       platformVariables: [],
       port: 3000,
       input: {
@@ -1832,6 +1866,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const artifact = { path: '/tmp/mailer.tar.gz', sha256: 'sha-mailer' };
     const serialized = {
       variables: {},
+      databaseVariables: [],
       platformVariables: [],
       port: 3000,
       input: {
@@ -1876,6 +1911,7 @@ describe("prismaCloud().nodes['compute'] — the service descriptor", () => {
     const artifact = { path: '/tmp/auth.tar.gz', sha256: 'sha-auth' };
     const serialized = {
       variables: {},
+      databaseVariables: [],
       platformVariables: [],
       port: 3000,
       input: {
@@ -2028,6 +2064,7 @@ describe("prismaCloud().nodes['s3-store'] — the service descriptor with extend
     const artifact = { path: '/tmp/store.tar.gz', sha256: 'sha-store' };
     const serialized = {
       variables: {},
+      databaseVariables: [],
       platformVariables: [],
       port: 3000,
       bucket: 'streams',
@@ -3206,7 +3243,7 @@ describe('resource IDs are built from the full address, and each declares the ID
           endpointDomain: 'https://shop.auth.api.example',
         },
         { path: '/tmp/api.tar.gz', sha256: 'sha-api' },
-        { variables: {}, platformVariables: [], port: 3000 },
+        { variables: {}, databaseVariables: [], platformVariables: [], port: 3000 },
       ),
     );
 
@@ -4153,7 +4190,7 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL", () 
         webCtx(applicationHandle(), domain),
         web,
         { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
-        { variables: {}, platformVariables: [], port: 3000 },
+        { variables: {}, databaseVariables: [], platformVariables: [], port: 3000 },
       ),
     );
     return deployedVariables(before);
@@ -4192,6 +4229,7 @@ describe("prismaCloud().nodes['url-variable'] — a template Service's URL", () 
       run(
         reserve({ ...webCtx(local), id: address, address } as LowerContext, web, {
           variables: {},
+          databaseVariables: [],
           platformVariables: [],
           port: 3000,
         }),
@@ -4323,6 +4361,7 @@ describe("prismaCloud().nodes['resource-variables'] — a template database's or
 
   test('a Service receives each variable, from the database and bucket of its entry', () => {
     const before = recorded.deploy.length;
+    const connectionsBefore = recorded.serviceConn.length;
 
     run<LoweredResult>(
       serviceDescriptorOf(prismaCloud(), 'compute').deploy(
@@ -4333,18 +4372,30 @@ describe("prismaCloud().nodes['resource-variables'] — a template database's or
           endpointDomain: 'https://web.example',
         },
         { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
-        { variables: {}, platformVariables: [], port: 3000 },
+        { variables: {}, databaseVariables: [], platformVariables: [], port: 3000 },
       ),
     );
 
     expect(deployedVariables(before)).toEqual({
-      DATABASE_URL: 'postgres://shop.database.connection',
-      DATABASE_URL_POOLED: 'postgres://pooled.shop.database.connection',
       UPLOADS_ENDPOINT: 'https://t3.storage.dev',
       UPLOADS_BUCKET: 'user-bucket-stub',
       UPLOADS_ACCESS_KEY_ID: 'AKIA-BUCKET-STUB',
       UPLOADS_SECRET_ACCESS_KEY: 'bucket-secret-stub',
     });
+    expect(recorded.serviceConn.slice(connectionsBefore)).toEqual([
+      [
+        'shop.web.connection.shop.database',
+        {
+          service: 'web#cloud-id',
+          database: 'shop.database#cloud-id',
+          name: 'shop.web',
+          variables: [
+            { key: 'DATABASE_URL', endpoint: 'direct' },
+            { key: 'DATABASE_URL_POOLED', endpoint: 'pooled' },
+          ],
+        },
+      ],
+    ]);
   });
 
   test('the database and bucket are declared once, whether their own nodes or the variables lower first', () => {
@@ -4361,7 +4412,7 @@ describe("prismaCloud().nodes['resource-variables'] — a template database's or
           endpointDomain: 'https://web.example',
         },
         { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
-        { variables: {}, platformVariables: [], port: 3000 },
+        { variables: {}, databaseVariables: [], platformVariables: [], port: 3000 },
       ),
     );
     const database = run<LoweredResult>(
@@ -4445,7 +4496,7 @@ describe("a database's migrate command", () => {
         lowerContext('shop.web', web, graph, handle, lowered),
         { serviceId: 'web#cloud-id', projectId: 'p', endpointDomain: 'https://web.example' },
         { path: '/artifacts/web.tar.gz', sha256: 'sha-web' },
-        { variables: {}, platformVariables: [], port: 3000 },
+        { variables: {}, databaseVariables: [], platformVariables: [], port: 3000 },
       ),
     );
     const after = recorded.appAfter.slice(before.appAfter).flatMap(([, waits]) => waits);
@@ -4508,11 +4559,10 @@ describe("a database's migrate command", () => {
       edges: [],
     };
 
-    const { variables, after } = deployWeb(graph, handle);
+    const { after } = deployWeb(graph, handle);
     const { outputs } = lowerDatabase(templateDatabase, graph, handle);
 
-    expect(Object.keys(variables)).toEqual(['DATABASE_URL', 'DATABASE_URL_POOLED']);
-    expect(after).toEqual([outputs['migration']]);
+    expect(after).toContain(outputs['migration']);
   });
 
   test('a Service written in code waits for the migration of a database it consumes, and only then', () => {
