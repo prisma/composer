@@ -9,6 +9,7 @@ import type { DependencyEnd } from '@internal/core';
 import { dependency, string } from '@internal/core';
 import { rawHttpContract } from '@internal/http';
 import { httpConnectionKey } from '@internal/http/connection-key';
+import { AUTH_ACTIONS } from './auth-actions.ts';
 
 /** Our own headers from the proxy to the auth service. A name that starts with `Prisma-` would be deleted by the platform's edge. */
 export const CLIENT_ADDRESS_HEADER = 'x-composer-client-address';
@@ -28,11 +29,32 @@ function codeOf(error: unknown): string {
   return error.name;
 }
 
-// Only a first segment that looks like an action name: the rest of a path can hold a token.
+// Only the name of an action that exists: the rest of a path can hold a token, or words that a visitor wrote for whoever reads the log.
 function loggablePath(pathname: string): string {
   if (!/^\/api\/auth(\/|$)/.test(pathname)) return 'a path outside /api/auth';
-  const action = /^\/api\/auth\/([a-z-]+)(\/|$)/.exec(pathname)?.[1];
-  return action === undefined ? '/api/auth' : `/api/auth/${action}`;
+  const action = pathname.split('/')[3] ?? '';
+  return AUTH_ACTIONS.has(action) ? `/api/auth/${action}` : '/api/auth';
+}
+
+const NOT_THE_VISITOR = 'This is not a wrong password or an expired session.';
+
+// Explained by status: the platform answers `text/plain` too, so the content type doesn't tell who answered.
+function logFailure(call: string, { status, headers }: Response): void {
+  if (status === 429) {
+    const wait = headers.get('x-retry-after');
+    const retry = wait === null ? '' : ` The next one is accepted in ${wait} s.`;
+    console.warn(
+      `auth proxy: ${call}: 429, too many requests from one address, or from visitors who share a counter. It was refused before any password or session was checked.${retry}`,
+    );
+  } else if (status === 502 || status === 503 || status === 504) {
+    console.error(
+      `auth proxy: ${call}: ${status}, answered by the platform, which got no answer from the auth service. ${NOT_THE_VISITOR} Look at the auth service's own log.`,
+    );
+  } else if (status >= 500) {
+    console.error(
+      `auth proxy: ${call}: ${status}, the auth service failed. ${NOT_THE_VISITOR} The auth service's own log has the cause.`,
+    );
+  }
 }
 
 type Forward = (request: Request) => Promise<Response>;
@@ -61,6 +83,7 @@ function forwardTo(url: string, serviceKey: string | undefined): Forward {
       headers.set(SERVICE_KEY_HEADER, serviceKey);
     }
 
+    const call = `${request.method} ${loggablePath(incoming.pathname)}`;
     // GET/HEAD must not carry a body — fetch rejects the combination.
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
     try {
@@ -73,6 +96,7 @@ function forwardTo(url: string, serviceKey: string | undefined): Forward {
         ...(hasBody ? { body: request.body, duplex: 'half' } : {}),
         redirect: 'manual',
       });
+      logFailure(call, upstream);
       return new Response(upstream.body, {
         status: upstream.status,
         statusText: upstream.statusText,
@@ -80,7 +104,7 @@ function forwardTo(url: string, serviceKey: string | undefined): Forward {
       });
     } catch (error) {
       console.error(
-        `auth proxy: ${request.method} ${loggablePath(incoming.pathname)}: could not forward the request to the auth service (${codeOf(error)})`,
+        `auth proxy: ${call}: could not forward the request to the auth service (${codeOf(error)}). ${NOT_THE_VISITOR}`,
       );
       return new Response('auth proxy: upstream unreachable', { status: 502 });
     }

@@ -110,6 +110,24 @@ describe.skipIf(pgServer === undefined)('rate limits for the visitors of an app'
     expect(await sessionAddresses()).toContain(visitor);
   });
 
+  test.each([
+    ['through the proxy', (request: Request) => proxy(request)],
+    ['directly', (request: Request) => fetch(request)],
+  ])('the fourth quick sign-in %s says how long to wait in Retry-After', async (_, send) => {
+    const address = newAddress();
+    const guess = () => send(signIn('a-wrong-guess', { 'prisma-connecting-ip': address }));
+    for (let i = 0; i < 3; i++) {
+      const answer = await guess();
+      expect(answer.status).toBe(401);
+      expect(answer.headers.has('retry-after')).toBe(false);
+    }
+    const refused = await guess();
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('content-type')).toBe('text/plain;charset=utf-8');
+    expect(refused.headers.get('retry-after')).toMatch(/^[1-9][0-9]*$/);
+    expect(refused.headers.get('retry-after')).toBe(refused.headers.get('x-retry-after'));
+  });
+
   test('a visitor who runs into the password reset limit keeps nobody else out', async () => {
     const reset = (address: string) =>
       proxy(post('/request-password-reset', { email: EMAIL }, throughApp(address)));

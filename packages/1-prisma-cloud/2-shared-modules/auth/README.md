@@ -143,7 +143,7 @@ Better Auth counts requests per path and client address, in the memory of each r
 | `/request-password-reset`, `/send-verification-email` | 3 in 60 seconds |
 | everything else | 100 in 10 seconds |
 
-Attempts less than ten seconds apart keep adding up, so the fourth sign-in is refused until ten seconds after the last allowed one. The other limits work the same way with their own times. A refused request is answered `429` with `X-Retry-After` in seconds. The limits can't be changed today.
+Attempts less than ten seconds apart keep adding up, so the fourth sign-in is refused until ten seconds after the last allowed one. The other limits work the same way with their own times. A refused request is answered `429`, and the standard `Retry-After` header holds the seconds to wait. `X-Retry-After`, Better Auth's own header, holds the same number. The limits can't be changed today.
 
 The four paths without a limit are the ones apps call routinely for every visitor, so their number grows with your traffic. The only secret any of them accepts is a random 32-character session token, which can't practically be guessed. Anyone who calls the auth service directly can also send these without limit, and most cost a database query.
 
@@ -156,9 +156,39 @@ Some visitors still share a counter, and one of them can use up the limit for th
 
 The limits slow down one address. Somebody who guesses from many addresses gets a counter for each.
 
-The auth service believes a visitor's address only from a caller with a service key that the deploy issued, so nobody gets a fresh counter by sending an address themselves, through your app or directly. Whoever calls the auth service directly is counted by the address they connect from.
+The auth service believes a visitor's address only from a caller with the key of an `authProxy()`, so nobody gets a fresh counter by sending an address themselves, through your app or directly. Whoever calls the auth service directly is counted by the address they connect from.
 
 **The visitor's address is stored.** Better Auth keeps the address a session was started from in `session.ipAddress`, and `getSession` and `listSessions` return it. For sign-ins through `authProxy()` it is the visitor's address, which is personal data. For direct calls it is the caller's, so a sign-in that your server makes with `authApi.fetch` stores your app's address. For IPv6 only the `/64` network is stored, such as `2001:0db8:0001:0002:0000:0000:0000:0000`, so a search for the full address finds nothing. Behind a CDN or a gateway it is the address of the CDN or the gateway.
+
+## When signing in fails
+
+If people can't sign in to a deployed app although their password is right:
+
+1. **Look at what the last deploy changed.** The app's pages can't stop the auth service. The wiring or input of `auth()`, a package upgrade or a change to its database can. A change to the app's route for `/api/auth/*` can also break sign-in.
+2. **Read the log of the app service that has `authProxy()`,** and find the line for the failed request in the table below: `prisma service logs @<app>.<service>`.
+3. **Read the auth service's log:** `prisma service logs @<app>.<auth module's id>.service`, for example `@shop.auth.service`.
+
+For an environment other than production, the address is `@<environment>:<app>.<service>`. An address needs [a recent `prisma` CLI](../../../../docs/guides/deploying.md#using-an-address-with-platform-commands). The command prints the last 100 lines; `--tail 1000` prints more, which you need when many requests were refused with `429` since the failure.
+
+`authProxy()` writes one line for each request that was answered `429` or `5xx`, or got no answer. None of them says that a password was wrong or a session expired. The line starts with `auth proxy:` and shows only the start of the path, such as `/api/auth/sign-in` for `/api/auth/sign-in/email`, because the rest can hold a token. For a path that Better Auth doesn't have, it shows `/api/auth`.
+
+| The line says | What it means | What to do |
+| --- | --- | --- |
+| `429` | Too many requests from one address, or from visitors who share a counter. The request was refused before any password or session was checked. | Wait the seconds that the line and `Retry-After` name. In a test script, sign in once and reuse the session. If many visitors get it, they probably [share a counter](#rate-limits), and waiting doesn't solve that. |
+| `502`, `503` or `504` | The platform answered, because it got no answer from the auth service. | See below. |
+| `could not forward the request` | Your app could not connect to the auth service, or the connection broke. The visitor gets `502`. | If the line has `(TypeError)`, the app's route probably read the request's body before it called `authProxy()`. Pass the request on unread, or read a `request.clone()`. Otherwise see below. |
+| another `5xx`, such as `500` | The auth service failed. | Read the auth service's log. It has the error. |
+
+For `502`, `503` and `504`, the code of the app service that logged the line is not the cause, so rolling that back doesn't help. What the auth service's log shows decides what to do:
+
+- **An error:** fix what it names. If it comes when the service starts, the last deploy may have caused it, through the wiring or input of `auth()`, a package upgrade or the database: fix or undo that. A deploy succeeds even when a service fails at its start.
+- **No error:** try again. You need no password for that: `GET /api/auth/ok` on your app's address answers `{"ok":true}` when the auth service is reached. If it isn't, try deploying the same code again. Such a deploy changes nothing that runs, but it starts a service that the platform has as stopped. If that doesn't help either, report it to Prisma.
+
+If there is no line for a failed sign-in, one of these happened:
+
+- The auth service refused it, for example with `401` for a wrong password or `403` for an email address that isn't verified.
+- Everybody gets `404`, because nothing is deployed at the auth service's address. `prisma deploy list` shows what is deployed.
+- The request never reached `authProxy()`, for example because the app's route for `/api/auth/*` is broken.
 
 ## Provisioning accounts
 

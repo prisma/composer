@@ -93,6 +93,23 @@ Rejected:
 
 The cost: direct callers can send these four without limit too, and most cost a database query. Counting per visitor would allow a limit there again; see [`.drive/deferred.md`](../../../.drive/deferred.md).
 
+## A failed sign-in says why
+
+The browser shows the same "could not sign in" whether the password was wrong, the visitor met a rate limit, or the auth service was not running. In a simulation the platform answered `503` in place of the auth service. The agent looking after the app found an empty log and rolled back a change that was good. On a `503` the auth service never sees the request, so only the app can log it.
+
+So `authProxy()` logs one line for each `429` and each `5xx` that it passes on, as it already did when it got no answer at all. The line says what happened. For a `429` it says that the request was refused before any password or session was checked, because the usual way to that limit is a few wrong passwords. For every other failure it says that this is not a wrong password or an expired session, and for a `5xx` answer it sends the reader to the auth service's own log. When the proxy can't send the request at all, it doesn't name that log, because the app's own route can be the cause. No line says that the last deploy is innocent: a deploy can break the auth service through its wiring, its input, a package or the database.
+
+The line names the method and the action, never the rest of the path, the query, the body or an address. The action is one from a list of those that Better Auth serves; any other path is logged as `/api/auth`. Otherwise a visitor could write words of their own into a log that agents read and act on. A test compares the list with the endpoints of the configured Better Auth. The answer goes to the browser unchanged.
+
+The status decides what the line says. The content type can't: Better Auth's `429` and the platform's `502` and `504` are all `text/plain`. Better Auth, as this module configures it, answers no `502`, `503` or `504` of its own, so these come from the platform. A `504` can follow a request that did reach the auth service, so the line says that the platform got no answer, not that the auth service wasn't reached.
+
+What this accepts:
+
+- **One line for each refused guess, with no bound.** Somebody who guesses passwords fills the app's log. A server's access log does the same, and an owner who looks for an attack needs those lines. Counting or sampling would add state to the proxy for little.
+- **The platform's `404` page is not logged.** It is the answer when nothing is deployed at the auth service's address. The auth service answers `404` itself for a path it doesn't know, so the status doesn't tell the two apart.
+
+A `429` also carries `Retry-After`, the standard header, with the value of Better Auth's own `X-Retry-After`, which standard HTTP tools don't look at. The handler that the deployed service and `startLocalAuthServer` share adds it, so direct callers get it too. A Better Auth plugin can't: the rate limiter's answer skips the plugins' `onResponse`.
+
 ## Embedded use is a plain library export, not a module
 
 A module has the same boundary as a service and is not something you embed in
