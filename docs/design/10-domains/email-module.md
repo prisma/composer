@@ -62,6 +62,8 @@ shape. The same property is what makes local dev and preview environments work:
 with delivery set to `none`, an end-to-end test or an agent reads the
 verification link out of the outbox instead of a mailbox.
 
+The port needs a wired service. Where there is none, such as an owner who is locked out of their only account, the skill's page [`signing-in.md`](../../../skills/prisma-composer-core-concepts/signing-in.md) reads the newest link from the module's own `emails` table with SQL. So the columns `text`, `to_addrs` and `created_at` are read from outside, and a test in the module runs the page's query. A supported way to read the outbox from one's own machine would replace this.
+
 ## The delivery credential is always required
 
 The delivery credential is a required secret even in environments where delivery is
