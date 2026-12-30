@@ -22,7 +22,7 @@ If your change is substantial, expect that landing it may require coordination o
 
 You need:
 
-- **Node.js** matching the version pinned in [`.tool-versions`](./.tool-versions) (currently `24.16.0`). We recommend installing via [`mise`](https://mise.jdx.dev/), which reads `.tool-versions` directly.
+- **Node.js** matching the version pinned in [`.tool-versions`](./.tool-versions) (currently `24.24.0`). We recommend installing via [`mise`](https://mise.jdx.dev/), which reads `.tool-versions` directly.
 - **pnpm** via Corepack: run `corepack enable` and then any `pnpm` command uses the version pinned by `packageManager` in [`package.json`](./package.json). Do not install pnpm globally with another package manager.
 - **bun** (currently `1.3.13`, also pinned in `.tool-versions`) — the package test suites run under `bun test`.
 - **git** with commit signoff configured (see [DCO](#developer-certificate-of-origin-dco) below).
