@@ -25,7 +25,7 @@
     "@internal/foundation": "workspace:0.47.0",
     "@internal/node": "workspace:0.47.0",
     "@internal/prisma-provider": "workspace:0.47.0",
-    "@prisma/compute-sdk": "0.54.0",
+    "@prisma/compute-sdk": "0.55.0",
     "@prisma/management-api-sdk": "^1.126.0",
     "alchemy": "catalog:",
     "effect": "catalog:"
