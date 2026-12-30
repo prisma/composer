@@ -7,7 +7,7 @@ import type * as net from 'node:net';
  * HttpStateApi.ts) mounted under `/v1/projects/{p}/branches/{b}/alchemy-state`,
  * plus the deploy-lease endpoints and the Management API listings the state
  * layer touches (`/v1/apps`, `/v1/databases`, `/v1/buckets`,
- * `/v1/projects/{p}/branches`).
+ * `/v1/projects/{p}/branches`, `/v1/services/{id}/deployments`).
  *
  * Wire fidelity the tests depend on: absent values answer 200 with a JSON
  * `null` body (not 204); PUT echoes its payload; DELETE answers 204; the fqn
@@ -164,7 +164,8 @@ export class FakeStateApi {
     if (segments[0] !== 'v1') return apiError(res, 404, 'not_found', 'unknown path');
 
     if (segments[1] === 'services' && segments[3] === 'deployments' && method === 'GET') {
-      const count = this.apps.find((a) => a.id === segments[2])?.deployments ?? 0;
+      const app = this.apps.find((a) => a.id === segments[2]);
+      const count = app?.deployments ?? (app?.latestDeploymentId ? 1 : 0);
       const data = Array.from({ length: count }, (_, i) => ({ id: `dep-${String(i + 1)}` }));
       return json(res, 200, { data, pagination: { nextCursor: null, hasMore: false } });
     }
