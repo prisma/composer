@@ -34,6 +34,9 @@ export interface FakeApp {
   projectId: string;
   branchId: string;
   logicalId?: string | null;
+  latestDeploymentId?: string | null;
+  /** How many deployments the app has, live or not. */
+  deployments?: number;
 }
 
 const json = (res: http.ServerResponse, status: number, body: unknown): void => {
@@ -159,6 +162,12 @@ export class FakeStateApi {
       .map((s) => decodeURIComponent(s));
 
     if (segments[0] !== 'v1') return apiError(res, 404, 'not_found', 'unknown path');
+
+    if (segments[1] === 'services' && segments[3] === 'deployments' && method === 'GET') {
+      const count = this.apps.find((a) => a.id === segments[2])?.deployments ?? 0;
+      const data = Array.from({ length: count }, (_, i) => ({ id: `dep-${String(i + 1)}` }));
+      return json(res, 200, { data, pagination: { nextCursor: null, hasMore: false } });
+    }
 
     if (segments[1] === 'apps' && method === 'GET') {
       const projectId = url.searchParams.get('projectId');
