@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { type AddressInfo, createServer } from 'node:net';
 import { rawHttpContract } from '@internal/http';
 import { HTTP_CONNECTION_KEY } from '@internal/http/connection-key';
 import { authProxy } from '../proxy.ts';
@@ -49,6 +50,34 @@ const upstreamUrl = () => `http://127.0.0.1:${upstream.port}`;
 const proxyTo = async (url: string, serviceKey?: string) =>
   authProxy().connection.hydrate({ url, serviceKey });
 const proxy = async (request: Request) => (await proxyTo(upstreamUrl()))(request);
+
+const BODY = 'the-whole-body';
+
+/** Answers the first request on each connection, and drops the connection when a second one arrives on it. */
+async function serverThatDropsReusedConnections() {
+  let connections = 0;
+  const connectionOfEachRequest: number[] = [];
+  const server = createServer((socket) => {
+    const connection = ++connections;
+    let received = '';
+    socket.on('error', () => {});
+    socket.on('data', (chunk) => {
+      received += chunk.toString();
+      if (!received.includes(BODY)) return;
+      received = '';
+      const reused = connectionOfEachRequest.includes(connection);
+      connectionOfEachRequest.push(connection);
+      if (reused) socket.destroy();
+      else socket.write('HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    connectionOfEachRequest,
+    [Symbol.dispose]: () => void server.close(),
+  };
+}
 
 describe("authProxy() and the visitor's address", () => {
   const forwardedHeaders = async (
@@ -184,6 +213,21 @@ describe('authProxy()', () => {
   test('passes set-cookie through', async () => {
     const res = await proxy(new Request('https://app.example/api/auth/session'));
     expect(res.headers.get('set-cookie')).toContain('better-auth.session_token=abc');
+  });
+
+  test('a POST arrives once, on a connection of its own, so a dead one cannot fail or repeat it', async () => {
+    using server = await serverThatDropsReusedConnections();
+    const handler = await proxyTo(server.url);
+    const signIn = async () =>
+      (
+        await handler(
+          new Request('https://app.example/api/auth/sign-in/email', { method: 'POST', body: BODY }),
+        )
+      ).status;
+
+    expect(await signIn()).toBe(200);
+    expect(await signIn()).toBe(200);
+    expect(server.connectionOfEachRequest).toEqual([1, 2]);
   });
 
   test('an unreachable upstream is a 502 with the pinned body', async () => {

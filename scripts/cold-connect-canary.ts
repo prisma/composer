@@ -78,9 +78,8 @@ const SAMPLES = positiveNumber('COLD_CONNECT_SAMPLES', 5, true);
  * were reaching an already-warm upstream and testing nothing. A sample that
  * never met a cold database is not evidence the cold-connect bug is gone.
  *
- * 60s is the sibling cold-start canary's interval (SAMPLE_INTERVAL_MS there),
- * adopted for the same reason rather than derived from measurement here — if
- * false bug-gone verdicts persist, that is the number to re-derive first.
+ * 60s was not derived from measurement here — if false bug-gone verdicts
+ * persist, that is the number to re-derive first.
  *
  * The pause belongs BETWEEN samples. Never put one between provisioning a
  * database and connecting to it: that warms the very thing under test.

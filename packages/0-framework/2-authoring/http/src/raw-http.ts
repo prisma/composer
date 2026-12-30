@@ -1,7 +1,7 @@
 import type { Contract, DependencyEnd } from '@internal/core';
 import { dependency, string } from '@internal/core';
 
-/** What a `rawHttp()` dependency hydrates to: the provider's URL and a fetch that resolves `path` against it, refuses any path that leaves the provider's origin, and returns redirects instead of following them unless `init.redirect` says otherwise. */
+/** What a `rawHttp()` dependency hydrates to: the provider's URL and a fetch that resolves `path` against it, refuses any path that leaves the provider's origin, and returns redirects instead of following them unless `init.redirect` says otherwise. Under Bun each call opens its own connection, unless `init.keepalive` is `true`. */
 export interface RawHttpClient {
   readonly url: string;
   fetch(path: string, init?: RequestInit): Promise<Response>;
@@ -38,7 +38,11 @@ export function rawHttp(): DependencyEnd<RawHttpClient, typeof rawHttpContract> 
       hydrate: ({ url }): RawHttpClient => ({
         url,
         fetch: async (path, init) =>
-          fetch(resolveOnProvider(path, url), { ...init, redirect: init?.redirect ?? 'manual' }),
+          fetch(resolveOnProvider(path, url), {
+            ...init,
+            redirect: init?.redirect ?? 'manual',
+            keepalive: init?.keepalive ?? false,
+          }),
       }),
     },
     required: rawHttpContract,

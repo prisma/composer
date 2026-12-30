@@ -371,8 +371,8 @@ a deploy creates them.
 details.
 
 Two more things the generated client does for you, both invisible in your
-code: every call carries an idempotency key and retries safely if the target
-was still cold-starting, and the provider deduplicates on that key so a retry
+code: every call carries an idempotency key and retries safely if the first
+one after a pause fails, and the provider deduplicates on that key so a retry
 never runs your handler twice. (A hand-rolled request without a key still
 works — it just isn't deduplicated.)
 [Building an app](building-an-app.md#calls-retry-safely-for-you) has these too.

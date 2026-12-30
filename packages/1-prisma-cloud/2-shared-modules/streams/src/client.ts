@@ -50,16 +50,13 @@ export interface StreamsTailResult<T> {
 const JSON_CONTENT_TYPE = 'application/json';
 
 /**
- * PRO-219: a scale-to-zero streams service can reset the first connection
- * while its instance boots (~3.5–8s observed), so IDEMPOTENT operations ride
- * it out with a bounded backoff. The wire client retries any failure except
- * a 4xx other than 429 — thrown network errors and 5xx statuses included —
- * so a real protocol error (401, 404, 409) surfaces on the first try. The
- * bound is ATTEMPTS, not wall-clock: each wait is jittered up to the current
- * delay, and a server Retry-After acts as a per-wait floor (capped upstream
- * at 1h). Appends never get any of this (see `StreamsClient.append`). Remove
- * when CI's "Cold-start canary (PRO-217)" goes clean — it exists to flag
- * exactly that.
+ * Creating, reading and tailing are safe to repeat, so they ride out a
+ * streams service that is still starting: the ingress sometimes answers 502
+ * then. The wire client retries thrown network errors, 429 and 5xx; any other
+ * 4xx (401, 404, 409) surfaces on the first try. The bound is ATTEMPTS, not
+ * wall-clock: each wait is jittered up to the current delay, and a server
+ * Retry-After acts as a per-wait floor (capped upstream at 1h). Appends never
+ * get any of this (see `StreamsClient.append`).
  */
 const IDEMPOTENT_BACKOFF = {
   ...BackoffDefaults,
@@ -71,6 +68,12 @@ const IDEMPOTENT_BACKOFF = {
 
 /** The wire client retries network errors by default — appends must not be (no idempotency key). */
 const NO_RETRY_BACKOFF = { ...BackoffDefaults, maxRetries: 0 };
+
+// Bun reuses connections by default. One that died while the services slept loses the append, or makes Bun send it twice.
+const fetchOnNewConnection: typeof fetch = Object.assign(
+  (...[input, init]: Parameters<typeof fetch>) => fetch(input, { ...init, keepalive: false }),
+  { preconnect: fetch.preconnect },
+);
 
 const DEFAULT_TAIL_TIMEOUT_MS = 20_000;
 
@@ -136,6 +139,7 @@ export class StreamsClient {
         contentType: JSON_CONTENT_TYPE,
         batching: false,
         backoffOptions: NO_RETRY_BACKOFF,
+        fetch: fetchOnNewConnection,
       });
       this.writers.set(name, handle);
     }
