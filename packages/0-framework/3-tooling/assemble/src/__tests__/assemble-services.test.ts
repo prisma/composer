@@ -144,7 +144,7 @@ describe('assembleServices()', () => {
     expect(assembled.bundles['fixture-module.svc']).toEqual({ dir: '/bundles/cron', entry: 'x' });
   });
 
-  test('each service reports its start and end, carrying what its build descriptor reported', async () => {
+  test('each service reports its start and end, carrying what its build descriptor reported and warned about', async () => {
     const config: PrismaAppConfig = {
       extensions: [
         {
@@ -154,6 +154,7 @@ describe('assembleServices()', () => {
               kind: 'build',
               assemble: async (input) => {
                 input.report?.({ strategy: 'copy', files: 3 });
+                input.warn?.('the bundle is large');
                 return { dir: '/bundles/loud', entry: 'x' };
               },
             },
@@ -185,6 +186,11 @@ describe('assembleServices()', () => {
 
     expect(events).toEqual([
       { kind: 'service-started', address: 'fixture-module.loud' },
+      {
+        kind: 'service-warning',
+        address: 'fixture-module.loud',
+        text: 'the bundle is large',
+      },
       {
         kind: 'service-assembled',
         address: 'fixture-module.loud',

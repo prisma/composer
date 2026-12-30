@@ -28,11 +28,13 @@ export type RunAssembler = (
   address: string,
   cwd: string,
   report?: AssembleReport,
+  warn?: (text: string) => void,
 ) => Promise<Bundle>;
 
-/** One service's assemble starting or finishing, for a caller that reports progress. `data` is what the build adapter reported. */
+/** One service's assemble starting, warning or finishing, for a caller that reports progress. `data` and `text` are what the build adapter reported. */
 export type AssembleEvent =
   | { readonly kind: 'service-started'; readonly address: string }
+  | { readonly kind: 'service-warning'; readonly address: string; readonly text: string }
   | {
       readonly kind: 'service-assembled';
       readonly address: string;
@@ -52,6 +54,7 @@ function buildDescriptorAssemble(
   cwd: string,
   configDirectory: string,
   report: AssembleReport | undefined,
+  warn: ((text: string) => void) | undefined,
 ): Promise<Bundle> {
   const { extension, type } = node.build;
   const extensionDescriptor = config.extensions.find((candidate) => candidate.id === extension);
@@ -83,6 +86,7 @@ function buildDescriptorAssemble(
     cwd,
     configDirectory,
     report,
+    warn,
   });
 }
 
@@ -125,8 +129,16 @@ export async function assembleServices(
 ): Promise<AssembledServices> {
   const runAssembler: RunAssembler =
     run ??
-    ((node, address, nodeCwd, report) =>
-      buildDescriptorAssemble(config, node, address, nodeCwd, options.configDirectory, report));
+    ((node, address, nodeCwd, report, warn) =>
+      buildDescriptorAssemble(
+        config,
+        node,
+        address,
+        nodeCwd,
+        options.configDirectory,
+        report,
+        warn,
+      ));
   const serviceNodes = graph.nodes.filter(
     (n): n is GraphNode & { node: ServiceNode } => n.node.kind === 'service',
   );
@@ -151,7 +163,13 @@ export async function assembleServices(
     const data: Record<string, string | number> = {};
     let artifact: Bundle;
     try {
-      artifact = await runAssembler(node, id, cwd, (reported) => Object.assign(data, reported));
+      artifact = await runAssembler(
+        node,
+        id,
+        cwd,
+        (reported) => Object.assign(data, reported),
+        (text) => onEvent?.({ kind: 'service-warning', address: id, text }),
+      );
     } catch (error) {
       // A foreign build failure (the RunAssembler or a descriptor's own
       // assemble) is structured here, at the loop that knows the address

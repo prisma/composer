@@ -83,6 +83,26 @@ describe('assemble a Service built by its own commands', () => {
     expect(JSON.stringify(plan)).toContain('node server.js');
   });
 
+  test('warns when the whole Service folder ships because the server cannot be traced', async () => {
+    const { configDirectory, module } = makeApp();
+    const warnings: string[] = [];
+
+    await assemble(
+      {
+        configDirectory,
+        build: commandsBuild({ start: './run.sh' }),
+        address: 'shop.api',
+        cwd: makeDir('prisma-composer-commands-build-cwd-'),
+        warn: (text) => warnings.push(text),
+      },
+      module,
+    );
+
+    expect(warnings).toEqual([
+      expect.stringContaining('The build output is the whole Service folder'),
+    ]);
+  });
+
   test('ships the server and the packages it loads, not the whole node_modules', async () => {
     const { configDirectory, module } = makeApp();
     const cwd = makeDir('prisma-composer-commands-build-cwd-');
@@ -121,6 +141,27 @@ describe('assemble a Service built by its own commands', () => {
         module,
       ),
     ).rejects.toThrow(/"shop\.api"[\s\S]*did not build \(build_failed\)[\s\S]*broken-build/);
+  });
+
+  test('warns about a package.json that cannot be read also when the build fails', async () => {
+    const { configDirectory, module } = makeApp();
+    fs.writeFileSync(path.join(configDirectory, 'api', 'package.json'), '{ "name": ');
+    const warnings: string[] = [];
+
+    await expect(
+      assemble(
+        {
+          configDirectory,
+          build: commandsBuild({ build: 'exit 3' }),
+          address: 'shop.api',
+          cwd: makeDir('prisma-composer-commands-build-cwd-'),
+          warn: (text) => warnings.push(text),
+        },
+        module,
+      ),
+    ).rejects.toThrow('did not build (build_failed)');
+
+    expect(warnings).toEqual(['package.json cannot be read as a JSON object.']);
   });
 
   test('refuses a build with no install command, so the Compute SDK never chooses one', async () => {
