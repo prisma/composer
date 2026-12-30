@@ -12,6 +12,7 @@ import { type } from 'arktype';
 import { triggerContract } from './contract.ts';
 import type { ScheduledJob } from './schedule.ts';
 import { latestSlot, nextSlot } from './slots.ts';
+import { toWallClock } from './time-zone.ts';
 
 const cronInputSchema = type({
   jobs: type({ jobId: 'string', every: 'string' })
@@ -44,11 +45,19 @@ export function cronScheduler() {
  */
 const MAX_WAIT_MS = 60_000;
 
+/** The slot in UTC, and for a cron expression also as its time zone's clock shows it. */
+function describeSlot(job: ScheduledJob, slot: number): string {
+  const utc = new Date(slot).toISOString();
+  if (!('timeZone' in job) || job.timeZone === 'UTC') return utc;
+  const local = new Date(toWallClock(slot, job.timeZone)).toISOString().slice(0, 16);
+  return `${utc} (${local.replace('T', ' ')} in ${job.timeZone})`;
+}
+
 /**
  * Calls `call` each time a job is due after `startedAt`, an instant that defaults
- * to now. After a pause it makes the latest due run and skips the older ones. A
- * rejected `call` is logged, never thrown. `now` and `setTimer` (a one-shot
- * timer) default to the real clock; tests inject fakes.
+ * to now. After a pause it makes the latest due run and skips the older ones.
+ * Logs how each `call` ended and never throws a rejection. `now` and `setTimer`
+ * (a one-shot timer) default to the real clock; tests inject fakes.
  */
 export function runScheduler(opts: {
   jobs: ReadonlyArray<ScheduledJob>;
@@ -65,18 +74,28 @@ export function runScheduler(opts: {
     `cron: scheduling ${opts.jobs.map((job) => job.jobId).join(', ')} from ${new Date(startedAt).toISOString()}`,
   );
 
-  const run = async (jobId: string, slot: number) => {
-    const scheduledAt = new Date(slot).toISOString();
-    try {
-      await opts.call({ jobId, scheduledAt });
-    } catch (err) {
-      console.error(`cron: the run of job "${jobId}" due at ${scheduledAt} failed`, err);
-    }
-  };
-
   for (const job of opts.jobs) {
     let handledUntil = startedAt;
     let lastRun: number | undefined;
+
+    /** The run `check` makes next, as the clock stands now. */
+    const nextRun = () => {
+      const instant = now();
+      const handled = Math.min(handledUntil, instant);
+      const due = Math.max(nextSlot(job, handled), latestSlot(job, instant));
+      return describeSlot(job, due === lastRun ? nextSlot(job, due) : due);
+    };
+
+    const run = async (slot: number) => {
+      const name = `job "${job.jobId}" due at ${describeSlot(job, slot)}`;
+      try {
+        await opts.call({ jobId: job.jobId, scheduledAt: new Date(slot).toISOString() });
+      } catch (err) {
+        console.error(`cron: ${name} failed, next due at ${nextRun()}`, err);
+        return;
+      }
+      console.log(`cron: ${name} ran, next due at ${nextRun()}`);
+    };
 
     const check = () => {
       const instant = now();
@@ -88,11 +107,12 @@ export function runScheduler(opts: {
         handledUntil = due;
         if (due !== lastRun) {
           lastRun = due;
-          void run(job.jobId, due);
+          void run(due);
         }
       }
     };
 
+    console.log(`cron: job "${job.jobId}" is next due at ${nextRun()}`);
     check();
   }
 }

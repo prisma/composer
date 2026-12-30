@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { type CronTime, defineSchedule } from '../schedule.ts';
 import { cronScheduler, runScheduler } from '../scheduler.ts';
 import { FakeClock } from './fake-clock.ts';
@@ -112,6 +112,7 @@ describe('runScheduler()', () => {
         jobs: defineSchedule({
           cleanup: '24h',
           archive: '2h',
+          refresh: '2s',
           later: { cron: '1 0 * * *', timeZone: 'UTC' },
         }).jobs,
         call: async (run) => {
@@ -119,7 +120,11 @@ describe('runScheduler()', () => {
         },
       });
       expect(log.mock.calls).toEqual([
-        ['cron: scheduling cleanup, archive, later from 2026-12-23T23:59:58.000Z'],
+        ['cron: scheduling cleanup, archive, refresh, later from 2026-12-23T23:59:58.000Z'],
+        ['cron: job "cleanup" is next due at 2026-12-24T00:00:00.000Z'],
+        ['cron: job "archive" is next due at 2026-12-24T00:00:00.000Z'],
+        ['cron: job "refresh" is next due at 2026-12-24T00:00:06.000Z'],
+        ['cron: job "later" is next due at 2026-12-24T00:01:00.000Z'],
       ]);
     } finally {
       log.mockRestore();
@@ -128,7 +133,90 @@ describe('runScheduler()', () => {
     expect(runs).toEqual([
       { jobId: 'cleanup', scheduledAt: '2026-12-24T00:00:00.000Z' },
       { jobId: 'archive', scheduledAt: '2026-12-24T00:00:00.000Z' },
+      { jobId: 'refresh', scheduledAt: '2026-12-24T00:00:06.000Z' },
     ]);
+  });
+
+  describe('the logged next due time is the run made next', () => {
+    let log: ReturnType<typeof spyOn<typeof console, 'log'>>;
+    beforeEach(() => {
+      log = spyOn(console, 'log').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      log.mockRestore();
+    });
+    const loggedNext = () => /due at (\S+)$/.exec(String(log.mock.lastCall?.[0]))?.[1];
+
+    /** Starts an hourly job whose runs last until `answer()`. */
+    function startHourly(clock: FakeClock, startedAt = clock.now) {
+      const runs: string[] = [];
+      let finish = () => {};
+      runScheduler({
+        ...clock.startProcess(),
+        startedAt,
+        jobs: [{ jobId: 'report', every: '1h' }],
+        call: ({ scheduledAt }) => {
+          runs.push(scheduledAt);
+          return new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+        },
+      });
+      const answer = async () => {
+        finish();
+        await Promise.resolve();
+        await Promise.resolve();
+      };
+      return { runs, answer };
+    }
+
+    test('when the clock is set back while the process boots', () => {
+      const clock = new FakeClock(at('2026-12-24T08:30:00Z'));
+      const { runs } = startHourly(clock, at('2026-12-24T10:10:00Z'));
+      expect(loggedNext()).toBe('2026-12-24T09:00:00.000Z');
+
+      clock.advanceTo(at('2026-12-24T09:00:00Z'));
+      expect(runs).toEqual(['2026-12-24T09:00:00.000Z']);
+    });
+
+    test('when the process is paused during a run', async () => {
+      const clock = new FakeClock(at('2026-12-24T09:59:00Z'));
+      const { runs, answer } = startHourly(clock);
+      clock.advanceTo(at('2026-12-24T10:00:00Z'));
+
+      clock.setWallClock(at('2026-12-24T12:20:00Z'));
+      await answer();
+      expect(loggedNext()).toBe('2026-12-24T12:00:00.000Z');
+
+      clock.elapse(60_000);
+      expect(runs.slice(1)).toEqual(['2026-12-24T12:00:00.000Z']);
+    });
+
+    test('when the clock is set back during a run', async () => {
+      const clock = new FakeClock(at('2026-12-24T09:59:00Z'));
+      const { runs, answer } = startHourly(clock);
+      clock.advanceTo(at('2026-12-24T10:00:00Z'));
+
+      clock.setWallClock(at('2026-12-24T09:58:00Z'));
+      await answer();
+      expect(loggedNext()).toBe('2026-12-24T11:00:00.000Z');
+
+      clock.advanceTo(at('2026-12-24T11:00:00Z'));
+      expect(runs.slice(1)).toEqual(['2026-12-24T11:00:00.000Z']);
+    });
+
+    test('when the clock was a day ahead and is corrected during a run', async () => {
+      const clock = new FakeClock(at('2026-12-24T09:59:00Z'));
+      const { runs, answer } = startHourly(clock);
+      clock.advanceTo(at('2026-12-24T10:00:00Z'));
+
+      clock.setWallClock(at('2026-12-23T08:30:00Z'));
+      await answer();
+      expect(loggedNext()).toBe('2026-12-23T09:00:00.000Z');
+
+      clock.advanceTo(at('2026-12-23T09:00:00Z'));
+      expect(runs.slice(1)).toEqual(['2026-12-23T09:00:00.000Z']);
+    });
   });
 
   test('a timer that fires early does not run the job early, or twice', () => {
@@ -205,6 +293,37 @@ describe('runScheduler()', () => {
     expect(runs).toHaveLength(1);
   });
 
+  test('the log says when each job is due, that it ran, and when it is due next', async () => {
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const clock = new FakeClock(at('2026-12-24T07:58:00Z'));
+      const runs: Run[] = [];
+      start(
+        clock,
+        { report: { cron: '0 2 * * *', timeZone: 'America/Chicago' }, cleanup: '24h' },
+        runs,
+      );
+      expect(log.mock.calls.slice(1)).toEqual([
+        [
+          'cron: job "report" is next due at 2026-12-24T08:00:00.000Z (2026-12-24 02:00 in America/Chicago)',
+        ],
+        ['cron: job "cleanup" is next due at 2026-12-25T00:00:00.000Z'],
+      ]);
+
+      clock.advanceTo(at('2026-12-24T08:01:00Z'));
+      await Promise.resolve();
+
+      expect(runs).toEqual([{ jobId: 'report', scheduledAt: '2026-12-24T08:00:00.000Z' }]);
+      expect(log.mock.calls.slice(3)).toEqual([
+        [
+          'cron: job "report" due at 2026-12-24T08:00:00.000Z (2026-12-24 02:00 in America/Chicago) ran, next due at 2026-12-25T08:00:00.000Z (2026-12-25 02:00 in America/Chicago)',
+        ],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   test('a failed call is logged, and later slots still run', async () => {
     const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -225,7 +344,7 @@ describe('runScheduler()', () => {
       expect(calls).toHaveLength(2);
       expect(errorSpy).toHaveBeenCalledTimes(1);
       expect(errorSpy.mock.calls[0]?.[0]).toBe(
-        'cron: the run of job "tick" due at 2026-12-23T10:00:01.000Z failed',
+        'cron: job "tick" due at 2026-12-23T10:00:01.000Z failed, next due at 2026-12-23T10:00:03.000Z',
       );
     } finally {
       errorSpy.mockRestore();

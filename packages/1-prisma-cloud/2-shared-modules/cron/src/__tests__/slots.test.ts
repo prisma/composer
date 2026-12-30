@@ -171,6 +171,7 @@ describe('which days and times an expression names', () => {
     ['5-59/25 3,1 * * *', ['12-23T01:05', '12-23T01:30', '12-23T01:55', '12-23T03:05']],
     // Both day fields restricted: a day that matches either one counts.
     ['0 0 1 * MON', ['12-28T00:00', '01-01T00:00', '01-04T00:00']],
+    ['0 0 */1 * MON', ['12-28T00:00', '01-04T00:00']],
     ['0 0 30 2 MON', ['02-01T00:00', '02-08T00:00']],
     ['  0   0 * * *  ', ['12-24T00:00']],
   ])('%p', (expression, expected) => {

@@ -80,6 +80,7 @@ A scheduled job has an id and either an interval or a cron expression with a tim
 - **Take five-field expressions** (minute, hour, day of month, month, day of week) with `*`, lists, ranges and steps. When neither day field is `*`, a day that matches either one counts. Composer can rewrite names, and 7 for Sunday, as numbers from 0 to 6, and `*/1` as `*`. [Kubernetes's library](https://github.com/robfig/cron/blob/v3.0.1/parser.go) refuses 7. Vercel's [Cron Jobs](https://vercel.com/docs/cron-jobs#cron-expression-limitations) and [Schedules](https://vercel.com/docs/schedules/configuration#cron-expressions) refuse names and expressions that restrict both day fields.
 - **Take an IANA time zone for each job,** in any letter case. Vercel's Cron Jobs always use UTC.
 - **Follow these rules when the clocks change.** If the hour field allows all 24 hours, the job runs whenever the local time matches: not in the skipped hour, and in both passes of a repeated one. Otherwise each time it names runs once that day: a skipped time runs later by the length of the gap (02:30 becomes 03:30), a repeated time runs at the first pass, and two times that fall on the same instant make one run. [Kubernetes's library](https://github.com/robfig/cron/blob/v3.0.1/doc.go) does not run a skipped time.
+- **Show each job's recent runs, their results and the next due time.** Our scheduler logs them, and that log goes away with it.
 
 ## Consequences
 
