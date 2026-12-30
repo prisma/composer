@@ -29,11 +29,14 @@
       "!packages/1-prisma-cloud/2-shared-modules/auth/src/pack/migrations",
       "!examples/orm-demo/contract.json",
       // Copied from @alchemy.run/prisma and kept in its style, so a change can
-      // be sent upstream as a patch. Providers.ts is ours.
+      // be sent upstream as a patch. The files
+      // listed below it are ours.
       "!packages/1-prisma-cloud/0-lowering/prisma-provider/src/*.ts",
       "!packages/1-prisma-cloud/0-lowering/prisma-provider/src/internal",
       "!packages/1-prisma-cloud/0-lowering/prisma-provider/src/__tests__/upstream",
       "packages/1-prisma-cloud/0-lowering/prisma-provider/src/Providers.ts",
+      "packages/1-prisma-cloud/0-lowering/prisma-provider/src/RegionSetting.ts",
+      "packages/1-prisma-cloud/0-lowering/prisma-provider/src/UnfinishedReplacement.ts",
       "!**/pnpm-lock.yaml"
     ]
   },

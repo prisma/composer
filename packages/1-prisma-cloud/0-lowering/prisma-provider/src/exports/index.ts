@@ -11,5 +11,11 @@ export type { RoutingUrlRequiredRecords } from '../internal/RoutingUrlRequiredRe
 export * from '../PrismaEnvironment.ts';
 export * from '../Project.ts';
 export { Providers } from '../Providers.ts';
+export { RegionSetting } from '../RegionSetting.ts';
 export * from '../RoutingUrl.ts';
 export type * as Types from '../Types.ts';
+export {
+  olderDatabaseKept,
+  olderDatabaseLeftBehind,
+  replacementDropped,
+} from '../UnfinishedReplacement.ts';

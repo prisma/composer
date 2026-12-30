@@ -60,7 +60,11 @@ const managementApiHttpLayer = (origin: string) =>
  * (`AlchemyProfile`/`CredentialsStore`): Composer deliberately runs without
  * one — no TTY prompt, no non-interactive hard-fail.
  */
-const livePrismaProviders = (baseUrl: string, clientSupplied: boolean) =>
+const livePrismaProviders = (
+  baseUrl: string,
+  clientSupplied: boolean,
+  regionSetting: Prisma.RegionSetting | undefined,
+) =>
   Layer.mergeAll(
     Prisma.ProjectProvider(),
     Prisma.DatabaseProvider(),
@@ -73,6 +77,11 @@ const livePrismaProviders = (baseUrl: string, clientSupplied: boolean) =>
     Prisma.CustomDomainProvider(),
     Prisma.RoutingUrlProvider(),
   ).pipe(
+    Layer.provide(
+      regionSetting === undefined
+        ? Layer.empty
+        : Layer.succeed(Prisma.RegionSetting, regionSetting),
+    ),
     Layer.provideMerge(Prisma.PrismaClientLive),
     Layer.provideMerge(prismaEnvironment(baseUrl, clientSupplied)),
     Layer.provideMerge(operationCredentials(baseUrl)),
@@ -80,7 +89,10 @@ const livePrismaProviders = (baseUrl: string, clientSupplied: boolean) =>
   );
 
 /** Throws `DEPLOY.MANAGEMENT_API_URL_CONFLICT` when the caller supplies a client and `PRISMA_API_URL` names another host. */
-export const providers = (credentials?: Pick<CallerCredentials<ManagementApiClient>, 'client'>) => {
+export const providers = (
+  credentials?: Pick<CallerCredentials<ManagementApiClient>, 'client'>,
+  regionSetting?: Prisma.RegionSetting,
+) => {
   const suppliedOrigin =
     credentials?.client === undefined ? undefined : suppliedClientOrigin(process.env);
   return Layer.unwrap(
@@ -102,7 +114,9 @@ export const providers = (credentials?: Pick<CallerCredentials<ManagementApiClie
             ...Prisma.RoutingUrlResources,
           ]),
         ).pipe(
-          Layer.provideMerge(livePrismaProviders(origin, credentials?.client !== undefined)),
+          Layer.provideMerge(
+            livePrismaProviders(origin, credentials?.client !== undefined, regionSetting),
+          ),
           Layer.provideMerge(managementApiHttpLayer(origin)),
           Layer.provideMerge(client.suppliedOrFromEnv(credentials, origin)),
         ),
