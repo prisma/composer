@@ -428,7 +428,9 @@ with that `gitName`, created if absent. The default Branch's own name (such as
 must be a valid git ref name, or the deploy fails with
 `DEPLOY.ENVIRONMENT_INVALID`. A first deploy works in a Project that already
 has an app, database or bucket without a `logicalId`, such as one made in the
-Console, and never reads, changes or deletes it. A database named
+Console, and never reads, changes or deletes it. It also works when the
+Branch has an app with a `logicalId` and no deployment: the deploy uses
+that app when its `logicalId` is the address of a service. A database named
 `prisma-composer-state` is the exception: the deploy takes it for a legacy
 state database and refuses.
 
