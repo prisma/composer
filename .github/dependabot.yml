@@ -50,6 +50,13 @@ updates:
     labels:
       - dependencies
     groups:
+      # @prisma/composer ships a copy of esbuild and depends on its platform
+      # packages at that exact version, so they only move together.
+      esbuild:
+        patterns: ["esbuild", "@esbuild/*"]
+      esbuild-security:
+        applies-to: security-updates
+        patterns: ["esbuild", "@esbuild/*"]
       runtime-deps:
         dependency-type: production
         update-types:

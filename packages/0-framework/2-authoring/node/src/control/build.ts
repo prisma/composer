@@ -39,11 +39,11 @@ import {
   isWithin,
   leaveOutEnvFiles,
 } from '@internal/bundle-paths';
+import { bundleBootWrapper } from '@internal/bundle-paths/boot-wrapper';
 import type { BuildAdapter } from '@internal/core';
 import type { ExtensionDescriptor } from '@internal/core/config';
 import type { AssembleInput, Bundle, DevServer, ServeInput } from '@internal/core/deploy';
 import { nodeFileTrace } from '@vercel/nft';
-import { build } from 'esbuild';
 import type { NodeBuildAdapter } from '../node.ts';
 
 export type { AssembleInput, Bundle } from '@internal/core/deploy';
@@ -426,18 +426,7 @@ export async function assemble(input: AssembleInput): Promise<Bundle> {
   await fs.promises.rm(workDir, { recursive: true, force: true });
   await fs.promises.mkdir(workDir, { recursive: true });
 
-  await build({
-    entryPoints: { main: serviceModule },
-    outdir: workDir,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    external: ['bun', 'bun:*'],
-    outExtension: { '.js': '.mjs' },
-  });
-  if (!fs.existsSync(path.join(workDir, 'main.mjs'))) {
-    throw new Error(`esbuild produced no main.mjs in ${workDir}`);
-  }
+  await bundleBootWrapper(serviceModule, workDir);
 
   const bundleDir = path.join(workDir, 'bundle');
   await runnable.copyInto(bundleDir);

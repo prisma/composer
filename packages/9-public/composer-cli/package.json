@@ -29,8 +29,7 @@
     "@prisma/composer": "workspace:0.47.0",
     "@prisma/management-api-sdk": "^1.126.0",
     "alchemy": "catalog:",
-    "effect": "catalog:",
-    "esbuild": "^0.28.1"
+    "effect": "catalog:"
   },
   "peerDependencies": {
     "@prisma/cli-engine": "0.12.5"
