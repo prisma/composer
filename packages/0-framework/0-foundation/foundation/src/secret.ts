@@ -11,28 +11,31 @@
  * public shape still matches the platform's own `secrecy` type
  * (pdp-control-plane).
  */
+import { brand, hiddenState } from './brand.ts';
 import { blindCast } from './casts.ts';
 
 const REDACTED = '[REDACTED]';
 
-// Symbol.for, so a box built by a duplicated copy of this module in a bundle
-// carries the identical key and still answers to `isSecretString`.
-const SECRET_BOX: unique symbol = blindCast<never, 'unique-symbol brand for a secret box'>(
-  Symbol.for('prisma:secret-box'),
-);
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:secret-box': unique symbol;
+  }
+}
+
+const SECRET_BOX: PrismaComposerBrands['prisma:secret-box'] = brand('prisma:secret-box');
+
+const values = hiddenState<unknown>();
 
 export class SecretBox<T> {
   readonly [SECRET_BOX] = true;
 
-  readonly #value: T;
-
   constructor(value: T) {
-    this.#value = value;
+    values.set(this, value);
   }
 
   /** The sole explicit door to the wrapped value. */
   expose(): T {
-    return this.#value;
+    return blindCast<T, 'the constructor stored the T this box was made with'>(values.of(this));
   }
 
   toString(): string {
@@ -55,6 +58,8 @@ export class SecretBox<T> {
     return REDACTED;
   }
 }
+
+export type { SECRET_BOX };
 
 /** The common case: a secret string. */
 export type SecretString = SecretBox<string>;

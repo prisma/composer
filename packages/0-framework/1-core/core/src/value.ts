@@ -1,3 +1,4 @@
+import { brand } from '@internal/foundation/brand';
 import { blindCast } from '@internal/foundation/casts';
 import type { Pointer } from '@internal/foundation/pointer';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
@@ -5,19 +6,22 @@ import type { NodeId } from './graph-types.ts';
 import type { ModuleInput, ModuleInputIsNotAValue } from './module-input.ts';
 import type { ParamSource, SecretSource } from './node.ts';
 
-// Brands, Symbol.for so a check survives duplicated module instances (as NODE in node.ts).
-const VALUE: unique symbol = blindCast<never, 'unique-symbol brand for a value'>(
-  Symbol.for('prisma:value'),
-);
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:value': unique symbol;
+    readonly 'prisma:value-origin': unique symbol;
+    readonly 'prisma:value-resource': unique symbol;
+    readonly 'prisma:value-type': unique symbol;
+  }
+}
+
+const VALUE: PrismaComposerBrands['prisma:value'] = brand('prisma:value');
 // Core-only: where Load gets a value's real value. Symbol-keyed so a module body sees no member it could read.
-const VALUE_ORIGIN: unique symbol = blindCast<never, 'unique-symbol key for a value origin'>(
-  Symbol.for('prisma:value-origin'),
-);
-const VALUE_RESOURCE: unique symbol = blindCast<never, 'unique-symbol key for a value resource'>(
-  Symbol.for('prisma:value-resource'),
-);
+const VALUE_ORIGIN: PrismaComposerBrands['prisma:value-origin'] = brand('prisma:value-origin');
+const VALUE_RESOURCE: PrismaComposerBrands['prisma:value-resource'] =
+  brand('prisma:value-resource');
 // Type-only, never assigned: carries T so Value<number> is not a Value<string>.
-declare const VALUE_TYPE: unique symbol;
+declare const VALUE_TYPE: PrismaComposerBrands['prisma:value-type'];
 
 export type { VALUE_TYPE };
 export { VALUE, VALUE_ORIGIN, VALUE_RESOURCE };

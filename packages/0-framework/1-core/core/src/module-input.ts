@@ -1,12 +1,19 @@
 import { blindCast } from '@internal/foundation/casts';
+import type { SecretBox } from '@internal/foundation/secret';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { LoadError, type NodeId } from './graph-types.ts';
 import { type InputOrigin, VALUE, VALUE_ORIGIN, type Value } from './value.ts';
 
 const INSPECT = Symbol.for('nodejs.util.inspect.custom');
 
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:module-input': unique symbol;
+  }
+}
+
 // Type-only, never assigned: brands a module body's input.
-declare const MODULE_INPUT: unique symbol;
+declare const MODULE_INPUT: PrismaComposerBrands['prisma:module-input'];
 
 export type { MODULE_INPUT };
 
@@ -18,12 +25,15 @@ type PlainObject = { readonly [key: string]: unknown };
  */
 export type ModuleInputField<T> = Value<T> & FieldsOf<T>;
 
+// A secret box is one value. ArkType infers it as a plain object with the box's members.
 type FieldsOf<T> = [NonNullable<T>] extends [never]
   ? unknown
   : [NonNullable<T>] extends [readonly unknown[]]
     ? unknown
-    : [NonNullable<T>] extends [PlainObject]
-      ? Fields<NonNullable<T>, undefined extends T ? undefined : never>
+    : [Extract<T, SecretBox<unknown>>] extends [never]
+      ? [NonNullable<T>] extends [PlainObject]
+        ? Fields<NonNullable<T>, undefined extends T ? undefined : never>
+        : unknown
       : unknown;
 
 // `Absent` carries a parent's optionality down: if `a` may be absent, so may `a.b`.

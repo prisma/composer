@@ -10,6 +10,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { makeClient } from '@internal/service-rpc';
 import { type } from 'arktype';
+import { type as type3 } from 'arktype-3';
+import { z } from 'zod';
 import {
   defineTemplates,
   emailOutboxContract,
@@ -110,6 +112,32 @@ describe('startLocalEmailServer', () => {
     } finally {
       capture.stop();
     }
+  });
+
+  test.each([
+    ['ArkType 2', type({ name: 'string' }), 'name must be a string (was a number)'],
+    ['ArkType 3', type3({ name: 'string' }), 'name: must be a string'],
+    [
+      'Zod',
+      z.object({ name: z.string() }),
+      'name: Invalid input: expected string, received number',
+    ],
+  ])('data that the %s schema of a template refuses is not rendered', async (_, data, refusal) => {
+    let rendered = 0;
+    const sender = await emailSender({
+      welcome: {
+        data,
+        render: ({ name }: { name: string }) => {
+          rendered += 1;
+          return { subject: name, html: name };
+        },
+      },
+    }).connection.hydrate({ url: 'http://127.0.0.1:1' });
+
+    await expect(
+      sender.welcome({ to: 'user@example.com', data: { name: 3 as unknown as string } }),
+    ).rejects.toThrow(`email.welcome(): data does not match the template schema: ${refusal}`);
+    expect(rendered).toBe(0);
   });
 
   test("an async render's result is what lands on the wire (react-email-style templates)", async () => {

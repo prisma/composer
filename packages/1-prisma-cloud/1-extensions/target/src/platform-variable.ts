@@ -11,6 +11,7 @@ import {
   type ValueResourceNode,
   valueResource,
 } from '@internal/core';
+import { brand } from '@internal/foundation/brand';
 import type { SecretString } from '@internal/foundation/secret';
 import { isVariableJsonSchema, type VariableJsonSchema } from '@internal/input-document';
 import type { StandardJSONSchemaV1 } from '@standard-schema/spec';
@@ -18,7 +19,15 @@ import { PRISMA_CLOUD_EXTENSION_ID } from './extension-id.ts';
 import { variableJsonSchema } from './variable-json-schema.ts';
 import { assertVariableName } from './variable-name.ts';
 
-const PLATFORM_VARIABLE: unique symbol = Symbol.for('prisma:prisma-cloud-platform-variable');
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:prisma-cloud-platform-variable': unique symbol;
+  }
+}
+
+const PLATFORM_VARIABLE: PrismaComposerBrands['prisma:prisma-cloud-platform-variable'] = brand(
+  'prisma:prisma-cloud-platform-variable',
+);
 
 const PLATFORM_VARIABLE_NODE_TYPE = 'platform-variable';
 

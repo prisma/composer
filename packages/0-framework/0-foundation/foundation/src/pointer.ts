@@ -1,13 +1,17 @@
 /** A pointer: what a value known only at boot holds at deploy. It names the variable on the platform that the service reads at boot, and records whether that variable holds a secret. */
-import { blindCast } from './casts.ts';
+import { brand } from './brand.ts';
 import type { SecretString } from './secret.ts';
 
-// Symbol.for, so a pointer built by a duplicated copy of this module carries the identical key.
-const POINTER: unique symbol = blindCast<never, 'unique-symbol brand for a pointer'>(
-  Symbol.for('prisma:pointer'),
-);
+declare global {
+  interface PrismaComposerBrands {
+    readonly 'prisma:pointer': unique symbol;
+    readonly 'prisma:pointer-type': unique symbol;
+  }
+}
+
+const POINTER: PrismaComposerBrands['prisma:pointer'] = brand('prisma:pointer');
 // Type-only, never assigned: carries T so a Pointer<string> is not a Pointer<SecretString>.
-declare const POINTER_TYPE: unique symbol;
+declare const POINTER_TYPE: PrismaComposerBrands['prisma:pointer-type'];
 
 export type { POINTER_TYPE };
 export { POINTER };

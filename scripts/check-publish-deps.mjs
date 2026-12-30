@@ -32,6 +32,11 @@
 //      not available to registry consumers. Build-only dependencies belong in
 //      `devDependencies`, which are not installed by consumers.
 //
+//   4. Version type check. The `ComposerVersion` type in the declaration files
+//      of `@prisma/composer` must be the version of the package. It is what
+//      makes two versions of Composer in one app fail the type check
+//      (ADR-0076), and a wrong one would turn that off without a word.
+//
 // Usage:
 //   node scripts/check-publish-deps.mjs           — exit 1 on any violation
 //   node scripts/check-publish-deps.mjs --json    — same, with JSON report
@@ -213,6 +218,22 @@ function readPackedManifest(tgzPath) {
   return JSON.parse(out);
 }
 
+const VERSION_TYPE_RE = /^type ComposerVersion = ['"]([^'"]*)['"];$/gm;
+
+/** The versions that the `ComposerVersion` types in the declaration files of a tarball name. */
+export function versionTypesIn(declarations) {
+  return [...declarations.matchAll(VERSION_TYPE_RE)].map(([, version]) => version);
+}
+
+function readPackedDeclarations(tgzPath) {
+  const tar = (...args) =>
+    execFileSync('tar', args, { encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 });
+  const declarations = tar('-tzf', tgzPath)
+    .split('\n')
+    .filter((path) => /^package\/dist\/.*\.d\.mts$/.test(path));
+  return declarations.length === 0 ? '' : tar('-xzOf', tgzPath, ...declarations);
+}
+
 function listPublishablePackageDirs() {
   const out = execFileSync('node', ['scripts/list-publishable-packages.mjs'], {
     encoding: 'utf-8',
@@ -290,6 +311,7 @@ const DEFAULT_IO = {
   listPublishablePackageDirs,
   listWorkspacePackages,
   readPackedManifest,
+  readPackedDeclarations,
   readPackageJson: (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')),
   readdirSync,
   mkdtemp: () => mkdtempSync(join(tmpdir(), 'pn-publish-check-')),
@@ -319,6 +341,7 @@ export function runCheck({ argv = process.argv.slice(2), io = {} } = {}) {
     listPublishablePackageDirs: listDirs,
     listWorkspacePackages: listPackages,
     readPackedManifest: readPacked,
+    readPackedDeclarations: readDeclarations,
     readPackageJson,
     readdirSync: readDir,
     mkdtemp,
@@ -351,6 +374,7 @@ export function runCheck({ argv = process.argv.slice(2), io = {} } = {}) {
      *   pnPinViolations: ReturnType<typeof findPnPinViolations>;
      *   privateDependencyViolations: ReturnType<typeof findPrivateDependencyViolations>;
      *   nonRegistryDependencies: ReturnType<typeof findNonRegistryDependencies>;
+     *   wrongVersionTypes: string | undefined;
      * }>}
      */
     const offenders = [];
@@ -367,11 +391,18 @@ export function runCheck({ argv = process.argv.slice(2), io = {} } = {}) {
       const pnPinViolations = findPnPinViolations(packed, internalNames);
       const privateDependencyViolations = findPrivateDependencyViolations(packed, privateNames);
       const nonRegistryDependencies = findNonRegistryDependencies(packed);
+      const versionTypes =
+        packed.name === '@prisma/composer'
+          ? versionTypesIn(readDeclarations(join(dest, tarballName))).join(', ')
+          : packed.version;
+      const wrongVersionTypes =
+        versionTypes === packed.version ? undefined : versionTypes || 'none';
       if (
         leaks.length > 0 ||
         pnPinViolations.length > 0 ||
         privateDependencyViolations.length > 0 ||
-        nonRegistryDependencies.length > 0
+        nonRegistryDependencies.length > 0 ||
+        wrongVersionTypes !== undefined
       ) {
         offenders.push({
           pkg: sourcePkg.name,
@@ -380,6 +411,7 @@ export function runCheck({ argv = process.argv.slice(2), io = {} } = {}) {
           pnPinViolations,
           privateDependencyViolations,
           nonRegistryDependencies,
+          wrongVersionTypes,
         });
       }
     }
@@ -388,7 +420,7 @@ export function runCheck({ argv = process.argv.slice(2), io = {} } = {}) {
       stdoutWrite(`${JSON.stringify({ ok: offenders.length === 0, offenders }, null, 2)}\n`);
     } else if (offenders.length === 0) {
       stderrWrite(
-        `\nOK — no workspace:/catalog: leaks, internal-workspace-package pin violations, private workspace dependencies, or URL/git/file: dependencies in ${dirs.length} publishable packages.\n`,
+        `\nOK — no workspace:/catalog: leaks, internal-workspace-package pin violations, private workspace dependencies, URL/git/file: dependencies, or wrong version types in ${dirs.length} publishable packages.\n`,
       );
     } else {
       stderrWrite(
@@ -408,6 +440,9 @@ export function runCheck({ argv = process.argv.slice(2), io = {} } = {}) {
         for (const v of o.nonRegistryDependencies) {
           stderrWrite(`    [source]   ${v.field}.${v.name} = ${v.spec}\n`);
         }
+        if (o.wrongVersionTypes !== undefined) {
+          stderrWrite(`    [version]  ComposerVersion = ${o.wrongVersionTypes}\n`);
+        }
       }
       stderrWrite(
         '\n  [leak] specs are pnpm-internal (workspace:/catalog:) and break consumer installs.\n' +
@@ -424,7 +459,9 @@ export function runCheck({ argv = process.argv.slice(2), io = {} } = {}) {
           '  [source] a URL, git or file: dependency makes every consumer install depend on\n' +
           '           that host. A pkg.alchemy.run URL is an Alchemy preview build: swap it for\n' +
           '           a registry release that contains the commit before publishing (see the\n' +
-          '           upgrade-alchemy-effect skill, "Pinning an unreleased alchemy build").\n',
+          '           upgrade-alchemy-effect skill, "Pinning an unreleased alchemy build").\n' +
+          '  [version] the ComposerVersion type must be the version of the package, once.\n' +
+          '            `scripts/set-version.ts` writes both; build after it, not before.\n',
       );
     }
 

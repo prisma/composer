@@ -43,3 +43,13 @@ export function rewriteWorkspaceDeps(packageJson: MutablePackageJson, version: s
     }
   }
 }
+
+const COMPOSER_VERSION_TYPE = /^export type ComposerVersion = '[^']*';$/m;
+
+/** Rewrites the version that makes a node from another release of Composer a different type (ADR-0076). */
+export function stampComposerVersion(source: string, version: string): string {
+  if (!COMPOSER_VERSION_TYPE.test(source)) {
+    throw new Error('composer-version.ts has no `export type ComposerVersion` line to stamp.');
+  }
+  return source.replace(COMPOSER_VERSION_TYPE, () => `export type ComposerVersion = '${version}';`);
+}
