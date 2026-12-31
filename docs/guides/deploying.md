@@ -862,7 +862,7 @@ Composer up to 0.47.0 copied a database's connection string into a variable of e
 You change nothing in your app: the variables keep their names. The first deploy with this version gives each service that uses a database one new deployment, whose connection string has a new key. The databases and their data stay as they are. If that deploy stops partway, the running deployment goes on working; run the deploy again to finish.
 
 - **Don't deploy the environment with an older version afterwards.** The older version stops before it changes anything, with `No provider is registered for resource type 'Prisma.ServiceConnection'`. The message goes on to suggest clearing the state row by hand. Don't: upgrade Composer instead.
-- **If you connected a service to a database yourself,** in Console for example, and that connection fills a variable that the app sets too, the deploy stops and names the connection. Delete the connection you made, then deploy again.
+- **If you connected a service to a database yourself,** in Console for example, and that connection fills a variable that the app sets too, the deploy stops and names the connection. Delete the connection you made, then deploy again. The service cannot reach the database between the two steps, so deploy right after you delete.
 
 ## Upgrading to jobs that follow the clock
 

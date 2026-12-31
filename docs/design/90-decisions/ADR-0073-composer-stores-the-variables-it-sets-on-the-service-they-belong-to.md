@@ -37,7 +37,7 @@ The variables of the branch are then the user's alone. If the user has set `DATA
 
 The platform accepts service variables only in the request that creates a deployment. So Composer records a salted fingerprint of the values it sent, and replaces the deployment when the fingerprint differs or when there is none. An update would keep the running deployment, and the new value would never reach the platform. An unchanged deploy has the same fingerprint and replaces nothing.
 
-The values are the Deployment resource's `variables`, separate from its `triggers`. The triggers hold only the time each platform variable that the service reads was last changed, because the platform never returns a value. A missing fingerprint of the triggers is recorded without replacing the deployment, which would be wrong for values that must be sent.
+The values are the Deployment resource's `variables`, separate from its `triggers`. The triggers hold the time each platform variable that the service reads was last changed, because the platform never returns a value, and the ID of each Connection the deploy made for the service ([ADR-0075](ADR-0075-a-service-gets-its-database-urls-through-a-connection-of-its-own.md)). A missing fingerprint of the triggers is recorded without replacing the deployment, which would be wrong for values that must be sent.
 
 ### A value the app no longer needs is removed
 
