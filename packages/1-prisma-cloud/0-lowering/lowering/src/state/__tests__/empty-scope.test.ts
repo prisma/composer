@@ -29,6 +29,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
           projectId: PROJECT_ID,
           branchId,
           logicalId: 'storefront.web',
+          latestDeploymentId: 'dep-web',
         },
         {
           id: 'app-2',
@@ -36,6 +37,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
           projectId: PROJECT_ID,
           branchId,
           logicalId: 'storefront.worker',
+          latestDeploymentId: 'dep-worker',
         },
       ],
     });
@@ -109,6 +111,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
           projectId: PROJECT_ID,
           branchId,
           logicalId: 'storefront.web',
+          latestDeploymentId: 'dep-web',
         },
       ],
       databases: [{ id: 'db-1', name: 'Development', projectId: PROJECT_ID, branchId }],
@@ -139,6 +142,114 @@ describe('failOnEmptyScopeWithLiveResources', () => {
     }
   });
 
+  describe('an app with a logicalId and no deployment', () => {
+    const notDeployed = {
+      id: 'app-1',
+      name: 'todo.web',
+      projectId: PROJECT_ID,
+      branchId,
+      logicalId: 'todo.web',
+      latestDeploymentId: null,
+    };
+
+    test('passes, and is named as not deployed yet', async () => {
+      const state = newFakeState({
+        apps: [notDeployed],
+        databases: [{ id: 'db-1', name: 'Development', projectId: PROJECT_ID, branchId }],
+      });
+      const log = spyOn(console, 'log').mockImplementation(() => {});
+
+      try {
+        await expect(check(state)).resolves.toBeUndefined();
+        expect(log.mock.calls).toEqual([
+          ['Not managed by this deploy: database "Development".'],
+          [
+            'Not deployed yet: app "todo.web". This deploy uses each one whose logicalId is the address of a service in this app.',
+          ],
+        ]);
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    test('fails once it has a live deployment', async () => {
+      const state = newFakeState({ apps: [{ ...notDeployed, latestDeploymentId: 'dep-1' }] });
+
+      const error: unknown = await check(state).catch((e: unknown) => e);
+
+      expect((error as PrismaApiError).message).toContain('1 resource(s): app "todo.web".');
+    });
+
+    test('fails when its only deployment never went live, or was stopped', async () => {
+      const state = newFakeState({ apps: [{ ...notDeployed, deployments: 1 }] });
+
+      const error: unknown = await check(state).catch((e: unknown) => e);
+
+      expect((error as PrismaApiError).message).toContain('1 resource(s): app "todo.web".');
+    });
+
+    test('does not let a database or a bucket with a logicalId pass, and the error names only those', async () => {
+      const state = newFakeState({
+        apps: [notDeployed],
+        databases: [
+          { id: 'db-1', name: 'catalog', projectId: PROJECT_ID, branchId, logicalId: 'todo.db' },
+        ],
+        buckets: [
+          { id: 'bkt-1', name: 'files', projectId: PROJECT_ID, branchId, logicalId: 'todo.files' },
+        ],
+      });
+
+      const error: unknown = await check(state).catch((e: unknown) => e);
+
+      expect((error as PrismaApiError).message).toContain(
+        '2 resource(s): database "catalog", bucket "files".',
+      );
+    });
+
+    test('does not let a deployed app pass, and the error names only that app', async () => {
+      const state = newFakeState({
+        apps: [
+          notDeployed,
+          {
+            id: 'app-2',
+            name: 'todo.api',
+            projectId: PROJECT_ID,
+            branchId,
+            logicalId: 'todo.api',
+            latestDeploymentId: 'dep-1',
+          },
+        ],
+      });
+
+      const error: unknown = await check(state).catch((e: unknown) => e);
+
+      expect((error as PrismaApiError).message).toContain('1 resource(s): app "todo.api".');
+    });
+
+    test('does not let the legacy state database pass', async () => {
+      const state = newFakeState({
+        apps: [notDeployed],
+        databases: [{ id: 'db-1', name: 'prisma-composer-state', projectId: PROJECT_ID, branchId }],
+      });
+
+      const error: unknown = await check(state).catch((e: unknown) => e);
+
+      expect((error as PrismaApiError).message).toContain(
+        '1 resource(s): database "prisma-composer-state".',
+      );
+    });
+
+    test('a database or a bucket never counts as one, although neither has a deployment', async () => {
+      const state = newFakeState({
+        databases: [
+          { id: 'db-1', name: 'catalog', projectId: PROJECT_ID, branchId, logicalId: 'todo.db' },
+        ],
+      });
+
+      await expect(check(state)).rejects.toBeInstanceOf(PrismaApiError);
+    });
+  });
+
   test('mixed kinds are all named, each with its kind', async () => {
     const state = newFakeState({
       apps: [
@@ -148,6 +259,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
           projectId: PROJECT_ID,
           branchId,
           logicalId: 'storefront.web',
+          latestDeploymentId: 'dep-web',
         },
       ],
       databases: [
@@ -188,6 +300,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
           projectId: PROJECT_ID,
           branchId,
           logicalId: 'storefront.web',
+          latestDeploymentId: 'dep-web',
         },
       ],
     });
@@ -214,6 +327,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
           projectId: PROJECT_ID,
           branchId,
           logicalId: 'storefront.web',
+          latestDeploymentId: 'dep-web',
         },
         {
           id: 'app-2',
@@ -221,6 +335,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
           projectId: PROJECT_ID,
           branchId,
           logicalId: 'storefront.worker',
+          latestDeploymentId: 'dep-worker',
         },
         {
           id: 'app-3',
@@ -228,6 +343,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
           projectId: PROJECT_ID,
           branchId,
           logicalId: 'storefront.jobs',
+          latestDeploymentId: 'dep-jobs',
         },
       ],
     });
@@ -255,6 +371,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
           projectId: PROJECT_ID,
           branchId,
           logicalId: 'storefront.web',
+          latestDeploymentId: 'dep-web',
         },
       ],
     });
@@ -285,6 +402,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
           projectId: PROJECT_ID,
           branchId: 'br-other',
           logicalId: 'storefront.web',
+          latestDeploymentId: 'dep-web',
         },
       ],
       databases: [{ id: 'db-1', name: 'database', projectId: PROJECT_ID, branchId: 'br-other' }],
@@ -303,6 +421,7 @@ describe('failOnEmptyScopeWithLiveResources', () => {
           projectId: 'proj-other',
           branchId,
           logicalId: 'storefront.web',
+          latestDeploymentId: 'dep-web',
         },
       ],
       databases: [{ id: 'db-1', name: 'database', projectId: 'proj-other', branchId }],

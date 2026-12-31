@@ -436,6 +436,7 @@ describe('prismaStateLayer against the platform state API', () => {
       projectId: PROJECT_ID,
       branchId: BRANCH_ID,
       logicalId: 'legacy.web',
+      latestDeploymentId: 'dep-1',
     });
 
     const error: unknown = await runLayer(() => Effect.void).catch((e: unknown) => e);
@@ -444,6 +445,39 @@ describe('prismaStateLayer against the platform state API', () => {
     expect(String(error)).toContain('"legacy.web"');
     // The refusal released the lease on the way out.
     expect(fake.liveLeaseIds()).toEqual([]);
+    // The listing already says the app has a live deployment.
+    expect(fake.countRequests(/GET .*\/deployments/)).toBe(0);
+  });
+
+  test('an empty scope with an app that has a logicalId and no deployment proceeds', async () => {
+    fake.apps.push({
+      id: 'app-1',
+      name: 'todo.web',
+      projectId: PROJECT_ID,
+      branchId: BRANCH_ID,
+      logicalId: 'todo.web',
+      latestDeploymentId: null,
+    });
+
+    await expect(runLayer(() => Effect.void)).resolves.toBeUndefined();
+    expect(fake.countRequests(/GET \/v1\/services\/app-1\/deployments/)).toBe(1);
+  });
+
+  test('an empty scope with an app whose only deployment never went live refuses', async () => {
+    fake.apps.push({
+      id: 'app-1',
+      name: 'todo.web',
+      projectId: PROJECT_ID,
+      branchId: BRANCH_ID,
+      logicalId: 'todo.web',
+      latestDeploymentId: null,
+      deployments: 1,
+    });
+
+    const error: unknown = await runLayer(() => Effect.void).catch((e: unknown) => e);
+
+    expect(String(error)).toContain('has no deploy state');
+    expect(String(error)).toContain('"todo.web"');
   });
 
   test('an empty scope with NO apps proceeds — a genuinely fresh environment deploys', async () => {

@@ -142,6 +142,12 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
   if (serviceMatch !== null && service !== undefined) {
     const action = serviceMatch[2];
     if (method === 'GET' && action === undefined) return data(service);
+    if (method === 'PATCH' && action === undefined) {
+      if ('displayName' in sent) service['name'] = sent['displayName'];
+      if ('branchId' in sent) service['branchId'] = sent['branchId'];
+      if ('logicalId' in sent) service['logicalId'] = sent['logicalId'];
+      return data(service);
+    }
     if (method === 'DELETE' && action === undefined) {
       if (platform.refuseServiceDelete) return refused('service delete refused');
       platform.services.delete(String(service['id']));
@@ -433,6 +439,24 @@ function fakePlatform() {
       .map(({ variables }) => variables);
   return {
     platform,
+    /** Creates a Service as the platform does before a first deploy: it has a logicalId and no deployment. */
+    createService: (service: {
+      readonly logicalId: string;
+      readonly displayName?: string;
+      readonly branchId?: string;
+    }) => {
+      const created = respond(platform, 'POST', new URL('https://api.prisma.test/v1/services'), {
+        projectId: PROJECT_ID,
+        displayName: service.logicalId,
+        ...service,
+      });
+      return created.json().then((body) => String(record(record(body)['data'])['id']));
+    },
+    /** The requests that change something, in order. An unchanged deploy promotes each deployment again, so those are left out. */
+    writes: () =>
+      platform.requests.filter(
+        (request) => !request.startsWith('GET ') && !request.endsWith('/promote'),
+      ),
     sentTo,
     storedOn: (address: string) =>
       Object.fromEntries(platform.stored.get(String(serviceIdOf(address))) ?? []),
@@ -478,7 +502,6 @@ const webReadingStripeKey = compute({
   build,
 });
 
-const descriptor = computeDescriptor(() => ({ workspaceId: 'ws_1', providerParams: new Map() }));
 // The fake platform never unpacks an artifact, so any file serves as one.
 const artifact = { path: import.meta.path, sha256: 'sha-artifact' };
 const changedArtifact = {
@@ -516,6 +539,8 @@ interface Shape {
   readonly legacyIds?: boolean;
   /** What the deploy check handed the lowering. When set, web reads STRIPE_SECRET_KEY. */
   readonly preflight?: string | undefined;
+  /** The region the deploy puts its Services in. The Project's own when absent. */
+  readonly region?: 'us-east-1';
 }
 
 const applicationOf = ({ branchId }: Shape) => ({
@@ -547,6 +572,11 @@ const graphOf = ({ template = [], preflight }: Shape) => ({
 function program(shape: Shape = {}) {
   const { template = [], reads = [], authPort = 3000 } = shape;
   const isTemplate = template.length > 0;
+  const descriptor = computeDescriptor(() => ({
+    workspaceId: 'ws_1',
+    providerParams: new Map(),
+    ...(shape.region === undefined ? {} : { region: shape.region }),
+  }));
   return Effect.gen(function* () {
     const lowered = new Map<string, Readonly<Record<string, unknown>>>();
     const services = new Map<string, unknown>();
@@ -1123,6 +1153,7 @@ describe('a Service that uses a database', () => {
   const WEB_PORT = { COMPOSER_SHOP_WEB_PORT: '3000' };
   const mainUrl = connectionStringOf('shop.main', 'direct');
 
+  const descriptor = computeDescriptor(() => ({ workspaceId: 'ws_1', providerParams: new Map() }));
   const rawPostgresLowering = rawPostgresDescriptor(() => ({
     workspaceId: 'ws_1',
     providerParams: new Map(),
@@ -1504,5 +1535,141 @@ describe('a Service that uses a database', () => {
 
     expect(platform.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
     expect(running('shop.web')).toEqual(before);
+  });
+});
+
+describe('a Service that exists before the first deploy, with the address of web as its logicalId and no deployment', () => {
+  const template = [authUrl, ...database];
+
+  test('the first deploy creates no second Service and puts the first deployment on it, and an unchanged deploy changes nothing', async () => {
+    for (const shape of [{}, { template }]) {
+      const { platform, createService, deploy, sentTo, writes } = fakePlatform();
+      const existing = await createService({ logicalId: 'shop.web' });
+
+      await deploy(program(shape));
+
+      expect([...platform.services.values()].map((service) => service['logicalId'])).toEqual([
+        'shop.web',
+        'shop.auth',
+      ]);
+      expect(platform.created.map(({ serviceId }) => serviceId).sort()).toEqual(
+        [existing, 'svc_2'].sort(),
+      );
+      expect(platform.services.get(existing)?.['latestDeploymentId']).toBe(
+        [...platform.deployments.values()].find((d) => d['serviceId'] === existing)?.['id'],
+      );
+      expect(writes().filter((request) => request === 'POST /v1/services')).toHaveLength(1);
+
+      const before = writes();
+      await deploy(program(shape));
+
+      expect(writes()).toEqual(before);
+      expect(sentTo('shop.web')).toHaveLength(1);
+    }
+  });
+
+  test('a variable that a Connection made outside the deploy fills stays on the Service, with its Connection', async () => {
+    const { platform, createService, deploy, sentTo, storedOn } = fakePlatform();
+    const existing = await createService({ logicalId: 'shop.web' });
+    platform.connections.respond('POST', new URL('https://api.prisma.test/v1/connections'), {
+      databaseId: 'db_outside',
+      serviceId: existing,
+      // Console names its Connection after the Service.
+      name: 'shop.web',
+      variables: [{ key: 'DATABASE_URL', endpoint: 'direct' }],
+      redeploy: false,
+    });
+    const connections = structuredClone([...platform.connections.connections]);
+
+    await deploy(program());
+    await deploy(program());
+    await deploy(program({ webArtifact: changedArtifact }));
+
+    // auth is the second Service here, because web existed first.
+    const variables = {
+      ...webVariables,
+      COMPOSER_SHOP_WEB_AUTH_URL: 'https://svc_2.cdg.prisma.build',
+    };
+    expect(sentTo('shop.web')).toEqual([variables, variables]);
+    expect(storedOn('shop.web')).toEqual({
+      ...variables,
+      DATABASE_URL: connectionStringOf('db_outside', 'direct'),
+    });
+    expect([...platform.connections.connections]).toEqual(connections);
+    expect(
+      platform.requests.filter(
+        (request) => request.includes('/v1/connections') && !request.startsWith('GET'),
+      ),
+    ).toEqual([]);
+  });
+
+  test('a first deploy that failed is run again on the same Services, as it is when none existed first', async () => {
+    for (const existsFirst of [true, false]) {
+      const { platform, createService, deploy, failToDeploy, sentTo } = fakePlatform();
+      if (existsFirst) await createService({ logicalId: 'shop.web' });
+      platform.failStartOf = 'shop.web';
+      expect(await failToDeploy(program())).toContain('start refused');
+      platform.failStartOf = undefined;
+
+      await deploy(program());
+
+      expect(platform.services.size).toBe(2);
+      expect(sentTo('shop.web')).toHaveLength(2);
+      const web = [...platform.services.values()].find((s) => s['logicalId'] === 'shop.web');
+      expect(web?.['latestDeploymentId']).toMatch(/^dep_/);
+    }
+  });
+
+  test('a Service with another name is renamed to its address', async () => {
+    const { platform, createService, deploy } = fakePlatform();
+    const existing = await createService({ logicalId: 'shop.web', displayName: 'storefront' });
+
+    await deploy(program());
+
+    expect(platform.services.size).toBe(2);
+    expect(platform.services.get(existing)?.['name']).toBe('shop.web');
+  });
+
+  test('a Service with the name of web and another logicalId is not used', async () => {
+    const { platform, createService, deploy } = fakePlatform();
+    const other = await createService({ logicalId: 'other.web', displayName: 'shop.web' });
+
+    await deploy(program());
+
+    expect(platform.services.size).toBe(3);
+    expect(platform.created.map(({ serviceId }) => serviceId)).not.toContain(other);
+  });
+
+  test('a Service in another region than the deploy uses is refused before the deploy changes anything', async () => {
+    const { createService, failToDeploy, writes } = fakePlatform();
+    await createService({ logicalId: 'shop.web' });
+
+    const message = await failToDeploy(program({ region: 'us-east-1' }));
+
+    expect(message).toContain('Prisma App region is immutable');
+    expect(writes()).toEqual([]);
+  });
+
+  test('a destroy deletes the Service with the rest of the app', async () => {
+    const { platform, createService, deploy, destroy } = fakePlatform();
+    await createService({ logicalId: 'shop.web' });
+    await deploy(program());
+
+    await destroy();
+
+    expect(platform.services.size).toBe(0);
+  });
+
+  test('a preview environment does not use a Service of another Branch', async () => {
+    const { platform, createService, deploy } = fakePlatform();
+    const production = await createService({ logicalId: 'shop.web' });
+    const preview = await createService({ logicalId: 'shop.web', branchId: 'br_preview' });
+
+    await deploy(program({ branchId: 'br_preview' }));
+
+    expect(platform.services.size).toBe(3);
+    const deployedTo = platform.created.map(({ serviceId }) => serviceId);
+    expect(deployedTo).toContain(preview);
+    expect(deployedTo).not.toContain(production);
   });
 });

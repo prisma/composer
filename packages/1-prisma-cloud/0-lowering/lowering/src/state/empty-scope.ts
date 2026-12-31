@@ -42,12 +42,35 @@ const LEGACY_STATE_DATABASE_NAME = 'prisma-composer-state';
  * environment an older Composer version deployed before `logicalId` existed.
  *
  * The rule is the same for apps, databases and buckets, whoever set the
- * `logicalId`. A deploy finds its own rows by `logicalId`, so it never reads,
- * changes or deletes a row without one.
+ * `logicalId`, except for an app that {@link hasNoDeployment}. A deploy finds
+ * its own rows by `logicalId`, so it never reads, changes or deletes a row
+ * without one.
  */
 const belongsToADeploy = (resource: LiveResource): boolean =>
   resource.logicalId !== null ||
   (resource.kind === 'database' && resource.name === LEGACY_STATE_DATABASE_NAME);
+
+/**
+ * Whether an app has no deployment at all. The platform creates such an app
+ * before the first deploy, with a node's address as its `logicalId`, to
+ * connect it to a database first. The missing state would hold nothing for
+ * it, so it does not belong to a deploy (ADR-0057).
+ *
+ * An app with a live deployment is answered from the listing. Any other app
+ * costs one request, because the listing reports only the live deployment:
+ * an app whose deployments failed or were stopped has none.
+ */
+const hasNoDeployment = (
+  client: ManagementApiClient,
+  app: LiveResource,
+): Effect.Effect<boolean, PrismaApiError> =>
+  app.latestDeploymentId !== null
+    ? Effect.succeed(false)
+    : call(() =>
+        client.GET('/v1/services/{serviceId}/deployments', {
+          params: { path: { serviceId: app.id }, query: { limit: 1 } },
+        }),
+      ).pipe(Effect.map((deployments) => deployments.data.length === 0));
 
 /**
  * The empty-scope-with-live-resources case: the platform state API holds no
@@ -59,8 +82,9 @@ const belongsToADeploy = (resource: LiveResource): boolean =>
  * them (ADR-0057), so fail once, up front.
  *
  * A fresh deploy passes: its Branch is empty, or holds only resources that
- * do not belong to a deploy. It prints their names, because Composer will
- * not manage them. Connections are not counted:
+ * do not belong to a deploy. It prints the names of those without a
+ * `logicalId`, because Composer will not manage them, and of the apps without
+ * a deployment, because it uses the ones the app declares. Connections are not counted:
  * they are children of databases, which are. Local dev never reaches this: it
  * lowers with `state: devState()`, Alchemy's local file store (execute-dev.ts).
  */
@@ -74,13 +98,24 @@ export const failOnEmptyScopeWithLiveResources = (
     const live = yield* listLiveResources(client, projectId, branchId);
     const describe = (list: readonly LiveResource[]) =>
       list.map((r) => `${r.kind} "${r.name}"`).join(', ');
-    const resources = live.filter(belongsToADeploy);
+    const notDeployed = yield* Effect.filter(
+      live.filter((r) => r.kind === 'app' && r.logicalId !== null),
+      (app) => hasNoDeployment(client, app),
+    );
+    const resources = live.filter((r) => belongsToADeploy(r) && !notDeployed.includes(r));
     if (resources.length === 0) {
-      if (live.length > 0) {
-        yield* Effect.sync(() => {
-          console.log(`Not managed by this deploy: ${describe(live)}.`);
-        });
-      }
+      const unmanaged = live.filter((r) => !notDeployed.includes(r));
+      yield* Effect.sync(() => {
+        if (unmanaged.length > 0) {
+          console.log(`Not managed by this deploy: ${describe(unmanaged)}.`);
+        }
+        if (notDeployed.length > 0) {
+          console.log(
+            `Not deployed yet: ${describe(notDeployed)}. ` +
+              'This deploy uses each one whose logicalId is the address of a service in this app.',
+          );
+        }
+      });
       return;
     }
     const names = describe(resources);

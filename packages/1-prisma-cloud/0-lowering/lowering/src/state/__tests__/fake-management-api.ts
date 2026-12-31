@@ -8,6 +8,10 @@ export interface FakeBranchResource {
   branchId: string;
   /** Set by a deploy. Unset means the row was created outside one, and the API reports `null`. */
   logicalId?: string | null;
+  /** An app's live deployment. Unset means the app has none, and the API reports `null`. */
+  latestDeploymentId?: string | null;
+  /** How many deployments an app has, live or not. Unset means one when it has a live deployment, else none. */
+  deployments?: number;
 }
 
 export interface FakeState {
@@ -70,7 +74,10 @@ export const fakeClient = (state: FakeState): ManagementApiClient => {
       );
       const offset = query['cursor'] === undefined ? 0 : Number(query['cursor']);
       const pageSize = state.appsPageSize ?? filtered.length;
-      const data = filtered.slice(offset, offset + pageSize).map(withLogicalId);
+      const data = filtered.slice(offset, offset + pageSize).map((app) => ({
+        ...withLogicalId(app),
+        latestDeploymentId: app.latestDeploymentId ?? null,
+      }));
       if (state.appsCursorStuck === true) {
         return Promise.resolve(
           okResponse({ data, pagination: { nextCursor: String(offset), hasMore: true } }),
@@ -83,6 +90,14 @@ export const fakeClient = (state: FakeState): ManagementApiClient => {
           data,
           pagination: { nextCursor: hasMore ? String(nextOffset) : null, hasMore },
         }),
+      );
+    }
+    if (path === '/v1/services/{serviceId}/deployments') {
+      const app = state.apps.find((row) => row.id === init.params?.path?.['serviceId']);
+      const count = app?.deployments ?? (app?.latestDeploymentId ? 1 : 0);
+      const data = Array.from({ length: count }, (_, i) => ({ id: `dep-${String(i + 1)}` }));
+      return Promise.resolve(
+        okResponse({ data, pagination: { nextCursor: null, hasMore: false } }),
       );
     }
     if (path === '/v1/databases') return Promise.resolve(singlePage(state.databases, query));
