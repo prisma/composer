@@ -71,6 +71,7 @@ export function postgresDescriptor(o: () => ResolvedCloudOptions): NodeDescripto
           // migration runs on every deploy, and a url that waited for it
           // would replace every consumer's deployment each time.
           url,
+          databaseId: db.databaseId,
           // A consumer's deployment waits on every output of its producers
           // through its `app` prop, so a service starts only after its schema.
           migration: Output.of(migration),

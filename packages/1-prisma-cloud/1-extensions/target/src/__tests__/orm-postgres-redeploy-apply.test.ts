@@ -23,6 +23,7 @@ import { OrmMigration, ormMigrationProviderService } from '../orm-migration-reso
 import { dataContract, postgres } from '../orm-postgres.ts';
 import { PgWarm } from '../pg-warm-resource.ts';
 import { ServiceVariableNamesProvider } from '../service-variable-names.ts';
+import { connectionStringOf, fakeServiceConnections } from './fake-service-connections.ts';
 import widgetContractJson from './fixtures/widget-contract/emitted/contract.json' with {
   type: 'json',
 };
@@ -36,8 +37,9 @@ interface FakePlatform {
   readonly services: Map<string, Record<string, unknown>>;
   readonly deployments: Map<string, Record<string, unknown>>;
   readonly created: unknown[];
-  /** The variables sent with each deployment, over every service. */
-  readonly sent: Map<string, unknown>;
+  /** The variables stored on each service, by service ID. */
+  readonly stored: Map<string, Map<string, string>>;
+  readonly connections: ReturnType<typeof fakeServiceConnections>;
   readonly events: string[];
   /** How many deployments had been created when each migration finished. */
   readonly createdWhenMigrated: number[];
@@ -54,6 +56,8 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
   const sent = record(body);
 
   if (method === 'PUT' && path.startsWith('/upload/')) return new Response(null);
+  const connectionResponse = platform.connections.respond(method, url, sent);
+  if (connectionResponse !== undefined) return connectionResponse;
   if (method === 'GET' && path === `/v1/projects/${PROJECT_ID}/branches`) {
     return page([
       {
@@ -112,9 +116,6 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
     }
     if (method === 'POST' && action === '/deployments') {
       platform.created.push(service['id']);
-      for (const [key, value] of Object.entries(record(sent['variables']))) {
-        platform.sent.set(key, value);
-      }
       platform.events.push(`create:${service['logicalId']}`);
       const id = `dep_${platform.created.length}`;
       const deployment = {
@@ -161,11 +162,13 @@ function respond(platform: FakePlatform, method: string, url: URL, body: unknown
 }
 
 function fakePlatform() {
+  const stored: FakePlatform['stored'] = new Map();
   const platform: FakePlatform = {
     services: new Map(),
     deployments: new Map(),
     created: [],
-    sent: new Map(),
+    stored,
+    connections: fakeServiceConnections(stored),
     events: [],
     createdWhenMigrated: [],
     migrationWaitsForCreate: undefined,
@@ -230,12 +233,19 @@ function fakePlatform() {
   );
   const providers = Layer.effect(
     Prisma.Providers,
-    Provider.collection([Prisma.App, Prisma.Deployment, Prisma.Database, Prisma.Connection]),
+    Provider.collection([
+      Prisma.App,
+      Prisma.Deployment,
+      Prisma.Database,
+      Prisma.Connection,
+      Prisma.ServiceConnection,
+    ]),
   ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         Prisma.AppProvider(),
         Prisma.DeploymentProvider(),
+        Prisma.ServiceConnectionProvider(),
         ServiceVariableNamesProvider(),
         database,
         connection,
@@ -326,7 +336,10 @@ test('an unchanged deploy runs the migration and replaces no deployment of a ser
   await runScratch(stack.deploy(program()));
   expect(createdFor('shop.web')).toHaveLength(1);
   expect(createdFor('shop.admin')).toHaveLength(1);
-  expect(platform.sent.get('COMPOSER_SHOP_WEB_DB_URL')).toBe(CONNECTION_STRING);
+  const [webId] = createdFor('shop.web');
+  expect(platform.stored.get(String(webId))?.get('COMPOSER_SHOP_WEB_DB_URL')).toBe(
+    connectionStringOf('db_1', 'direct'),
+  );
   platform.events.length = 0;
 
   await runScratch(stack.deploy(program()));

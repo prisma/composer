@@ -48,6 +48,7 @@ describe('reportableResource', () => {
       ['Prisma.Project', 'projectId', 'project'],
       ['Prisma.Database', 'databaseId', 'database'],
       ['Prisma.Connection', 'connectionId', 'service_key'],
+      ['Prisma.ServiceConnection', 'connectionId', 'service_key'],
       ['Prisma.Bucket', 'bucketId', 'bucket'],
       ['Prisma.App', 'appId', 'app'],
       ['Prisma.EnvironmentVariable', 'environmentVariableId', 'config_variable'],
@@ -96,6 +97,7 @@ describe('reportableResource', () => {
     ['Prisma.Project', 'projectId'],
     ['Prisma.Database', 'databaseId'],
     ['Prisma.Connection', 'connectionId'],
+    ['Prisma.ServiceConnection', 'connectionId'],
     ['Prisma.EnvironmentVariable', 'environmentVariableId'],
   ])(
     'a %s is reported when updated, but not when deleted, because its row is gone',

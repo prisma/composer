@@ -12,4 +12,5 @@ export * from '../PrismaEnvironment.ts';
 export * from '../Project.ts';
 export { Providers } from '../Providers.ts';
 export * from '../RoutingUrl.ts';
+export * from '../ServiceConnection.ts';
 export type * as Types from '../Types.ts';

@@ -27,6 +27,7 @@ import { COMPOSER_NAME_PREFIX } from '../variable-name.ts';
 import {
   asOwnRow,
   cloudApplicationOf,
+  type DatabaseVariable,
   endpointDomainOf,
   isServiceProvisioned,
   localVariable,
@@ -64,6 +65,8 @@ export interface ComputeProvisioned {
 export interface ComputeSerialized {
   /** The `COMPOSER_` variables the service reads at boot. One with no value is left out. */
   readonly variables: Readonly<Record<string, VariableValue>>;
+  /** The `COMPOSER_` variables that hold a database's connection string, which are not in `variables`. Empty under `prisma dev`. */
+  readonly databaseVariables: readonly DatabaseVariable[];
   /** Platform variables the service reads and Composer does not write; each joins the triggers as `<name>:updatedAt`. */
   readonly platformVariables: readonly string[];
   /** The port the service listens on, which its deployment routes to. */
@@ -150,13 +153,15 @@ export function computeDescriptor(
 
     serialize: (ctx, provisioned, config) =>
       Effect.gen(function* () {
-        const { address, node, graph } = ctx;
+        const { id, address, node, graph } = ctx;
         const app = graph.root.id;
         if (node.kind !== 'service') {
           throw new Error(`prisma-cloud: cannot serialize non-service node "${address}".`);
         }
         const svc = node;
         const variables: Record<string, VariableValue> = {};
+        const databaseVariables: DatabaseVariable[] = [];
+        const { branchless } = cloudApplicationOf(ctx.application);
 
         for (const d of paramEntries(svc)) {
           const value =
@@ -164,7 +169,22 @@ export function computeDescriptor(
           // Boot's coerce() reads a missing variable as absent → undefined.
           // Mirrors stash(), keeping writer and reader consistent.
           if (value === undefined) continue;
-          variables[configKey(address, d)] = variableValue(encode(d.owner, value));
+          const key = configKey(address, d);
+          const { owner } = d;
+          const producer =
+            owner !== 'service' && d.name === 'url' && !branchless
+              ? graph.edges.find(
+                  (e) => e.kind === 'dependency' && e.to === id && e.input === owner.input,
+                )?.from
+              : undefined;
+          // Only the database nodes hand over a `databaseId`.
+          const databaseId =
+            producer === undefined ? undefined : ctx.lowered.get(producer)?.['databaseId'];
+          if (producer !== undefined && Output.isOutput(databaseId)) {
+            databaseVariables.push({ key, address: producer, databaseId, endpoint: 'direct' });
+          } else {
+            variables[key] = variableValue(encode(owner, value));
+          }
         }
 
         const inputRow = serializeInput(
@@ -253,6 +273,7 @@ export function computeDescriptor(
         const port = typeof config.service['port'] === 'number' ? config.service['port'] : 3000;
         return {
           variables,
+          databaseVariables,
           platformVariables: inputRow !== undefined ? sortedMarkerNames(inputRow.markers) : [],
           port,
           ...(inputRow !== undefined ? { input: inputRow } : {}),
@@ -286,7 +307,8 @@ export function computeDescriptor(
         const { platformVariableVersion } = preflightView(preflight);
         const template = yield* templateVariableValues(ctx, o().region);
         const variables = { ...serialized.variables, ...template.variables };
-        const count = Object.keys(variables).length;
+        const databaseVariables = [...serialized.databaseVariables, ...template.databaseVariables];
+        const count = Object.keys(variables).length + databaseVariables.length;
         const { branchless } = cloudApplicationOf(application);
         if (count > MAX_SERVICE_VARIABLES && !branchless) {
           throw tooManyVariablesError(address, count);
@@ -299,12 +321,32 @@ export function computeDescriptor(
                 prefix: COMPOSER_NAME_PREFIX,
                 names: (yield* declareServiceVariableNames(address, Object.keys(variables))).names,
               },
+              serviceConnections: {
+                name: address,
+                variables: databaseVariables.map(({ key }) => key),
+              },
             };
+        const connectionIds: Record<string, Output.Output<string>> = {};
+        const databaseIds = new Map(databaseVariables.map((v) => [v.address, v.databaseId]));
+        for (const [database, databaseId] of databaseIds) {
+          const connection = yield* Prisma.ServiceConnection(
+            resourceId(address, 'connection', database),
+            {
+              service: provisioned.serviceId,
+              database: databaseId,
+              name: address,
+              variables: databaseVariables
+                .filter((variable) => variable.address === database)
+                .map(({ key, endpoint }) => ({ key, endpoint })),
+            },
+          );
+          connectionIds[`${database}:connection`] = connection.connectionId;
+        }
         const app = graph.root.id;
         const deployment = yield* Prisma.Deployment(resourceId(address, 'deployment'), {
           // `app` carries the ordering edges as well as the app id — see
           // `appAfter` for why it is the only prop that can.
-          app: appAfter(provisioned.serviceId, [...producerOutputs, ...template.migrations]),
+          app: appAfter(provisioned.serviceId, [...producerOutputs, ...template.databasesReady]),
           artifactPath: artifact.path,
           // The artifact IS a gzipped tar (see @internal/lowering's packager);
           // the provider sends this as the upload's Content-Type and folds it into
@@ -313,12 +355,16 @@ export function computeDescriptor(
           // The key name is historical: under `prisma dev` the member holds an
           // HMAC of the value, and renaming it would redeploy every hosted
           // deployment once.
-          triggers: Object.fromEntries(
-            serialized.platformVariables.map((name) => [
-              `${name}:updatedAt`,
-              platformVariableVersion(name) ?? '?',
-            ]),
-          ),
+          triggers: {
+            ...Object.fromEntries(
+              serialized.platformVariables.map((name) => [
+                `${name}:updatedAt`,
+                platformVariableVersion(name) ?? '?',
+              ]),
+            ),
+            // A deployment keeps the values it was created with, so a new Connection needs a new one.
+            ...connectionIds,
+          },
           variables,
           ...removable,
           // Route to the port the app actually binds (the service's `port`

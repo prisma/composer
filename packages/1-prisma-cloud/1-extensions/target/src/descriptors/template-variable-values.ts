@@ -7,6 +7,8 @@ import { type TemplateVariable, templateVariables } from '../template-variables.
 import { type Declared, objectBucket, once, postgresDatabase } from './declared-resources.ts';
 import { databaseMigration } from './migrate-command.ts';
 import {
+  cloudApplicationOf,
+  type DatabaseVariable,
   endpointDomainOf,
   isServiceProvisioned,
   localVariable,
@@ -16,8 +18,10 @@ import {
 
 export interface TemplateVariableValues {
   readonly variables: Readonly<Record<string, VariableValue>>;
-  /** The migration of each database whose connection details `variables` holds. */
-  readonly migrations: readonly Output.Output<unknown>[];
+  /** The variables that hold a database's connection string, which are not in `variables`. Empty under `prisma dev`. */
+  readonly databaseVariables: readonly DatabaseVariable[];
+  /** What must be done before a deployment that uses the databases starts: each one is warm and migrated. */
+  readonly databasesReady: readonly Output.Output<unknown>[];
 }
 
 /** Every template variable of the app (ADR-0069), which every template Service receives. Empty when no node of the app declares one. */
@@ -27,13 +31,20 @@ export function templateVariableValues(
 ): Effect.Effect<TemplateVariableValues, unknown, unknown> {
   return Effect.gen(function* () {
     const variables: Record<string, VariableValue> = {};
-    const migrations = new Set<Output.Output<unknown>>();
+    const databaseVariables: DatabaseVariable[] = [];
+    const databasesReady = new Set<Output.Output<unknown>>();
+    const { branchless } = cloudApplicationOf(ctx.application);
     for (const variable of templateVariables(ctx.graph)) {
-      const { value, migration } = yield* templateValueOf(ctx, region, variable);
-      variables[variable.name] = variableValue(value);
-      if (migration !== undefined) migrations.add(migration);
+      const { value, migration, database } = yield* templateValueOf(ctx, region, variable);
+      if (database !== undefined && !branchless) {
+        databaseVariables.push({ ...database, key: variable.name });
+        databasesReady.add(value);
+      } else {
+        variables[variable.name] = variableValue(value);
+      }
+      if (migration !== undefined) databasesReady.add(migration);
     }
-    return { variables, migrations: [...migrations] };
+    return { variables, databaseVariables, databasesReady: [...databasesReady] };
   });
 }
 
@@ -77,7 +88,11 @@ function templateValueOf(
   region: ProjectRegion | undefined,
   { address, name, source, output }: TemplateVariable,
 ): Effect.Effect<
-  { readonly value: Output.Output<string>; readonly migration?: Output.Output<unknown> },
+  {
+    readonly value: Output.Output<string>;
+    readonly migration?: Output.Output<unknown>;
+    readonly database?: Omit<DatabaseVariable, 'key'>;
+  },
   unknown,
   unknown
 > {
@@ -102,8 +117,13 @@ function templateValueOf(
     ) {
       const database = yield* postgresDatabase({ address: source, app, application, region });
       const value = output === 'url' ? database.url : database.pooledUrl();
+      const endpoint = output === 'url' ? 'direct' : 'pooled';
       const migration = yield* databaseMigration(ctx, region, source, node);
-      return migration === undefined ? { value } : { value, migration };
+      return {
+        value,
+        database: { address: source, databaseId: database.databaseId, endpoint },
+        ...(migration === undefined ? {} : { migration }),
+      };
     }
     if (type === 's3' && output !== 'pooledUrl') {
       const bucket = yield* objectBucket({ address: source, app, application });

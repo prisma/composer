@@ -52,6 +52,15 @@ export type VariableValue = Redacted.Redacted<string> | Output.Output<Redacted.R
 export const variableValue = (value: string | Output.Output<string>): VariableValue =>
   Output.isOutput(value) ? Output.map(value, Redacted.make) : Redacted.make(value);
 
+/** A variable of a service that holds the connection string of one of the app's databases. */
+export interface DatabaseVariable {
+  readonly key: string;
+  /** The database's address. */
+  readonly address: string;
+  readonly databaseId: Output.Output<string>;
+  readonly endpoint: 'direct' | 'pooled';
+}
+
 export function endpointDomainOf(
   provisioned: ServiceProvisionedAttributes,
   address: string,

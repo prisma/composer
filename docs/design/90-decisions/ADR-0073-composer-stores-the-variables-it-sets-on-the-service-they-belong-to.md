@@ -1,5 +1,7 @@
 # ADR-0073: Composer stores the variables it sets on the service they belong to, and nothing on the branch
 
+Amended by [ADR-0075](ADR-0075-a-service-gets-its-database-urls-through-a-connection-of-its-own.md): the variables that hold a database's connection string are not sent with the deployment. A Connection that belongs to the service fills them, and they are not on the list of names. The other variables work as described here.
+
 ## Decision
 
 When Composer deploys a service to Prisma Cloud, it sends the variables it sets for that service in the request that creates the service's deployment. The platform stores them on that service. Composer stores no variable on the branch or in a variable group.
@@ -11,7 +13,7 @@ When Composer deploys a service to Prisma Cloud, it sends the variables it sets 
   "variables": {
     "COMPOSER_SHOP_WEB_PORT": "3000",
     "API_URL": "https://…",
-    "DATABASE_URL": "postgres://…",
+    "UPLOADS_ENDPOINT": "https://…",
     "UPLOADS_BUCKET": null // set by an earlier deploy, and no longer part of the app
   }
 }
@@ -35,7 +37,7 @@ The variables of the branch are then the user's alone. If the user has set `DATA
 
 The platform accepts service variables only in the request that creates a deployment. So Composer records a salted fingerprint of the values it sent, and replaces the deployment when the fingerprint differs or when there is none. An update would keep the running deployment, and the new value would never reach the platform. An unchanged deploy has the same fingerprint and replaces nothing.
 
-The values are the Deployment resource's `variables`, separate from its `triggers`. The triggers hold only the time each platform variable that the service reads was last changed, because the platform never returns a value. A missing fingerprint of the triggers is recorded without replacing the deployment, which would be wrong for values that must be sent.
+The values are the Deployment resource's `variables`, separate from its `triggers`. The triggers hold the time each platform variable that the service reads was last changed, because the platform never returns a value, and the ID of each Connection the deploy made for the service ([ADR-0075](ADR-0075-a-service-gets-its-database-urls-through-a-connection-of-its-own.md)). A missing fingerprint of the triggers is recorded without replacing the deployment, which would be wrong for values that must be sent.
 
 ### A value the app no longer needs is removed
 
@@ -79,7 +81,7 @@ An older Composer must not deploy the environment afterwards. It would store its
 - A deploy that stops between two services leaves the environment working, and the next one finishes it.
 - If a deployment fails to start after the platform removed variables, the deployment that is serving keeps its own copy. Redeploying it from the Console would start it without them. So the error says to deploy the service successfully first, and every failed deploy repeats it until one succeeds.
 - If a deploy removes a variable and then fails, and the user sets a variable with that name on the service before the next deploy, the next deploy deletes it. Composer cannot tell the two apart from what the platform reports.
-- A user's variable on the service can be deleted without Composer ever having replaced it. The user has `DATABASE_URL` on the service, and the app adds a database entry that uses the same name. That deploy fails before it sends the service's variables, for example because the database's migration fails. The app drops the entry again. `DATABASE_URL` is on the list by then, so the next deploy deletes the user's variable. If the deploy in between had succeeded, it would have replaced the value anyway.
+- A user's variable on the service can be deleted without Composer ever having replaced it. The user has `UPLOADS_BUCKET` on the service, and the app adds a bucket entry that uses the same name. That deploy fails before it sends the service's variables, for example because a database's migration fails. The app drops the entry again. `UPLOADS_BUCKET` is on the list by then, so the next deploy deletes the user's variable. If the deploy in between had succeeded, it would have replaced the value anyway.
 - A variable that a user adds to a service by hand under a name that starts with `COMPOSER_` is deleted when the service next gets a new deployment.
 - When a destroy deletes Composer's record of a service and not the service, the template variables stored on it stay there after the next deploy, unless the app sets them again. Their names could be the user's, so Composer does not guess.
 - The values are still in deploy state in plain text, because Alchemy stores a resource's props as given.

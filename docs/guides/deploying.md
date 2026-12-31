@@ -236,7 +236,7 @@ Every Service reads each entry's details from variables named after the entry's 
 | `prismaPostgres()` | `<KEY>_URL`, the direct connection string, and `<KEY>_URL_POOLED`, the pooled one. |
 | `bucket()` | `<KEY>_ENDPOINT`, `<KEY>_BUCKET`, `<KEY>_ACCESS_KEY_ID` and `<KEY>_SECRET_ACCESS_KEY`, for any S3 client. |
 
-A database keyed `database` writes `DATABASE_URL` and `DATABASE_URL_POOLED`, the names most code reads. Each environment gets its own database and bucket: a preview environment's start empty. Under `prisma dev` the variables point at the local Postgres and bucket emulators, which have no pooler, so `<KEY>_URL_POOLED` there is the direct string. Both entries take `id`, as `service()` does: `orders: prismaPostgres({ id: 'database' })` keeps the database at `shop.database` and writes `ORDERS_URL`. This `bucket()` is not the `bucket()` that `@prisma/composer-prisma-cloud` exports: that one declares a bucket node in code.
+A database keyed `database` writes `DATABASE_URL` and `DATABASE_URL_POOLED`, the names most code reads. Each environment gets its own database and bucket: a preview environment's start empty. Every Service gets its own connection to each database. Under `prisma dev` the variables point at the local Postgres and bucket emulators, which have no pooler, so `<KEY>_URL_POOLED` there is the direct string. Both entries take `id`, as `service()` does: `orders: prismaPostgres({ id: 'database' })` keeps the database at `shop.database` and writes `ORDERS_URL`. This `bucket()` is not the `bucket()` that `@prisma/composer-prisma-cloud` exports: that one declares a bucket node in code.
 
 `prismaPostgres()` takes:
 
@@ -246,7 +246,7 @@ A database keyed `database` writes `DATABASE_URL` and `DATABASE_URL_POOLED`, the
 | `dir` | The folder `migrate` runs in, relative to `prisma.config.ts`. Defaults to the folder of `prisma.config.ts`. |
 | `id` | The database's provision id. Defaults to the entry's key. |
 
-`migrate` runs on your machine, after the database exists and before the new version of any Service that reads the database, on every deploy; a template Service reads every template database. It gets your shell's environment with this database's connection strings over it, as `DATABASE_URL` and `DATABASE_URL_POOLED` whatever the entry's key (under `prisma dev`, both the direct string): a database keyed `orders` gives its Services `ORDERS_URL`, but its migration sees `DATABASE_URL`. It must be safe to run again, and while it runs the previous version still serves, so a migration must work with that version's code too. A failing migration stops the deploy with its whole output, each connection string and the password inside it replaced by `<hidden>`, and the previous version keeps serving. The migration does not write the connection strings to deploy state; the variables Composer sets for the template are kept there until Prisma Cloud can hold a connection on its own. Under `prisma dev` it runs when the session starts and each time `prisma dev` applies a change to `prisma.config.ts`.
+`migrate` runs on your machine, after the database exists and before the new version of any Service that reads the database, on every deploy; a template Service reads every template database. It gets your shell's environment with this database's connection strings over it, as `DATABASE_URL` and `DATABASE_URL_POOLED` whatever the entry's key (under `prisma dev`, both the direct string): a database keyed `orders` gives its Services `ORDERS_URL`, but its migration sees `DATABASE_URL`. It must be safe to run again, and while it runs the previous version still serves, so a migration must work with that version's code too. A failing migration stops the deploy with its whole output, each connection string and the password inside it replaced by `<hidden>`, and the previous version keeps serving. The migration does not write the connection strings to deploy state. The connection that the deploy itself uses is kept there; the ones that belong to the Services are not. Under `prisma dev` it runs when the session starts and each time `prisma dev` applies a change to `prisma.config.ts`.
 
 With Prisma ORM 8, migrate to the ref of the environment: `prisma db migrate --to production --db "$DATABASE_URL"`. An app written in code can instead use the ORM's `postgres()` node, which runs the same migration through Composer and checks the contract before it does ([ADR-0022](../design/90-decisions/ADR-0022-data-deps-carry-a-prisma-orm-contract.md)). `migrate` runs whatever you write, including commands such as `prisma db push` that change a production database without a migration; Composer does not check it.
 
@@ -854,6 +854,15 @@ What deployed apps actually run into, and what to do about it:
 When something misbehaves in ways these don't explain, check
 [`gotchas.md`](../../gotchas.md) at the repo root — the catalogue of platform
 footguns with diagnoses, kept current as we hit them.
+
+## Upgrading to a connection for each service
+
+Composer up to 0.47.0 copied a database's connection string into a variable of each service that uses it. Now each service has its own connection to the database, and Prisma Cloud fills the variable from it. Prisma Cloud then knows which services use a database, and refuses to delete one that is in use.
+
+You change nothing in your app: the variables keep their names. The first deploy with this version gives each service that uses a database one new deployment, whose connection string has a new key. The databases and their data stay as they are. If that deploy stops partway, the running deployment goes on working; run the deploy again to finish.
+
+- **Don't deploy the environment with an older version afterwards.** The older version stops before it changes anything, with `No provider is registered for resource type 'Prisma.ServiceConnection'`. The message goes on to suggest clearing the state row by hand. Don't: upgrade Composer instead.
+- **If you connected a service to a database yourself,** in Console for example, and that connection fills a variable that the app sets too, the deploy stops and names the connection. Delete the connection you made, then deploy again. The service cannot reach the database between the two steps, so deploy right after you delete.
 
 ## Upgrading to jobs that follow the clock
 

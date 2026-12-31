@@ -16,8 +16,8 @@ Composer finds or creates the Project and the Branch before Alchemy runs, and ne
 
 | Node | Main resource | Other resources |
 | --- | --- | --- |
-| service | App, the service's stable identity and its domain | a Deployment, which is one running version of the code together with the variables Composer sets for it, and a list of the names of the variables Composer may have stored on the service |
-| database | Database | a Connection, which holds the credentials, a step that waits until the database answers, and its migration if it has one |
+| service | App, the service's stable identity and its domain | a Deployment, which is one running version of the code together with the variables Composer sets for it, a list of the names of the variables Composer may have stored on the service, and a ServiceConnection for each database it uses, which fills its variables with the connection string |
+| database | Database | a Connection, which holds the credentials the deploy itself uses, a step that waits until the database answers, and its migration if it has one |
 | bucket | Bucket | a BucketAccessKey, which holds the credentials |
 | public URL with its own hostname | RoutingUrl, the platform's routing record for the hostname | none |
 
@@ -35,7 +35,7 @@ Inside Alchemy, the main resource has the node's address as its ID, and the othe
 
 ## A service is deployed only after everything it reads exists
 
-Prisma Cloud gives a deployment its variables when the deployment is created, and never updates them ([config lifecycle](pdp-data-model.md#the-config-lifecycle--what-is-resolved-when)). Composer sends the ones it sets in that same request, so each value has to be known by then: a database's URL exists only once the database does. A service can also fail at startup if a service it calls is not live yet.
+Prisma Cloud gives a deployment its variables when the deployment is created, and never updates them ([config lifecycle](pdp-data-model.md#the-config-lifecycle--what-is-resolved-when)). Composer sends the ones it sets in that same request, so each value has to be known by then. The platform fills in the ones that hold a database's URL, from the service's Connection to that database, so the Connection has to exist by then ([ADR-0075](../90-decisions/ADR-0075-a-service-gets-its-database-urls-through-a-connection-of-its-own.md)). A service can also fail at startup if a service it calls is not live yet.
 
 Alchemy does not prevent either by itself. It works on resources at the same time unless one uses a value from another, and it ignores the order in which they were declared. So for every wait that matters, the target makes one resource use a value from the other.
 
@@ -48,17 +48,19 @@ flowchart LR
   AU -- dependency --> ADB[(auth db)]
 ```
 
-It becomes the resources below. Each arrow points from a resource to one that waits for it. The label on an arrow is the value that the second resource uses. The diagram leaves out the step that waits for each database to answer, and the list of names.
+It becomes the resources below. Each arrow points from a resource to one that waits for it. The label on an arrow is the value that the second resource uses. The diagram leaves out each database's own Connection, the step that waits for the database to answer, and the list of names.
 
 ```mermaid
 flowchart TB
   subgraph P [Project: shop]
-    DBa[(Database shop.authdb)] --> Ca[Connection shop.authdb.connection]
-    DBs[(Database shop.storefrontdb)] --> Cs[Connection shop.storefrontdb.connection]
+    DBa[(Database shop.authdb)] --> Ca[ServiceConnection shop.auth.connection.shop.authdb]
+    DBs[(Database shop.storefrontdb)] --> Cs[ServiceConnection shop.storefront.connection.shop.storefrontdb]
+    Sa --> Ca
+    Ss --> Cs
     Sa[App shop.auth] --> Da[Deployment shop.auth.deployment]
     Ss[App shop.storefront] --> Ds[Deployment shop.storefront.deployment]
-    Ca -- COMPOSER_SHOP_AUTH_DB_URL --> Da
-    Cs -- COMPOSER_SHOP_STOREFRONT_DB_URL --> Ds
+    Ca -- its ID --> Da
+    Cs -- its ID --> Ds
     Sa -- COMPOSER_SHOP_STOREFRONT_AUTH_URL --> Ds
     Da -- live first --> Ds
   end
@@ -73,7 +75,7 @@ A template app's services read plain variables, such as the URL of another servi
 Because a deployment keeps the variables it was created with, a changed value reaches a service only through a new Deployment. Two kinds of change make Alchemy replace a Deployment:
 
 - **The artifact changed.** The artifact holds the service's code and its input document, so a change to either counts ([ADR-0065](../90-decisions/ADR-0065-a-compute-services-input-document-travels-in-its-artifact.md)).
-- **A variable changed.** The Deployment records a fingerprint of the values Composer sent, its `variables`, and the next deploy compares them. For a platform variable that the user manages, Composer does not read the value, so it compares the time the variable was last updated, which it passes as one of the Deployment's `triggers`.
+- **A variable changed.** The Deployment records a fingerprint of the values Composer sent, its `variables`, and the next deploy compares them. For a platform variable that the user manages, Composer does not read the value, so it compares the time the variable was last updated, which it passes as one of the Deployment's `triggers`. The ID of each of the service's Connections to a database is a trigger too.
 
 Otherwise the running Deployment stays, with two exceptions. Alchemy replaces a Deployment that failed, and one with a value it cannot know until the deploy is under way, because it cannot tell whether that value changed.
 
@@ -84,6 +86,8 @@ A new Deployment receives traffic as soon as it is live. Composer has no way to 
 The values in `variables`, secrets included, are stored in the deploy state, and Alchemy does not encrypt them there ([ADR-0048](../90-decisions/ADR-0048-prisma-cloud-resources-come-from-the-upstream-alchemy-provider.md#a-deployment-is-replaced-when-its-environment-changes)).
 
 ## A variable the app no longer needs is removed from its service
+
+This section is about the variables Composer sends. For the ones a Connection fills, the Deployment that no longer needs them removes them, and the Connection and its key are deleted at the end of the deploy ([ADR-0075](../90-decisions/ADR-0075-a-service-gets-its-database-urls-through-a-connection-of-its-own.md)).
 
 The platform keeps a service's variables until a deployment removes them. When Composer creates a Deployment, it removes what it set earlier and does not set now. It leaves every other variable alone.
 
