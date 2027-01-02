@@ -374,8 +374,15 @@ export interface LocalTargetAttachInput {
 }
 
 export interface LocalTargetAttachment {
-  /** Start every stopped service that runs its artifact, from its last deployment (the session-resume signal — a no-op converge cannot start anything). A service that last ran a dev server is left to `serve`, which has its current environment. */
-  startServices(): Promise<void>;
+  /**
+   * Start every stopped service that runs its artifact, from its last deployment (the
+   * session-resume signal — a no-op converge cannot start anything). A service with a dev
+   * server now, named in `devServerAddresses`, is left to `serve`, which has its current
+   * environment: it would otherwise be started from the artifact it ran before it gained
+   * one, and an artifact that no longer starts fails the session before `serve` is reached.
+   * A service whose last deployment was a command is left to `serve` too.
+   */
+  startServices(input?: { readonly devServerAddresses?: readonly string[] }): Promise<void>;
   /** Every service's local endpoint, for the front door. */
   endpoints(): Promise<readonly { readonly address: string; readonly url: string }[]>;
   /** Merged, line-oriented log stream across the app's services (including services that appear after later converges). `opts.tail` is how many trailing lines of existing history to emit before live output (default 0 — live only). `opts.addresses`, when given, follows only those services. Ends when `signal` aborts. */
