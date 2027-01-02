@@ -4509,8 +4509,14 @@ describe.skipIf(process.platform === 'win32')('dev() — dev servers (ADR-0056)'
     const order: string[] = [];
     const served: { address: string; display: string; argv: readonly string[] }[] = [];
     const followed: (readonly string[] | undefined)[] = [];
+    const resumedWith: (readonly string[] | undefined)[] = [];
     const attachment: LocalTargetAttachment = {
-      startServices: async () => void order.push('startServices'),
+      startServices: async (input) => {
+        // The resume must know which services have a dev server, or it starts
+        // their stored artifact before `serve` can run them.
+        resumedWith.push(input?.devServerAddresses);
+        order.push('startServices');
+      },
       stopApp: () => Promise.resolve(),
       endpoints: async () => {
         order.push('endpoints');
@@ -4571,6 +4577,7 @@ describe.skipIf(process.platform === 'win32')('dev() — dev servers (ADR-0056)'
       cwd: '/app/web',
     });
     expect(order).toEqual(['converge', 'startServices', 'serve', 'endpoints']);
+    expect(resumedWith).toEqual([['hello-dev.app']]);
     expect(lowered.map((opts) => opts.unassembled)).toEqual([['hello-dev.app']]);
     expect(served).toEqual([
       {
