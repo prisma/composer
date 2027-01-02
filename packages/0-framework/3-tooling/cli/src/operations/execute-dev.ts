@@ -835,6 +835,13 @@ async function executeDevInner(
   // Interrupts a rebuild's converge, and its serve step, when the session stops.
   const stopController = new AbortController();
   const convergeSignal = stopController.signal;
+  // Which services have a dev server now. The resume below must not start their
+  // stored artifact first: a service that gained one since the last session still
+  // has the artifact it ran before, and starting that can fail the whole session
+  // before `serve` is reached.
+  const devServerAddresses = devServerNodes(pipeline.graph, pipeline.assembled.devServers).map(
+    ({ address }) => address,
+  );
   try {
     for (const attachment of attachments) {
       // Recorded BEFORE the call: startServices can start some services and
@@ -843,7 +850,7 @@ async function executeDevInner(
       // there, so stopping a never-started attachment is harmless).
       started.push(attachment);
       try {
-        await withEmulatorRetry(() => attachment.startServices());
+        await withEmulatorRetry(() => attachment.startServices({ devServerAddresses }));
       } catch (error) {
         throw toStructured('DEV.SERVICE_START_FAILED', error);
       }

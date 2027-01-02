@@ -248,6 +248,35 @@ describe.skipIf(process.platform === 'win32')('serving a dev server on an instan
     expect(env).toMatchObject({ STRIPE_KEY: 'sk_real' });
   });
 
+  test('a service that gained a dev server is not started from the artifact it ran before', async () => {
+    const attachment = await attach();
+    const { instance } = await ensureServiceInstance(
+      { devDir, app: APP, environment: 'dev' },
+      'gateway',
+    );
+    // What the last session left: the service ran its built artifact, which the
+    // emulator still stores. The author has since added a dev server for it.
+    const artifactDir = path.join(root, 'artifact');
+    fs.mkdirSync(artifactDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(artifactDir, 'bootstrap.js'),
+      "Bun.serve({ port: Number(process.env['PORT']), fetch: () => new Response('artifact') });\n",
+    );
+    await computeClient().putDeployment(instance.id, {
+      artifactDir,
+      artifactHash: 'artifact-v1',
+      env: { PATH: process.env['PATH'] ?? '', PORT: String(instance.port) },
+    });
+    await computeClient().stopInstances([instance.id]);
+
+    await attachment.startServices({ devServerAddresses: ['gateway'] });
+    expect((await computeClient().getInstance(instance.id))?.status).toBe('stopped');
+
+    // Without that knowledge the resume starts the stored artifact instead.
+    await attachment.startServices();
+    expect((await computeClient().getInstance(instance.id))?.status).toBe('running');
+  });
+
   test('logs({ addresses }) follows the dev server', async () => {
     const attachment = await attach();
     await attachment.serve?.({

@@ -140,15 +140,23 @@ export async function devAttach(input: LocalTargetAttachInput): Promise<LocalTar
   return {
     // An instance whose stored deployment is a command waits for `serve`, which always
     // follows. The environment stored with the command is the last session's, and a dev
-    // server that exits because of it would fail every start.
-    startServices: async () => {
+    // server that exits because of it would fail every start. A service the caller names
+    // as having a dev server waits for `serve` too, whatever it ran last: its stored
+    // artifact is the one from before the dev server existed, and starting that artifact
+    // can fail the session before `serve` is reached.
+    startServices: async ({ devServerAddresses = [] } = {}) => {
       const nodes = await nodeInstancesOf(scope, 'service');
+      const withDevServer = new Set(devServerAddresses);
       const devServers = new Set(
         (await client.listInstances()).flatMap(({ id, command }) =>
           command === undefined ? [] : [id],
         ),
       );
-      const ids = nodes.map(({ instance }) => instance.id).filter((id) => !devServers.has(id));
+      const ids = nodes
+        .filter(
+          ({ address, instance }) => !withDevServer.has(address) && !devServers.has(instance.id),
+        )
+        .map(({ instance }) => instance.id);
       try {
         await client.startInstances(ids);
       } catch (error) {
